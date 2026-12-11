@@ -2,7 +2,9 @@
 
 An open-source (Apache 2.0 licensed), container-first synthetic data generator for enterprise relational databases—built with **Java 25**, **Spring Boot 4**, **React + Mantine + React Flow**, and **Podman Compose**.
 
-> **Complete Illustrated User Guide:** See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for a step-by-step walkthrough of every feature with screenshots.
+> **Documentation:**
+> - **[Complete Illustrated User Guide](docs/USER_GUIDE.md)** — step-by-step walkthrough of every feature with screenshots.
+> - **[Application Setup & Operations Guide](docs/SETUP_AND_OPERATIONS_GUIDE.md)** — architecture diagrams, all runtime/auth/storage modes, Microsoft Entra ID & Keycloak SSO setup, DBA-governed DB mode (`--export-meta-ddl`), Kubernetes blueprint, and every `SDG_*` environment variable.
 
 ## Key Features
 
@@ -25,18 +27,22 @@ An open-source (Apache 2.0 licensed), container-first synthetic data generator f
 
 ## Quickstart (Podman / Docker Compose)
 
-Start **SDG Studio** (`http://localhost:8080`) + a native **PostgreSQL 17** demo database:
+Start **SDG Studio** (`http://localhost:8080`) + native **PostgreSQL 19** and **MySQL 8.4 LTS** demo databases:
 
 ```bash
-podman compose up --build
+# Default: Dev Role Switcher mode
+podman compose up -d --build
+
+# Or with live Keycloak 26.8.2 OIDC SSO (http://localhost:8180, demo password: sdg123)
+SDG_AUTH_MODE=oidc podman compose --profile auth up -d
 ```
 
-Open **http://localhost:8080** — three ready-to-explore workspaces (`banking-db2-zos`, `orders-sqlserver`, `ecommerce-postgres`) are seeded automatically.
+Open **http://localhost:8080** — five ready-to-explore sample projects (`live-pg-mysql-multi-db`, `ecommerce-postgres`, `banking-db2-zos`, `orders-sqlserver`, `enterprise-multi-db`) and 4 starter DB teams are seeded automatically.
 
 ### Optional Enterprise Database Profiles
 
 ```bash
-# Add SQL Server 2022 Developer Edition
+# Add SQL Server 2025 GA Developer Edition
 podman compose --profile mssql up -d
 
 # Add IBM DB2 LUW Community Edition (persistent volume speeds up restarts after first init)

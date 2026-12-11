@@ -31,7 +31,9 @@ public final class ApiDtos {
             List<String> ddlFiles,
             List<DataSourceConfig> dataSources,
             boolean sample,
-            int version
+            int version,
+            String myRole,
+            List<String> myPermissions
     ) {}
 
     public record CreateWorkspaceRequest(

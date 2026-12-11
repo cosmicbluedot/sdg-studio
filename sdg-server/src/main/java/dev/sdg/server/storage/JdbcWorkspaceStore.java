@@ -162,6 +162,89 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
     }
 
     @Override
+    public void renameWorkspace(String oldSafeName, String newSafeName, String updatedYaml, String actor) throws IOException {
+        if (oldSafeName.equals(newSafeName)) return;
+        long now = Instant.now().toEpochMilli();
+        String hash = ContentHashing.sha256Hex(updatedYaml);
+        String safeActor = truncate(actor != null ? actor : "system", 128);
+        DialectType dialect = extractDialect(updatedYaml);
+
+        tx.executeWithoutResult(_ -> {
+            if (!exists(oldSafeName)) {
+                throw new NoSuchElementException("Workspace not found: " + oldSafeName);
+            }
+            if (exists(newSafeName)) {
+                throw new IllegalArgumentException("Project already exists: " + newSafeName);
+            }
+            int oldVersion = getVersion(oldSafeName);
+            int nextVersion = Math.max(1, oldVersion) + 1;
+
+            // Create target parent row first (ANSI-portable across DB2/Oracle/MSSQL/MySQL/Postgres without ON UPDATE CASCADE)
+            jdbc.sql("""
+                    INSERT INTO sdg_projects
+                      (project_name, dialect, config_yaml, content_hash, version, is_sample, created_at, updated_at, updated_by)
+                    SELECT :newName, :dialect, :yaml, :hash, :nextVer, is_sample, created_at, :now, :actor
+                    FROM sdg_projects WHERE project_name = :oldName
+                    """)
+                    .param("newName", newSafeName)
+                    .param("dialect", dialect.name())
+                    .param("yaml", updatedYaml)
+                    .param("hash", hash)
+                    .param("nextVer", nextVersion)
+                    .param("now", now)
+                    .param("actor", safeActor)
+                    .param("oldName", oldSafeName)
+                    .update();
+
+            jdbc.sql("UPDATE sdg_project_files SET project_name = :newName WHERE project_name = :oldName")
+                    .param("newName", newSafeName).param("oldName", oldSafeName).update();
+            jdbc.sql("UPDATE sdg_project_revisions SET project_name = :newName WHERE project_name = :oldName")
+                    .param("newName", newSafeName).param("oldName", oldSafeName).update();
+            jdbc.sql("UPDATE sdg_project_memberships SET project_name = :newName WHERE project_name = :oldName")
+                    .param("newName", newSafeName).param("oldName", oldSafeName).update();
+            jdbc.sql("UPDATE sdg_runs SET project_name = :newName WHERE project_name = :oldName")
+                    .param("newName", newSafeName).param("oldName", oldSafeName).update();
+            jdbc.sql("UPDATE sdg_api_tokens SET project_scope = :newName WHERE project_scope = :oldName")
+                    .param("newName", newSafeName).param("oldName", oldSafeName).update();
+
+            insertRevisionRow(newSafeName, nextVersion, updatedYaml, hash, "Renamed from " + oldSafeName, safeActor, now);
+
+            jdbc.sql("DELETE FROM sdg_projects WHERE project_name = :oldName")
+                    .param("oldName", oldSafeName).update();
+        });
+
+        deleteMirrorDir(oldSafeName);
+        writeMirrorFile(newSafeName, PROJECT_YAML, updatedYaml);
+    }
+
+    @Override
+    public void cloneWorkspace(String sourceSafeName, String targetSafeName, String clonedYaml, String actor) throws IOException {
+        if (!exists(sourceSafeName)) {
+            throw new NoSuchElementException("Workspace not found: " + sourceSafeName);
+        }
+        createWorkspaceInternal(targetSafeName, clonedYaml, false, "Cloned from " + sourceSafeName, actor);
+
+        List<Map<String, Object>> files = jdbc.sql("""
+                SELECT file_path, file_kind, content FROM sdg_project_files
+                WHERE project_name = :name
+                """)
+                .param("name", sourceSafeName)
+                .query()
+                .listOfRows();
+
+        for (Map<String, Object> row : files) {
+            String path = Objects.toString(row.get("file_path"), Objects.toString(row.get("FILE_PATH"), ""));
+            String kind = Objects.toString(row.get("file_kind"), Objects.toString(row.get("FILE_KIND"), "OTHER"));
+            String content = Objects.toString(row.get("content"), Objects.toString(row.get("CONTENT"), ""));
+            if (path.isBlank()) continue;
+            upsertFileRow(targetSafeName, path, kind, content);
+            if (!"SCHEMA_SNAPSHOT".equals(kind)) {
+                writeMirrorFile(targetSafeName, path, content);
+            }
+        }
+    }
+
+    @Override
     public String readConfigYaml(String safeName) {
         return jdbc.sql("SELECT config_yaml FROM sdg_projects WHERE project_name = :name")
                 .param("name", safeName)

@@ -1,0 +1,110 @@
+databaseChangeLog:
+  # Enterprise Performance & Covering Indexes (Apache License 2.0)
+  # All index names <= 28 chars, column key widths safe across PostgreSQL 19, MySQL 8.4,
+  # SQL Server 2025, IBM DB2 LUW/z/OS (4K page safe), Oracle 19c/23ai, and H2.
+
+  - changeSet:
+      id: 011-create-performance-indexes
+      author: sdg-platform
+      changes:
+        # Reverse covering index on sdg_project_memberships: turns per-request user/team
+        # project lookup (listMemberProjects, listAdministeredProjects, team.projectCount)
+        # from full-table scans into O(log n) index scans.
+        - createIndex:
+            tableName: sdg_project_memberships
+            indexName: idx_sdg_memb_principal
+            columns:
+              - column:
+                  name: principal_type
+              - column:
+                  name: principal_id
+              - column:
+                  name: project_name
+              - column:
+                  name: role_name
+
+        # Fast Last-PROJECT_ADMIN count and per-project role lookups.
+        - createIndex:
+            tableName: sdg_project_memberships
+            indexName: idx_sdg_memb_proj_role
+            columns:
+              - column:
+                  name: project_name
+              - column:
+                  name: role_name
+
+        # Fast Admin Portal Users sorting, prefix search, and email lookup.
+        - createIndex:
+            tableName: sdg_users
+            indexName: idx_sdg_users_email
+            columns:
+              - column:
+                  name: email
+
+        # Fast O(log n) IdP login reconciliation by (issuer, email).
+        - createIndex:
+            tableName: sdg_users
+            indexName: idx_sdg_users_iss_email
+            columns:
+              - column:
+                  name: issuer
+              - column:
+                  name: email
+
+        # Fast APP_ADMIN filtering and last-APP_ADMIN lockout guard.
+        - createIndex:
+            tableName: sdg_users
+            indexName: idx_sdg_users_admin
+            columns:
+              - column:
+                  name: app_admin
+              - column:
+                  name: email
+
+        # Fast Audit Log category/action filtering ordered by timestamp.
+        - createIndex:
+            tableName: sdg_audit_log
+            indexName: idx_sdg_audit_action_time
+            columns:
+              - column:
+                  name: action
+              - column:
+                  name: occurred_at
+
+        # Fast per-actor compliance audit lookup.
+        - createIndex:
+            tableName: sdg_audit_log
+            indexName: idx_sdg_audit_actor_time
+            columns:
+              - column:
+                  name: actor_email
+              - column:
+                  name: occurred_at
+
+        # Fast per-user API token listing ordered by created_at.
+        - createIndex:
+            tableName: sdg_api_tokens
+            indexName: idx_sdg_tokens_owner_time
+            columns:
+              - column:
+                  name: owner_user_id
+              - column:
+                  name: created_at
+
+        # Fast project-scope token update on project rename.
+        - createIndex:
+            tableName: sdg_api_tokens
+            indexName: idx_sdg_tokens_scope
+            columns:
+              - column:
+                  name: project_scope
+
+        # Fast active-run monitoring and stale-worker heartbeat recovery.
+        - createIndex:
+            tableName: sdg_runs
+            indexName: idx_sdg_runs_status_hb
+            columns:
+              - column:
+                  name: run_status
+              - column:
+                  name: heartbeat_at

@@ -52,6 +52,7 @@ interface DataSourcesViewProps {
   workspace: string;
   schema: SchemaResponse;
   config: ProjectConfig;
+  canEdit?: boolean;
   onRefresh: () => Promise<void>;
   onOpenUploadDdl: (dataSourceId?: string) => void;
   onOpenLiveDb: (dataSourceId?: string, dialect?: DialectType) => void;
@@ -68,6 +69,7 @@ export function DataSourcesView({
   workspace,
   schema,
   config,
+  canEdit = true,
   onRefresh,
   onOpenUploadDdl,
   onOpenLiveDb,
@@ -240,9 +242,11 @@ export function DataSourcesView({
               A project can contain one database or multiple databases (e.g., DB2 z/OS + SQL Server) generated together with matching keys.
             </Text>
           </div>
-          <Button size="sm" style={{ flexShrink: 0 }} leftSection={<Plus size={15} />} onClick={() => setAddDsOpen(true)}>
-            Add Data Source
-          </Button>
+          {canEdit && (
+            <Button size="sm" style={{ flexShrink: 0 }} leftSection={<Plus size={15} />} onClick={() => setAddDsOpen(true)}>
+              Add Data Source
+            </Button>
+          )}
         </Group>
 
         <SimpleGrid cols={{ base: 1, md: dataSources.length > 1 ? 2 : 1 }} spacing="md">
@@ -278,7 +282,7 @@ export function DataSourcesView({
                       </div>
                     </Group>
 
-                    {dataSources.length > 1 && (
+                    {canEdit && dataSources.length > 1 && (
                       <ActionIcon
                         variant="subtle"
                         color="red"
@@ -327,24 +331,26 @@ export function DataSourcesView({
                     </Group>
                   )}
 
-                  <Group gap="xs" mt={4}>
-                    <Button
-                      size="xs"
-                      variant="light"
-                      leftSection={<Upload size={13} />}
-                      onClick={() => onOpenUploadDdl(dataSources.length > 1 ? ds.id : undefined)}
-                    >
-                      Upload / Paste DDL
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="default"
-                      leftSection={<Database size={13} />}
-                      onClick={() => onOpenLiveDb(dataSources.length > 1 ? ds.id : undefined, ds.dialect)}
-                    >
-                      Connect Live DB / Auto-Profile
-                    </Button>
-                  </Group>
+                  {canEdit && (
+                    <Group gap="xs" mt={4}>
+                      <Button
+                        size="xs"
+                        variant="light"
+                        leftSection={<Upload size={13} />}
+                        onClick={() => onOpenUploadDdl(dataSources.length > 1 ? ds.id : undefined)}
+                      >
+                        Upload / Paste DDL
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="default"
+                        leftSection={<Database size={13} />}
+                        onClick={() => onOpenLiveDb(dataSources.length > 1 ? ds.id : undefined, ds.dialect)}
+                      >
+                        Connect Live DB / Auto-Profile
+                      </Button>
+                    </Group>
+                  )}
                 </Stack>
               </Card>
             );
@@ -365,19 +371,21 @@ export function DataSourcesView({
                 Link columns across different databases (or unenforced relationships within one database) so synthetic IDs match 100%.
               </Text>
             </div>
-            <Button
-              size="xs"
-              variant="light"
-              style={{ flexShrink: 0 }}
-              leftSection={<Plus size={14} />}
-              onClick={() => setMapOpen(true)}
-              disabled={schema.tables.length < 2}
-            >
-              Add Mapping
-            </Button>
+            {canEdit && (
+              <Button
+                size="xs"
+                variant="light"
+                style={{ flexShrink: 0 }}
+                leftSection={<Plus size={14} />}
+                onClick={() => setMapOpen(true)}
+                disabled={schema.tables.length < 2}
+              >
+                Add Mapping
+              </Button>
+            )}
           </Group>
 
-          {suggestedCrossMappings.length > 0 && (
+          {canEdit && suggestedCrossMappings.length > 0 && (
             <Alert color="teal" variant="light" icon={<Sparkles size={16} />} title="Suggested Cross-Database Links">
               <Stack gap={6}>
                 <Text size="xs">
@@ -433,9 +441,11 @@ export function DataSourcesView({
                       {m.targetTable} ({m.targetColumns.join(', ')})
                     </Table.Td>
                     <Table.Td>
-                      <ActionIcon variant="subtle" color="red" size="sm" onClick={() => handleRemoveMapping(m.name)}>
-                        <Trash2 size={14} />
-                      </ActionIcon>
+                      {canEdit && (
+                        <ActionIcon variant="subtle" color="red" size="sm" onClick={() => handleRemoveMapping(m.name)}>
+                          <Trash2 size={14} />
+                        </ActionIcon>
+                      )}
                     </Table.Td>
                   </Table.Tr>
                 ))}

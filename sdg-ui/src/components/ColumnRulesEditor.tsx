@@ -187,6 +187,7 @@ interface ColumnRulesEditorProps {
   allTables: TableDef[];
   config: ProjectConfig;
   isDirty: boolean;
+  canEdit?: boolean;
   onConfigChange: (updated: ProjectConfig) => void;
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
   onRevertConfig: () => void;
@@ -200,6 +201,7 @@ export function ColumnRulesEditor({
   allTables,
   config,
   isDirty,
+  canEdit = true,
   onConfigChange,
   onSaveConfig,
   onRevertConfig,
@@ -1233,26 +1235,31 @@ export function ColumnRulesEditor({
               <Button size="xs" variant="light" leftSection={<Eye size={14} />} loading={previewLoading} onClick={handlePreview}>
                 Preview Sample Rows
               </Button>
-              <Button
-                size="xs"
-                variant="default"
-                leftSection={<RotateCcw size={14} />}
-                disabled={!isDirty}
-                onClick={() => {
-                  onRevertConfig();
-                  setPreview(null);
-                }}
-              >
-                Revert
-              </Button>
-              <Button size="xs" leftSection={<Save size={14} />} loading={saving} disabled={!isDirty} onClick={handleSave}>
-                Save Table Rules
-              </Button>
+              {canEdit && (
+                <>
+                  <Button
+                    size="xs"
+                    variant="default"
+                    leftSection={<RotateCcw size={14} />}
+                    disabled={!isDirty}
+                    onClick={() => {
+                      onRevertConfig();
+                      setPreview(null);
+                    }}
+                  >
+                    Revert
+                  </Button>
+                  <Button size="xs" leftSection={<Save size={14} />} loading={saving} disabled={!isDirty} onClick={handleSave}>
+                    Save Table Rules
+                  </Button>
+                </>
+              )}
             </Group>
           </Group>
 
           <Divider />
 
+          <fieldset disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <Group align="flex-end" wrap="wrap" gap="md">
             <Select
               size="xs"
@@ -1372,6 +1379,7 @@ export function ColumnRulesEditor({
               </Group>
             )}
           </Group>
+          </fieldset>
         </Stack>
       </Card>
 
@@ -1431,9 +1439,9 @@ export function ColumnRulesEditor({
                   return (
                     <Table.Tr
                       key={col.name}
-                      style={{ cursor: locked ? 'default' : 'pointer' }}
+                      style={{ cursor: locked || !canEdit ? 'default' : 'pointer' }}
                       onClick={() => {
-                        if (!locked) setEditingColName(col.name);
+                        if (!locked && canEdit) setEditingColName(col.name);
                       }}
                     >
                       <Table.Td>
@@ -1501,7 +1509,7 @@ export function ColumnRulesEditor({
                               Managed
                             </Badge>
                           </Tooltip>
-                        ) : (
+                        ) : canEdit ? (
                           <Button
                             size="compact-xs"
                             variant="subtle"
@@ -1513,6 +1521,10 @@ export function ColumnRulesEditor({
                           >
                             Edit Rule
                           </Button>
+                        ) : (
+                          <Badge size="xs" color="gray" variant="outline" leftSection={<Lock size={10} />}>
+                            Read-only
+                          </Badge>
                         )}
                       </Table.Td>
                     </Table.Tr>
@@ -1580,23 +1592,31 @@ export function ColumnRulesEditor({
                         .join(' · ')}
                     </Text>
                   </Group>
-                  <ActionIcon
-                    size="sm"
-                    variant="subtle"
-                    color="red"
-                    aria-label="Remove preset"
-                    onClick={() =>
-                      updateTableConfig({
-                        correlatedGroups: (tableCfg.correlatedGroups ?? []).filter((_, i) => i !== idx),
-                      })
-                    }
-                  >
-                    <Trash2 size={14} />
-                  </ActionIcon>
+                  {canEdit && (
+                    <ActionIcon
+                      size="sm"
+                      variant="subtle"
+                      color="red"
+                      aria-label="Remove preset"
+                      onClick={() =>
+                        updateTableConfig({
+                          correlatedGroups: (tableCfg.correlatedGroups ?? []).filter((_, i) => i !== idx),
+                        })
+                      }
+                    >
+                      <Trash2 size={14} />
+                    </ActionIcon>
+                  )}
                 </Group>
               ))}
 
-              {(tableCfg.correlatedGroups ?? []).length > 0 && !showAddGroupForm ? (
+              {!canEdit ? (
+                (tableCfg.correlatedGroups ?? []).length === 0 && (
+                  <Text size="xs" c="dimmed" fs="italic">
+                    No built-in presets configured on this table.
+                  </Text>
+                )
+              ) : (tableCfg.correlatedGroups ?? []).length > 0 && !showAddGroupForm ? (
                 <Group justify="flex-start">
                   <Tooltip
                     label="Add another preset if this table has multiple addresses (e.g. billing + shipping) or multiple contacts"
@@ -1690,22 +1710,32 @@ export function ColumnRulesEditor({
                       </Badge>
                     )}
                   </Group>
-                  <ActionIcon
-                    size="sm"
-                    variant="subtle"
-                    color="red"
-                    aria-label="Remove lookup CSV group"
-                    onClick={() =>
-                      updateTableConfig({
-                        lookupGroups: (tableCfg.lookupGroups ?? []).filter((_, i) => i !== idx),
-                      })
-                    }
-                  >
-                    <Trash2 size={14} />
-                  </ActionIcon>
+                  {canEdit && (
+                    <ActionIcon
+                      size="sm"
+                      variant="subtle"
+                      color="red"
+                      aria-label="Remove lookup CSV group"
+                      onClick={() =>
+                        updateTableConfig({
+                          lookupGroups: (tableCfg.lookupGroups ?? []).filter((_, i) => i !== idx),
+                        })
+                      }
+                    >
+                      <Trash2 size={14} />
+                    </ActionIcon>
+                  )}
                 </Group>
               ))}
 
+              {!canEdit ? (
+                (tableCfg.lookupGroups ?? []).length === 0 && (
+                  <Text size="xs" c="dimmed" fs="italic">
+                    No custom lookup CSVs configured on this table.
+                  </Text>
+                )
+              ) : (
+              <>
               <Group align="flex-end" gap="xs" wrap="wrap">
                 <TextInput
                   size="xs"
@@ -1860,10 +1890,13 @@ export function ColumnRulesEditor({
                   )}
                 </Stack>
               )}
+              </>
+              )}
             </Stack>
           </Tabs.Panel>
 
           <Tabs.Panel value="scd2">
+            <fieldset disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
             <Stack gap="sm">
               <Group justify="space-between" align="center">
                 <Text size="xs" c="dimmed">
@@ -1977,6 +2010,7 @@ export function ColumnRulesEditor({
                 </SimpleGrid>
               )}
             </Stack>
+            </fieldset>
           </Tabs.Panel>
 
           <Tabs.Panel value="rollups">
@@ -2001,21 +2035,29 @@ export function ColumnRulesEditor({
                       {r.childColumn ? `.${r.childColumn}` : '.*'})
                     </Text>
                   </Group>
-                  <ActionIcon
-                    size="sm"
-                    variant="subtle"
-                    color="red"
-                    onClick={() =>
-                      updateTableConfig({
-                        rollups: (tableCfg.rollups ?? []).filter((_, i) => i !== idx),
-                      })
-                    }
-                  >
-                    <Trash2 size={14} />
-                  </ActionIcon>
+                  {canEdit && (
+                    <ActionIcon
+                      size="sm"
+                      variant="subtle"
+                      color="red"
+                      onClick={() =>
+                        updateTableConfig({
+                          rollups: (tableCfg.rollups ?? []).filter((_, i) => i !== idx),
+                        })
+                      }
+                    >
+                      <Trash2 size={14} />
+                    </ActionIcon>
+                  )}
                 </Group>
               ))}
-              {childTables.length === 0 ? (
+              {!canEdit ? (
+                (tableCfg.rollups ?? []).length === 0 && (
+                  <Text size="xs" c="dimmed" fs="italic">
+                    No parent rollups configured on this table.
+                  </Text>
+                )
+              ) : childTables.length === 0 ? (
                 <Text size="xs" c="dimmed" fs="italic">
                   This table has no child tables referencing it yet.
                 </Text>
@@ -2102,21 +2144,30 @@ export function ColumnRulesEditor({
                         .join(', ')}
                     </Text>
                   </Group>
-                  <ActionIcon
-                    size="sm"
-                    variant="subtle"
-                    color="red"
-                    onClick={() =>
-                      updateTableConfig({
-                        scenarios: (tableCfg.scenarios ?? []).filter((_, i) => i !== idx),
-                      })
-                    }
-                  >
-                    <Trash2 size={14} />
-                  </ActionIcon>
+                  {canEdit && (
+                    <ActionIcon
+                      size="sm"
+                      variant="subtle"
+                      color="red"
+                      onClick={() =>
+                        updateTableConfig({
+                          scenarios: (tableCfg.scenarios ?? []).filter((_, i) => i !== idx),
+                        })
+                      }
+                    >
+                      <Trash2 size={14} />
+                    </ActionIcon>
+                  )}
                 </Group>
               ))}
 
+              {!canEdit ? (
+                (tableCfg.scenarios ?? []).length === 0 && (
+                  <Text size="xs" c="dimmed" fs="italic">
+                    No QA scenarios configured on this table.
+                  </Text>
+                )
+              ) : (
               <Group align="flex-end" gap="xs" wrap="wrap">
                 <TextInput
                   size="xs"
@@ -2160,6 +2211,7 @@ export function ColumnRulesEditor({
                   Add Scenario
                 </Button>
               </Group>
+              )}
             </Stack>
           </Tabs.Panel>
         </Tabs>

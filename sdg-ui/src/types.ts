@@ -128,6 +128,32 @@ export interface SchemaResponse {
   diff: SchemaDiff | null;
 }
 
+export type ProjectRole = 'VIEWER' | 'RUNNER' | 'EDITOR' | 'PROJECT_ADMIN';
+
+/** Fine-grained project capabilities matching dev.sdg.server.security.Permission 1:1. */
+export type ProjectPermission =
+  | 'PROJECT_READ'
+  | 'PROJECT_EDIT'
+  | 'PROJECT_DELETE'
+  | 'PII_POLICY_EDIT'
+  | 'SCHEMA_EDIT'
+  | 'REVISION_RESTORE'
+  | 'RUN_READ'
+  | 'RUN_EXECUTE'
+  | 'RUN_COPY_MASK_EXECUTE'
+  | 'RUN_ROLLBACK'
+  | 'MEMBERSHIP_MANAGE'
+  | 'AUDIT_READ';
+
+/** Global platform capabilities issued by /api/auth/me. */
+export type GlobalPermission =
+  | 'PROJECT_CREATE'
+  | 'ADMIN_PORTAL_ACCESS'
+  | 'API_TOKEN_MANAGE'
+  | 'DRIVER_UPLOAD'
+  | 'USERS_MANAGE'
+  | 'GLOBAL_AUDIT_READ';
+
 export interface WorkspaceSummary {
   name: string;
   dialect: DialectType;
@@ -139,6 +165,196 @@ export interface WorkspaceSummary {
   dataSources: DataSourceConfig[];
   sample: boolean;
   version?: number;
+  myRole?: ProjectRole;
+  myPermissions?: ProjectPermission[];
+}
+
+export interface DevPersona {
+  id: string;
+  email: string;
+  displayName: string;
+  roleBadge: string;
+  description: string;
+  appAdmin: boolean;
+  groups: string[];
+}
+
+export interface AuthUserInfo {
+  userId: string;
+  email: string;
+  displayName: string;
+  appAdmin: boolean;
+  groups: string[];
+  authMethod: string;
+  canCreateProject: boolean;
+  canAccessAdminPortal: boolean;
+  canManageApiTokens: boolean;
+  globalPermissions?: GlobalPermission[];
+}
+
+export interface UserProjectRole {
+  projectName: string;
+  role: string;
+  source: string;
+}
+
+export interface AdminUserRecord {
+  userId: string;
+  issuer: string;
+  subject: string;
+  email: string;
+  displayName: string;
+  appAdmin: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+  teams?: string[];
+  projectRoles?: UserProjectRole[];
+}
+
+export interface TeamRecord {
+  teamName: string;
+  description: string;
+  createdBy: string | null;
+  createdAt: string;
+  members: string[];
+}
+
+export interface AdminProjectRow {
+  name: string;
+  dialect: string;
+  tableCount: number;
+  dataSourceCount: number;
+  version: number;
+  sample: boolean;
+  myRole: ProjectRole;
+  memberCount: number;
+  memberships: MembershipRecord[];
+}
+
+export interface RoleCapabilityRow {
+  role: string;
+  description: string;
+  permissions: string[];
+}
+
+export interface AdminOverviewResponse {
+  isAppAdmin: boolean;
+  storageMode: string;
+  storageEngine: string;
+  projects: AdminProjectRow[];
+  users: AdminUserRecord[];
+  teams: TeamRecord[];
+  auditEvents: AuditEvent[];
+  tokens: ApiTokenRecord[];
+  roleCapabilities: RoleCapabilityRow[];
+}
+
+export interface PageResponse<T> {
+  items: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface AdminSummaryResponse {
+  isAppAdmin: boolean;
+  storageMode: string;
+  storageEngine: string;
+  migrationMode: string;
+  projectCount: number;
+  accessibleProjectCount: number;
+  teamCount: number;
+  userCount: number;
+  auditCount: number;
+  activeTokenCount: number;
+  roleCapabilities: RoleCapabilityRow[];
+}
+
+export interface AdminProjectSummaryRow {
+  name: string;
+  dialect: string;
+  tableCount: number;
+  dataSourceCount: number;
+  version: number;
+  sample: boolean;
+  myRole: ProjectRole;
+  teamCount: number;
+  userCount: number;
+  memberCount: number;
+}
+
+export interface TeamSummaryRecord {
+  teamName: string;
+  description: string;
+  createdBy: string | null;
+  createdAt: string;
+  memberCount: number;
+  projectCount: number;
+}
+
+export interface TeamDetailPageResponse {
+  teamName: string;
+  description: string;
+  createdBy: string | null;
+  createdAt: string;
+  members: PageResponse<string>;
+  assignedProjects: { projectName: string; role: string }[];
+}
+
+export interface AdminUserSummaryRow {
+  userId: string;
+  issuer: string;
+  email: string;
+  displayName: string;
+  appAdmin: boolean;
+  lastLoginAt: string | null;
+  teamCount: number;
+  projectCount: number;
+}
+
+export interface AuthMeResponse {
+  authenticated: boolean;
+  authMode: 'none' | 'dev' | 'oidc';
+  providerName: string;
+  loginUrl: string | null;
+  logoutUrl: string | null;
+  user: AuthUserInfo | null;
+  devPersonas: DevPersona[];
+}
+
+export interface MembershipRecord {
+  membershipId: string;
+  projectName: string;
+  principalType: 'USER' | 'GROUP';
+  principalId: string;
+  role: ProjectRole;
+  grantedBy: string | null;
+  grantedAt: string;
+}
+
+export interface ProjectMembershipsResponse {
+  project: string;
+  myRole: ProjectRole;
+  canManage: boolean;
+  memberships: MembershipRecord[];
+  roleCapabilities?: RoleCapabilityRow[];
+}
+
+export interface ApiTokenRecord {
+  tokenId: string;
+  tokenName: string;
+  ownerUserId: string;
+  projectScope: string | null;
+  role: ProjectRole;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface CreatedApiToken {
+  token: ApiTokenRecord;
+  plaintextSecret: string;
 }
 
 export interface ProjectRevision {

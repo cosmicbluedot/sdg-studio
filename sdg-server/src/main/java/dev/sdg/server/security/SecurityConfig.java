@@ -1,0 +1,314 @@
+package dev.sdg.server.security;
+
+import dev.sdg.server.SdgProperties;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.convert.converter.Converter;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
+import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
+import org.springframework.security.oauth2.client.registration.ClientRegistration;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.registration.ClientRegistrations;
+import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.oidc.IdTokenClaimNames;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Spring Security 7 configuration supporting three clean enterprise auth modes:
+ * <ul>
+ *   <li>{@code none}: Open quickstart mode (zero auth friction for standalone local runs &amp; CI tests)</li>
+ *   <li>{@code dev}: Offline local role switcher ({@link DevPersonaFilter}) + Scoped API Tokens</li>
+ *   <li>{@code oidc}: Production Server-Side BFF ({@code oauth2Login()} + {@code HttpOnly; SameSite=Lax}
+ *       session cookie + SPA CSRF) + Bearer JWT ({@code oauth2ResourceServer()}) for external BFF Gateways
+ *       + Scoped API Tokens ({@code sdg_pat_...}) for CI/CD</li>
+ * </ul>
+ */
+@Configuration
+@EnableWebSecurity
+public class SecurityConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
+    public static final String OIDC_REGISTRATION_ID = "sdg";
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            SdgProperties props,
+            SecurityRepository securityRepo,
+            OidcPrincipalMapper principalMapper
+    ) throws Exception {
+        SdgProperties.AuthProperties auth = props.auth();
+
+        if (auth.isNone()) {
+            log.info("SDG auth mode: NONE (open single-user local mode)");
+            return http
+                    .csrf(AbstractHttpConfigurer::disable)
+                    .authorizeHttpRequests(a -> a.anyRequest().permitAll())
+                    .build();
+        }
+
+        ApiTokenAuthenticationFilter apiTokenFilter = new ApiTokenAuthenticationFilter(securityRepo);
+
+        if (auth.isDev()) {
+            log.info("SDG auth mode: DEV (local role switcher enabled; NOT for production)");
+            DevPersonaFilter devFilter = new DevPersonaFilter(securityRepo);
+            return http
+                    .csrf(AbstractHttpConfigurer::disable)
+                    .addFilterBefore(apiTokenFilter, UsernamePasswordAuthenticationFilter.class)
+                    .addFilterAfter(devFilter, ApiTokenAuthenticationFilter.class)
+                    .authorizeHttpRequests(a -> a.anyRequest().permitAll())
+                    .build();
+        }
+
+        // Production / Keycloak OIDC mode (Server-Side BFF + Bearer JWT + Scoped API Tokens)
+        SdgProperties.OidcProperties oidc = auth.oidc();
+        if (oidc.issuerUri().isBlank() || oidc.clientId().isBlank()) {
+            throw new IllegalStateException(
+                    "SDG_AUTH_MODE=oidc requires SDG_OIDC_ISSUER_URI and SDG_OIDC_CLIENT_ID to be set.");
+        }
+
+        log.info("SDG auth mode: OIDC (provider='{}', issuer='{}', backchannel='{}')",
+                oidc.providerName(), oidc.issuerUri(), oidc.effectiveBackchannelUri());
+
+        ClientRegistration registration = buildClientRegistration(oidc);
+        ClientRegistrationRepository clientRegistrationRepo = new InMemoryClientRegistrationRepository(registration);
+        String endSessionEndpoint = resolveEndSessionEndpoint(registration, oidc);
+        JwtDecoder jwtDecoder = buildJwtDecoder(oidc);
+        OidcUserService oidcUserService = new OidcUserService();
+
+        // Bypass CSRF only for stateless API calls carrying Bearer JWT or X-SDG-API-Key
+        RequestMatcher statelessTokenMatcher = (HttpServletRequest req) -> {
+            String apiKey = req.getHeader(ApiTokenAuthenticationFilter.API_KEY_HEADER);
+            if (apiKey != null && !apiKey.isBlank()) return true;
+            String authHdr = req.getHeader(HttpHeaders.AUTHORIZATION);
+            return authHdr != null && authHdr.startsWith("Bearer ");
+        };
+
+        CookieCsrfTokenRepository csrfRepo = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        csrfRepo.setCookiePath("/");
+        CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();
+        csrfHandler.setCsrfRequestAttributeName(null);
+
+        http
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(csrfRepo)
+                        .csrfTokenRequestHandler(csrfHandler)
+                        .ignoringRequestMatchers(statelessTokenMatcher)
+                )
+                .addFilterBefore(apiTokenFilter, UsernamePasswordAuthenticationFilter.class)
+                .authorizeHttpRequests(a -> a
+                        .requestMatchers(
+                                "/", "/index.html", "/assets/**", "/favicon.ico", "/*.svg", "/*.png",
+                                "/api/auth/me", "/api/auth/logout",
+                                "/oauth2/**", "/login/**"
+                        ).permitAll()
+                        .requestMatchers("/api/**").authenticated()
+                        .anyRequest().permitAll()
+                )
+                .oauth2Login(oauth2 -> oauth2
+                        .clientRegistrationRepository(clientRegistrationRepo)
+                        .userInfoEndpoint(u -> u.oidcUserService(oidcUserService))
+                        .successHandler((request, response, authentication) -> {
+                            if (authentication.getPrincipal() instanceof OidcUser oidcUser) {
+                                Map<String, Object> mergedClaims = new LinkedHashMap<>(oidcUser.getClaims());
+                                if (oidcUser.getUserInfo() != null) {
+                                    mergedClaims.putAll(oidcUser.getUserInfo().getClaims());
+                                }
+                                SdgPrincipal sdgPrincipal = principalMapper.mapClaims(
+                                        mergedClaims, SdgPrincipal.AuthMethod.OIDC_SESSION);
+                                SecurityContextHolder.getContext()
+                                        .setAuthentication(new SdgPrincipalAuthenticationToken(sdgPrincipal));
+                                var session = request.getSession(true);
+                                session.setAttribute("SPRING_SECURITY_CONTEXT",
+                                        SecurityContextHolder.getContext());
+                                if (oidcUser.getIdToken() != null) {
+                                    session.setAttribute("SDG_OIDC_ID_TOKEN", oidcUser.getIdToken().getTokenValue());
+                                }
+                            }
+                            response.sendRedirect("/");
+                        })
+                )
+                .oauth2ResourceServer(rs -> rs
+                        .jwt(jwt -> jwt
+                                .decoder(jwtDecoder)
+                                .jwtAuthenticationConverter(jwtToSdgAuthConverter(principalMapper))
+                        )
+                )
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((req, res, _) -> {
+                            res.setStatus(HttpStatus.UNAUTHORIZED.value());
+                            res.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                            res.setCharacterEncoding(StandardCharsets.UTF_8.name());
+                            res.getWriter().write(
+                                    "{\"status\":401,\"error\":\"Unauthorized\",\"message\":\"Sign in required\",\"loginUrl\":\"/oauth2/authorization/"
+                                            + OIDC_REGISTRATION_ID + "\"}");
+                        })
+                )
+                .logout(logout -> logout
+                        .logoutUrl("/api/auth/logout")
+                        .addLogoutHandler((req, _, _) -> {
+                            var session = req.getSession(false);
+                            if (session != null) {
+                                Object idTok = session.getAttribute("SDG_OIDC_ID_TOKEN");
+                                if (idTok instanceof String s && !s.isBlank()) {
+                                    req.setAttribute("SDG_LOGOUT_ID_TOKEN", s);
+                                }
+                            }
+                        })
+                        .invalidateHttpSession(true)
+                        .deleteCookies("JSESSIONID", "XSRF-TOKEN")
+                        .logoutSuccessHandler((req, res, _) -> {
+                            res.setStatus(HttpStatus.OK.value());
+                            res.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                            res.setCharacterEncoding(StandardCharsets.UTF_8.name());
+                            String endUrl = buildEndSessionRedirect(
+                                    endSessionEndpoint,
+                                    oidc.clientId(),
+                                    (String) req.getAttribute("SDG_LOGOUT_ID_TOKEN"),
+                                    resolveBaseUrl(req)
+                            );
+                            if (endUrl != null) {
+                                res.getWriter().write("{\"loggedOut\":true,\"endSessionUrl\":\""
+                                        + endUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}");
+                            } else {
+                                res.getWriter().write("{\"loggedOut\":true}");
+                            }
+                        })
+                );
+
+        return http.build();
+    }
+
+    private static String resolveEndSessionEndpoint(
+            ClientRegistration reg,
+            SdgProperties.OidcProperties oidc
+    ) {
+        Object meta = reg.getProviderDetails().getConfigurationMetadata().get("end_session_endpoint");
+        if (meta instanceof String s && !s.isBlank()) {
+            return s;
+        }
+        if (!oidc.issuerUri().isBlank()) {
+            return oidc.issuerUri() + "/protocol/openid-connect/logout";
+        }
+        return null;
+    }
+
+    private static String buildEndSessionRedirect(
+            String endSessionEndpoint,
+            String clientId,
+            String idTokenHint,
+            String baseUrl
+    ) {
+        if (endSessionEndpoint == null || endSessionEndpoint.isBlank()) return null;
+        StringBuilder sb = new StringBuilder(endSessionEndpoint);
+        sb.append(endSessionEndpoint.contains("?") ? "&" : "?");
+        sb.append("post_logout_redirect_uri=")
+                .append(java.net.URLEncoder.encode(baseUrl + "/", StandardCharsets.UTF_8));
+        if (clientId != null && !clientId.isBlank()) {
+            sb.append("&client_id=").append(java.net.URLEncoder.encode(clientId, StandardCharsets.UTF_8));
+        }
+        if (idTokenHint != null && !idTokenHint.isBlank()) {
+            sb.append("&id_token_hint=").append(java.net.URLEncoder.encode(idTokenHint, StandardCharsets.UTF_8));
+        }
+        return sb.toString();
+    }
+
+    private static String resolveBaseUrl(HttpServletRequest req) {
+        String proto = req.getHeader("X-Forwarded-Proto");
+        String host = req.getHeader("X-Forwarded-Host");
+        if (proto != null && !proto.isBlank() && host != null && !host.isBlank()) {
+            return proto + "://" + host;
+        }
+        String scheme = req.getScheme();
+        String server = req.getServerName();
+        int port = req.getServerPort();
+        boolean defaultPort = ("http".equalsIgnoreCase(scheme) && port == 80)
+                || ("https".equalsIgnoreCase(scheme) && port == 443);
+        return defaultPort ? scheme + "://" + server : scheme + "://" + server + ":" + port;
+    }
+
+    private static Converter<Jwt, AbstractAuthenticationToken> jwtToSdgAuthConverter(
+            OidcPrincipalMapper mapper
+    ) {
+        return jwt -> {
+            SdgPrincipal principal = mapper.mapClaims(jwt.getClaims(), SdgPrincipal.AuthMethod.BEARER_JWT);
+            return new SdgPrincipalAuthenticationToken(principal);
+        };
+    }
+
+    private static ClientRegistration buildClientRegistration(SdgProperties.OidcProperties oidc) {
+        if (oidc.backchannelUri().isBlank()) {
+            // Standard cloud OIDC discovery (Microsoft Entra ID, Okta, Google, public Keycloak)
+            return ClientRegistrations.fromIssuerLocation(oidc.issuerUri())
+                    .registrationId(OIDC_REGISTRATION_ID)
+                    .clientId(oidc.clientId())
+                    .clientSecret(oidc.clientSecret())
+                    .clientName(oidc.providerName())
+                    .scope("openid", "profile", "email")
+                    .build();
+        }
+
+        // Split browser-vs-container backchannel URIs (e.g. browser -> localhost:8180, server -> sdg-keycloak:8080)
+        String pub = oidc.issuerUri();
+        String back = oidc.effectiveBackchannelUri();
+        return ClientRegistration.withRegistrationId(OIDC_REGISTRATION_ID)
+                .clientName(oidc.providerName())
+                .clientId(oidc.clientId())
+                .clientSecret(oidc.clientSecret())
+                .clientAuthenticationMethod(
+                        oidc.clientSecret().isBlank()
+                                ? ClientAuthenticationMethod.NONE
+                                : ClientAuthenticationMethod.CLIENT_SECRET_BASIC
+                )
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .redirectUri("{baseUrl}/login/oauth2/code/{registrationId}")
+                .scope("openid", "profile", "email")
+                .issuerUri(pub)
+                .authorizationUri(pub + "/protocol/openid-connect/auth")
+                .tokenUri(back + "/protocol/openid-connect/token")
+                .userInfoUri(back + "/protocol/openid-connect/userinfo")
+                .jwkSetUri(back + "/protocol/openid-connect/certs")
+                .userNameAttributeName(IdTokenClaimNames.SUB)
+                .build();
+    }
+
+    private static JwtDecoder buildJwtDecoder(SdgProperties.OidcProperties oidc) {
+        String jwkUri = oidc.backchannelUri().isBlank()
+                ? null
+                : oidc.effectiveBackchannelUri() + "/protocol/openid-connect/certs";
+        NimbusJwtDecoder decoder = jwkUri != null
+                ? NimbusJwtDecoder.withJwkSetUri(jwkUri).build()
+                : NimbusJwtDecoder.withIssuerLocation(oidc.issuerUri()).build();
+        OAuth2TokenValidator<Jwt> validator = JwtValidators.createDefaultWithIssuer(oidc.issuerUri());
+        decoder.setJwtValidator(validator);
+        return decoder;
+    }
+}

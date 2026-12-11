@@ -1,0 +1,73 @@
+databaseChangeLog:
+  # Internal SDG-Managed Teams & Team Memberships (Apache License 2.0)
+  # Enables group-based project RBAC even when an enterprise OIDC IdP (e.g. Entra ID)
+  # only performs authentication ({oid, email, name}) and emits zero group/role claims.
+  # Effective groups for any signed-in user = IdP token groups UNION sdg_team_members.
+
+  - changeSet:
+      id: 009-create-sdg-teams
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_teams
+            columns:
+              - column:
+                  name: team_name
+                  type: VARCHAR(128)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: description
+                  type: VARCHAR(512)
+              - column:
+                  name: created_by
+                  type: VARCHAR(128)
+              - column:
+                  name: created_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+
+  - changeSet:
+      id: 010-create-sdg-team-members
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_team_members
+            columns:
+              - column:
+                  name: team_name
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: user_email
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: added_by
+                  type: VARCHAR(128)
+              - column:
+                  name: added_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+        - addPrimaryKey:
+            tableName: sdg_team_members
+            columnNames: team_name, user_email
+            constraintName: pk_sdg_team_members
+        - addForeignKeyConstraint:
+            baseTableName: sdg_team_members
+            baseColumnNames: team_name
+            referencedTableName: sdg_teams
+            referencedColumnNames: team_name
+            constraintName: fk_sdg_tm_team
+            onDelete: CASCADE
+        - createIndex:
+            tableName: sdg_team_members
+            indexName: idx_sdg_tm_email
+            columns:
+              - column:
+                  name: user_email

@@ -62,6 +62,7 @@ interface TemplatesViewProps {
   schema: SchemaResponse;
   config: ProjectConfig;
   isDirty: boolean;
+  canEdit?: boolean;
   onConfigChange: (updated: ProjectConfig) => void;
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
   onRevertConfig: () => void;
@@ -71,6 +72,7 @@ export function TemplatesView({
   schema,
   config,
   isDirty,
+  canEdit = true,
   onConfigChange,
   onSaveConfig,
   onRevertConfig,
@@ -202,6 +204,7 @@ export function TemplatesView({
   }
 
   return (
+    <fieldset disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
     <Stack gap="lg">
       {/* Global Project Settings: Locale, Seed, Default Rows, Edge-Case Rate */}
       <Card withBorder padding="md">
@@ -216,14 +219,16 @@ export function TemplatesView({
                 </Badge>
               )}
             </Group>
-            <Group gap="xs">
-              <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} disabled={!isDirty} onClick={onRevertConfig}>
-                Revert
-              </Button>
-              <Button size="xs" leftSection={<Save size={13} />} loading={saving} disabled={!isDirty} onClick={handleSave}>
-                Save Project Settings
-              </Button>
-            </Group>
+            {canEdit && (
+              <Group gap="xs">
+                <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} disabled={!isDirty} onClick={onRevertConfig}>
+                  Revert
+                </Button>
+                <Button size="xs" leftSection={<Save size={13} />} loading={saving} disabled={!isDirty} onClick={handleSave}>
+                  Save Project Settings
+                </Button>
+              </Group>
+            )}
           </Group>
 
           <SimpleGrid cols={{ base: 1, sm: 2, md: 5 }} spacing="sm">
@@ -514,5 +519,6 @@ export function TemplatesView({
         </Stack>
       </Card>
     </Stack>
+    </fieldset>
   );
 }

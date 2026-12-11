@@ -26,6 +26,8 @@ interface RevisionHistoryModalProps {
   currentVersion: number | null;
   storageMode: string;
   storageEngine: string;
+  canRestore?: boolean;
+  canViewAudit?: boolean;
   onClose: () => void;
   onRestored: (newVersion: number | null) => Promise<void>;
 }
@@ -36,6 +38,8 @@ export function RevisionHistoryModal({
   currentVersion,
   storageMode,
   storageEngine,
+  canRestore = true,
+  canViewAudit = true,
   onClose,
   onRestored,
 }: RevisionHistoryModalProps) {
@@ -53,7 +57,10 @@ export function RevisionHistoryModal({
     setLoading(true);
     setSelectedRevNo(null);
     setSelectedYaml(null);
-    Promise.all([api.listRevisions(workspace), api.listWorkspaceAudit(workspace, 50)])
+    Promise.all([
+      api.listRevisions(workspace),
+      canViewAudit ? api.listWorkspaceAudit(workspace, 50).catch(() => []) : Promise.resolve([]),
+    ])
       .then(([revs, audits]) => {
         setRevisions(revs);
         setAuditEvents(audits);
@@ -123,9 +130,11 @@ export function RevisionHistoryModal({
           <Tabs.Tab value="revisions" leftSection={<History size={14} />}>
             Revisions ({revisions.length})
           </Tabs.Tab>
-          <Tabs.Tab value="audit" leftSection={<ShieldCheck size={14} />}>
-            Audit Trail ({auditEvents.length})
-          </Tabs.Tab>
+          {canViewAudit && (
+            <Tabs.Tab value="audit" leftSection={<ShieldCheck size={14} />}>
+              Audit Trail ({auditEvents.length})
+            </Tabs.Tab>
+          )}
         </Tabs.List>
 
         <Tabs.Panel value="revisions">
@@ -207,7 +216,7 @@ export function RevisionHistoryModal({
                         </Text>
                       )}
                     </Group>
-                    {selectedRev && selectedRev.revNo !== currentVersion && (
+                    {canRestore && selectedRev && selectedRev.revNo !== currentVersion && (
                       <Button
                         size="compact-xs"
                         color="teal"

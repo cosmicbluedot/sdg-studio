@@ -1,5 +1,10 @@
 server:
   port: 8080
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
 
 spring:
   application:
@@ -27,7 +32,23 @@ sdg:
     password: ${SDG_META_DB_PASSWORD:}
     driver-class-name: ${SDG_META_DB_DRIVER:}
     schema: ${SDG_META_DB_SCHEMA:}
+    # Migration mode: auto (run Liquibase DDL on startup) | validate (DBA mode: ZERO DDL, verify tables exist) | none
+    migration-mode: ${SDG_META_DB_MIGRATION_MODE:auto}
     max-pool-size: ${SDG_META_DB_MAX_POOL_SIZE:10}
+  auth:
+    # Auth modes: none (open quickstart) | dev (local role switcher) | oidc (Keycloak / Entra ID / Okta / Google / BFF)
+    mode: ${SDG_AUTH_MODE:none}
+    oidc:
+      provider-name: ${SDG_OIDC_PROVIDER_NAME:OIDC SSO}
+      issuer-uri: ${SDG_OIDC_ISSUER_URI:}
+      backchannel-uri: ${SDG_OIDC_BACKCHANNEL_URI:}
+      client-id: ${SDG_OIDC_CLIENT_ID:}
+      client-secret: ${SDG_OIDC_CLIENT_SECRET:}
+      groups-claim: ${SDG_OIDC_GROUPS_CLAIM:groups}
+      roles-claim: ${SDG_OIDC_ROLES_CLAIM:roles}
+      admin-roles: ${SDG_OIDC_ADMIN_ROLES:APP_ADMIN,SDG_ADMIN}
+      admin-groups: ${SDG_OIDC_ADMIN_GROUPS:sdg-admins,/sdg-admins}
+      admin-emails: ${SDG_OIDC_ADMIN_EMAILS:}
 
 logging:
   level:

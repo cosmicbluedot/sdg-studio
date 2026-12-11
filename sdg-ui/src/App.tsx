@@ -3,8 +3,11 @@ import {
   ActionIcon,
   Alert,
   AppShell,
+  Avatar,
   Badge,
   Button,
+  Center,
+  Code,
   Collapse,
   Divider,
   FileButton,
@@ -41,7 +44,10 @@ import {
   FolderKanban,
   GitBranch,
   History,
+  KeyRound,
   Layers,
+  LogIn,
+  LogOut,
   Moon,
   MoreHorizontal,
   Play,
@@ -49,24 +55,31 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Sun,
   Table2,
   Trash2,
   Upload,
+  UserCheck,
 } from 'lucide-react';
 import { ApiConflictError, api } from './api';
+import { AuthzProvider } from './auth/AuthzContext';
+import { AdminPortalView } from './components/AdminPortalView';
 import { ColumnRulesEditor } from './components/ColumnRulesEditor';
 import { CopyMaskView } from './components/CopyMaskView';
 import { DataSourcesView, dataSourceColor } from './components/DataSourcesView';
 import { ErDiagram } from './components/ErDiagram';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ProjectSettingsView } from './components/ProjectSettingsView';
 import { RunPanel } from './components/RunPanel';
 import { TableScopePicker } from './components/TableScopePicker';
 import { TemplatesView } from './components/TemplatesView';
 import { YamlCiCdView } from './components/YamlCiCdView';
+import { AccessControlModal, roleBadgeColor } from './components/modals/AccessControlModal';
 import { CommandPaletteModal } from './components/modals/CommandPaletteModal';
 import { DriversModal } from './components/modals/DriversModal';
 import { RevisionHistoryModal } from './components/modals/RevisionHistoryModal';
@@ -77,6 +90,7 @@ import {
   formatSqlTableName,
   formatTableId,
   resolveProjectScope,
+  type AuthMeResponse,
   type DialectType,
   type DriversResponse,
   type ProjectConfig,
@@ -97,7 +111,7 @@ const DIALECTS: { value: DialectType; label: string }[] = [
   { value: 'GENERIC', label: 'Generic SQL' },
 ];
 
-type NavSection = 'sources' | 'diagram' | 'rules' | 'templates' | 'yaml' | 'runs' | 'copy-mask';
+type NavSection = 'sources' | 'diagram' | 'rules' | 'templates' | 'yaml' | 'runs' | 'copy-mask' | 'settings' | 'admin';
 
 export function App() {
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
@@ -129,6 +143,7 @@ export function App() {
   });
   const [resizingSidebar, setResizingSidebar] = useState(false);
   const [workspaceNavOpen, setWorkspaceNavOpen] = useState(true);
+  const [projectTablesOpen, setProjectTablesOpen] = useState(true);
   const [collapsedDataSources, setCollapsedDataSources] = useState<Record<string, boolean>>({});
 
   function handleStartSidebarResize(e: React.MouseEvent) {
@@ -163,6 +178,11 @@ export function App() {
   function toggleDataSourceCollapse(dsId: string) {
     setCollapsedDataSources((prev) => ({ ...prev, [dsId]: !prev[dsId] }));
   }
+
+  // Auth, RBAC & Access Control state
+  const [authMe, setAuthMe] = useState<AuthMeResponse | null>(null);
+  const [authLoaded, setAuthLoaded] = useState(false);
+  const [accessOpen, setAccessOpen] = useState(false);
 
   // New / Delete Project Modals + Storage Metadata & Version History / Conflict Guard
   const [allowProjectDelete, setAllowProjectDelete] = useState(true);
@@ -301,17 +321,67 @@ export function App() {
 
   useEffect(() => {
     api
-      .getMetadata()
-      .then((m) => {
-        setAllowProjectDelete(m.allowProjectDelete !== false);
-        if (m.storageMode) setStorageMode(m.storageMode);
-        if (m.storageEngine) setStorageEngine(m.storageEngine);
+      .getAuthMe()
+      .then((me) => {
+        setAuthMe(me);
+        setAuthLoaded(true);
+        if (!me.authenticated && me.authMode === 'oidc') {
+          return;
+        }
+        api
+          .getMetadata()
+          .then((m) => {
+            setAllowProjectDelete(m.allowProjectDelete !== false);
+            if (m.storageMode) setStorageMode(m.storageMode);
+            if (m.storageEngine) setStorageEngine(m.storageEngine);
+          })
+          .catch(() => {});
+        loadWorkspaces().catch((e) =>
+          notifications.show({ title: 'Load error', message: String(e), color: 'red' })
+        );
       })
-      .catch(() => {});
-    loadWorkspaces().catch((e) =>
-      notifications.show({ title: 'Load error', message: String(e), color: 'red' })
-    );
+      .catch(() => {
+        setAuthLoaded(true);
+        loadWorkspaces().catch((e) =>
+          notifications.show({ title: 'Load error', message: String(e), color: 'red' })
+        );
+      });
   }, []);
+
+  async function handleSwitchDevPersona(email: string) {
+    try {
+      const updated = await api.switchDevPersona(email);
+      setAuthMe(updated);
+      if (section === 'admin' && !updated.user?.canAccessAdminPortal) {
+        setSection('sources');
+      }
+      notifications.show({
+        title: `Switched persona`,
+        message: `Active as ${updated.user?.displayName ?? email} (${updated.user?.appAdmin ? 'APP_ADMIN' : updated.user?.groups?.[0] ?? 'USER'})`,
+        color: 'indigo',
+      });
+      await loadWorkspaces(activeWs ?? undefined);
+    } catch (e) {
+      notifications.show({ title: 'Persona switch failed', message: String(e), color: 'red' });
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      const res = await api.logout();
+      if (res.endSessionUrl) {
+        window.location.href = res.endSessionUrl;
+        return;
+      }
+      setAuthMe((prev) => (prev ? { ...prev, authenticated: false, user: null } : null));
+      setWorkspaces([]);
+      setActiveWs(null);
+      setSchema(null);
+      setConfig(null);
+    } catch (e) {
+      notifications.show({ title: 'Sign out failed', message: String(e), color: 'red' });
+    }
+  }
 
   async function handleDeleteWorkspace() {
     if (!activeWs) return;
@@ -741,7 +811,66 @@ export function App() {
     ...(sampleProjects.length > 0 ? [{ group: 'Sample Projects', items: sampleProjects }] : []),
   ];
 
+  // OIDC Sign-In Gate (Server-Side BFF: zero MSAL / zero tokens in browser JS)
+  if (authLoaded && authMe?.authMode === 'oidc' && !authMe.authenticated) {
+    return (
+      <Center h="100vh" p="md">
+        <Paper withBorder shadow="md" radius="lg" p="xl" maw={440} w="100%">
+          <Stack gap="md" align="center" ta="center">
+            <ThemeIcon size={52} radius="md" color="indigo" variant="filled">
+              <Layers size={28} />
+            </ThemeIcon>
+            <Stack gap={4}>
+              <Title order={3}>SDG Studio</Title>
+              <Text size="sm" c="dimmed">
+                Enterprise Synthetic Data Generation &amp; PII Masking Platform
+              </Text>
+            </Stack>
+            <Alert color="indigo" variant="light" w="100%" ta="left">
+              <Text size="xs">
+                Sign in with your organization identity provider (<strong>{authMe.providerName}</strong>).
+                Sessions use server-side <Code fz="11px">HttpOnly</Code> cookies with zero tokens stored in
+                browser JavaScript.
+              </Text>
+            </Alert>
+            <Button
+              component="a"
+              href={authMe.loginUrl ?? '/oauth2/authorization/sdg'}
+              fullWidth
+              size="md"
+              color="indigo"
+              leftSection={<LogIn size={16} />}
+            >
+              Sign in with {authMe.providerName}
+            </Button>
+          </Stack>
+        </Paper>
+      </Center>
+    );
+  }
+
+  // Capability-Driven Authorization (PBAC): permissions come directly from the server
+  // (WorkspaceSummary.myPermissions + /api/auth/me globalPermissions) — zero role-hierarchy math in React.
+  const openAuthMode = authMe?.authMode === 'none';
+  const activeUserRole = authMe?.user?.appAdmin ? 'APP_ADMIN' : activeSummary?.myRole ?? 'VIEWER';
+  const activePermSet = new Set(activeSummary?.myPermissions ?? []);
+  const globalPermSet = new Set(authMe?.user?.globalPermissions ?? []);
+  const canActive = (perm: string) => openAuthMode || activePermSet.has(perm as never);
+  const canGlobal = (perm: string) => openAuthMode || globalPermSet.has(perm as never);
+
+  const canManageActive = canActive('MEMBERSHIP_MANAGE');
+  const canEditActive = canActive('PROJECT_EDIT');
+  const canRunActive = canActive('RUN_EXECUTE');
+  const canDeleteActive = allowProjectDelete && Boolean(activeWs) && canActive('PROJECT_DELETE');
+  const canCreateProjects = canGlobal('PROJECT_CREATE');
+
   return (
+    <AuthzProvider
+      projectPermissions={activeSummary?.myPermissions}
+      globalPermissions={authMe?.user?.globalPermissions}
+      role={activeUserRole}
+      openMode={openAuthMode}
+    >
     <AppShell header={{ height: 62 }} navbar={{ width: sidebarWidth, breakpoint: 'sm' }} padding="lg">
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap" gap="md">
@@ -761,11 +890,28 @@ export function App() {
               <FolderKanban size={15} opacity={0.65} />
               <Select
                 size="xs"
-                w={230}
+                w={235}
+                comboboxProps={{ width: 330, position: 'bottom-start' }}
                 placeholder="Choose project"
                 aria-label="Active project"
                 data={projectSelectData}
                 value={activeWs}
+                renderOption={({ option }) => {
+                  const ws = workspaces.find((w) => w.name === option.value);
+                  const roleLabel = authMe?.user?.appAdmin ? 'APP_ADMIN' : ws?.myRole;
+                  return (
+                    <Group justify="space-between" wrap="nowrap" gap="xs" w="100%">
+                      <Text size="xs" truncate>
+                        {option.label}
+                      </Text>
+                      {!openAuthMode && roleLabel && (
+                        <Badge size="xs" variant="light" color={roleBadgeColor(roleLabel)} style={{ flexShrink: 0 }}>
+                          {roleLabel}
+                        </Badge>
+                      )}
+                    </Group>
+                  );
+                }}
                 onChange={(v) => {
                   if (v && v !== activeWs) switchProject(v);
                 }}
@@ -815,6 +961,14 @@ export function App() {
                   )}
                   {activeWs && (
                     <Menu.Item
+                      leftSection={<Settings size={14} />}
+                      onClick={() => setSection('settings')}
+                    >
+                      Project Settings &amp; Access
+                    </Menu.Item>
+                  )}
+                  {activeWs && (
+                    <Menu.Item
                       component="a"
                       href={`/api/workspaces/${encodeURIComponent(activeWs)}/export-zip`}
                       leftSection={<Download size={14} />}
@@ -822,14 +976,16 @@ export function App() {
                       Export Project (.zip)
                     </Menu.Item>
                   )}
-                  <FileButton accept=".zip,application/zip" onChange={handleImportZip}>
-                    {(props) => (
-                      <Menu.Item {...props} leftSection={<Upload size={14} />}>
-                        Import Project (.zip)
-                      </Menu.Item>
-                    )}
-                  </FileButton>
-                  {allowProjectDelete && activeWs && (
+                  {canCreateProjects && (
+                    <FileButton accept=".zip,application/zip" onChange={handleImportZip}>
+                      {(props) => (
+                        <Menu.Item {...props} leftSection={<Upload size={14} />}>
+                          Import Project (.zip)
+                        </Menu.Item>
+                      )}
+                    </FileButton>
+                  )}
+                  {canDeleteActive && (
                     <>
                       <Menu.Divider />
                       <Menu.Item
@@ -859,7 +1015,7 @@ export function App() {
             >
               Jump
             </Button>
-            {activeWs && (schema?.tables.length ?? 0) > 0 && (
+            {activeWs && canEditActive && (schema?.tables.length ?? 0) > 0 && (
               <Tooltip label="Analyze tables, constraints & relationships to auto-suggest realistic rules">
                 <Button
                   size="xs"
@@ -877,9 +1033,100 @@ export function App() {
                 Drivers
               </Button>
             </Tooltip>
-            <Button size="xs" variant="filled" color="indigo" leftSection={<Plus size={14} />} onClick={() => setNewWsOpen(true)}>
-              New Project
-            </Button>
+            {canCreateProjects && (
+              <Button size="xs" variant="filled" color="indigo" leftSection={<Plus size={14} />} onClick={() => setNewWsOpen(true)}>
+                New Project
+              </Button>
+            )}
+            {authMe?.user?.canAccessAdminPortal && authMe.authMode !== 'none' && (
+              <Tooltip label={authMe.user.appAdmin ? 'Platform Admin Portal (Users, All Projects, Audit, Tokens)' : 'Project Admin Portal (Manage your administered projects & members)'}>
+                <Button
+                  size="xs"
+                  variant={section === 'admin' ? 'filled' : 'light'}
+                  color="violet"
+                  leftSection={<ShieldCheck size={14} />}
+                  onClick={() => setSection(section === 'admin' ? 'sources' : 'admin')}
+                >
+                  Admin
+                </Button>
+              </Tooltip>
+            )}
+            {authMe && authMe.authMode !== 'none' && authMe.user && (
+              <Menu position="bottom-end" shadow="md" width={290}>
+                <Menu.Target>
+                  <Button
+                    size="xs"
+                    variant="default"
+                    px={8}
+                    leftSection={
+                      <Avatar size={18} radius="xl" color={roleBadgeColor(activeUserRole)}>
+                        {(authMe.user.displayName || authMe.user.email).slice(0, 1).toUpperCase()}
+                      </Avatar>
+                    }
+                    rightSection={
+                      <Badge size="xs" variant="light" color={roleBadgeColor(activeUserRole)}>
+                        {activeUserRole}
+                      </Badge>
+                    }
+                  >
+                    <Text size="xs" fw={500} maw={105} truncate>
+                      {authMe.user.displayName}
+                    </Text>
+                  </Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Label>
+                    {authMe.user.email} · {authMe.authMode === 'dev' ? 'DEV ROLE MODE' : authMe.providerName}
+                  </Menu.Label>
+                  {authMe.authMode === 'dev' && authMe.devPersonas.length > 0 && (
+                    <>
+                      <Menu.Label>Switch Dev Persona (Matches Keycloak Realm)</Menu.Label>
+                      {authMe.devPersonas.map((p) => {
+                        const isActive = p.email.toLowerCase() === authMe.user?.email.toLowerCase();
+                        return (
+                          <Menu.Item
+                            key={p.id}
+                            leftSection={<UserCheck size={14} opacity={isActive ? 1 : 0.45} />}
+                            rightSection={
+                              <Badge size="xs" variant={isActive ? 'filled' : 'light'} color={roleBadgeColor(p.roleBadge)}>
+                                {p.roleBadge}
+                              </Badge>
+                            }
+                            onClick={() => handleSwitchDevPersona(p.email)}
+                          >
+                            <Text size="xs" fw={isActive ? 700 : 500}>
+                              {p.displayName}
+                            </Text>
+                            <Text size="10px" c="dimmed" lineClamp={1}>
+                              {p.email}
+                            </Text>
+                          </Menu.Item>
+                        );
+                      })}
+                      <Menu.Divider />
+                    </>
+                  )}
+                  {authMe.user.canAccessAdminPortal && (
+                    <Menu.Item leftSection={<ShieldCheck size={14} />} onClick={() => setSection('admin')}>
+                      {authMe.user.appAdmin ? 'Platform Admin Portal' : 'Project Admin Portal'}
+                    </Menu.Item>
+                  )}
+                  {authMe.user.canManageApiTokens && (
+                    <Menu.Item leftSection={<KeyRound size={14} />} onClick={() => setAccessOpen(true)}>
+                      CI/CD API Tokens
+                    </Menu.Item>
+                  )}
+                  {authMe.authMode === 'oidc' && (
+                    <>
+                      <Menu.Divider />
+                      <Menu.Item color="red" leftSection={<LogOut size={14} />} onClick={handleLogout}>
+                        Sign Out
+                      </Menu.Item>
+                    </>
+                  )}
+                </Menu.Dropdown>
+              </Menu>
+            )}
             <Divider orientation="vertical" my="xs" />
             <ActionIcon variant="default" onClick={() => toggleColorScheme()} aria-label="Toggle theme">
               {colorScheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
@@ -993,21 +1240,35 @@ export function App() {
                   }
                   onClick={() => setSection('copy-mask')}
                 />
+                <NavLink
+                  active={section === 'settings'}
+                  label="Settings & Access"
+                  leftSection={<Settings size={15} />}
+                  onClick={() => setSection('settings')}
+                />
               </Stack>
             </Collapse>
           </Stack>
 
           <Divider />
 
-          {/* Project Tables (clean collapsible datasource tree, icon in header only) */}
-          <Group justify="space-between" px={6} wrap="nowrap">
-            <Group gap={6} wrap="nowrap">
-              <Table2 size={13} opacity={0.7} />
-              <Text size="xs" fw={700} c="dimmed" tt="uppercase">
-                Project Tables ({projectScope.hasScope ? `${projectScope.coreIds.size}/${schema?.tables.length ?? 0}` : (schema?.tables.length ?? 0)})
-              </Text>
-            </Group>
-            {(schema?.tables.length ?? 0) > 1 && (
+          {/* Project Tables (collapsible header + collapsible datasource tree) */}
+          <Group justify="space-between" px={2} gap={4} wrap="nowrap">
+            <UnstyledButton
+              className="sdg-sidebar-toggle"
+              style={{ flex: 1, minWidth: 0, paddingLeft: 4, paddingRight: 4 }}
+              onClick={() => setProjectTablesOpen((o) => !o)}
+              aria-expanded={projectTablesOpen}
+            >
+              <Group gap={4} wrap="nowrap">
+                {projectTablesOpen ? <ChevronDown size={13} opacity={0.7} style={{ flexShrink: 0 }} /> : <ChevronRight size={13} opacity={0.7} style={{ flexShrink: 0 }} />}
+                <Table2 size={13} opacity={0.7} style={{ flexShrink: 0 }} />
+                <Text size="xs" fw={700} c="dimmed" tt="uppercase" style={{ whiteSpace: 'nowrap' }}>
+                  Tables ({projectScope.hasScope ? `${projectScope.coreIds.size}/${schema?.tables.length ?? 0}` : (schema?.tables.length ?? 0)})
+                </Text>
+              </Group>
+            </UnstyledButton>
+            {canEditActive && (schema?.tables.length ?? 0) > 1 && (
               <Tooltip label="Choose which core tables belong to your project scope">
                 <Button
                   size="compact-xs"
@@ -1022,6 +1283,8 @@ export function App() {
             )}
           </Group>
 
+          {projectTablesOpen && (
+          <>
           {projectScope.hasScope && (
             <SegmentedControl
               size="xs"
@@ -1182,6 +1445,8 @@ export function App() {
               })()}
             </Stack>
           </ScrollArea>
+          </>
+          )}
         </Stack>
       </AppShell.Navbar>
 
@@ -1209,7 +1474,44 @@ export function App() {
           </Alert>
         )}
 
-        {activeWs && schema && config ? (
+        {activeWs && authMe && authMe.authMode !== 'none' && !canEditActive && (
+          <Alert
+            color={canRunActive ? 'teal' : 'gray'}
+            variant="light"
+            py={8}
+            mb="md"
+            icon={<ShieldCheck size={16} />}
+          >
+            <Text size="xs">
+              {canRunActive ? (
+                <>
+                  Signed in with <strong>RUNNER</strong> access on <strong>{activeWs}</strong> — you can run{' '}
+                  <strong>Generate</strong> and <strong>Copy &amp; Mask</strong> jobs and rollbacks. Schema/rule edits and
+                  weakening saved PII masking policies are locked for Editors &amp; Admins.
+                </>
+              ) : (
+                <>
+                  Signed in with read-only <strong>VIEWER</strong> access on <strong>{activeWs}</strong> — you can inspect
+                  schemas, rules, YAML, and run history, while editing and execution are disabled.
+                </>
+              )}
+            </Text>
+          </Alert>
+        )}
+
+        {section === 'admin' ? (
+          <AdminPortalView
+            currentUserId={authMe?.user?.userId ?? null}
+            onBackToWorkspace={() => setSection('sources')}
+            onOpenProject={async (projName) => {
+              await switchProject(projName);
+              setSection('sources');
+            }}
+            onWorkspacesChanged={async (selectName) => {
+              await loadWorkspaces(selectName);
+            }}
+          />
+        ) : activeWs && schema && config ? (
           <>
             {section === 'sources' && (
               <Stack gap="md">
@@ -1247,6 +1549,7 @@ export function App() {
                   workspace={activeWs}
                   schema={schema}
                   config={config}
+                  canEdit={canEditActive}
                   onRefresh={refreshActiveProject}
                   onOpenUploadDdl={openUploadDdl}
                   onOpenLiveDb={openLiveDb}
@@ -1264,6 +1567,7 @@ export function App() {
                 schema={schema}
                 config={config}
                 selectedTable={selectedTable}
+                canEdit={canEditActive}
                 onSelectTable={(fq) => {
                   setSelectedTable(fq);
                   setSection('rules');
@@ -1278,6 +1582,7 @@ export function App() {
                 schema={schema}
                 config={config}
                 isDirty={isConfigDirty}
+                canEdit={canEditActive}
                 onConfigChange={setConfig}
                 onSaveConfig={handleSaveConfig}
                 onRevertConfig={handleRevertConfig}
@@ -1293,6 +1598,7 @@ export function App() {
                   allTables={schema.tables}
                   config={config}
                   isDirty={isConfigDirty}
+                  canEdit={canEditActive}
                   onConfigChange={setConfig}
                   onSaveConfig={handleSaveConfig}
                   onRevertConfig={handleRevertConfig}
@@ -1307,6 +1613,7 @@ export function App() {
                 seed={config.seed}
                 yamlText={yamlText}
                 isYamlDirty={isYamlDirty}
+                canEdit={canEditActive}
                 onYamlChange={setYamlText}
                 onRevertYaml={handleRevertYaml}
                 onSaveYaml={handleSaveYaml}
@@ -1321,6 +1628,7 @@ export function App() {
                 dataSources={schema.dataSources}
                 tables={schema.tables}
                 projectTables={config.projectTables}
+                canRun={canRunActive}
                 onRunCountChange={setProjectRunCount}
                 onOpenCopyMask={() => setSection('copy-mask')}
               />
@@ -1333,7 +1641,10 @@ export function App() {
                 dataSources={schema.dataSources}
                 tables={schema.tables}
                 config={config}
+                savedMaskingTables={savedConfig?.masking?.tables ?? {}}
                 isDirty={isConfigDirty}
+                canEditPolicy={canEditActive}
+                canRun={canRunActive}
                 onConfigChange={setConfig}
                 onSaveConfig={handleSaveConfig}
                 onRevertConfig={handleRevertConfig}
@@ -1342,13 +1653,37 @@ export function App() {
                 }}
               />
             )}
+            {section === 'settings' && (
+              <ProjectSettingsView
+                workspace={activeWs}
+                myRole={activeUserRole}
+                canManage={canManageActive}
+                canCreateProject={canCreateProjects}
+                allowProjectDelete={allowProjectDelete}
+                onRenamed={async (newName) => {
+                  await loadWorkspaces(newName);
+                }}
+                onCloned={async (clonedName) => {
+                  await loadWorkspaces(clonedName);
+                  setSection('sources');
+                }}
+                onRequestDelete={() => setDeleteWsOpen(true)}
+              />
+            )}
           </>
         ) : (
-          <Stack align="center" justify="center" mih={320} gap="sm">
-            <Text c="dimmed">
-              {workspaces.length === 0 ? 'No projects yet. Create one to get started.' : 'Loading project...'}
+          <Stack align="center" justify="center" mih={340} gap="sm" ta="center">
+            <Text fw={600} size="sm">
+              {workspaces.length === 0 ? 'No projects assigned to your account yet' : 'Loading project...'}
             </Text>
             {workspaces.length === 0 && (
+              <Text size="xs" c="dimmed" maw={460}>
+                {authMe?.user
+                  ? `Signed in as ${authMe.user.email}. Ask your Project Admin or Platform Admin to grant your user or OIDC group access to a project${canCreateProjects ? ', or create a new project below' : ''}.`
+                  : 'Create your first project to get started.'}
+              </Text>
+            )}
+            {workspaces.length === 0 && canCreateProjects && (
               <Button leftSection={<Plus size={15} />} onClick={() => setNewWsOpen(true)}>
                 Create Your First Project
               </Button>
@@ -1629,6 +1964,7 @@ export function App() {
           { label: 'Generate & Runs', group: 'Navigate', run: () => setSection('runs') },
           { label: 'Copy & Mask (Migrate)', group: 'Navigate', run: () => setSection('copy-mask') },
           { label: 'Version History & Audit Log', group: 'Action', run: () => setHistoryOpen(true) },
+          { label: 'Access Control & API Tokens', group: 'Action', run: () => setAccessOpen(true) },
           { label: 'Manage Project Table Scope', group: 'Action', run: () => openProjectScopeModal() },
           { label: 'Auto-Configure Smart Rules', group: 'Action', run: () => handleOpenSmartRules() },
           { label: 'Open JDBC Drivers Manager', group: 'Action', run: () => handleOpenDrivers() },
@@ -1651,10 +1987,19 @@ export function App() {
         currentVersion={projectVersion}
         storageMode={storageMode}
         storageEngine={storageEngine}
+        canRestore={canEditActive}
+        canViewAudit={canManageActive}
         onClose={() => setHistoryOpen(false)}
         onRestored={async () => {
           await refreshActiveProject();
         }}
+      />
+
+      <AccessControlModal
+        opened={accessOpen}
+        workspace={activeWs}
+        authMe={authMe}
+        onClose={() => setAccessOpen(false)}
       />
 
       <Modal
@@ -1715,5 +2060,6 @@ export function App() {
         </Stack>
       </Modal>
     </AppShell>
+    </AuthzProvider>
   );
 }

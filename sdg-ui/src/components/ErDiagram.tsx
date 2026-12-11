@@ -53,6 +53,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { api } from '../api';
+import { useAuthz } from '../auth/AuthzContext';
 import {
   formatDialectLabel,
   formatSqlTableName,
@@ -70,6 +71,7 @@ interface ErDiagramProps {
   schema: SchemaResponse;
   config: ProjectConfig;
   selectedTable: string | null;
+  canEdit?: boolean;
   onSelectTable: (tableKey: string) => void;
   onMappingCreated: () => Promise<void>;
   onOpenScopeModal?: () => void;
@@ -328,6 +330,8 @@ function formatDataSourceBadge(name: string, dialectLabel: string): string {
 
 function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTable, onMappingCreated, onOpenScopeModal }: ErDiagramProps) {
   const { fitView, setCenter, getNode, getNodes } = useReactFlow();
+  const { can } = useAuthz();
+  const canEditSchema = can('SCHEMA_EDIT');
   const colorScheme = useComputedColorScheme('light');
   const isDark = colorScheme === 'dark';
 
@@ -901,7 +905,7 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
           connectionMode={ConnectionMode.Loose}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
-          onConnect={handleConnect}
+          onConnect={canEditSchema ? handleConnect : undefined}
           elevateEdgesOnSelect
           minZoom={0.3}
           maxZoom={1.75}

@@ -30,6 +30,7 @@ import {
   TextInput,
   ThemeIcon,
   Title,
+  Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
@@ -108,6 +109,7 @@ interface RunPanelProps {
   dataSources: DataSourceConfig[];
   tables: TableDef[];
   projectTables?: string[];
+  canRun?: boolean;
   onRunCountChange?: (count: number) => void;
   onOpenCopyMask?: () => void;
 }
@@ -146,7 +148,7 @@ function buildInitialTargets(workspace: string, dataSources: DataSourceConfig[])
   return result;
 }
 
-export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectTables, onRunCountChange, onOpenCopyMask }: RunPanelProps) {
+export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectTables, canRun = true, onRunCountChange, onOpenCopyMask }: RunPanelProps) {
   const projectScope = useMemo(() => resolveProjectScope(tables, projectTables), [tables, projectTables]);
   const [formats, setFormats] = useState<ExportFormat[]>(['SQL']);
   const [seedOverride, setSeedOverride] = useState<number | undefined>(defaultSeed);
@@ -541,9 +543,20 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
                   Copy &amp; Mask
                 </Button>
               )}
-              <Button size="sm" leftSection={<Play size={15} />} loading={launching} onClick={handleStartRun}>
-                Run Generator
-              </Button>
+              <Tooltip
+                label={canRun ? 'Launch synthetic data generation' : 'Read-only access (VIEWER) — requires RUNNER role or higher'}
+                disabled={canRun}
+              >
+                <Button
+                  size="sm"
+                  leftSection={<Play size={15} />}
+                  loading={launching}
+                  disabled={!canRun}
+                  onClick={handleStartRun}
+                >
+                  Run Generator
+                </Button>
+              </Tooltip>
             </Group>
           </Group>
 

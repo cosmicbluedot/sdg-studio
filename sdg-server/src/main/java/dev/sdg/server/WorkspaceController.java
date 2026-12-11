@@ -47,6 +47,7 @@ public class WorkspaceController {
                 "allowProjectDelete", props.isProjectDeleteAllowed(),
                 "storageMode", workspaceService.storageMode(),
                 "storageEngine", workspaceService.storageEngineLabel(),
+                "authMode", props.auth().mode(),
                 "correlatedGroupTypes", List.of("US_ADDRESS", "PERSON_EMAIL"),
                 "fakerPresets", List.of(
                         "name.firstName", "name.lastName", "name.fullName",
@@ -75,6 +76,30 @@ public class WorkspaceController {
         }
         workspaceService.deleteWorkspace(name);
         jobService.removeRunsForWorkspace(name);
+    }
+
+    @PostMapping("/workspaces/{name}/rename")
+    public ApiDtos.WorkspaceSummary renameWorkspace(
+            @PathVariable String name,
+            @RequestBody Map<String, String> body
+    ) throws IOException {
+        String newName = body != null ? body.get("newName") : null;
+        if (newName == null || newName.isBlank()) {
+            throw new IllegalArgumentException("newName is required");
+        }
+        return workspaceService.renameWorkspace(name, newName);
+    }
+
+    @PostMapping("/workspaces/{name}/clone")
+    public ApiDtos.WorkspaceSummary cloneWorkspace(
+            @PathVariable String name,
+            @RequestBody Map<String, String> body
+    ) throws IOException {
+        String targetName = body != null ? body.get("targetName") : null;
+        if (targetName == null || targetName.isBlank()) {
+            throw new IllegalArgumentException("targetName is required");
+        }
+        return workspaceService.cloneWorkspace(name, targetName);
     }
 
     @PostMapping("/workspaces/{name}/datasources")

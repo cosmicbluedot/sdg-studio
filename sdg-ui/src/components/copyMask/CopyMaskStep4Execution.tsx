@@ -34,6 +34,7 @@ interface CopyMaskStep4ExecutionProps {
   sourceUrl: string;
   launching: boolean;
   rollingBack: boolean;
+  canRun?: boolean;
   activeRun: RunStatusResponse | null;
   cliSnippet: string;
   inspectArtifact: { path: string; content: string; truncated: boolean } | null;
@@ -50,6 +51,7 @@ export function CopyMaskStep4Execution({
   sourceUrl,
   launching,
   rollingBack,
+  canRun = true,
   activeRun,
   cliSnippet,
   inspectArtifact,
@@ -84,10 +86,10 @@ export function CopyMaskStep4Execution({
               size="sm"
               leftSection={activeRun?.status === 'COMPLETED' ? <CheckCircle2 size={15} /> : <Play size={15} />}
               loading={launching || activeRun?.status === 'RUNNING'}
-              disabled={activeRun?.status === 'COMPLETED' || !sourceUrl.trim()}
+              disabled={!canRun || activeRun?.status === 'COMPLETED' || !sourceUrl.trim()}
               onClick={onStartMigration}
             >
-              {activeRun?.status === 'COMPLETED' ? 'Migration Completed' : 'Start Migration'}
+              {activeRun?.status === 'COMPLETED' ? 'Migration Completed' : canRun ? 'Start Migration' : 'Read-Only (VIEWER)'}
             </Button>
           </Group>
         </Group>

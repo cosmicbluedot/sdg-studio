@@ -1,3 +1,7 @@
 databaseChangeLog:
   - include:
       file: db/changelog/001-initial-enterprise-schema.yaml
+  - include:
+      file: db/changelog/002-internal-teams.yaml
+  - include:
+      file: db/changelog/003-performance-indexes.yaml

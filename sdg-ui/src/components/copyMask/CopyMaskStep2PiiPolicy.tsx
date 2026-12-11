@@ -13,7 +13,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { ArrowRight, Search, Sparkles, Table2 } from 'lucide-react';
+import { ArrowRight, Lock, Search, Sparkles, Table2 } from 'lucide-react';
 import { formatTableId, type MaskingConfig, type MaskStrategy, type TableDef } from '../../types';
 import { guessDefaultMaskStrategy, MASK_STRATEGIES } from './copyMaskConstants';
 
@@ -26,6 +26,8 @@ interface CopyMaskStep2PiiPolicyProps {
   piiTableSearch: string;
   piiTableFilter: 'selected' | 'all' | 'pii';
   scanningPii: boolean;
+  canEditPolicy?: boolean;
+  savedMaskingTables?: Record<string, Record<string, MaskStrategy>>;
   migrationScopeResolved: { ids: Set<string>; fkParentIds: Set<string>; isSubset: boolean };
   onSearchChange: (val: string) => void;
   onFilterChange: (val: 'selected' | 'all' | 'pii') => void;
@@ -46,6 +48,8 @@ export function CopyMaskStep2PiiPolicy({
   piiTableSearch,
   piiTableFilter,
   scanningPii,
+  canEditPolicy = true,
+  savedMaskingTables = {},
   migrationScopeResolved,
   onSearchChange,
   onFilterChange,
@@ -67,17 +71,19 @@ export function CopyMaskStep2PiiPolicy({
             Toggle masking per column and pick a strategy. Identical original values mask identically across every table via keyed HMAC-SHA256.
           </Text>
         </div>
-        <Button
-          size="xs"
-          variant="light"
-          color="teal"
-          style={{ flexShrink: 0 }}
-          leftSection={<Sparkles size={13} />}
-          loading={scanningPii}
-          onClick={onAutoDetectPii}
-        >
-          Auto-Detect PII Columns
-        </Button>
+        {canEditPolicy && (
+          <Button
+            size="xs"
+            variant="light"
+            color="teal"
+            style={{ flexShrink: 0 }}
+            leftSection={<Sparkles size={13} />}
+            loading={scanningPii}
+            onClick={onAutoDetectPii}
+          >
+            Auto-Detect PII Columns
+          </Button>
+        )}
       </Group>
 
       <Grid gutter="md" align="flex-start">
@@ -166,7 +172,7 @@ export function CopyMaskStep2PiiPolicy({
                     </Badge>
                   </Group>
                   <Group gap="xs">
-                    {Object.keys(masking.tables?.[formatTableId(selectedTableDef.id)] ?? {}).length > 0 && (
+                    {canEditPolicy && Object.keys(masking.tables?.[formatTableId(selectedTableDef.id)] ?? {}).length > 0 && (
                       <Button
                         size="compact-xs"
                         variant="light"
@@ -203,6 +209,7 @@ export function CopyMaskStep2PiiPolicy({
                           fk.sourceColumns.some((sc) => sc.toUpperCase() === col.name.toUpperCase())
                         );
                         const isSystem = col.computed || col.temporal;
+                        const isPolicyLocked = !canEditPolicy && Boolean(savedMaskingTables?.[fq]?.[col.name]);
 
                         return (
                           <Table.Tr key={col.name}>
@@ -210,7 +217,7 @@ export function CopyMaskStep2PiiPolicy({
                               <Switch
                                 size="xs"
                                 color="teal"
-                                disabled={isSystem}
+                                disabled={isSystem || isPolicyLocked || (!canEditPolicy && activeStrategy === null)}
                                 checked={activeStrategy !== null}
                                 onChange={(e) => {
                                   if (e.currentTarget.checked) {
@@ -226,6 +233,11 @@ export function CopyMaskStep2PiiPolicy({
                                 <Text size="xs" ff="monospace" fw={activeStrategy ? 700 : 500}>
                                   {col.name}
                                 </Text>
+                                {isPolicyLocked && (
+                                  <Badge size="xs" color="teal" variant="light" leftSection={<Lock size={9} />}>
+                                    Policy Locked
+                                  </Badge>
+                                )}
                                 {isPk && (
                                   <Badge size="xs" color="yellow" variant="light">
                                     PK
@@ -250,6 +262,7 @@ export function CopyMaskStep2PiiPolicy({
                               {activeStrategy ? (
                                 <Select
                                   size="xs"
+                                  disabled={!canEditPolicy}
                                   data={MASK_STRATEGIES}
                                   value={activeStrategy}
                                   onChange={(v) => {

@@ -16,6 +16,15 @@ services:
       SDG_META_DB_URL: ${SDG_META_DB_URL:-jdbc:postgresql://sdg-postgres:5432/sdg_meta}
       SDG_META_DB_USER: ${SDG_META_DB_USER:-sdg}
       SDG_META_DB_PASSWORD: ${SDG_META_DB_PASSWORD:-sdg_dev_password}
+      # Auth mode: dev (offline role switcher) | oidc (Keycloak / Entra ID / Okta / Google / BFF) | none
+      # To test real Keycloak OIDC login locally:
+      #   SDG_AUTH_MODE=oidc podman compose --profile auth up -d
+      SDG_AUTH_MODE: ${SDG_AUTH_MODE:-dev}
+      SDG_OIDC_PROVIDER_NAME: ${SDG_OIDC_PROVIDER_NAME:-Keycloak (sdg-dev)}
+      SDG_OIDC_ISSUER_URI: ${SDG_OIDC_ISSUER_URI:-http://localhost:8180/realms/sdg-dev}
+      SDG_OIDC_BACKCHANNEL_URI: ${SDG_OIDC_BACKCHANNEL_URI:-http://sdg-keycloak:8080/realms/sdg-dev}
+      SDG_OIDC_CLIENT_ID: ${SDG_OIDC_CLIENT_ID:-sdg-studio}
+      SDG_OIDC_CLIENT_SECRET: ${SDG_OIDC_CLIENT_SECRET:-sdg-dev-secret}
     volumes:
       - ./workspaces:/app/workspaces
       - ./drivers:/app/drivers
@@ -28,9 +37,10 @@ services:
       mysql:
         condition: service_healthy
 
-  # Native ARM64/AMD64 PostgreSQL 17 hosting 3 demo DBs: sdg_demo, sdg_core, and sdg_billing
+  # Native ARM64/AMD64 PostgreSQL 19 (latest stable) hosting sdg_meta + demo DBs (sdg_demo, sdg_core, sdg_billing)
+  # Note: PostgreSQL 18+/19 official images mount the persistent volume at /var/lib/postgresql (PGDATA=/var/lib/postgresql/19/docker).
   postgres:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     container_name: sdg-postgres
     environment:
       POSTGRES_DB: sdg_demo
@@ -39,7 +49,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - pg-data:/var/lib/postgresql/data
+      - pg-data-19:/var/lib/postgresql
       - ./examples/ecommerce-postgres/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./examples/live-pg-mysql-multi-db/init-postgres-multi-db.sh:/docker-entrypoint-initdb.d/02-init-multi-db.sh:ro
       - ./examples/live-pg-mysql-multi-db/pg-core.sql:/docker-entrypoint-initdb.d/sql/pg-core.sql:ro
@@ -70,10 +80,30 @@ services:
       timeout: 5s
       retries: 20
 
-  # Opt-in SQL Server 2022 Developer Edition:
+  # Opt-in Local Keycloak 26.8 OIDC Identity Provider (pre-loaded with sdg-dev realm & 5 test personas):
+  #   SDG_AUTH_MODE=oidc podman compose --profile auth up -d
+  #   Admin console: http://localhost:8180 (admin / admin)
+  #   Demo users (password: sdg123): admin@sdg.local, lead@sdg.local, dev@sdg.local, qa@sdg.local, auditor@sdg.local
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    container_name: sdg-keycloak
+    profiles: ["auth"]
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./docker/keycloak/sdg-dev-realm.json:/opt/keycloak/data/import/sdg-dev-realm.json:ro
+
+  # Opt-in SQL Server 2025 Developer Edition (GA):
   #   podman compose --profile mssql up -d
   mssql:
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    image: mcr.microsoft.com/mssql/server:2025-latest
     container_name: sdg-mssql
     platform: linux/amd64
     profiles: ["mssql", "all-dbs"]
@@ -118,7 +148,7 @@ services:
       - m2-cache:/root/.m2
 
 volumes:
-  pg-data:
+  pg-data-19:
   mysql-data:
   mssql-data:
   db2-data:

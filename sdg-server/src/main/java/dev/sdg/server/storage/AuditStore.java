@@ -3,6 +3,7 @@ package dev.sdg.server.storage;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Append-only compliance audit store for SDG Studio actions (project saves, restores, deletes,
@@ -35,4 +36,14 @@ public interface AuditStore {
     }
 
     List<AuditEvent> listRecent(String projectName, int limit);
+
+    PageResponse<AuditEvent> searchPage(
+            Set<String> allowedProjectsOrNullForAll,
+            String query,
+            String category,
+            int page,
+            int size
+    );
+
+    long countEvents(Set<String> allowedProjectsOrNullForAll);
 }

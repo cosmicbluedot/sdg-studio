@@ -1,5 +1,6 @@
 import { Badge, Button, FileButton, Group, Modal, Stack, Text } from '@mantine/core';
 import { Upload } from 'lucide-react';
+import { CanGlobal } from '../../auth/AuthzContext';
 import type { DriversResponse } from '../../types';
 
 interface DriversModalProps {
@@ -60,13 +61,22 @@ export function DriversModal({ opened, driversInfo, uploading, onClose, onUpload
         )}
 
         <Group justify="space-between" mt="xs">
-          <FileButton accept=".jar" onChange={onUploadJar}>
-            {(props) => (
-              <Button {...props} size="xs" variant="light" loading={uploading} leftSection={<Upload size={14} />}>
-                Upload JDBC Driver (.jar)
-              </Button>
-            )}
-          </FileButton>
+          <CanGlobal
+            do="DRIVER_UPLOAD"
+            fallback={
+              <Text size="xs" c="dimmed">
+                Uploading server-wide JDBC drivers requires the <code>DRIVER_UPLOAD</code> capability.
+              </Text>
+            }
+          >
+            <FileButton accept=".jar" onChange={onUploadJar}>
+              {(props) => (
+                <Button {...props} size="xs" variant="light" loading={uploading} leftSection={<Upload size={14} />}>
+                  Upload JDBC Driver (.jar)
+                </Button>
+              )}
+            </FileButton>
+          </CanGlobal>
           <Button size="xs" variant="default" onClick={onClose}>
             Close
           </Button>

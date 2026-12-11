@@ -8,6 +8,9 @@ import dev.sdg.exporters.JdbcRunRollback;
 import dev.sdg.server.jobs.CopyMaskOrchestrator;
 import dev.sdg.server.jobs.GenerationOrchestrator;
 import dev.sdg.server.jobs.RunEventBroadcaster;
+import dev.sdg.server.security.AuthorizationService;
+import dev.sdg.server.security.Permission;
+import dev.sdg.server.security.SdgPrincipal;
 import dev.sdg.server.storage.AuditStore;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
@@ -39,6 +42,7 @@ public class GenerationJobService {
     private final WorkspaceService workspaceService;
     private final RunStore runStore;
     private final AuditStore auditStore;
+    private final AuthorizationService authz;
     private final RunEventBroadcaster broadcaster;
     private final GenerationOrchestrator generationOrchestrator;
     private final CopyMaskOrchestrator copyMaskOrchestrator;
@@ -48,6 +52,7 @@ public class GenerationJobService {
             WorkspaceService workspaceService,
             RunStore runStore,
             AuditStore auditStore,
+            AuthorizationService authz,
             RunEventBroadcaster broadcaster,
             GenerationOrchestrator generationOrchestrator,
             CopyMaskOrchestrator copyMaskOrchestrator
@@ -55,6 +60,7 @@ public class GenerationJobService {
         this.workspaceService = workspaceService;
         this.runStore = runStore;
         this.auditStore = auditStore;
+        this.authz = authz;
         this.broadcaster = broadcaster;
         this.generationOrchestrator = generationOrchestrator;
         this.copyMaskOrchestrator = copyMaskOrchestrator;
@@ -62,6 +68,8 @@ public class GenerationJobService {
 
     public ApiDtos.RunStatusResponse startGeneration(String workspaceName, ApiDtos.GenerateRequest req) throws IOException {
         String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceName);
+        authz.requirePermission(safeWs, Permission.RUN_EXECUTE);
+        SdgPrincipal caller = authz.currentPrincipal();
         ProjectConfig cfg = workspaceService.getConfig(safeWs);
         if (req.seedOverride() != null) cfg.setSeed(req.seedOverride());
         if (req.subsetTables() != null && !req.subsetTables().isEmpty()) {
@@ -80,11 +88,12 @@ public class GenerationJobService {
 
         RunRecord record = new RunRecord(runId, safeWs, formats, runOutDir);
         runStore.register(record);
-        auditStore.record("RUN_GENERATE_START", safeWs, Map.of("runId", runId, "formats", formats.toString()));
+        auditStore.record(caller.userId(), caller.email(), "RUN_GENERATE_START", safeWs, null,
+                Map.of("runId", runId, "formats", formats.toString()));
 
         virtualExecutor.submit(() -> {
             generationOrchestrator.execute(record, cfg, req);
-            auditStore.record("RUN_GENERATE_" + record.status(), safeWs, Map.of(
+            auditStore.record(caller.userId(), caller.email(), "RUN_GENERATE_" + record.status(), safeWs, null, Map.of(
                     "runId", runId,
                     "rowsEmitted", record.rowsEmitted().get()
             ));
@@ -93,7 +102,15 @@ public class GenerationJobService {
     }
 
     public List<ApiDtos.RunStatusResponse> listRuns(String workspaceFilter) {
-        return runStore.findAll(workspaceFilter).stream()
+        if (workspaceFilter != null && !workspaceFilter.isBlank()) {
+            String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceFilter);
+            authz.requirePermission(safeWs, Permission.RUN_READ);
+            return runStore.findAll(safeWs).stream()
+                    .map(RunRecord::toResponse)
+                    .toList();
+        }
+        return runStore.findAll(null).stream()
+                .filter(r -> authz.hasPermission(r.workspace(), Permission.RUN_READ))
                 .map(RunRecord::toResponse)
                 .toList();
     }
@@ -103,25 +120,35 @@ public class GenerationJobService {
     }
 
     public ApiDtos.RunStatusResponse getRun(String runId) {
-        return requireRun(runId).toResponse();
+        RunRecord record = requireRun(runId);
+        authz.requirePermission(record.workspace(), Permission.RUN_READ);
+        return record.toResponse();
     }
 
     public SseEmitter subscribe(String runId) {
-        return broadcaster.subscribe(requireRun(runId));
+        RunRecord record = requireRun(runId);
+        authz.requirePermission(record.workspace(), Permission.RUN_READ);
+        return broadcaster.subscribe(record);
     }
 
     public Path resolveArtifact(String runId, String relativeFile) {
+        RunRecord record = requireRun(runId);
+        authz.requirePermission(record.workspace(), Permission.RUN_READ);
         return runStore.resolveArtifact(runId, relativeFile);
     }
 
     public void streamRunZip(String runId, OutputStream out) throws IOException {
+        RunRecord record = requireRun(runId);
+        authz.requirePermission(record.workspace(), Permission.RUN_READ);
         runStore.streamRunZip(runId, out);
     }
 
     public JdbcRunRollback.RollbackResult rollbackRun(String runId, ApiDtos.RollbackRequest req) throws Exception {
         RunRecord record = requireRun(runId);
+        authz.requirePermission(record.workspace(), Permission.RUN_ROLLBACK);
+        SdgPrincipal caller = authz.currentPrincipal();
         JdbcRunRollback.RollbackResult result = generationOrchestrator.rollback(record, req);
-        auditStore.record("RUN_ROLLBACK", record.workspace(), Map.of(
+        auditStore.record(caller.userId(), caller.email(), "RUN_ROLLBACK", record.workspace(), null, Map.of(
                 "runId", runId,
                 "deletedRows", result.totalDeleted()
         ));
@@ -132,6 +159,9 @@ public class GenerationJobService {
             String workspaceName,
             ApiDtos.CopyMaskPreviewRequest req
     ) throws Exception {
+        String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceName);
+        ProjectConfig cfg = workspaceService.getConfig(safeWs);
+        authz.enforcePiiSeparationOfDuties(safeWs, cfg, req.masksByTable());
         return copyMaskOrchestrator.preview(workspaceName, req);
     }
 
@@ -141,6 +171,8 @@ public class GenerationJobService {
     ) throws Exception {
         String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceName);
         ProjectConfig cfg = workspaceService.getConfig(safeWs);
+        authz.enforcePiiSeparationOfDuties(safeWs, cfg, req.masksByTable());
+        SdgPrincipal caller = authz.currentPrincipal();
         copyMaskOrchestrator.validateRequest(req);
 
         List<ExportFormat> formats = (req.formats() == null || req.formats().isEmpty())
@@ -152,7 +184,7 @@ public class GenerationJobService {
 
         RunRecord record = new RunRecord(runId, safeWs, formats, runOutDir);
         runStore.register(record);
-        auditStore.record("RUN_COPY_MASK_START", safeWs, Map.of(
+        auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_START", safeWs, null, Map.of(
                 "runId", runId,
                 "fkMode", req.fkMode() != null ? req.fkMode().name() : "FK_COHERENT"
         ));
@@ -160,7 +192,7 @@ public class GenerationJobService {
         virtualExecutor.submit(() -> {
             try {
                 JdbcCopyAndMaskRunner.CopyMaskSummary summary = copyMaskOrchestrator.execute(record, cfg, req);
-                auditStore.record("RUN_COPY_MASK_COMPLETED", safeWs, Map.of(
+                auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_COMPLETED", safeWs, null, Map.of(
                         "runId", runId,
                         "rowsCopied", summary.totalRowsCopied(),
                         "valuesMasked", summary.totalValuesMasked(),
@@ -172,7 +204,8 @@ public class GenerationJobService {
                 record.setError(JdbcSecurityValidator.sanitizeErrorMessage(t.getMessage()));
                 runStore.persist(record);
                 broadcaster.complete(record);
-                auditStore.record("RUN_COPY_MASK_FAILED", safeWs, Map.of("runId", runId));
+                auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_FAILED", safeWs, null,
+                        Map.of("runId", runId));
             }
         });
 
@@ -182,6 +215,8 @@ public class GenerationJobService {
     public ApiDtos.CopyMaskResponse runCopyAndMask(String workspaceName, ApiDtos.CopyMaskRequest req) throws Exception {
         String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceName);
         ProjectConfig cfg = workspaceService.getConfig(safeWs);
+        authz.enforcePiiSeparationOfDuties(safeWs, cfg, req.masksByTable());
+        SdgPrincipal caller = authz.currentPrincipal();
         copyMaskOrchestrator.validateRequest(req);
 
         List<ExportFormat> formats = (req.formats() == null || req.formats().isEmpty())
@@ -195,6 +230,12 @@ public class GenerationJobService {
         runStore.register(record);
 
         JdbcCopyAndMaskRunner.CopyMaskSummary summary = copyMaskOrchestrator.execute(record, cfg, req);
+        auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_COMPLETED", safeWs, null, Map.of(
+                "runId", runId,
+                "rowsCopied", summary.totalRowsCopied(),
+                "valuesMasked", summary.totalValuesMasked(),
+                "piiLeaksFailed", summary.piiLeakChecksFailed()
+        ));
         return new ApiDtos.CopyMaskResponse(
                 runId,
                 summary.totalRowsCopied(),

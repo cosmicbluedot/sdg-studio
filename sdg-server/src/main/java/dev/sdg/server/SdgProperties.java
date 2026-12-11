@@ -2,6 +2,8 @@ package dev.sdg.server;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.List;
+
 @ConfigurationProperties(prefix = "sdg")
 public record SdgProperties(
         String workspacesDir,
@@ -12,7 +14,8 @@ public record SdgProperties(
         Boolean allowProjectDelete,
         Boolean allowDriverUpload,
         String storageMode,
-        MetaDbProperties metaDb
+        MetaDbProperties metaDb,
+        AuthProperties auth
 ) {
     public record MetaDbProperties(
             String url,
@@ -20,6 +23,7 @@ public record SdgProperties(
             String password,
             String driverClassName,
             String schema,
+            String migrationMode,
             Integer maxPoolSize
     ) {
         public MetaDbProperties {
@@ -28,12 +32,65 @@ public record SdgProperties(
             password = password == null ? "" : password;
             driverClassName = driverClassName == null ? "" : driverClassName.trim();
             schema = schema == null ? "" : schema.trim();
+            migrationMode = (migrationMode == null || migrationMode.isBlank())
+                    ? "auto" : migrationMode.trim().toLowerCase();
             maxPoolSize = (maxPoolSize == null || maxPoolSize < 1) ? 10 : maxPoolSize;
         }
 
         public boolean hasUrl() {
             return !url.isBlank();
         }
+    }
+
+    public record OidcProperties(
+            String providerName,
+            String issuerUri,
+            String backchannelUri,
+            String clientId,
+            String clientSecret,
+            String groupsClaim,
+            String rolesClaim,
+            List<String> adminRoles,
+            List<String> adminGroups,
+            List<String> adminEmails
+    ) {
+        public OidcProperties {
+            providerName = (providerName == null || providerName.isBlank()) ? "OIDC SSO" : providerName.trim();
+            issuerUri = issuerUri == null ? "" : trimTrailingSlash(issuerUri.trim());
+            backchannelUri = backchannelUri == null ? "" : trimTrailingSlash(backchannelUri.trim());
+            clientId = clientId == null ? "" : clientId.trim();
+            clientSecret = clientSecret == null ? "" : clientSecret;
+            groupsClaim = (groupsClaim == null || groupsClaim.isBlank()) ? "groups" : groupsClaim.trim();
+            rolesClaim = (rolesClaim == null || rolesClaim.isBlank()) ? "roles" : rolesClaim.trim();
+            adminRoles = adminRoles == null ? List.of("APP_ADMIN", "SDG_ADMIN") : List.copyOf(adminRoles);
+            adminGroups = adminGroups == null ? List.of("sdg-admins", "/sdg-admins") : List.copyOf(adminGroups);
+            adminEmails = adminEmails == null ? List.of() : List.copyOf(adminEmails);
+        }
+
+        public String effectiveBackchannelUri() {
+            return !backchannelUri.isBlank() ? backchannelUri : issuerUri;
+        }
+
+        private static String trimTrailingSlash(String s) {
+            return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
+        }
+    }
+
+    public record AuthProperties(
+            String mode,
+            OidcProperties oidc
+    ) {
+        public AuthProperties {
+            mode = (mode == null || mode.isBlank()) ? "none" : mode.trim().toLowerCase();
+            oidc = oidc == null
+                    ? new OidcProperties("OIDC SSO", "", "", "", "", "groups", "roles",
+                        List.of("APP_ADMIN", "SDG_ADMIN"), List.of("sdg-admins", "/sdg-admins"), List.of())
+                    : oidc;
+        }
+
+        public boolean isOidc() { return "oidc".equals(mode); }
+        public boolean isDev() { return "dev".equals(mode); }
+        public boolean isNone() { return !isOidc() && !isDev(); }
     }
 
     public SdgProperties {
@@ -45,7 +102,8 @@ public record SdgProperties(
         allowProjectDelete = allowProjectDelete == null ? Boolean.TRUE : allowProjectDelete;
         allowDriverUpload = allowDriverUpload == null ? Boolean.TRUE : allowDriverUpload;
         storageMode = (storageMode == null || storageMode.isBlank()) ? "auto" : storageMode.trim().toLowerCase();
-        metaDb = metaDb == null ? new MetaDbProperties("", "", "", "", "", 10) : metaDb;
+        metaDb = metaDb == null ? new MetaDbProperties("", "", "", "", "", "auto", 10) : metaDb;
+        auth = auth == null ? new AuthProperties("none", null) : auth;
     }
 
     public boolean isProjectDeleteAllowed() {
@@ -56,14 +114,6 @@ public record SdgProperties(
         return Boolean.TRUE.equals(allowDriverUpload);
     }
 
-    /**
-     * Resolves whether database persistence is active:
-     * <ul>
-     *   <li>{@code database} — explicitly enabled (requires {@code sdg.meta-db.url})</li>
-     *   <li>{@code filesystem} — explicitly forced to local files</li>
-     *   <li>{@code auto} — uses database whenever {@code sdg.meta-db.url} is configured, else filesystem</li>
-     * </ul>
-     */
     public boolean isDatabaseStorageEnabled() {
         if ("filesystem".equals(storageMode)) return false;
         if ("database".equals(storageMode)) return true;

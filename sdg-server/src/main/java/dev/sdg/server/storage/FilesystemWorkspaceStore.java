@@ -110,6 +110,44 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
     }
 
     @Override
+    public synchronized void renameWorkspace(String oldSafeName, String newSafeName, String updatedYaml, String actor) throws IOException {
+        Path oldDir = resolveLocalWorkspaceDir(oldSafeName);
+        Path newDir = resolveLocalWorkspaceDir(newSafeName);
+        if (!Files.exists(oldDir)) {
+            throw new NoSuchElementException("Workspace not found: " + oldSafeName);
+        }
+        if (Files.exists(newDir)) {
+            throw new IllegalArgumentException("Project already exists: " + newSafeName);
+        }
+        Files.move(oldDir, newDir);
+        writeConfigYaml(newSafeName, updatedYaml, null, "Renamed from " + oldSafeName, actor);
+    }
+
+    @Override
+    public synchronized void cloneWorkspace(String sourceSafeName, String targetSafeName, String clonedYaml, String actor) throws IOException {
+        Path srcDir = resolveLocalWorkspaceDir(sourceSafeName);
+        Path dstDir = resolveLocalWorkspaceDir(targetSafeName);
+        if (!Files.exists(srcDir)) {
+            throw new NoSuchElementException("Workspace not found: " + sourceSafeName);
+        }
+        if (Files.exists(dstDir)) {
+            throw new IllegalArgumentException("Project already exists: " + targetSafeName);
+        }
+        Files.createDirectories(dstDir);
+        try (Stream<Path> walk = Files.walk(srcDir)) {
+            for (Path p : walk.filter(Files::isRegularFile).toList()) {
+                String rel = srcDir.relativize(p).toString().replace('\\', '/');
+                if (rel.startsWith(REVISIONS_DIR + "/")) continue;
+                Path target = dstDir.resolve(rel);
+                Files.createDirectories(target.getParent());
+                Files.copy(p, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        Files.writeString(dstDir.resolve(PROJECT_YAML), clonedYaml, StandardCharsets.UTF_8);
+        appendRevision(targetSafeName, 1, clonedYaml, "Cloned from " + sourceSafeName, actor);
+    }
+
+    @Override
     public String readConfigYaml(String safeName) throws IOException {
         Path yaml = resolveLocalWorkspaceDir(safeName).resolve(PROJECT_YAML);
         if (!Files.exists(yaml)) {

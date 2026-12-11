@@ -1,7 +1,15 @@
 import type {
+  AdminOverviewResponse,
+  AdminProjectSummaryRow,
+  AdminSummaryResponse,
+  AdminUserRecord,
+  AdminUserSummaryRow,
+  ApiTokenRecord,
   AuditEvent,
+  AuthMeResponse,
   CopyMaskDryRunPreview,
   CopyMaskResponse,
+  CreatedApiToken,
   DetectedPiiColumn,
   DialectType,
   DriversResponse,
@@ -11,14 +19,42 @@ import type {
   JdbcTargetSpec,
   LogicalForeignKeyConfig,
   MaskStrategy,
+  MembershipRecord,
+  PageResponse,
   PreviewResponse,
   ProjectConfig,
+  ProjectMembershipsResponse,
   ProjectRevision,
+  ProjectRole,
   RunStatusResponse,
   SchemaResponse,
   SmartRuleSuggestionResult,
+  TeamDetailPageResponse,
+  TeamRecord,
+  TeamSummaryRecord,
   WorkspaceSummary,
 } from './types';
+
+function readCsrfTokenCookie(): string | null {
+  try {
+    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function withCsrfHeader(init?: RequestInit): RequestInit | undefined {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return init;
+  const token = readCsrfTokenCookie();
+  if (!token) return init;
+  const headers = new Headers(init?.headers ?? {});
+  if (!headers.has('X-XSRF-TOKEN')) {
+    headers.set('X-XSRF-TOKEN', token);
+  }
+  return { ...init, headers };
+}
 
 export class ApiConflictError extends Error {
   readonly currentVersion: number | null;
@@ -52,7 +88,7 @@ async function parseErrorAndThrow(res: Response): Promise<never> {
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await fetch(url, withCsrfHeader(init));
   if (!res.ok) {
     await parseErrorAndThrow(res);
   }
@@ -64,7 +100,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 async function requestWithVersion<T>(url: string, init?: RequestInit): Promise<{ data: T; version: number | null }> {
-  const res = await fetch(url, init);
+  const res = await fetch(url, withCsrfHeader(init));
   if (!res.ok) {
     await parseErrorAndThrow(res);
   }
@@ -79,8 +115,165 @@ async function requestWithVersion<T>(url: string, init?: RequestInit): Promise<{
 }
 
 export const api = {
+  getAuthMe: () => request<AuthMeResponse>('/api/auth/me'),
+
+  switchDevPersona: (persona: string) =>
+    request<AuthMeResponse>('/api/auth/dev-switch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ persona }),
+    }),
+
+  logout: () => request<{ loggedOut: boolean; endSessionUrl?: string }>('/api/auth/logout', { method: 'POST' }),
+
+  listMemberships: (name: string) =>
+    request<ProjectMembershipsResponse>(`/api/workspaces/${encodeURIComponent(name)}/memberships`),
+
+  grantMembership: (
+    name: string,
+    payload: { principalType: 'USER' | 'GROUP'; principalId: string; role: ProjectRole }
+  ) =>
+    request<MembershipRecord>(`/api/workspaces/${encodeURIComponent(name)}/memberships`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  revokeMembership: (name: string, membershipId: string) =>
+    request<void>(
+      `/api/workspaces/${encodeURIComponent(name)}/memberships/${encodeURIComponent(membershipId)}`,
+      { method: 'DELETE' }
+    ),
+
+  listApiTokens: () => request<ApiTokenRecord[]>('/api/tokens'),
+
+  getAdminOverview: () => request<AdminOverviewResponse>('/api/admin/overview'),
+
+  getAdminSummary: () => request<AdminSummaryResponse>('/api/admin/summary'),
+
+  listAdminProjectsPage: (params: { q?: string; dialect?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    if (params.dialect && params.dialect !== 'ALL') qs.set('dialect', params.dialect);
+    qs.set('page', String(params.page ?? 0));
+    qs.set('size', String(params.size ?? 10));
+    return request<PageResponse<AdminProjectSummaryRow>>(`/api/admin/projects?${qs.toString()}`);
+  },
+
+  listAdminTeamsPage: (params: { q?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    qs.set('page', String(params.page ?? 0));
+    qs.set('size', String(params.size ?? 10));
+    return request<PageResponse<TeamSummaryRecord>>(`/api/admin/teams?${qs.toString()}`);
+  },
+
+  getAdminTeamMembersPage: (teamName: string, params: { q?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    qs.set('page', String(params.page ?? 0));
+    qs.set('size', String(params.size ?? 15));
+    return request<TeamDetailPageResponse>(
+      `/api/admin/teams/${encodeURIComponent(teamName)}/members?${qs.toString()}`
+    );
+  },
+
+  listAdminUsersPage: (params: { q?: string; filter?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    if (params.filter && params.filter !== 'ALL') qs.set('filter', params.filter);
+    qs.set('page', String(params.page ?? 0));
+    qs.set('size', String(params.size ?? 15));
+    return request<PageResponse<AdminUserSummaryRow>>(`/api/admin/users?${qs.toString()}`);
+  },
+
+  getAdminUserDetail: (userId: string) =>
+    request<AdminUserRecord>(`/api/admin/users/${encodeURIComponent(userId)}`),
+
+  listAdminAuditPage: (params: { q?: string; category?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    if (params.category && params.category !== 'ALL') qs.set('category', params.category);
+    qs.set('page', String(params.page ?? 0));
+    qs.set('size', String(params.size ?? 15));
+    return request<PageResponse<AuditEvent>>(`/api/admin/audit?${qs.toString()}`);
+  },
+
+  listAdminTokens: () => request<ApiTokenRecord[]>('/api/admin/tokens'),
+
+  exportMetaDdlUrl: (dialect: string, schema?: string) => {
+    const qs = new URLSearchParams({ dialect });
+    if (schema?.trim()) qs.set('schema', schema.trim());
+    return `/api/admin/meta-ddl?${qs.toString()}`;
+  },
+
+  setUserAppAdmin: (userId: string, appAdmin: boolean) =>
+    request<AdminUserRecord>(`/api/admin/users/${encodeURIComponent(userId)}/app-admin`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appAdmin }),
+    }),
+
+  listUsers: () => request<AdminUserRecord[]>('/api/users'),
+
+  listTeams: () => request<TeamRecord[]>('/api/teams'),
+
+  createTeam: (payload: { teamName: string; description: string }) =>
+    request<TeamRecord>('/api/teams', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteTeam: (teamName: string) =>
+    request<{ deleted: string }>(`/api/teams/${encodeURIComponent(teamName)}`, {
+      method: 'DELETE',
+    }),
+
+  addTeamMember: (teamName: string, email: string) =>
+    request<TeamRecord>(`/api/teams/${encodeURIComponent(teamName)}/members`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    }),
+
+  removeTeamMember: (teamName: string, email: string) =>
+    request<TeamRecord>(
+      `/api/teams/${encodeURIComponent(teamName)}/members?email=${encodeURIComponent(email)}`,
+      { method: 'DELETE' }
+    ),
+
+  renameWorkspace: (name: string, newName: string) =>
+    request<WorkspaceSummary>(`/api/workspaces/${encodeURIComponent(name)}/rename`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newName }),
+    }),
+
+  cloneWorkspace: (name: string, targetName: string) =>
+    request<WorkspaceSummary>(`/api/workspaces/${encodeURIComponent(name)}/clone`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetName }),
+    }),
+
+  createApiToken: (payload: {
+    tokenName: string;
+    projectScope?: string | null;
+    role: ProjectRole;
+    expiresInDays?: number;
+  }) =>
+    request<CreatedApiToken>('/api/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  revokeApiToken: (tokenId: string) =>
+    request<void>(`/api/tokens/${encodeURIComponent(tokenId)}`, { method: 'DELETE' }),
+
   getMetadata: () =>
-    request<{ allowProjectDelete: boolean; storageMode?: string; storageEngine?: string }>('/api/metadata'),
+    request<{ allowProjectDelete: boolean; storageMode?: string; storageEngine?: string; authMode?: string }>('/api/metadata'),
 
   listWorkspaces: () => request<WorkspaceSummary[]>('/api/workspaces'),
 

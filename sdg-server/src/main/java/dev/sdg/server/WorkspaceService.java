@@ -18,6 +18,11 @@ import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.schema.*;
 import dev.sdg.core.security.JdbcSecurityValidator;
+import dev.sdg.server.security.AuthorizationService;
+import dev.sdg.server.security.Permission;
+import dev.sdg.server.security.ProjectRole;
+import dev.sdg.server.security.SdgPrincipal;
+import dev.sdg.server.security.SecurityRepository;
 import dev.sdg.server.storage.AuditStore;
 import dev.sdg.server.storage.ProjectRevision;
 import dev.sdg.server.storage.WorkspaceStore;
@@ -51,6 +56,8 @@ public class WorkspaceService {
 
     private final WorkspaceStore store;
     private final AuditStore auditStore;
+    private final SecurityRepository securityRepo;
+    private final AuthorizationService authz;
     private final LiveDatabaseService liveDatabaseService;
     private final DriverManagementService driverManagementService;
     private final Path examplesRoot;
@@ -67,11 +74,15 @@ public class WorkspaceService {
             SdgProperties props,
             WorkspaceStore store,
             AuditStore auditStore,
+            SecurityRepository securityRepo,
+            AuthorizationService authz,
             LiveDatabaseService liveDatabaseService,
             DriverManagementService driverManagementService
     ) {
         this.store = store;
         this.auditStore = auditStore;
+        this.securityRepo = securityRepo;
+        this.authz = authz;
         this.liveDatabaseService = liveDatabaseService;
         this.driverManagementService = driverManagementService;
         this.examplesRoot = Path.of(props.examplesDir()).toAbsolutePath().normalize();
@@ -86,39 +97,66 @@ public class WorkspaceService {
     }
 
     public int getVersion(String name) {
-        return store.getVersion(sanitizeWorkspaceName(name));
+        String safe = sanitizeWorkspaceName(name);
+        authz.requirePermission(safe, Permission.PROJECT_READ);
+        return store.getVersion(safe);
     }
 
     public List<ProjectRevision> listRevisions(String name) {
-        return store.listRevisions(sanitizeWorkspaceName(name));
+        String safe = sanitizeWorkspaceName(name);
+        authz.requirePermission(safe, Permission.PROJECT_READ);
+        return store.listRevisions(safe);
     }
 
     public Optional<ProjectRevision> getRevision(String name, int revNo) {
-        return store.getRevision(sanitizeWorkspaceName(name), revNo);
+        String safe = sanitizeWorkspaceName(name);
+        authz.requirePermission(safe, Permission.PROJECT_READ);
+        return store.getRevision(safe, revNo);
     }
 
     public ProjectConfig restoreRevision(String name, int revNo) throws IOException {
         String safe = sanitizeWorkspaceName(name);
-        int newVersion = store.restoreRevision(safe, revNo, "local-user");
+        authz.requirePermission(safe, Permission.REVISION_RESTORE);
+        SdgPrincipal caller = authz.currentPrincipal();
+        int newVersion = store.restoreRevision(safe, revNo, caller.actorLabel());
         clearLiveCacheForWorkspace(safe);
-        auditStore.record("PROJECT_RESTORE", safe, Map.of("restoredFromRev", revNo, "newVersion", newVersion));
+        auditStore.record(caller.userId(), caller.email(), "PROJECT_RESTORE", safe, null,
+                Map.of("restoredFromRev", revNo, "newVersion", newVersion));
         return getConfig(safe);
     }
 
     public List<AuditStore.AuditEvent> listAuditEvents(String name, int limit) {
-        String safe = (name != null && !name.isBlank()) ? sanitizeWorkspaceName(name) : null;
-        return auditStore.listRecent(safe, limit);
+        if (name != null && !name.isBlank()) {
+            String safe = sanitizeWorkspaceName(name);
+            authz.requirePermission(safe, Permission.AUDIT_READ);
+            return auditStore.listRecent(safe, limit);
+        }
+        authz.requireAppAdmin();
+        return auditStore.listRecent(null, limit);
     }
 
     public void seedExamplesIfEmpty() {
         store.seedExamplesIfEmpty(examplesRoot, configLoader);
+        try {
+            securityRepo.ensureDefaultTeams();
+            for (String ws : store.listWorkspaceNames()) {
+                if (BUILTIN_SAMPLES.contains(ws)) {
+                    securityRepo.ensureDefaultGroupMemberships(ws);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Could not seed default teams/group memberships: {}", e.getMessage());
+        }
     }
 
     public List<ApiDtos.WorkspaceSummary> listWorkspaces() throws IOException {
+        SdgPrincipal caller = authz.currentPrincipal();
         List<ApiDtos.WorkspaceSummary> summaries = new ArrayList<>();
         for (String name : store.listWorkspaceNames()) {
+            Optional<ProjectRole> role = authz.effectiveRole(caller, name);
+            if (role.isEmpty()) continue;
             try {
-                ProjectConfig cfg = getConfig(name);
+                ProjectConfig cfg = configLoader.parseYaml(store.readConfigYaml(name));
                 int tableCount = 0;
                 try {
                     tableCount = resolveSchema(name, cfg).tableCount();
@@ -132,7 +170,9 @@ public class WorkspaceService {
                         ddlCount, tableCount, dsList.size(),
                         List.copyOf(cfg.getDdlFiles()), dsList,
                         BUILTIN_SAMPLES.contains(name),
-                        store.getVersion(name)
+                        store.getVersion(name),
+                        role.get().name(),
+                        permissionNames(role.get())
                 ));
             } catch (Exception e) {
                 log.debug("Skipping non-workspace entry {}: {}", name, e.getMessage());
@@ -142,6 +182,8 @@ public class WorkspaceService {
     }
 
     public ApiDtos.WorkspaceSummary createWorkspace(ApiDtos.CreateWorkspaceRequest req) throws IOException {
+        authz.requireCreateProject();
+        SdgPrincipal caller = authz.currentPrincipal();
         String safeName = sanitizeWorkspaceName(req.name());
         ProjectConfig cfg = new ProjectConfig();
         cfg.setName(safeName);
@@ -150,18 +192,93 @@ public class WorkspaceService {
         if (req.defaultRows() != null) cfg.setDefaultRows(req.defaultRows());
 
         store.createWorkspace(safeName, configLoader.toYaml(cfg));
-        auditStore.record("PROJECT_CREATE", safeName, Map.of("dialect", cfg.getDialect().name()));
+        if (!caller.appAdmin() && caller.email() != null && !caller.email().isBlank()) {
+            securityRepo.upsertMembership(
+                    safeName, SecurityRepository.PrincipalType.USER, caller.email(),
+                    ProjectRole.PROJECT_ADMIN, caller.actorLabel()
+            );
+        }
+        auditStore.record(caller.userId(), caller.email(), "PROJECT_CREATE", safeName, null,
+                Map.of("dialect", cfg.getDialect().name()));
         return new ApiDtos.WorkspaceSummary(
                 safeName, cfg.getDialect(), cfg.getSeed(), 0, 0, 1,
-                List.of(), effectiveDataSources(cfg), false, 1
+                List.of(), effectiveDataSources(cfg), false, 1, ProjectRole.PROJECT_ADMIN.name(),
+                permissionNames(ProjectRole.PROJECT_ADMIN)
         );
     }
 
     public void deleteWorkspace(String name) throws IOException {
         String safe = sanitizeWorkspaceName(name);
+        authz.requirePermission(safe, Permission.PROJECT_DELETE);
+        SdgPrincipal caller = authz.currentPrincipal();
         clearLiveCacheForWorkspace(safe);
         store.deleteWorkspace(safe);
-        auditStore.record("PROJECT_DELETE", safe, Map.of());
+        auditStore.record(caller.userId(), caller.email(), "PROJECT_DELETE", safe, null, Map.of());
+    }
+
+    public ApiDtos.WorkspaceSummary renameWorkspace(String oldName, String newName) throws IOException {
+        String safeOld = sanitizeWorkspaceName(oldName);
+        String safeNew = sanitizeWorkspaceName(newName);
+        authz.requirePermission(safeOld, Permission.PROJECT_DELETE);
+        if (safeOld.equals(safeNew)) {
+            throw new IllegalArgumentException("New project name must be different from current name");
+        }
+        if (store.exists(safeNew)) {
+            throw new IllegalArgumentException("A project named '" + safeNew + "' already exists");
+        }
+        SdgPrincipal caller = authz.currentPrincipal();
+        ProjectConfig cfg = configLoader.parseYaml(store.readConfigYaml(safeOld));
+        cfg.setName(safeNew);
+        clearLiveCacheForWorkspace(safeOld);
+        store.renameWorkspace(safeOld, safeNew, configLoader.toYaml(cfg), caller.actorLabel());
+        auditStore.record(caller.userId(), caller.email(), "PROJECT_RENAME", safeNew, null,
+                Map.of("oldName", safeOld, "newName", safeNew));
+
+        int tableCount = safeResolveSchema(safeNew, cfg).map(SchemaModel::tableCount).orElse(0);
+        List<DataSourceConfig> dsList = effectiveDataSources(cfg);
+        int ddlCount = cfg.getDataSources().isEmpty()
+                ? cfg.getDdlFiles().size()
+                : cfg.getDataSources().stream().mapToInt(d -> d.getDdlFiles().size()).sum();
+        return new ApiDtos.WorkspaceSummary(
+                safeNew, cfg.getDialect(), cfg.getSeed(), ddlCount, tableCount, dsList.size(),
+                List.copyOf(cfg.getDdlFiles()), dsList, BUILTIN_SAMPLES.contains(safeNew),
+                store.getVersion(safeNew), ProjectRole.PROJECT_ADMIN.name(),
+                permissionNames(ProjectRole.PROJECT_ADMIN)
+        );
+    }
+
+    public ApiDtos.WorkspaceSummary cloneWorkspace(String sourceName, String targetName) throws IOException {
+        String safeSrc = sanitizeWorkspaceName(sourceName);
+        String safeDst = sanitizeWorkspaceName(targetName);
+        authz.requirePermission(safeSrc, Permission.PROJECT_READ);
+        authz.requireCreateProject();
+        if (store.exists(safeDst)) {
+            throw new IllegalArgumentException("A project named '" + safeDst + "' already exists");
+        }
+        SdgPrincipal caller = authz.currentPrincipal();
+        ProjectConfig cfg = configLoader.parseYaml(store.readConfigYaml(safeSrc));
+        cfg.setName(safeDst);
+        store.cloneWorkspace(safeSrc, safeDst, configLoader.toYaml(cfg), caller.actorLabel());
+        if (!caller.appAdmin() && caller.email() != null && !caller.email().isBlank()) {
+            securityRepo.upsertMembership(
+                    safeDst, SecurityRepository.PrincipalType.USER, caller.email(),
+                    ProjectRole.PROJECT_ADMIN, caller.actorLabel()
+            );
+        }
+        auditStore.record(caller.userId(), caller.email(), "PROJECT_CLONE", safeDst, null,
+                Map.of("clonedFrom", safeSrc));
+
+        int tableCount = safeResolveSchema(safeDst, cfg).map(SchemaModel::tableCount).orElse(0);
+        List<DataSourceConfig> dsList = effectiveDataSources(cfg);
+        int ddlCount = cfg.getDataSources().isEmpty()
+                ? cfg.getDdlFiles().size()
+                : cfg.getDataSources().stream().mapToInt(d -> d.getDdlFiles().size()).sum();
+        return new ApiDtos.WorkspaceSummary(
+                safeDst, cfg.getDialect(), cfg.getSeed(), ddlCount, tableCount, dsList.size(),
+                List.copyOf(cfg.getDdlFiles()), dsList, false,
+                store.getVersion(safeDst), ProjectRole.PROJECT_ADMIN.name(),
+                permissionNames(ProjectRole.PROJECT_ADMIN)
+        );
     }
 
     public ApiDtos.SchemaResponse addDataSource(String name, ApiDtos.AddDataSourceRequest req) throws IOException {
@@ -245,12 +362,16 @@ public class WorkspaceService {
     }
 
     public ProjectConfig getConfig(String name) throws IOException {
-        String yaml = store.readConfigYaml(sanitizeWorkspaceName(name));
+        String safe = sanitizeWorkspaceName(name);
+        authz.requirePermission(safe, Permission.PROJECT_READ);
+        String yaml = store.readConfigYaml(safe);
         return configLoader.parseYaml(yaml);
     }
 
     public String getConfigYaml(String name) throws IOException {
-        return store.readConfigYaml(sanitizeWorkspaceName(name));
+        String safe = sanitizeWorkspaceName(name);
+        authz.requirePermission(safe, Permission.PROJECT_READ);
+        return store.readConfigYaml(safe);
     }
 
     public ProjectConfig saveConfig(String name, ProjectConfig config) throws IOException {
@@ -264,10 +385,12 @@ public class WorkspaceService {
             String changeSummary
     ) throws IOException {
         String safe = sanitizeWorkspaceName(name);
+        authz.requirePermission(safe, Permission.PROJECT_EDIT);
+        SdgPrincipal caller = authz.currentPrincipal();
         config.setName(safe);
         int newVersion = store.writeConfigYaml(
-                safe, configLoader.toYaml(config), expectedVersion, changeSummary, "local-user");
-        auditStore.record("PROJECT_SAVE", safe, Map.of(
+                safe, configLoader.toYaml(config), expectedVersion, changeSummary, caller.actorLabel());
+        auditStore.record(caller.userId(), caller.email(), "PROJECT_SAVE", safe, null, Map.of(
                 "version", newVersion,
                 "summary", changeSummary != null ? changeSummary : "Updated project configuration"
         ));
@@ -291,6 +414,7 @@ public class WorkspaceService {
 
     public ApiDtos.SchemaResponse uploadDdl(String name, String filename, String sqlContent, String dataSourceId) throws IOException {
         String safeName = sanitizeWorkspaceName(name);
+        authz.requirePermission(safeName, Permission.SCHEMA_EDIT);
         ProjectConfig cfg = getConfig(safeName);
 
         SchemaModel previous = safeResolveSchema(safeName, cfg).orElse(null);
@@ -330,6 +454,7 @@ public class WorkspaceService {
 
     public String getDdlContent(String name, String filename) throws IOException {
         String safeName = sanitizeWorkspaceName(name);
+        authz.requirePermission(safeName, Permission.PROJECT_READ);
         String safeFile = sanitizeFileName(filename, "schema.sql");
         return store.readFile(safeName, safeFile)
                 .orElseThrow(() -> new NoSuchElementException("DDL file not found: " + filename));
@@ -337,6 +462,7 @@ public class WorkspaceService {
 
     public String uploadSeedFile(String name, String filename, String csvContent) throws IOException {
         String safeName = sanitizeWorkspaceName(name);
+        authz.requirePermission(safeName, Permission.PROJECT_EDIT);
         String safeFile = sanitizeFileName(filename, "seed.csv");
         store.writeFile(safeName, safeFile, csvContent);
         return safeFile;
@@ -344,6 +470,7 @@ public class WorkspaceService {
 
     public ApiDtos.SchemaResponse getSchemaAndPlan(String name) throws IOException {
         String safeName = sanitizeWorkspaceName(name);
+        authz.requirePermission(safeName, Permission.PROJECT_READ);
         ProjectConfig cfg = getConfig(safeName);
         SchemaModel schema = safeResolveSchema(safeName, cfg)
                 .orElse(new SchemaModel(cfg.getDialect(), List.of()));
@@ -352,6 +479,7 @@ public class WorkspaceService {
 
     public ApiDtos.SchemaResponse reloadFromDdls(String name) throws IOException {
         String safeName = sanitizeWorkspaceName(name);
+        authz.requirePermission(safeName, Permission.SCHEMA_EDIT);
         clearLiveCacheForWorkspace(safeName);
         store.deleteAllSchemaSnapshots(safeName);
         return getSchemaAndPlan(safeName);
@@ -376,6 +504,7 @@ public class WorkspaceService {
     public ApiDtos.SchemaResponse introspectLiveDb(String name, ApiDtos.DbConnectionRequest req) throws Exception {
         JdbcSecurityValidator.validateJdbcUrl(req.jdbcUrl());
         String safeName = sanitizeWorkspaceName(name);
+        authz.requirePermission(safeName, Permission.SCHEMA_EDIT);
         ProjectConfig cfg = getConfig(safeName);
         SchemaModel previous = safeResolveSchema(safeName, cfg).orElse(null);
 
@@ -405,6 +534,7 @@ public class WorkspaceService {
     public ProjectConfig profileLiveDb(String name, ApiDtos.DbConnectionRequest req) throws Exception {
         JdbcSecurityValidator.validateJdbcUrl(req.jdbcUrl());
         String safeName = sanitizeWorkspaceName(name);
+        authz.requirePermission(safeName, Permission.SCHEMA_EDIT);
         ProjectConfig cfg = getConfig(safeName);
         DialectType effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectFromJdbcUrl(req.jdbcUrl());
 
@@ -546,14 +676,19 @@ public class WorkspaceService {
     }
 
     public ApiDtos.DriversResponse uploadDriverJar(String filename, byte[] jarBytes) throws IOException {
+        authz.requireAppAdmin();
         return driverManagementService.uploadDriverJar(filename, jarBytes);
     }
 
     public void exportWorkspaceZip(String name, OutputStream out) throws IOException {
-        store.exportWorkspaceZip(sanitizeWorkspaceName(name), out);
+        String safe = sanitizeWorkspaceName(name);
+        authz.requirePermission(safe, Permission.PROJECT_READ);
+        store.exportWorkspaceZip(safe, out);
     }
 
     public ApiDtos.WorkspaceSummary importWorkspaceZip(String desiredName, InputStream zipStream) throws IOException {
+        authz.requireCreateProject();
+        SdgPrincipal caller = authz.currentPrincipal();
         String baseName = sanitizeWorkspaceName(
                 desiredName != null && !desiredName.isBlank() ? desiredName : "imported-" + System.currentTimeMillis()
         );
@@ -564,6 +699,12 @@ public class WorkspaceService {
         }
 
         boolean foundYaml = store.importWorkspaceZip(finalName, zipStream);
+        if (!caller.appAdmin() && caller.email() != null && !caller.email().isBlank()) {
+            securityRepo.upsertMembership(
+                    finalName, SecurityRepository.PrincipalType.USER, caller.email(),
+                    ProjectRole.PROJECT_ADMIN, caller.actorLabel()
+            );
+        }
         if (!foundYaml) {
             ProjectConfig fallback = new ProjectConfig();
             fallback.setName(finalName);
@@ -580,10 +721,11 @@ public class WorkspaceService {
         int ddlCount = cfg.getDataSources().isEmpty()
                 ? cfg.getDdlFiles().size()
                 : cfg.getDataSources().stream().mapToInt(d -> d.getDdlFiles().size()).sum();
-        auditStore.record("PROJECT_IMPORT", finalName, Map.of("tables", tableCount));
+        auditStore.record(caller.userId(), caller.email(), "PROJECT_IMPORT", finalName, null, Map.of("tables", tableCount));
         return new ApiDtos.WorkspaceSummary(
                 finalName, cfg.getDialect(), cfg.getSeed(), ddlCount, tableCount, dsList.size(),
-                cfg.getDdlFiles(), dsList, false, store.getVersion(finalName)
+                cfg.getDdlFiles(), dsList, false, store.getVersion(finalName), ProjectRole.PROJECT_ADMIN.name(),
+                permissionNames(ProjectRole.PROJECT_ADMIN)
         );
     }
 
@@ -726,6 +868,10 @@ public class WorkspaceService {
             throw new IllegalArgumentException("Invalid workspace name: " + raw);
         }
         return cleaned;
+    }
+
+    private static List<String> permissionNames(ProjectRole role) {
+        return role.permissions().stream().map(Enum::name).sorted().toList();
     }
 
     private static String sanitizeFileName(String raw, String fallback) {

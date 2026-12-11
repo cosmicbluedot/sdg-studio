@@ -41,6 +41,12 @@ public interface WorkspaceStore {
 
     void deleteWorkspace(String safeName) throws IOException;
 
+    /** Atomically renames a workspace across projects, files, revisions, memberships, and runs. */
+    void renameWorkspace(String oldSafeName, String newSafeName, String updatedYaml, String actor) throws IOException;
+
+    /** Copies all files and YAML of {@code sourceSafeName} into a brand-new workspace {@code targetSafeName}. */
+    void cloneWorkspace(String sourceSafeName, String targetSafeName, String clonedYaml, String actor) throws IOException;
+
     String readConfigYaml(String safeName) throws IOException;
 
     /**

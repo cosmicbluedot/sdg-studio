@@ -18,6 +18,7 @@ interface YamlCiCdViewProps {
   seed: number;
   yamlText: string;
   isYamlDirty: boolean;
+  canEdit?: boolean;
   onYamlChange: (val: string) => void;
   onRevertYaml: () => void;
   onSaveYaml: () => void;
@@ -28,6 +29,7 @@ export function YamlCiCdView({
   seed,
   yamlText,
   isYamlDirty,
+  canEdit = true,
   onYamlChange,
   onRevertYaml,
   onSaveYaml,
@@ -110,21 +112,26 @@ export function YamlCiCdView({
             >
               Download
             </Button>
-            <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} disabled={!isYamlDirty} onClick={onRevertYaml}>
-              Revert
-            </Button>
-            <Button size="xs" disabled={!isYamlDirty} onClick={onSaveYaml}>
-              Save YAML
-            </Button>
+            {canEdit && (
+              <>
+                <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} disabled={!isYamlDirty} onClick={onRevertYaml}>
+                  Revert
+                </Button>
+                <Button size="xs" disabled={!isYamlDirty} onClick={onSaveYaml}>
+                  Save YAML
+                </Button>
+              </>
+            )}
           </Group>
         </Group>
         <Textarea
           autosize
           minRows={16}
           maxRows={28}
+          readOnly={!canEdit}
           className="sdg-code-editor"
           value={yamlText}
-          onChange={(e) => onYamlChange(e.currentTarget.value)}
+          onChange={(e) => canEdit && onYamlChange(e.currentTarget.value)}
         />
       </Card>
 

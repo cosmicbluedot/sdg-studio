@@ -4,6 +4,9 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import dev.sdg.core.parser.DriverLoader;
 import dev.sdg.server.SdgProperties;
+import dev.sdg.server.security.InMemorySecurityRepository;
+import dev.sdg.server.security.JdbcSecurityRepository;
+import dev.sdg.server.security.SecurityRepository;
 import liquibase.integration.spring.SpringLiquibase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,6 +23,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Selects and wires either the enterprise JDBC metadata backend (HikariCP + Liquibase 4.x +
@@ -36,6 +41,7 @@ public class StorageConfiguration {
             WorkspaceStore workspaceStore,
             RunStore runStore,
             AuditStore auditStore,
+            SecurityRepository securityRepository,
             HikariDataSource managedDataSource
     ) implements AutoCloseable {
         @Override
@@ -63,6 +69,7 @@ public class StorageConfiguration {
                     new FilesystemWorkspaceStore(props),
                     new FilesystemRunStore(artifactStore),
                     new LoggingAuditStore(),
+                    new InMemorySecurityRepository(),
                     null
             );
         }
@@ -85,6 +92,7 @@ public class StorageConfiguration {
         if (!meta.username().isBlank()) hc.setUsername(meta.username());
         if (!meta.password().isEmpty()) hc.setPassword(meta.password());
         if (!meta.driverClassName().isBlank()) hc.setDriverClassName(meta.driverClassName());
+        if (!meta.schema().isBlank()) hc.setSchema(meta.schema());
         hc.setMaximumPoolSize(meta.maxPoolSize());
         hc.setMinimumIdle(Math.min(2, meta.maxPoolSize()));
         hc.setConnectionTimeout(15_000);
@@ -92,10 +100,24 @@ public class StorageConfiguration {
         HikariDataSource dataSource = new HikariDataSource(hc);
         try {
             String engineLabel = detectEngineLabel(dataSource);
-            log.info("SDG storage mode: DATABASE ({}) — running Liquibase schema migrations", engineLabel);
+            String migrationMode = meta.migrationMode();
+            switch (migrationMode) {
+                case "auto" -> {
+                    log.info("SDG storage mode: DATABASE ({}, migration=auto) — running Liquibase schema migrations", engineLabel);
+                    runLiquibaseMigrations(dataSource, meta.schema(), resourceLoader);
+                }
+                case "validate" -> {
+                    log.info("SDG storage mode: DATABASE ({}, migration=validate) — DBA mode (ZERO DDL); verifying required tables", engineLabel);
+                    validateRequiredTablesReadable(dataSource);
+                }
+                case "none" -> {
+                    log.info("SDG storage mode: DATABASE ({}, migration=none) — skipping Liquibase and startup validation", engineLabel);
+                }
+                default -> throw new IllegalArgumentException(
+                        "Unsupported sdg.meta-db.migration-mode='" + migrationMode + "'. Expected: auto, validate, or none.");
+            }
 
-            runLiquibaseMigrations(dataSource, meta.schema(), resourceLoader);
-
+            boolean useAnsiFetch = usesAnsiFetchPagination(engineLabel);
             JdbcClient jdbcClient = JdbcClient.create(dataSource);
             DataSourceTransactionManager txManager = new DataSourceTransactionManager(dataSource);
             TransactionTemplate txTemplate = new TransactionTemplate(txManager);
@@ -103,7 +125,8 @@ public class StorageConfiguration {
             return new StorageBackend(
                     new JdbcWorkspaceStore(jdbcClient, txTemplate, props, engineLabel),
                     new JdbcRunStore(jdbcClient, artifactStore),
-                    new JdbcAuditStore(jdbcClient),
+                    new JdbcAuditStore(jdbcClient, useAnsiFetch),
+                    new JdbcSecurityRepository(jdbcClient, txTemplate, useAnsiFetch),
                     dataSource
             );
         } catch (Exception e) {
@@ -127,6 +150,32 @@ public class StorageConfiguration {
         return backend.auditStore();
     }
 
+    @Bean
+    public SecurityRepository securityRepository(StorageBackend backend) {
+        return backend.securityRepository();
+    }
+
+    private static void validateRequiredTablesReadable(DataSource dataSource) {
+        List<String> missing = new java.util.ArrayList<>();
+        try (Connection c = dataSource.getConnection()) {
+            for (String table : MetaSchemaDdlExporter.REQUIRED_TABLES) {
+                try (java.sql.Statement st = c.createStatement()) {
+                    st.execute("SELECT 1 FROM " + table + " WHERE 1 = 0");
+                } catch (Exception ex) {
+                    missing.add(table);
+                }
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to validate metadata database connectivity: " + e.getMessage(), e);
+        }
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException(
+                    "SDG metadata schema validation failed (migration-mode=validate, ZERO DDL executed). "
+                            + "Missing or unreadable tables: " + String.join(", ", missing) + ". "
+                            + "Export DBA SQL with: java -jar sdg-server.jar --export-meta-ddl <dialect> [--schema <schema>]");
+        }
+    }
+
     private static void runLiquibaseMigrations(
             DataSource dataSource,
             String schema,
@@ -141,6 +190,12 @@ public class StorageConfiguration {
         }
         liquibase.setShouldRun(true);
         liquibase.afterPropertiesSet();
+    }
+
+    private static boolean usesAnsiFetchPagination(String engineLabel) {
+        if (engineLabel == null) return false;
+        String lower = engineLabel.toLowerCase(Locale.ROOT);
+        return lower.contains("sql server") || lower.contains("db2") || lower.contains("oracle");
     }
 
     private static String detectEngineLabel(DataSource dataSource) {
