@@ -471,9 +471,9 @@ export function CopyMaskView({
   return (
     <Stack gap="md">
       <Card withBorder shadow="xs" padding="md">
-        <Group justify="space-between" wrap="wrap" gap="sm">
-          <div>
-            <Group gap="xs">
+        <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <Group gap="xs" wrap="wrap">
               <ThemeIcon size="md" variant="light" color="teal">
                 <ShieldAlert size={16} />
               </ThemeIcon>
@@ -491,7 +491,7 @@ export function CopyMaskView({
               Copy live data from a Source database to a Target Dev/QA database (or SQL/CSV/Parquet) while deterministically masking PII columns — with FK-coherent subsetting or target FK suspension.
             </Text>
           </div>
-          <Group gap="xs">
+          <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
             <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} disabled={!isDirty} onClick={onRevertConfig}>
               Revert
             </Button>
@@ -503,7 +503,7 @@ export function CopyMaskView({
               loading={saving}
               onClick={handleSavePolicy}
             >
-              Save Policy to YAML
+              Save Policy
             </Button>
           </Group>
         </Group>

@@ -90,7 +90,7 @@ export function CopyMaskStep1Connections({
 }: CopyMaskStep1ConnectionsProps) {
   return (
     <Stack gap="md">
-      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
+      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md" style={{ alignItems: 'start' }}>
         {/* Source Card */}
         <Paper withBorder p="md" radius="md">
           <Stack gap="xs">
@@ -140,7 +140,7 @@ export function CopyMaskStep1Connections({
             <TextInput
               size="xs"
               label="Source JDBC URL"
-              placeholder="jdbc:sqlserver://sdg-mssql:1433;databaseName=SdgEnterprise;encrypt=true;trustServerCertificate=true"
+              placeholder="jdbc:postgresql://host:5432/source_db"
               value={creds.sourceUrl}
               onChange={(e) => onUpdateCreds({ sourceUrl: e.currentTarget.value })}
             />
@@ -210,7 +210,7 @@ export function CopyMaskStep1Connections({
                 <TextInput
                   size="xs"
                   label="Target Dev/QA JDBC URL"
-                  placeholder="jdbc:sqlserver://qa-mssql:1433;databaseName=SdgQa;encrypt=true;trustServerCertificate=true"
+                  placeholder="jdbc:postgresql://qa-host:5432/target_db"
                   value={creds.targetUrl}
                   onChange={(e) => onUpdateCreds({ targetUrl: e.currentTarget.value })}
                 />
@@ -263,8 +263,8 @@ export function CopyMaskStep1Connections({
       {/* Foreign Key Handling Strategy */}
       <Paper withBorder p="md" radius="md">
         <Stack gap="sm">
-          <Group justify="space-between" wrap="wrap">
-            <div>
+          <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
+            <div style={{ flex: 1, minWidth: 0 }}>
               <Text size="sm" fw={700}>
                 Foreign Key Handling Strategy
               </Text>
@@ -275,12 +275,13 @@ export function CopyMaskStep1Connections({
             <SegmentedControl
               size="xs"
               color="teal"
+              style={{ flexShrink: 0 }}
               value={masking.fkMode ?? 'FK_COHERENT'}
               onChange={(v) => onUpdateMasking({ fkMode: v as FkHandlingMode })}
               data={[
                 { value: 'FK_COHERENT', label: 'FK-Coherent Subset' },
                 { value: 'DISABLE_TARGET_FKS', label: 'Suspend Target FKs' },
-                { value: 'IGNORE_FKS', label: 'Ignore FKs (Selected Only)' },
+                { value: 'IGNORE_FKS', label: 'Ignore FKs' },
               ]}
             />
           </Group>
@@ -327,8 +328,8 @@ export function CopyMaskStep1Connections({
       {/* Table Scope, Row Limits, Batch Size & Parallel Workers */}
       <Paper withBorder p="md" radius="md">
         <Stack gap="sm">
-          <Group justify="space-between" wrap="wrap">
-            <div>
+          <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
+            <div style={{ flex: 1, minWidth: 0 }}>
               <Text size="sm" fw={700}>
                 Table Scope, Row Limits &amp; High-Speed Parallel Engine
               </Text>
@@ -339,6 +340,7 @@ export function CopyMaskStep1Connections({
             <SegmentedControl
               size="xs"
               color="teal"
+              style={{ flexShrink: 0 }}
               value={tableScopeChoice}
               onChange={(v) => {
                 const next = v as 'project' | 'all' | 'custom';
@@ -450,7 +452,8 @@ export function CopyMaskStep1Connections({
               />
               <PasswordInput
                 size="xs"
-                placeholder="Optional HMAC Secret Salt (session only)"
+                placeholder="Optional HMAC salt"
+                autoComplete="new-password"
                 value={maskSecret}
                 onChange={(e) => onMaskSecretChange(e.currentTarget.value)}
               />

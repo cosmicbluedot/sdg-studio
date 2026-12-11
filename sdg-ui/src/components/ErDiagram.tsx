@@ -36,6 +36,7 @@ import {
   Table,
   Text,
   TextInput,
+  Tooltip,
   useComputedColorScheme,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
@@ -809,20 +810,22 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
 
   return (
     <Stack gap="xs">
-      <Group justify="space-between" wrap="wrap" gap="xs">
-        <Group gap="xs" wrap="wrap">
+      <Group justify="space-between" align="center" wrap="nowrap" gap="sm">
+        <Group gap={6} wrap="nowrap" style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
           {isMultiDs &&
             dataSources.map((ds, i) => (
-              <Badge key={ds.id} size="sm" color={dataSourceColor(i)} variant="light">
-                {formatDataSourceBadge(ds.name, formatDialectLabel(ds.dialect))}
-              </Badge>
+              <Tooltip key={ds.id} label={formatDataSourceBadge(ds.name, formatDialectLabel(ds.dialect))}>
+                <Badge size="sm" color={dataSourceColor(i)} variant="light" style={{ flexShrink: 0, cursor: 'default' }}>
+                  {ds.id}
+                </Badge>
+              </Tooltip>
             ))}
-          <Text size="xs" c="dimmed">
-            Hover for lineage · Click to inspect · Drag any column dot to another column dot to link
+          <Text size="xs" c="dimmed" truncate>
+            Hover for lineage · Click to inspect · Drag dots to link
           </Text>
         </Group>
 
-        <Group gap="xs" wrap="wrap">
+        <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
           {projectScope.hasScope && (
             <SegmentedControl
               size="xs"
@@ -836,15 +839,15 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
               ]}
             />
           )}
-          {onOpenScopeModal && (
+          {projectScope.hasScope && onOpenScopeModal && (
             <Button
               size="compact-xs"
-              variant={projectScope.hasScope ? 'light' : 'default'}
+              variant="light"
               color="indigo"
               leftSection={<SlidersHorizontal size={12} />}
               onClick={onOpenScopeModal}
             >
-              {projectScope.hasScope ? 'Edit Scope' : 'Set Project Tables'}
+              Edit Scope
             </Button>
           )}
           <Select
@@ -881,8 +884,8 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
       </Group>
 
       <Box
-        h="calc(100vh - 135px)"
-        mih={640}
+        h="calc(100vh - 140px)"
+        mih={600}
         style={{
           border: '1px solid var(--sdg-border)',
           borderRadius: 12,
@@ -903,14 +906,19 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
           minZoom={0.3}
           maxZoom={1.75}
           fitView
-          fitViewOptions={{ padding: 0.08, maxZoom: 1.15 }}
+          fitViewOptions={{ padding: 0.14, maxZoom: 1.05 }}
           onNodeMouseEnter={(_, node) => setHoveredId(node.id)}
           onNodeMouseLeave={() => setHoveredId(null)}
           onNodeClick={(_, node) => setInspectTableId(node.id)}
         >
           <Background gap={18} size={1} />
           <Controls />
-          <MiniMap zoomable pannable style={{ width: 150, height: 100 }} />
+          <MiniMap
+            zoomable
+            pannable
+            maskColor={colorScheme === 'dark' ? 'rgba(14, 17, 23, 0.65)' : 'rgba(241, 245, 249, 0.7)'}
+            style={{ width: 150, height: 100 }}
+          />
         </ReactFlow>
       </Box>
 

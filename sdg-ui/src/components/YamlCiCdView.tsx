@@ -66,8 +66,8 @@ export function YamlCiCdView({
   return (
     <Stack gap="md">
       <Card withBorder shadow="xs" padding="md">
-        <Group justify="space-between" mb="sm" wrap="wrap">
-          <div>
+        <Group justify="space-between" align="flex-start" mb="sm" wrap="nowrap" gap="md">
+          <div style={{ flex: 1, minWidth: 0 }}>
             <Group gap="xs">
               <Title order={5}>Project Specification (sdg-project.yaml)</Title>
               {isYamlDirty && (
@@ -80,7 +80,7 @@ export function YamlCiCdView({
               Version-control this file in Git so your Web UI, CLI, Spring Boot tests, and CI/CD pipelines stay 100% in sync.
             </Text>
           </div>
-          <Group gap="xs">
+          <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
             <CopyButton value={yamlText}>
               {({ copied, copy }) => (
                 <Button

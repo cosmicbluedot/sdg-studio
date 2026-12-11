@@ -233,14 +233,14 @@ export function DataSourcesView({
     <Stack gap="lg">
       {/* Data Sources Section */}
       <Stack gap="sm">
-        <Group justify="space-between">
-          <div>
+        <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
+          <div style={{ flex: 1, minWidth: 0 }}>
             <Title order={4}>Data Sources ({dataSources.length})</Title>
             <Text size="sm" c="dimmed">
               A project can contain one database or multiple databases (e.g., DB2 z/OS + SQL Server) generated together with matching keys.
             </Text>
           </div>
-          <Button size="sm" leftSection={<Plus size={15} />} onClick={() => setAddDsOpen(true)}>
+          <Button size="sm" style={{ flexShrink: 0 }} leftSection={<Plus size={15} />} onClick={() => setAddDsOpen(true)}>
             Add Data Source
           </Button>
         </Group>
@@ -264,7 +264,9 @@ export function DataSourcesView({
                       <div>
                         <Group gap={8}>
                           <Text fw={700} size="md">
-                            {ds.name || ds.id}
+                            {!ds.name || ds.name.toUpperCase() === ds.dialect.toUpperCase() || ds.name.toLowerCase() === formatDialectLabel(ds.dialect).toLowerCase()
+                              ? 'Primary Database'
+                              : ds.name}
                           </Text>
                           <Badge color={color} variant="light">
                             {formatDialectLabel(ds.dialect)}
@@ -314,7 +316,7 @@ export function DataSourcesView({
                               size="sm"
                               variant="outline"
                               color={color}
-                              style={{ cursor: 'pointer' }}
+                              style={{ cursor: 'pointer', textTransform: 'none', fontFamily: 'var(--mantine-font-family-monospace)' }}
                               onClick={() => onSelectTable(fq)}
                             >
                               {t.id.name}
@@ -353,8 +355,8 @@ export function DataSourcesView({
       {/* Cross-DataSource & Logical Relationship Mappings */}
       <Card withBorder shadow="xs" padding="md">
         <Stack gap="sm">
-          <Group justify="space-between">
-            <div>
+          <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
+            <div style={{ flex: 1, minWidth: 0 }}>
               <Group gap="xs">
                 <Link2 size={17} />
                 <Title order={5}>Cross-DataSource &amp; Logical Key Mappings ({mappings.length})</Title>
@@ -366,6 +368,7 @@ export function DataSourcesView({
             <Button
               size="xs"
               variant="light"
+              style={{ flexShrink: 0 }}
               leftSection={<Plus size={14} />}
               onClick={() => setMapOpen(true)}
               disabled={schema.tables.length < 2}

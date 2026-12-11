@@ -42,6 +42,7 @@ import {
   Trash2,
   Upload,
   Users,
+  X,
 } from 'lucide-react';
 import { api } from '../api';
 import {
@@ -222,7 +223,9 @@ export function ColumnRulesEditor({
   const [newRollupChild, setNewRollupChild] = useState<string | null>(null);
   const [newRollupChildCol, setNewRollupChildCol] = useState<string | null>(null);
 
-  // Correlated group form state
+  // Advanced table behavior tabs & built-in correlated preset form state
+  const [advancedTab, setAdvancedTab] = useState<string>('groups');
+  const [showAddGroupForm, setShowAddGroupForm] = useState(false);
   const [newGroupType, setNewGroupType] = useState<'PERSON_EMAIL' | 'US_ADDRESS'>('PERSON_EMAIL');
   const [grpFirst, setGrpFirst] = useState<string | null>(null);
   const [grpLast, setGrpLast] = useState<string | null>(null);
@@ -1160,6 +1163,7 @@ export function ColumnRulesEditor({
     setGrpCity(null);
     setGrpState(null);
     setGrpZip(null);
+    setShowAddGroupForm(false);
   }
 
   function handleAddScenario() {
@@ -1520,15 +1524,15 @@ export function ColumnRulesEditor({
         </Stack>
       </Card>
 
-      {/* Advanced Table Behaviors Tabs: Correlated Groups, Parent Rollups, QA Scenarios */}
+      {/* Advanced Table Behaviors Tabs: Built-in Presets, Custom Lookup CSVs, SCD2, Rollups, QA Scenarios */}
       <Card withBorder padding="md">
-        <Tabs defaultValue="groups">
+        <Tabs value={advancedTab} onChange={(v) => setAdvancedTab(v ?? 'groups')}>
           <Tabs.List mb="md">
             <Tabs.Tab value="groups" leftSection={<Users size={14} />}>
-              Correlated Groups ({(tableCfg.correlatedGroups ?? []).length})
+              Built-in Presets ({(tableCfg.correlatedGroups ?? []).length})
             </Tabs.Tab>
             <Tabs.Tab value="lookups" leftSection={<FileSpreadsheet size={14} />}>
-              Lookup CSVs ({(tableCfg.lookupGroups ?? []).length})
+              Custom Lookup CSVs ({(tableCfg.lookupGroups ?? []).length})
             </Tabs.Tab>
             <Tabs.Tab value="scd2" leftSection={<History size={14} />}>
               SCD Type 2 {tableCfg.scd2 ? '(Active)' : ''}
@@ -1543,9 +1547,21 @@ export function ColumnRulesEditor({
 
           <Tabs.Panel value="groups">
             <Stack gap="sm">
-              <Text size="xs" c="dimmed">
-                Generate internally consistent tuples — matching person names with derived emails (`PERSON_EMAIL`) or state-accurate US cities &amp; ZIP codes (`US_ADDRESS`).
-              </Text>
+              <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                <Text size="xs" c="dimmed" style={{ flex: 1, minWidth: 240 }}>
+                  Built-in smart tuple generators: matching person names + emails (<code>PERSON_EMAIL</code>) or state-accurate US cities &amp; ZIP codes (<code>US_ADDRESS</code>). Need your own custom domain columns?
+                </Text>
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  color="cyan"
+                  leftSection={<FileSpreadsheet size={12} />}
+                  onClick={() => setAdvancedTab('lookups')}
+                >
+                  Use Custom Lookup CSVs →
+                </Button>
+              </Group>
+
               {(tableCfg.correlatedGroups ?? []).map((g, idx) => (
                 <Group
                   key={idx}
@@ -1568,6 +1584,7 @@ export function ColumnRulesEditor({
                     size="sm"
                     variant="subtle"
                     color="red"
+                    aria-label="Remove preset"
                     onClick={() =>
                       updateTableConfig({
                         correlatedGroups: (tableCfg.correlatedGroups ?? []).filter((_, i) => i !== idx),
@@ -1579,43 +1596,76 @@ export function ColumnRulesEditor({
                 </Group>
               ))}
 
-              <Group align="flex-end" gap="xs" wrap="wrap">
-                <Select
-                  size="xs"
-                  label="Group Type"
-                  w={170}
-                  data={[
-                    { value: 'PERSON_EMAIL', label: 'Person + Email' },
-                    { value: 'US_ADDRESS', label: 'US City / State / ZIP' },
-                  ]}
-                  value={newGroupType}
-                  onChange={(v) => setNewGroupType((v as 'PERSON_EMAIL' | 'US_ADDRESS') ?? 'PERSON_EMAIL')}
-                />
-                {newGroupType === 'PERSON_EMAIL' ? (
-                  <>
-                    <Select size="xs" label="First Name" w={140} clearable data={allColNames} value={grpFirst} onChange={setGrpFirst} />
-                    <Select size="xs" label="Last Name" w={140} clearable data={allColNames} value={grpLast} onChange={setGrpLast} />
-                    <Select size="xs" label="Email" w={140} clearable data={allColNames} value={grpEmail} onChange={setGrpEmail} />
-                  </>
-                ) : (
-                  <>
-                    <Select size="xs" label="Street (opt)" w={130} clearable data={allColNames} value={grpStreet} onChange={setGrpStreet} />
-                    <Select size="xs" label="City" w={130} clearable data={allColNames} value={grpCity} onChange={setGrpCity} />
-                    <Select size="xs" label="State" w={130} clearable data={allColNames} value={grpState} onChange={setGrpState} />
-                    <Select size="xs" label="ZIP" w={130} clearable data={allColNames} value={grpZip} onChange={setGrpZip} />
-                  </>
-                )}
-                <Button size="xs" variant="light" leftSection={<Plus size={13} />} onClick={handleAddCorrelatedGroup}>
-                  Add Group
-                </Button>
-              </Group>
+              {(tableCfg.correlatedGroups ?? []).length > 0 && !showAddGroupForm ? (
+                <Group justify="flex-start">
+                  <Tooltip
+                    label="Add another preset if this table has multiple addresses (e.g. billing + shipping) or multiple contacts"
+                    withArrow
+                  >
+                    <Button
+                      size="xs"
+                      variant="light"
+                      leftSection={<Plus size={13} />}
+                      onClick={() => setShowAddGroupForm(true)}
+                    >
+                      Add Another Built-in Preset
+                    </Button>
+                  </Tooltip>
+                </Group>
+              ) : (
+                <Group
+                  align="flex-end"
+                  gap="xs"
+                  wrap="wrap"
+                  p={(tableCfg.correlatedGroups ?? []).length > 0 ? 'xs' : 0}
+                  style={
+                    (tableCfg.correlatedGroups ?? []).length > 0
+                      ? { border: '1px dashed var(--sdg-border)', borderRadius: 8 }
+                      : undefined
+                  }
+                >
+                  <Select
+                    size="xs"
+                    label="Built-in Preset"
+                    w={190}
+                    data={[
+                      { value: 'PERSON_EMAIL', label: 'Person + Email' },
+                      { value: 'US_ADDRESS', label: 'US City / State / ZIP' },
+                    ]}
+                    value={newGroupType}
+                    onChange={(v) => setNewGroupType((v as 'PERSON_EMAIL' | 'US_ADDRESS') ?? 'PERSON_EMAIL')}
+                  />
+                  {newGroupType === 'PERSON_EMAIL' ? (
+                    <>
+                      <Select size="xs" label="First Name" w={140} clearable data={allColNames} value={grpFirst} onChange={setGrpFirst} />
+                      <Select size="xs" label="Last Name" w={140} clearable data={allColNames} value={grpLast} onChange={setGrpLast} />
+                      <Select size="xs" label="Email" w={140} clearable data={allColNames} value={grpEmail} onChange={setGrpEmail} />
+                    </>
+                  ) : (
+                    <>
+                      <Select size="xs" label="Street (opt)" w={130} clearable data={allColNames} value={grpStreet} onChange={setGrpStreet} />
+                      <Select size="xs" label="City" w={130} clearable data={allColNames} value={grpCity} onChange={setGrpCity} />
+                      <Select size="xs" label="State" w={130} clearable data={allColNames} value={grpState} onChange={setGrpState} />
+                      <Select size="xs" label="ZIP" w={130} clearable data={allColNames} value={grpZip} onChange={setGrpZip} />
+                    </>
+                  )}
+                  <Button size="xs" variant="light" leftSection={<Plus size={13} />} onClick={handleAddCorrelatedGroup}>
+                    Add Preset
+                  </Button>
+                  {(tableCfg.correlatedGroups ?? []).length > 0 && (
+                    <Button size="xs" variant="subtle" color="gray" onClick={() => setShowAddGroupForm(false)}>
+                      Cancel
+                    </Button>
+                  )}
+                </Group>
+              )}
             </Stack>
           </Tabs.Panel>
 
           <Tabs.Panel value="lookups">
             <Stack gap="sm">
               <Text size="xs" c="dimmed">
-                Upload a custom reference CSV (e.g. <code>branches.csv</code> or <code>gl_codes.csv</code>) and map multiple table columns to CSV headers so each generated row picks one consistent tuple (optionally weighted).
+                Upload any reference CSV (e.g. <code>offices.csv</code>, <code>plans.csv</code>, or <code>gl_codes.csv</code>) to correlate your own columns. CSV headers <strong>do not</strong> need to match your DB column names — pick each DB column and the CSV header it should read from below.
               </Text>
               {(tableCfg.lookupGroups ?? []).map((lg, idx) => (
                 <Group
@@ -1644,6 +1694,7 @@ export function ColumnRulesEditor({
                     size="sm"
                     variant="subtle"
                     color="red"
+                    aria-label="Remove lookup CSV group"
                     onClick={() =>
                       updateTableConfig({
                         lookupGroups: (tableCfg.lookupGroups ?? []).filter((_, i) => i !== idx),
@@ -1659,7 +1710,7 @@ export function ColumnRulesEditor({
                 <TextInput
                   size="xs"
                   label="Lookup CSV File"
-                  placeholder="branches.csv"
+                  placeholder="offices.csv"
                   w={180}
                   value={lookupFile}
                   onChange={(e) => setLookupFile(e.currentTarget.value)}
@@ -1675,9 +1726,13 @@ export function ColumnRulesEditor({
                         new Set((res.headers ?? []).map((h) => h.trim()).filter(Boolean))
                       );
                       setLookupHeaders(cleanHeaders);
+                      setLookupMapping({});
+                      setLookupWeightCol(null);
+                      setLookupMapTableCol(null);
+                      setLookupMapCsvCol(null);
                       notifications.show({
                         title: 'Lookup CSV uploaded',
-                        message: `${res.seedFile} (${cleanHeaders.length} columns detected)`,
+                        message: `${res.seedFile} (${cleanHeaders.length} CSV headers detected — map them to DB columns below)`,
                         color: 'teal',
                       });
                     } catch (e) {
@@ -1695,7 +1750,7 @@ export function ColumnRulesEditor({
                   <Select
                     size="xs"
                     label="Weight Column (opt)"
-                    w={150}
+                    w={160}
                     clearable
                     data={lookupHeaders}
                     value={lookupWeightCol}
@@ -1709,8 +1764,9 @@ export function ColumnRulesEditor({
                   <Group align="flex-end" gap="xs" wrap="wrap">
                     <Select
                       size="xs"
-                      label="Table Column"
-                      w={160}
+                      label="DB Table Column"
+                      placeholder="Pick DB column"
+                      w={170}
                       data={allColNames}
                       value={lookupMapTableCol}
                       onChange={setLookupMapTableCol}
@@ -1718,8 +1774,9 @@ export function ColumnRulesEditor({
                     {lookupHeaders.length > 0 ? (
                       <Select
                         size="xs"
-                        label="CSV Header"
-                        w={160}
+                        label="CSV Header (from file)"
+                        placeholder="Pick CSV header"
+                        w={170}
                         data={lookupHeaders}
                         value={lookupMapCsvCol}
                         onChange={setLookupMapCsvCol}
@@ -1727,9 +1784,9 @@ export function ColumnRulesEditor({
                     ) : (
                       <TextInput
                         size="xs"
-                        label="CSV Header"
-                        w={160}
-                        placeholder="branch_code"
+                        label="CSV Header (from file)"
+                        w={170}
+                        placeholder="e.g. OfficeCity"
                         value={lookupMapCsvCol ?? ''}
                         onChange={(e) => setLookupMapCsvCol(e.currentTarget.value)}
                       />
@@ -1773,7 +1830,29 @@ export function ColumnRulesEditor({
                   {Object.keys(lookupMapping).length > 0 && (
                     <Group gap={6} wrap="wrap">
                       {Object.entries(lookupMapping).map(([k, v]) => (
-                        <Badge key={k} size="xs" color="cyan" variant="light">
+                        <Badge
+                          key={k}
+                          size="xs"
+                          color="cyan"
+                          variant="light"
+                          rightSection={
+                            <ActionIcon
+                              size={12}
+                              variant="transparent"
+                              color="cyan"
+                              aria-label={`Remove ${k} mapping`}
+                              onClick={() =>
+                                setLookupMapping((prev) => {
+                                  const next = { ...prev };
+                                  delete next[k];
+                                  return next;
+                                })
+                              }
+                            >
+                              <X size={10} />
+                            </ActionIcon>
+                          }
+                        >
                           {k} ← {v}
                         </Badge>
                       ))}

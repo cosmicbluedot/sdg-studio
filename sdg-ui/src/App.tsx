@@ -5,10 +5,12 @@ import {
   AppShell,
   Badge,
   Button,
+  Collapse,
   Divider,
   FileButton,
   Group,
   Kbd,
+  Menu,
   Modal,
   MultiSelect,
   NavLink,
@@ -24,12 +26,15 @@ import {
   ThemeIcon,
   Title,
   Tooltip,
+  UnstyledButton,
   useMantineColorScheme,
 } from '@mantine/core';
 import { Dropzone } from '@mantine/dropzone';
 import { notifications } from '@mantine/notifications';
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronRight,
   Database,
   Download,
   FileCode2,
@@ -37,6 +42,7 @@ import {
   GitBranch,
   Layers,
   Moon,
+  MoreHorizontal,
   Play,
   PlugZap,
   Plus,
@@ -109,6 +115,52 @@ export function App() {
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
   const [tableSearch, setTableSearch] = useState('');
   const [section, setSection] = useState<NavSection>('sources');
+
+  // Resizable & collapsible left sidebar state
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('sdg.sidebarWidth'));
+      return Number.isFinite(saved) && saved >= 220 && saved <= 480 ? saved : 276;
+    } catch {
+      return 276;
+    }
+  });
+  const [resizingSidebar, setResizingSidebar] = useState(false);
+  const [workspaceNavOpen, setWorkspaceNavOpen] = useState(true);
+  const [collapsedDataSources, setCollapsedDataSources] = useState<Record<string, boolean>>({});
+
+  function handleStartSidebarResize(e: React.MouseEvent) {
+    e.preventDefault();
+    setResizingSidebar(true);
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+    let latestWidth = startWidth;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMouseMove = (ev: MouseEvent) => {
+      latestWidth = Math.min(480, Math.max(220, startWidth + (ev.clientX - startX)));
+      setSidebarWidth(latestWidth);
+    };
+    const onMouseUp = () => {
+      setResizingSidebar(false);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      try {
+        window.localStorage.setItem('sdg.sidebarWidth', String(Math.round(latestWidth)));
+      } catch {
+        // ignore storage errors
+      }
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  }
+
+  function toggleDataSourceCollapse(dsId: string) {
+    setCollapsedDataSources((prev) => ({ ...prev, [dsId]: !prev[dsId] }));
+  }
 
   // New / Delete Project Modals
   const [allowProjectDelete, setAllowProjectDelete] = useState(true);
@@ -635,28 +687,28 @@ export function App() {
   ];
 
   return (
-    <AppShell header={{ height: 62 }} navbar={{ width: 290, breakpoint: 'sm' }} padding="lg">
+    <AppShell header={{ height: 62 }} navbar={{ width: sidebarWidth, breakpoint: 'sm' }} padding="lg">
       <AppShell.Header>
-        <Group h="100%" px="md" justify="space-between" wrap="nowrap">
-          <Group gap="md" wrap="nowrap">
+        <Group h="100%" px="md" justify="space-between" wrap="nowrap" gap="md">
+          <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
             <Group gap="xs" wrap="nowrap">
               <ThemeIcon size="md" radius="md" color="indigo" variant="filled">
                 <Layers size={16} />
               </ThemeIcon>
-              <Title order={4}>SDG Studio</Title>
+              <Title order={4} style={{ whiteSpace: 'nowrap' }}>
+                SDG Studio
+              </Title>
             </Group>
 
-            <Divider orientation="vertical" />
+            <Divider orientation="vertical" my="sm" />
 
             <Group gap="xs" wrap="nowrap">
               <FolderKanban size={15} opacity={0.65} />
-              <Text size="xs" fw={600} c="dimmed">
-                Project:
-              </Text>
               <Select
                 size="xs"
-                w={240}
+                w={230}
                 placeholder="Choose project"
+                aria-label="Active project"
                 data={projectSelectData}
                 value={activeWs}
                 onChange={(v) => {
@@ -670,26 +722,54 @@ export function App() {
               )}
               {isMultiDs && (
                 <Badge size="xs" color="teal" variant="light">
-                  {dataSources.length} Data Sources
+                  {dataSources.length} DBs
                 </Badge>
               )}
-              {allowProjectDelete && activeWs && (
-                <Tooltip label={`Delete project "${activeWs}"`}>
-                  <ActionIcon
-                    size="sm"
-                    variant="subtle"
-                    color="red"
-                    aria-label="Delete project"
-                    onClick={() => setDeleteWsOpen(true)}
-                  >
-                    <Trash2 size={15} />
-                  </ActionIcon>
-                </Tooltip>
-              )}
+
+              <Menu position="bottom-start" shadow="md" width={210}>
+                <Menu.Target>
+                  <Tooltip label="Project actions (Export, Import, Delete)">
+                    <ActionIcon size="sm" variant="default" aria-label="Project actions">
+                      <MoreHorizontal size={15} />
+                    </ActionIcon>
+                  </Tooltip>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Label>Project Workspace</Menu.Label>
+                  {activeWs && (
+                    <Menu.Item
+                      component="a"
+                      href={`/api/workspaces/${encodeURIComponent(activeWs)}/export-zip`}
+                      leftSection={<Download size={14} />}
+                    >
+                      Export Project (.zip)
+                    </Menu.Item>
+                  )}
+                  <FileButton accept=".zip,application/zip" onChange={handleImportZip}>
+                    {(props) => (
+                      <Menu.Item {...props} leftSection={<Upload size={14} />}>
+                        Import Project (.zip)
+                      </Menu.Item>
+                    )}
+                  </FileButton>
+                  {allowProjectDelete && activeWs && (
+                    <>
+                      <Menu.Divider />
+                      <Menu.Item
+                        color="red"
+                        leftSection={<Trash2 size={14} />}
+                        onClick={() => setDeleteWsOpen(true)}
+                      >
+                        Delete Project
+                      </Menu.Item>
+                    </>
+                  )}
+                </Menu.Dropdown>
+              </Menu>
             </Group>
           </Group>
 
-          <Group gap="xs" wrap="nowrap">
+          <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
             <Button
               size="xs"
               variant="default"
@@ -711,39 +791,19 @@ export function App() {
                   leftSection={<Sparkles size={14} />}
                   onClick={handleOpenSmartRules}
                 >
-                  Auto-Configure Rules
+                  Auto-Configure
                 </Button>
               </Tooltip>
             )}
             <Tooltip label="Manage JDBC Drivers (PostgreSQL, MySQL, DB2, SQL Server, Oracle)">
-              <Button size="xs" variant="subtle" leftSection={<PlugZap size={14} />} onClick={handleOpenDrivers}>
+              <Button size="xs" variant="default" leftSection={<PlugZap size={14} />} onClick={handleOpenDrivers}>
                 Drivers
               </Button>
             </Tooltip>
-            {activeWs && (
-              <Tooltip label={`Export "${activeWs}" workspace as .zip`}>
-                <ActionIcon
-                  component="a"
-                  href={`/api/workspaces/${encodeURIComponent(activeWs)}/export-zip`}
-                  variant="default"
-                  aria-label="Export project zip"
-                >
-                  <Download size={15} />
-                </ActionIcon>
-              </Tooltip>
-            )}
-            <FileButton accept=".zip,application/zip" onChange={handleImportZip}>
-              {(props) => (
-                <Tooltip label="Import workspace .zip">
-                  <ActionIcon {...props} variant="default" aria-label="Import project zip">
-                    <Upload size={15} />
-                  </ActionIcon>
-                </Tooltip>
-              )}
-            </FileButton>
-            <Button size="xs" variant="light" leftSection={<Plus size={14} />} onClick={() => setNewWsOpen(true)}>
+            <Button size="xs" variant="filled" color="indigo" leftSection={<Plus size={14} />} onClick={() => setNewWsOpen(true)}>
               New Project
             </Button>
+            <Divider orientation="vertical" my="xs" />
             <ActionIcon variant="default" onClick={() => toggleColorScheme()} aria-label="Toggle theme">
               {colorScheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             </ActionIcon>
@@ -752,93 +812,136 @@ export function App() {
       </AppShell.Header>
 
       <AppShell.Navbar p="sm">
+        <div
+          className={`sdg-sidebar-resizer${resizingSidebar ? ' sdg-sidebar-resizer--active' : ''}`}
+          title="Drag to resize sidebar"
+          onMouseDown={handleStartSidebarResize}
+        />
         <Stack gap="xs" h="100%">
-          {/* Project-Scoped Primary Navigation */}
+          {/* Collapsible Project-Scoped Primary Navigation */}
           <Stack gap={2}>
-            <Text size="xs" fw={700} c="dimmed" tt="uppercase" px="xs" mb={2}>
-              Project Workspace
-            </Text>
-            <NavLink
-              active={section === 'sources'}
-              label="Data Sources & Mappings"
-              leftSection={<Database size={15} />}
-              rightSection={
-                <Badge size="xs" variant="light" color={isMultiDs ? 'teal' : 'indigo'}>
-                  {dataSources.length}
-                </Badge>
-              }
-              onClick={() => setSection('sources')}
-            />
-            <NavLink
-              active={section === 'diagram'}
-              label="Schema Map (ER Graph)"
-              leftSection={<GitBranch size={15} />}
-              onClick={() => setSection('diagram')}
-            />
-            <NavLink
-              active={section === 'templates'}
-              label="Templates & Quality Gates"
-              leftSection={<SlidersHorizontal size={15} />}
-              rightSection={
-                Object.keys(config?.templates ?? {}).length + (config?.assertions?.length ?? 0) > 0 ? (
-                  <Badge size="xs" variant="light" color="violet">
-                    {Object.keys(config?.templates ?? {}).length + (config?.assertions?.length ?? 0)}
+            <UnstyledButton
+              className="sdg-sidebar-toggle"
+              onClick={() => setWorkspaceNavOpen((o) => !o)}
+              aria-expanded={workspaceNavOpen}
+            >
+              <Group justify="space-between" wrap="nowrap" gap={6}>
+                <Group gap={5} wrap="nowrap">
+                  {workspaceNavOpen ? <ChevronDown size={13} opacity={0.7} /> : <ChevronRight size={13} opacity={0.7} />}
+                  <Text size="xs" fw={700} c="dimmed" tt="uppercase">
+                    Project Workspace
+                  </Text>
+                </Group>
+                {!workspaceNavOpen && (
+                  <Badge size="xs" variant="light" color="indigo">
+                    {section === 'sources'
+                      ? 'Sources'
+                      : section === 'diagram'
+                        ? 'ER Map'
+                        : section === 'templates'
+                          ? 'Templates'
+                          : section === 'yaml'
+                            ? 'YAML'
+                            : section === 'runs'
+                              ? 'Runs'
+                              : section === 'copy-mask'
+                                ? 'Copy & Mask'
+                                : 'Table'}
                   </Badge>
-                ) : null
-              }
-              onClick={() => setSection('templates')}
-            />
-            <NavLink
-              active={section === 'yaml'}
-              label="YAML & CI/CD"
-              leftSection={<FileCode2 size={15} />}
-              onClick={() => setSection('yaml')}
-            />
-            <NavLink
-              active={section === 'runs'}
-              label="Generate & Runs"
-              leftSection={<Play size={15} />}
-              rightSection={
-                projectRunCount > 0 ? (
-                  <Badge size="xs" color="indigo" variant="filled">
-                    {projectRunCount}
-                  </Badge>
-                ) : null
-              }
-              onClick={() => setSection('runs')}
-            />
-            <NavLink
-              active={section === 'copy-mask'}
-              label="Copy & Mask (Migrate)"
-              leftSection={<ShieldAlert size={15} />}
-              rightSection={
-                Object.values(config?.masking?.tables ?? {}).reduce((s, c) => s + Object.keys(c ?? {}).length, 0) > 0 ? (
-                  <Badge size="xs" color="teal" variant="light">
-                    {Object.values(config?.masking?.tables ?? {}).reduce((s, c) => s + Object.keys(c ?? {}).length, 0)} PII
-                  </Badge>
-                ) : null
-              }
-              onClick={() => setSection('copy-mask')}
-            />
+                )}
+              </Group>
+            </UnstyledButton>
+
+            <Collapse in={workspaceNavOpen}>
+              <Stack gap={2} mt={2}>
+                <NavLink
+                  active={section === 'sources'}
+                  label="Data Sources & Mappings"
+                  leftSection={<Database size={15} />}
+                  rightSection={
+                    <Badge size="xs" variant="light" color={isMultiDs ? 'teal' : 'indigo'}>
+                      {dataSources.length}
+                    </Badge>
+                  }
+                  onClick={() => setSection('sources')}
+                />
+                <NavLink
+                  active={section === 'diagram'}
+                  label="Schema Map (ER Graph)"
+                  leftSection={<GitBranch size={15} />}
+                  onClick={() => setSection('diagram')}
+                />
+                <NavLink
+                  active={section === 'templates'}
+                  label="Templates & Quality Gates"
+                  leftSection={<SlidersHorizontal size={15} />}
+                  rightSection={
+                    Object.keys(config?.templates ?? {}).length + (config?.assertions?.length ?? 0) > 0 ? (
+                      <Badge size="xs" variant="light" color="violet">
+                        {Object.keys(config?.templates ?? {}).length + (config?.assertions?.length ?? 0)}
+                      </Badge>
+                    ) : null
+                  }
+                  onClick={() => setSection('templates')}
+                />
+                <NavLink
+                  active={section === 'yaml'}
+                  label="YAML & CI/CD"
+                  leftSection={<FileCode2 size={15} />}
+                  onClick={() => setSection('yaml')}
+                />
+                <NavLink
+                  active={section === 'runs'}
+                  label="Generate & Runs"
+                  leftSection={<Play size={15} />}
+                  rightSection={
+                    projectRunCount > 0 ? (
+                      <Badge size="xs" color="indigo" variant="filled">
+                        {projectRunCount}
+                      </Badge>
+                    ) : null
+                  }
+                  onClick={() => setSection('runs')}
+                />
+                <NavLink
+                  active={section === 'copy-mask'}
+                  label="Copy & Mask (Migrate)"
+                  leftSection={<ShieldAlert size={15} />}
+                  rightSection={
+                    Object.values(config?.masking?.tables ?? {}).reduce((s, c) => s + Object.keys(c ?? {}).length, 0) > 0 ? (
+                      <Badge size="xs" color="teal" variant="light">
+                        {Object.values(config?.masking?.tables ?? {}).reduce((s, c) => s + Object.keys(c ?? {}).length, 0)} PII
+                      </Badge>
+                    ) : null
+                  }
+                  onClick={() => setSection('copy-mask')}
+                />
+              </Stack>
+            </Collapse>
           </Stack>
 
           <Divider />
 
-          {/* Project Tables (grouped by Data Source if project has multiple data sources) */}
-          <Group justify="space-between" px="xs">
-            <Text size="xs" fw={700} c="dimmed" tt="uppercase">
-              Project Tables ({projectScope.hasScope ? `${projectScope.coreIds.size}/${schema?.tables.length ?? 0}` : (schema?.tables.length ?? 0)})
-            </Text>
+          {/* Project Tables (clean collapsible datasource tree, icon in header only) */}
+          <Group justify="space-between" px={6} wrap="nowrap">
+            <Group gap={6} wrap="nowrap">
+              <Table2 size={13} opacity={0.7} />
+              <Text size="xs" fw={700} c="dimmed" tt="uppercase">
+                Project Tables ({projectScope.hasScope ? `${projectScope.coreIds.size}/${schema?.tables.length ?? 0}` : (schema?.tables.length ?? 0)})
+              </Text>
+            </Group>
             {(schema?.tables.length ?? 0) > 1 && (
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                color="indigo"
-                leftSection={<SlidersHorizontal size={11} />}
-                onClick={openProjectScopeModal}
-              >
-                Scope
-              </Button>
+              <Tooltip label="Choose which core tables belong to your project scope">
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  color="indigo"
+                  leftSection={<SlidersHorizontal size={11} />}
+                  onClick={openProjectScopeModal}
+                >
+                  Scope
+                </Button>
+              </Tooltip>
             )}
           </Group>
 
@@ -867,7 +970,7 @@ export function App() {
           )}
 
           <ScrollArea style={{ flex: 1 }}>
-            <Stack gap="sm">
+            <Stack gap={6}>
               {(() => {
                 const q = tableSearch.trim().toLowerCase();
                 const matchingTables = (schema?.tables ?? []).filter((t) => {
@@ -885,74 +988,118 @@ export function App() {
                     (t.id.dataSource ?? '').toLowerCase().includes(q)
                   );
                 });
+
+                const renderCompactTableRow = (t: (typeof matchingTables)[number], accentColor: string) => {
+                  const fq = formatTableId(t.id);
+                  const tc = config?.tables?.[fq] ?? config?.tables?.[formatSqlTableName(t.id)] ?? config?.tables?.[t.id.name];
+                  const mode = tc?.mode ?? 'GENERATE';
+                  const isFkRef = projectScope.hasScope && projectScope.fkDepIds.has(fq);
+                  const badgeText = isFkRef
+                    ? 'FK Ref'
+                    : mode === 'SKIP'
+                      ? 'Skip'
+                      : mode === 'SEED_FILE'
+                        ? 'CSV'
+                        : tc?.rows ?? (tc?.minPerParent != null ? `${tc.minPerParent}-${tc.maxPerParent}x` : config?.defaultRows);
+                  return (
+                    <NavLink
+                      key={fq}
+                      py={5}
+                      px={8}
+                      active={section === 'rules' && selectedTable === fq}
+                      label={
+                        <Text size="xs" fw={section === 'rules' && selectedTable === fq ? 600 : 500} truncate>
+                          {t.id.name}
+                        </Text>
+                      }
+                      description={
+                        t.id.schema ? (
+                          <Text size="10px" c="dimmed" truncate>
+                            {isFkRef ? `${t.id.schema} · FK Ref` : t.id.schema}
+                          </Text>
+                        ) : undefined
+                      }
+                      rightSection={
+                        <Badge size="xs" variant="light" color={mode === 'SKIP' ? 'gray' : isFkRef || mode === 'SEED_FILE' ? 'teal' : accentColor}>
+                          {badgeText}
+                        </Badge>
+                      }
+                      onClick={() => {
+                        setSelectedTable(fq);
+                        setSection('rules');
+                      }}
+                    />
+                  );
+                };
+
                 if (isMultiDs) {
                   return dataSources.map((ds, dsIdx) => {
                     const dsTables = matchingTables.filter((t) => t.id.dataSource === ds.id);
                     if (dsTables.length === 0) return null;
                     const color = dataSourceColor(dsIdx);
+                    const isCollapsed = Boolean(collapsedDataSources[ds.id]) && !q;
                     return (
                       <Stack key={ds.id} gap={2}>
-                        <Group gap={6} px="xs">
-                          <Badge size="xs" color={color} variant="dot">
-                            {ds.id}
-                          </Badge>
-                          <Text size="xs" c="dimmed">
-                            {formatDialectLabel(ds.dialect)}
-                          </Text>
-                        </Group>
-                        {dsTables.map((t) => {
-                          const fq = formatTableId(t.id);
-                          const tc = config?.tables?.[fq] ?? config?.tables?.[formatSqlTableName(t.id)];
-                          const mode = tc?.mode ?? 'GENERATE';
-                          const isFkRef = projectScope.hasScope && projectScope.fkDepIds.has(fq);
-                          return (
-                            <NavLink
-                              key={fq}
-                              active={section === 'rules' && selectedTable === fq}
-                              label={t.id.name}
-                              description={isFkRef ? `${t.id.schema ?? ''} · FK Ref` : (t.id.schema || undefined)}
-                              leftSection={<Table2 size={14} />}
-                              rightSection={
-                                <Badge size="xs" variant="light" color={mode === 'SKIP' ? 'gray' : isFkRef ? 'teal' : color}>
-                                  {isFkRef ? 'FK Ref' : mode === 'SKIP' ? 'Skip' : mode === 'SEED_FILE' ? 'CSV' : tc?.rows ?? (tc?.minPerParent != null ? `${tc.minPerParent}-${tc.maxPerParent}x` : config?.defaultRows)}
-                                </Badge>
-                              }
-                              onClick={() => {
-                                setSelectedTable(fq);
-                                setSection('rules');
-                              }}
-                            />
-                          );
-                        })}
+                        <UnstyledButton
+                          className="sdg-sidebar-toggle"
+                          onClick={() => toggleDataSourceCollapse(ds.id)}
+                          aria-expanded={!isCollapsed}
+                        >
+                          <Group justify="space-between" wrap="nowrap" gap={6}>
+                            <Group gap={5} wrap="nowrap" style={{ minWidth: 0 }}>
+                              {isCollapsed ? <ChevronRight size={13} opacity={0.7} /> : <ChevronDown size={13} opacity={0.7} />}
+                              <Badge size="xs" color={color} variant="dot" style={{ flexShrink: 0 }}>
+                                {ds.id}
+                              </Badge>
+                              <Text size="xs" c="dimmed" truncate>
+                                {formatDialectLabel(ds.dialect)}
+                              </Text>
+                            </Group>
+                            <Text size="xs" c="dimmed" fw={600} style={{ flexShrink: 0 }}>
+                              {dsTables.length}
+                            </Text>
+                          </Group>
+                        </UnstyledButton>
+                        <Collapse in={!isCollapsed}>
+                          <Stack gap={1} className="sdg-tree-children">
+                            {dsTables.map((t) => renderCompactTableRow(t, color))}
+                          </Stack>
+                        </Collapse>
                       </Stack>
                     );
                   });
                 }
+
+                // Single-datasource collapsible group
+                const singleDs = dataSources[0];
+                const singleId = singleDs?.id ?? 'default';
+                const singleCollapsed = Boolean(collapsedDataSources[singleId]) && !q;
                 return (
                   <Stack gap={2}>
-                    {matchingTables.map((t) => {
-                      const fq = formatTableId(t.id);
-                      const tc = config?.tables?.[fq] ?? config?.tables?.[t.id.name];
-                      const mode = tc?.mode ?? 'GENERATE';
-                      return (
-                        <NavLink
-                          key={fq}
-                          active={section === 'rules' && selectedTable === fq}
-                          label={t.id.name}
-                          description={t.id.schema ? `${t.id.schema} · ${t.columns.length} cols` : `${t.columns.length} cols · ${t.foreignKeys.length} FKs`}
-                          leftSection={<Table2 size={14} />}
-                          rightSection={
-                            <Badge size="xs" variant="light" color={mode === 'SKIP' ? 'gray' : mode === 'SEED_FILE' ? 'teal' : 'indigo'}>
-                              {mode === 'SKIP' ? 'Skip' : mode === 'SEED_FILE' ? 'CSV' : tc?.rows ?? (tc?.minPerParent != null ? `${tc.minPerParent}-${tc.maxPerParent}x` : config?.defaultRows)}
+                    {singleDs && (
+                      <UnstyledButton
+                        className="sdg-sidebar-toggle"
+                        onClick={() => toggleDataSourceCollapse(singleId)}
+                        aria-expanded={!singleCollapsed}
+                      >
+                        <Group justify="space-between" wrap="nowrap" gap={6}>
+                          <Group gap={5} wrap="nowrap" style={{ minWidth: 0 }}>
+                            {singleCollapsed ? <ChevronRight size={13} opacity={0.7} /> : <ChevronDown size={13} opacity={0.7} />}
+                            <Badge size="xs" color="indigo" variant="dot" style={{ flexShrink: 0 }}>
+                              {formatDialectLabel(singleDs.dialect)}
                             </Badge>
-                          }
-                          onClick={() => {
-                            setSelectedTable(fq);
-                            setSection('rules');
-                          }}
-                        />
-                      );
-                    })}
+                          </Group>
+                          <Text size="xs" c="dimmed" fw={600}>
+                            {matchingTables.length}
+                          </Text>
+                        </Group>
+                      </UnstyledButton>
+                    )}
+                    <Collapse in={!singleCollapsed}>
+                      <Stack gap={1} className={singleDs ? 'sdg-tree-children' : undefined}>
+                        {matchingTables.map((t) => renderCompactTableRow(t, 'indigo'))}
+                      </Stack>
+                    </Collapse>
                   </Stack>
                 );
               })()}

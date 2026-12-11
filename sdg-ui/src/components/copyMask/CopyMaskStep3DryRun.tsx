@@ -32,8 +32,8 @@ export function CopyMaskStep3DryRun({
 }: CopyMaskStep3DryRunProps) {
   return (
     <Stack gap="md">
-      <Group justify="space-between" wrap="wrap">
-        <div>
+      <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
+        <div style={{ flex: 1, minWidth: 0 }}>
           <Text size="sm" fw={700}>
             Dry-Run Masked Preview &amp; Target Pre-Flight Check
           </Text>
@@ -44,6 +44,7 @@ export function CopyMaskStep3DryRun({
         <Button
           color="teal"
           size="sm"
+          style={{ flexShrink: 0 }}
           leftSection={<Eye size={15} />}
           loading={previewLoading}
           disabled={!sourceUrl.trim()}

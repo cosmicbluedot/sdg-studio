@@ -547,3 +547,12 @@ export function formatDialectLabel(d: DialectType): string {
       return 'Generic SQL';
   }
 }
+
+export function isCopyMaskRun(run: RunStatusResponse): boolean {
+  return Boolean(run.copyMaskAudit) || run.runId.startsWith('mask-');
+}
+
+export function formatRunTitle(run: RunStatusResponse, sequenceNumber?: number): string {
+  const base = isCopyMaskRun(run) ? 'Copy & Mask' : 'Synthetic Generate';
+  return sequenceNumber != null ? `${base} #${sequenceNumber}` : `${base} Run`;
+}

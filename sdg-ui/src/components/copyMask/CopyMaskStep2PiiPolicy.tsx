@@ -58,8 +58,8 @@ export function CopyMaskStep2PiiPolicy({
 }: CopyMaskStep2PiiPolicyProps) {
   return (
     <Stack gap="md">
-      <Group justify="space-between" wrap="wrap">
-        <div>
+      <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
+        <div style={{ flex: 1, minWidth: 0 }}>
           <Text size="sm" fw={700}>
             Per-Table PII Masking Policy
           </Text>
@@ -71,6 +71,7 @@ export function CopyMaskStep2PiiPolicy({
           size="xs"
           variant="light"
           color="teal"
+          style={{ flexShrink: 0 }}
           leftSection={<Sparkles size={13} />}
           loading={scanningPii}
           onClick={onAutoDetectPii}
@@ -79,9 +80,9 @@ export function CopyMaskStep2PiiPolicy({
         </Button>
       </Group>
 
-      <Grid gutter="md">
+      <Grid gutter="md" align="flex-start">
         <Grid.Col span={{ base: 12, md: 4 }}>
-          <Paper withBorder p="sm" radius="md" h="100%">
+          <Paper withBorder p="sm" radius="md">
             <Stack gap="xs">
               <TextInput
                 size="xs"
@@ -168,8 +169,8 @@ export function CopyMaskStep2PiiPolicy({
                     {Object.keys(masking.tables?.[formatTableId(selectedTableDef.id)] ?? {}).length > 0 && (
                       <Button
                         size="compact-xs"
-                        variant="subtle"
-                        color="gray"
+                        variant="light"
+                        color="red"
                         onClick={() => onClearTableMasks(formatTableId(selectedTableDef.id))}
                       >
                         Clear Table Masks

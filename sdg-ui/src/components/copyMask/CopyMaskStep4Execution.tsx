@@ -64,8 +64,8 @@ export function CopyMaskStep4Execution({
   return (
     <>
       <Stack gap="md">
-        <Group justify="space-between" wrap="wrap">
-          <div>
+        <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
+          <div style={{ flex: 1, minWidth: 0 }}>
             <Text size="sm" fw={700}>
               Execute Copy &amp; Mask Migration
             </Text>
@@ -73,7 +73,7 @@ export function CopyMaskStep4Execution({
               Streams masked rows asynchronously on a Virtual Thread with live progress, post-load <Code>SELECT COUNT(*)</Code> verification, and surgical Rollback.
             </Text>
           </div>
-          <Group gap="xs">
+          <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
             {activeRun?.status === 'COMPLETED' && (
               <Button variant="default" size="sm" leftSection={<RotateCcw size={14} />} onClick={onResetRun}>
                 New Run
@@ -104,9 +104,9 @@ export function CopyMaskStep4Execution({
           <Paper withBorder p="md" radius="md">
             <Stack gap="md">
               <Group justify="space-between" wrap="wrap">
-                <Group gap="xs">
-                  <Text size="sm" fw={700} ff="monospace">
-                    {activeRun.runId}
+                <Group gap="xs" wrap="wrap">
+                  <Text size="sm" fw={700}>
+                    Copy &amp; Mask Run
                   </Text>
                   {activeRun.status === 'COMPLETED' ? (
                     <Badge color="teal" variant="light" leftSection={<CheckCircle2 size={12} />}>
@@ -125,6 +125,20 @@ export function CopyMaskStep4Execution({
                       Migrating...
                     </Badge>
                   )}
+                  <CopyButton value={activeRun.runId}>
+                    {({ copied, copy }) => (
+                      <Badge
+                        size="xs"
+                        variant="outline"
+                        color={copied ? 'teal' : 'gray'}
+                        style={{ cursor: 'pointer', textTransform: 'none', fontFamily: 'var(--mantine-font-family-monospace)' }}
+                        rightSection={copied ? <Check size={10} /> : <Copy size={10} />}
+                        onClick={copy}
+                      >
+                        {copied ? 'Copied ID' : activeRun.runId}
+                      </Badge>
+                    )}
+                  </CopyButton>
                 </Group>
 
                 <Group gap="xs">

@@ -17,6 +17,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
@@ -29,6 +31,8 @@ import java.util.concurrent.Executors;
  */
 @Service
 public class GenerationJobService {
+
+    private static final DateTimeFormatter RUN_ID_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
 
     private final WorkspaceService workspaceService;
     private final RunStore runStore;
@@ -66,7 +70,7 @@ public class GenerationJobService {
                 ? List.of(ExportFormat.SQL)
                 : List.copyOf(req.formats());
 
-        String runId = "run-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 6);
+        String runId = generateReadableRunId("run");
         Path runOutDir = runStore.allocateOutputDir(safeWs, runId);
 
         RunRecord record = new RunRecord(runId, safeWs, formats, runOutDir);
@@ -125,7 +129,7 @@ public class GenerationJobService {
                 ? List.of(ExportFormat.SQL)
                 : List.copyOf(req.formats());
 
-        String runId = "mask-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 6);
+        String runId = generateReadableRunId("mask");
         Path runOutDir = runStore.allocateOutputDir(safeWs, runId);
 
         RunRecord record = new RunRecord(runId, safeWs, formats, runOutDir);
@@ -155,7 +159,7 @@ public class GenerationJobService {
                 ? List.of(ExportFormat.SQL)
                 : List.copyOf(req.formats());
 
-        String runId = "mask-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 6);
+        String runId = generateReadableRunId("mask");
         Path runOutDir = runStore.allocateOutputDir(safeWs, runId);
 
         RunRecord record = new RunRecord(runId, safeWs, formats, runOutDir);
@@ -176,6 +180,10 @@ public class GenerationJobService {
                 summary.warnings(),
                 record.exportedFiles()
         );
+    }
+
+    private static String generateReadableRunId(String prefix) {
+        return prefix + "-" + RUN_ID_TIME.format(Instant.now()) + "-" + UUID.randomUUID().toString().substring(0, 4);
     }
 
     private RunRecord requireRun(String runId) {

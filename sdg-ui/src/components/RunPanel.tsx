@@ -60,7 +60,9 @@ import {
   formatBytes,
   formatDialectLabel,
   formatDurationSeconds,
+  formatRunTitle,
   formatTableId,
+  isCopyMaskRun,
   resolveProjectScope,
   type DataSourceConfig,
   type ExportFormat,
@@ -498,18 +500,24 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
       {/* Compact Run Launcher */}
       <Card withBorder shadow="xs" padding="md">
         <Stack gap="md">
-          <Group justify="space-between" wrap="wrap">
-            <div>
+          <Group justify="space-between" align="center" wrap="nowrap" gap="md">
+            <div style={{ flex: 1, minWidth: 0 }}>
               <Title order={4}>Generate Data for {workspace}</Title>
               <Text size="xs" c="dimmed">
                 Choose output formats and optionally scope this run to a subset of tables + their FK dependencies.
               </Text>
             </div>
-            <Group gap="sm" align="flex-end">
+            <Group gap="xs" align="center" wrap="nowrap" style={{ flexShrink: 0 }}>
               <NumberInput
-                size="xs"
-                label="Deterministic Seed"
-                w={140}
+                size="sm"
+                aria-label="Deterministic Seed"
+                leftSection={
+                  <Text size="xs" c="dimmed" fw={600}>
+                    Seed
+                  </Text>
+                }
+                leftSectionWidth={42}
+                w={120}
                 value={seedOverride}
                 onChange={(v) => setSeedOverride(typeof v === 'number' ? v : undefined)}
               />
@@ -530,7 +538,7 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
                   leftSection={<ShieldAlert size={15} />}
                   onClick={onOpenCopyMask}
                 >
-                  Copy &amp; Mask (PII)
+                  Copy &amp; Mask
                 </Button>
               )}
               <Button size="sm" leftSection={<Play size={15} />} loading={launching} onClick={handleStartRun}>
@@ -760,8 +768,14 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
               ) : (
                 <ScrollArea mah={460}>
                   <Stack gap="xs">
-                    {runs.map((run) => {
+                    {runs.map((run, idx) => {
                       const active = selectedRun?.runId === run.runId;
+                      const isMask = isCopyMaskRun(run);
+                      const seqNum = runs.length - idx;
+                      const rowCount =
+                        run.copyMaskAudit?.totalRowsCopied ??
+                        run.qualityReport?.totalRowsGenerated ??
+                        run.rowsEmitted;
                       return (
                         <Paper
                           key={run.runId}
@@ -771,27 +785,50 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
                           onClick={() => setSelectedRunId(run.runId)}
                           style={{
                             cursor: 'pointer',
-                            borderColor: active ? 'var(--mantine-color-indigo-5)' : undefined,
-                            background: active ? 'var(--mantine-color-indigo-light)' : undefined,
+                            borderColor: active
+                              ? isMask
+                                ? 'var(--mantine-color-teal-5)'
+                                : 'var(--mantine-color-indigo-5)'
+                              : undefined,
+                            background: active
+                              ? isMask
+                                ? 'var(--mantine-color-teal-light)'
+                                : 'var(--mantine-color-indigo-light)'
+                              : undefined,
                           }}
                         >
-                          <Group justify="space-between" mb={4}>
+                          <Group justify="space-between" wrap="nowrap" gap="xs" mb={4}>
+                            <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                              <ThemeIcon size="xs" radius="sm" variant="light" color={isMask ? 'teal' : 'indigo'}>
+                                {isMask ? <ShieldAlert size={11} /> : <Play size={11} />}
+                              </ThemeIcon>
+                              <Text size="xs" fw={700} truncate>
+                                {formatRunTitle(run, seqNum)}
+                              </Text>
+                            </Group>
                             {renderStatusBadge(run.status)}
-                            <Text size="xs" c="dimmed">
-                              {new Date(run.startedAt).toLocaleTimeString()}
-                            </Text>
                           </Group>
-                          <Group justify="space-between" mt={4}>
-                            <Group gap={4}>
+                          <Group justify="space-between" mt={4} wrap="nowrap" gap="xs">
+                            <Group gap={4} wrap="wrap">
                               {run.formats.map((f) => (
                                 <Badge key={f} size="xs" variant="default">
                                   {f}
                                 </Badge>
                               ))}
+                              {isMask && (run.copyMaskAudit?.totalValuesMasked ?? 0) > 0 && (
+                                <Badge size="xs" variant="light" color="teal">
+                                  {run.copyMaskAudit!.totalValuesMasked.toLocaleString()} masked
+                                </Badge>
+                              )}
                             </Group>
-                            <Text size="xs" fw={600}>
-                              {(run.qualityReport?.totalRowsGenerated ?? run.rowsEmitted).toLocaleString()} rows
-                            </Text>
+                            <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
+                              <Text size="xs" fw={600}>
+                                {rowCount.toLocaleString()} rows
+                              </Text>
+                              <Text size="xs" c="dimmed">
+                                · {new Date(run.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </Text>
+                            </Group>
                           </Group>
                         </Paper>
                       );
@@ -814,20 +851,43 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
               </Stack>
             ) : (
               <Stack gap="md">
-                <Group justify="space-between" wrap="wrap">
-                  <div>
-                    <Group gap="xs">
-                      <Title order={5} ff="monospace">
-                        {selectedRun.runId}
+                <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <Group gap="xs" wrap="nowrap">
+                      <ThemeIcon size="sm" radius="sm" variant="light" color={isCopyMaskRun(selectedRun) ? 'teal' : 'indigo'}>
+                        {isCopyMaskRun(selectedRun) ? <ShieldAlert size={13} /> : <Play size={13} />}
+                      </ThemeIcon>
+                      <Title order={5}>
+                        {formatRunTitle(
+                          selectedRun,
+                          runs.length - Math.max(0, runs.findIndex((r) => r.runId === selectedRun.runId))
+                        )}
                       </Title>
                       {renderStatusBadge(selectedRun.status)}
                     </Group>
-                    <Text size="xs" c="dimmed">
-                      Started {new Date(selectedRun.startedAt).toLocaleString()}
-                      {selectedRun.status === 'RUNNING' && selectedRun.currentTable
-                        ? ` · Generating ${selectedRun.currentTable}...`
-                        : ''}
-                    </Text>
+                    <Group gap={6} mt={2} wrap="wrap">
+                      <Text size="xs" c="dimmed">
+                        Started {new Date(selectedRun.startedAt).toLocaleString()}
+                        {selectedRun.status === 'RUNNING' && selectedRun.currentTable
+                          ? ` · Running ${selectedRun.currentTable}...`
+                          : ''}
+                      </Text>
+                      <Text size="xs" c="dimmed">·</Text>
+                      <CopyButton value={selectedRun.runId}>
+                        {({ copied, copy }) => (
+                          <Badge
+                            size="xs"
+                            variant="outline"
+                            color={copied ? 'teal' : 'gray'}
+                            style={{ cursor: 'pointer', textTransform: 'none', fontFamily: 'var(--mantine-font-family-monospace)' }}
+                            rightSection={copied ? <Check size={10} /> : <Copy size={10} />}
+                            onClick={copy}
+                          >
+                            {copied ? 'Copied ID' : selectedRun.runId}
+                          </Badge>
+                        )}
+                      </CopyButton>
+                    </Group>
                   </div>
 
                   {selectedRun.exportedFiles.length > 0 && (
@@ -835,6 +895,7 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
                       component="a"
                       href={`/api/runs/${encodeURIComponent(selectedRun.runId)}/download-zip`}
                       size="xs"
+                      style={{ flexShrink: 0 }}
                       leftSection={<FileArchive size={14} />}
                     >
                       Download All (.zip)
@@ -916,7 +977,7 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
                                 Throughput
                               </Text>
                             </Group>
-                            <Text fw={700} size="lg">
+                            <Text fw={700} size="md" style={{ whiteSpace: 'nowrap' }}>
                               {Math.round(selectedRun.qualityReport.rowsPerSecond).toLocaleString()} rows/s
                             </Text>
                             <Text size="xs" c="dimmed">
@@ -1103,11 +1164,11 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
                             <Text size="xs" c="dimmed">
                               Throughput
                             </Text>
-                            <Text fw={700} size="lg" c="indigo">
+                            <Text fw={700} size="md" c="indigo" style={{ whiteSpace: 'nowrap' }}>
                               {Math.round(selectedRun.copyMaskAudit.rowsPerSecond ?? 0).toLocaleString()} rows/s
                             </Text>
-                            <Text size="xs" c="dimmed">
-                              {selectedRun.copyMaskAudit.parallelismUsed ?? 1}x workers · {selectedRun.copyMaskAudit.fkMode}
+                            <Text size="xs" c="dimmed" truncate>
+                              {selectedRun.copyMaskAudit.parallelismUsed ?? 1}x · {selectedRun.copyMaskAudit.fkMode}
                             </Text>
                           </Paper>
                         </SimpleGrid>

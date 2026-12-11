@@ -138,3 +138,73 @@ body {
   font-size: 12.5px;
   line-height: 1.55;
 }
+
+/* Resizable Left Sidebar Drag Handle */
+.sdg-sidebar-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 20;
+  transition: background-color 120ms ease;
+}
+
+.sdg-sidebar-resizer:hover,
+.sdg-sidebar-resizer--active {
+  background-color: var(--mantine-color-indigo-5);
+}
+
+/* Compact Collapsible Sidebar Section & Tree Guides */
+.sdg-sidebar-toggle {
+  width: 100%;
+  border-radius: 6px;
+  padding: 4px 6px;
+  transition: background-color 110ms ease;
+}
+
+.sdg-sidebar-toggle:hover {
+  background-color: var(--sdg-surface-subtle);
+}
+
+.sdg-tree-children {
+  margin-left: 11px;
+  padding-left: 8px;
+  border-left: 1px solid var(--sdg-border);
+}
+
+/* Dark-mode polish for React Flow MiniMap & Controls */
+[data-mantine-color-scheme='dark'] .react-flow__minimap {
+  background-color: var(--sdg-surface-subtle) !important;
+  border: 1px solid var(--sdg-border);
+  border-radius: 8px;
+}
+
+[data-mantine-color-scheme='dark'] .react-flow__minimap-node {
+  fill: #334155 !important;
+}
+
+[data-mantine-color-scheme='dark'] .react-flow__controls {
+  box-shadow: var(--sdg-shadow-sm);
+}
+
+[data-mantine-color-scheme='dark'] .react-flow__controls-button {
+  background-color: var(--sdg-surface-subtle) !important;
+  border-bottom-color: var(--sdg-border) !important;
+  fill: #cbd5e1 !important;
+  color: #cbd5e1 !important;
+}
+
+[data-mantine-color-scheme='dark'] .react-flow__controls-button:hover {
+  background-color: #262c3a !important;
+}
+
+[data-mantine-color-scheme='dark'] .react-flow__attribution {
+  background-color: rgba(22, 26, 35, 0.78) !important;
+  color: #94a3b8 !important;
+}
+
+[data-mantine-color-scheme='dark'] .react-flow__attribution a {
+  color: #94a3b8 !important;
+}
