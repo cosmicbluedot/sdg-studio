@@ -30,7 +30,8 @@ public final class ApiDtos {
             int dataSourceCount,
             List<String> ddlFiles,
             List<DataSourceConfig> dataSources,
-            boolean sample
+            boolean sample,
+            int version
     ) {}
 
     public record CreateWorkspaceRequest(

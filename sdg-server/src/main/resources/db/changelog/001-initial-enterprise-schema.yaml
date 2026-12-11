@@ -1,0 +1,451 @@
+databaseChangeLog:
+  # Portable Enterprise Metadata Schema for SDG Studio (Apache License 2.0)
+  # Tested & designed for PostgreSQL, MySQL 8+, SQL Server, IBM DB2 LUW/z/OS, Oracle, and H2:
+  #  - All identifiers <= 28 chars, lowercase snake_case, zero SQL reserved words
+  #  - IDs use VARCHAR(36)/VARCHAR(128) (no DB-specific UUID)
+  #  - Large YAML/JSON/DDL/CSV blobs use CLOB (portable across all engines)
+  #  - Timestamps use UTC epoch millis BIGINT (zero timezone drift across dialects)
+
+  - changeSet:
+      id: 001-create-sdg-projects
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_projects
+            columns:
+              - column:
+                  name: project_name
+                  type: VARCHAR(128)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: dialect
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: config_yaml
+                  type: CLOB
+                  constraints:
+                    nullable: false
+              - column:
+                  name: content_hash
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: version
+                  type: INT
+                  defaultValueNumeric: 1
+                  constraints:
+                    nullable: false
+              - column:
+                  name: is_sample
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_by
+                  type: VARCHAR(128)
+
+  - changeSet:
+      id: 002-create-sdg-project-files
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_project_files
+            columns:
+              - column:
+                  name: project_name
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: file_path
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: file_kind
+                  type: VARCHAR(24)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: content
+                  type: CLOB
+                  constraints:
+                    nullable: false
+              - column:
+                  name: content_hash
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+        - addPrimaryKey:
+            tableName: sdg_project_files
+            columnNames: project_name, file_path
+            constraintName: pk_sdg_project_files
+        - addForeignKeyConstraint:
+            baseTableName: sdg_project_files
+            baseColumnNames: project_name
+            referencedTableName: sdg_projects
+            referencedColumnNames: project_name
+            constraintName: fk_sdg_files_project
+            onDelete: CASCADE
+
+  - changeSet:
+      id: 003-create-sdg-project-revisions
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_project_revisions
+            columns:
+              - column:
+                  name: revision_id
+                  type: VARCHAR(36)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: project_name
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: rev_no
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: config_yaml
+                  type: CLOB
+                  constraints:
+                    nullable: false
+              - column:
+                  name: content_hash
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: change_summary
+                  type: VARCHAR(255)
+              - column:
+                  name: created_by
+                  type: VARCHAR(128)
+              - column:
+                  name: created_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            baseTableName: sdg_project_revisions
+            baseColumnNames: project_name
+            referencedTableName: sdg_projects
+            referencedColumnNames: project_name
+            constraintName: fk_sdg_revs_project
+            onDelete: CASCADE
+        - addUniqueConstraint:
+            tableName: sdg_project_revisions
+            columnNames: project_name, rev_no
+            constraintName: uq_sdg_project_rev
+
+  - changeSet:
+      id: 004-create-sdg-runs
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_runs
+            columns:
+              - column:
+                  name: run_id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: project_name
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: run_kind
+                  type: VARCHAR(24)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: run_status
+                  type: VARCHAR(24)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: started_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: finished_at
+                  type: BIGINT
+              - column:
+                  name: heartbeat_at
+                  type: BIGINT
+              - column:
+                  name: claimed_by
+                  type: VARCHAR(128)
+              - column:
+                  name: triggered_by
+                  type: VARCHAR(128)
+              - column:
+                  name: formats_json
+                  type: VARCHAR(255)
+              - column:
+                  name: rows_emitted
+                  type: BIGINT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: output_dir
+                  type: VARCHAR(512)
+              - column:
+                  name: manifests_json
+                  type: CLOB
+              - column:
+                  name: quality_report_json
+                  type: CLOB
+              - column:
+                  name: post_load_json
+                  type: CLOB
+              - column:
+                  name: copy_mask_audit_json
+                  type: CLOB
+              - column:
+                  name: error_message
+                  type: CLOB
+        - createIndex:
+            tableName: sdg_runs
+            indexName: idx_sdg_runs_proj_time
+            columns:
+              - column:
+                  name: project_name
+              - column:
+                  name: started_at
+
+  - changeSet:
+      id: 005-create-sdg-users
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_users
+            columns:
+              - column:
+                  name: user_id
+                  type: VARCHAR(36)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: issuer
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: subject
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: email
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: display_name
+                  type: VARCHAR(255)
+              - column:
+                  name: app_admin
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_login_at
+                  type: BIGINT
+        - addUniqueConstraint:
+            tableName: sdg_users
+            columnNames: issuer, subject
+            constraintName: uq_sdg_users_iss_sub
+
+  - changeSet:
+      id: 006-create-sdg-project-memberships
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_project_memberships
+            columns:
+              - column:
+                  name: membership_id
+                  type: VARCHAR(36)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: project_name
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: principal_type
+                  type: VARCHAR(16)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: principal_id
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: role_name
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: granted_by
+                  type: VARCHAR(128)
+              - column:
+                  name: granted_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            baseTableName: sdg_project_memberships
+            baseColumnNames: project_name
+            referencedTableName: sdg_projects
+            referencedColumnNames: project_name
+            constraintName: fk_sdg_memb_project
+            onDelete: CASCADE
+        - addUniqueConstraint:
+            tableName: sdg_project_memberships
+            columnNames: project_name, principal_type, principal_id
+            constraintName: uq_sdg_proj_principal
+
+  - changeSet:
+      id: 007-create-sdg-audit-log
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_audit_log
+            columns:
+              - column:
+                  name: event_id
+                  type: VARCHAR(36)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: occurred_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: actor_id
+                  type: VARCHAR(128)
+              - column:
+                  name: actor_email
+                  type: VARCHAR(255)
+              - column:
+                  name: action
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: project_name
+                  type: VARCHAR(128)
+              - column:
+                  name: target_env
+                  type: VARCHAR(32)
+              - column:
+                  name: metadata_json
+                  type: CLOB
+        - createIndex:
+            tableName: sdg_audit_log
+            indexName: idx_sdg_audit_proj_time
+            columns:
+              - column:
+                  name: project_name
+              - column:
+                  name: occurred_at
+        - createIndex:
+            tableName: sdg_audit_log
+            indexName: idx_sdg_audit_time
+            columns:
+              - column:
+                  name: occurred_at
+
+  - changeSet:
+      id: 008-create-sdg-api-tokens
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_api_tokens
+            columns:
+              - column:
+                  name: token_id
+                  type: VARCHAR(36)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: token_name
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: token_hash
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uq_sdg_api_token_hash
+              - column:
+                  name: owner_user_id
+                  type: VARCHAR(36)
+              - column:
+                  name: project_scope
+                  type: VARCHAR(128)
+              - column:
+                  name: role_name
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: expires_at
+                  type: BIGINT
+              - column:
+                  name: revoked_at
+                  type: BIGINT
+              - column:
+                  name: created_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false

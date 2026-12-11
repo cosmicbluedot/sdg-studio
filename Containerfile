@@ -43,7 +43,7 @@ ENTRYPOINT ["java", "-jar", "/app/sdg-cli.jar"]
 # Stage 4: Full Web UI + Spring Boot 4 REST Server Runtime Image (Default target)
 FROM eclipse-temurin:25-jre-alpine AS server
 WORKDIR /app
-RUN mkdir -p /app/workspaces /app/drivers /app/output /app/runs
+RUN mkdir -p /app/workspaces /app/drivers /app/ext-drivers /app/output /app/runs
 COPY --from=java-builder /workspace/sdg-server/target/sdg-server-*.jar /app/sdg-server.jar
 COPY examples /app/examples
 ENV SDG_WORKSPACES_DIR=/app/workspaces \
@@ -52,4 +52,4 @@ ENV SDG_WORKSPACES_DIR=/app/workspaces \
     SDG_RUNS_DIR=/app/runs \
     SDG_EXAMPLES_DIR=/app/examples
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "/app/sdg-server.jar"]
+ENTRYPOINT ["java", "-Dloader.path=/app/ext-drivers", "-jar", "/app/sdg-server.jar"]

@@ -3,11 +3,9 @@ package dev.sdg.server.storage;
 import dev.sdg.core.generator.QualityReport;
 import dev.sdg.exporters.ExportFormat;
 import dev.sdg.server.ApiDtos;
-import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -20,21 +18,17 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 
 /**
- * Default local-filesystem implementation of {@link RunStore}, storing {@code .sdg-run-meta.json}
- * alongside generated run artifacts under {@code output/<workspace>/<runId>/} and manifests under {@code runs/}.
+ * Local-filesystem implementation of {@link RunStore}, storing {@code .sdg-run-meta.json}
+ * alongside generated run artifacts managed by {@link ArtifactStore}.
  */
-@Component
 public class FilesystemRunStore implements RunStore {
 
     private static final Logger log = LoggerFactory.getLogger(FilesystemRunStore.class);
     private static final String RUN_META_FILE = ".sdg-run-meta.json";
 
-    private final Path outputRoot;
-    private final Path runsRoot;
+    private final FilesystemArtifactStore artifactStore;
     private final Map<String, RunRecord> runs = new ConcurrentHashMap<>();
     private final JsonMapper metaMapper = JsonMapper.builder()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
@@ -55,11 +49,8 @@ public class FilesystemRunStore implements RunStore {
             String error
     ) {}
 
-    public FilesystemRunStore(SdgProperties props) throws IOException {
-        this.outputRoot = Path.of(props.outputDir()).toAbsolutePath().normalize();
-        this.runsRoot = Path.of(props.runsDir()).toAbsolutePath().normalize();
-        Files.createDirectories(this.outputRoot);
-        Files.createDirectories(this.runsRoot);
+    public FilesystemRunStore(FilesystemArtifactStore artifactStore) {
+        this.artifactStore = artifactStore;
         loadPersistedRuns();
     }
 
@@ -113,82 +104,42 @@ public class FilesystemRunStore implements RunStore {
     public void deleteForWorkspace(String workspaceName) {
         if (workspaceName == null) return;
         runs.entrySet().removeIf(e -> workspaceName.equalsIgnoreCase(e.getValue().workspace()));
-        try {
-            String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceName);
-            Path wsOut = outputRoot.resolve(safeWs).normalize();
-            if (wsOut.startsWith(outputRoot) && Files.isDirectory(wsOut)) {
-                try (Stream<Path> walk = Files.walk(wsOut)) {
-                    for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
-                        Files.deleteIfExists(p);
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
+        String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceName);
+        artifactStore.deleteWorkspaceOutputs(safeWs);
     }
 
     @Override
     public Path allocateOutputDir(String safeWorkspace, String runId) throws IOException {
-        Path runOutDir = outputRoot.resolve(safeWorkspace).resolve(runId).normalize();
-        if (!runOutDir.startsWith(outputRoot)) {
-            throw new IllegalArgumentException("Invalid run output directory");
-        }
-        Files.createDirectories(runOutDir);
-        return runOutDir;
+        return artifactStore.allocateOutputDir(safeWorkspace, runId);
     }
 
     @Override
     public Path resolveRunsDir(String safeWorkspace) {
-        Path dir = runsRoot.resolve(safeWorkspace).normalize();
-        if (!dir.startsWith(runsRoot)) {
-            throw new IllegalArgumentException("Invalid runs directory");
-        }
-        return dir;
+        return artifactStore.resolveRunsDir(safeWorkspace);
     }
 
     @Override
     public Path resolveArtifact(String runId, String relativeFile) {
         RunRecord record = runs.get(runId);
         if (record == null) throw new NoSuchElementException("Run not found: " + runId);
-        Path target = record.outputDir().resolve(relativeFile).normalize();
-        if (!target.startsWith(record.outputDir()) || !Files.isRegularFile(target)) {
-            throw new NoSuchElementException("Artifact not found: " + relativeFile);
-        }
-        return target;
+        return artifactStore.resolveArtifact(record.outputDir(), relativeFile);
     }
 
     @Override
     public void streamRunZip(String runId, OutputStream out) throws IOException {
         RunRecord record = runs.get(runId);
         if (record == null) throw new NoSuchElementException("Run not found: " + runId);
-        try (ZipOutputStream zos = new ZipOutputStream(out);
-             Stream<Path> walk = Files.walk(record.outputDir())) {
-            for (Path file : walk.filter(Files::isRegularFile)
-                    .filter(p -> !p.getFileName().toString().startsWith("."))
-                    .sorted().toList()) {
-                String rel = record.outputDir().relativize(file).toString().replace('\\', '/');
-                zos.putNextEntry(new ZipEntry(rel));
-                Files.copy(file, zos);
-                zos.closeEntry();
-            }
-        }
+        artifactStore.streamDirectoryZip(record.outputDir(), out);
     }
 
     @Override
     public List<ApiDtos.ExportedFileInfo> collectFileDetails(Path root) throws IOException {
-        try (Stream<Path> walk = Files.walk(root)) {
-            List<ApiDtos.ExportedFileInfo> out = new ArrayList<>();
-            for (Path p : walk.filter(Files::isRegularFile)
-                    .filter(f -> !f.getFileName().toString().startsWith("."))
-                    .sorted().toList()) {
-                String rel = root.relativize(p).toString().replace('\\', '/');
-                out.add(new ApiDtos.ExportedFileInfo(rel, categorize(rel), Files.size(p)));
-            }
-            return List.copyOf(out);
-        }
+        return artifactStore.collectFileDetails(root);
     }
 
     private void loadPersistedRuns() {
         int loaded = 0;
+        Path outputRoot = artifactStore.outputRoot();
         try (Stream<Path> wsDirs = Files.list(outputRoot)) {
             for (Path wsDir : wsDirs.filter(Files::isDirectory).toList()) {
                 try (Stream<Path> runDirs = Files.list(wsDir)) {
@@ -208,7 +159,11 @@ public class FilesystemRunStore implements RunStore {
                                     runDir,
                                     meta.startedAt() != null ? meta.startedAt() : Instant.now()
                             );
-                            st.setStatus(meta.status() != null ? meta.status() : "COMPLETED");
+                            String loadedStatus = meta.status() != null ? meta.status() : "COMPLETED";
+                            if ("RUNNING".equals(loadedStatus) || "PENDING".equals(loadedStatus)) {
+                                loadedStatus = "INTERRUPTED";
+                            }
+                            st.setStatus(loadedStatus);
                             st.setFinishedAt(meta.finishedAt());
                             st.rowsEmitted().set(meta.rowsEmitted());
                             st.setQualityReport(meta.qualityReport());
@@ -242,16 +197,5 @@ public class FilesystemRunStore implements RunStore {
         if (loaded > 0) {
             log.info("Restored {} persisted generation run(s) from {}", loaded, outputRoot);
         }
-    }
-
-    private static String categorize(String rel) {
-        String lower = rel.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("quality-report")) return "REPORT";
-        if (lower.endsWith(".sql")) return "SQL";
-        if (lower.endsWith(".csv")) return "CSV";
-        if (lower.endsWith(".ndjson")) return "NDJSON";
-        if (lower.endsWith(".json")) return "JSON";
-        if (lower.endsWith(".parquet")) return "PARQUET";
-        return "OTHER";
     }
 }

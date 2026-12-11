@@ -18,6 +18,8 @@ import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.schema.*;
 import dev.sdg.core.security.JdbcSecurityValidator;
+import dev.sdg.server.storage.AuditStore;
+import dev.sdg.server.storage.ProjectRevision;
 import dev.sdg.server.storage.WorkspaceStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,6 +50,7 @@ public class WorkspaceService {
     );
 
     private final WorkspaceStore store;
+    private final AuditStore auditStore;
     private final LiveDatabaseService liveDatabaseService;
     private final DriverManagementService driverManagementService;
     private final Path examplesRoot;
@@ -63,13 +66,48 @@ public class WorkspaceService {
     public WorkspaceService(
             SdgProperties props,
             WorkspaceStore store,
+            AuditStore auditStore,
             LiveDatabaseService liveDatabaseService,
             DriverManagementService driverManagementService
     ) {
         this.store = store;
+        this.auditStore = auditStore;
         this.liveDatabaseService = liveDatabaseService;
         this.driverManagementService = driverManagementService;
         this.examplesRoot = Path.of(props.examplesDir()).toAbsolutePath().normalize();
+    }
+
+    public String storageMode() {
+        return store.storageMode();
+    }
+
+    public String storageEngineLabel() {
+        return store.storageEngineLabel();
+    }
+
+    public int getVersion(String name) {
+        return store.getVersion(sanitizeWorkspaceName(name));
+    }
+
+    public List<ProjectRevision> listRevisions(String name) {
+        return store.listRevisions(sanitizeWorkspaceName(name));
+    }
+
+    public Optional<ProjectRevision> getRevision(String name, int revNo) {
+        return store.getRevision(sanitizeWorkspaceName(name), revNo);
+    }
+
+    public ProjectConfig restoreRevision(String name, int revNo) throws IOException {
+        String safe = sanitizeWorkspaceName(name);
+        int newVersion = store.restoreRevision(safe, revNo, "local-user");
+        clearLiveCacheForWorkspace(safe);
+        auditStore.record("PROJECT_RESTORE", safe, Map.of("restoredFromRev", revNo, "newVersion", newVersion));
+        return getConfig(safe);
+    }
+
+    public List<AuditStore.AuditEvent> listAuditEvents(String name, int limit) {
+        String safe = (name != null && !name.isBlank()) ? sanitizeWorkspaceName(name) : null;
+        return auditStore.listRecent(safe, limit);
     }
 
     public void seedExamplesIfEmpty() {
@@ -93,7 +131,8 @@ public class WorkspaceService {
                         name, cfg.getDialect(), cfg.getSeed(),
                         ddlCount, tableCount, dsList.size(),
                         List.copyOf(cfg.getDdlFiles()), dsList,
-                        BUILTIN_SAMPLES.contains(name)
+                        BUILTIN_SAMPLES.contains(name),
+                        store.getVersion(name)
                 ));
             } catch (Exception e) {
                 log.debug("Skipping non-workspace entry {}: {}", name, e.getMessage());
@@ -111,9 +150,10 @@ public class WorkspaceService {
         if (req.defaultRows() != null) cfg.setDefaultRows(req.defaultRows());
 
         store.createWorkspace(safeName, configLoader.toYaml(cfg));
+        auditStore.record("PROJECT_CREATE", safeName, Map.of("dialect", cfg.getDialect().name()));
         return new ApiDtos.WorkspaceSummary(
                 safeName, cfg.getDialect(), cfg.getSeed(), 0, 0, 1,
-                List.of(), effectiveDataSources(cfg), false
+                List.of(), effectiveDataSources(cfg), false, 1
         );
     }
 
@@ -121,6 +161,7 @@ public class WorkspaceService {
         String safe = sanitizeWorkspaceName(name);
         clearLiveCacheForWorkspace(safe);
         store.deleteWorkspace(safe);
+        auditStore.record("PROJECT_DELETE", safe, Map.of());
     }
 
     public ApiDtos.SchemaResponse addDataSource(String name, ApiDtos.AddDataSourceRequest req) throws IOException {
@@ -213,15 +254,39 @@ public class WorkspaceService {
     }
 
     public ProjectConfig saveConfig(String name, ProjectConfig config) throws IOException {
+        return saveConfig(name, config, null, "Updated project configuration");
+    }
+
+    public ProjectConfig saveConfig(
+            String name,
+            ProjectConfig config,
+            Integer expectedVersion,
+            String changeSummary
+    ) throws IOException {
         String safe = sanitizeWorkspaceName(name);
         config.setName(safe);
-        store.writeConfigYaml(safe, configLoader.toYaml(config));
+        int newVersion = store.writeConfigYaml(
+                safe, configLoader.toYaml(config), expectedVersion, changeSummary, "local-user");
+        auditStore.record("PROJECT_SAVE", safe, Map.of(
+                "version", newVersion,
+                "summary", changeSummary != null ? changeSummary : "Updated project configuration"
+        ));
         return config;
     }
 
     public ProjectConfig saveConfigYaml(String name, String yamlContent) throws IOException {
+        return saveConfigYaml(name, yamlContent, null, "Edited sdg-project.yaml");
+    }
+
+    public ProjectConfig saveConfigYaml(
+            String name,
+            String yamlContent,
+            Integer expectedVersion,
+            String changeSummary
+    ) throws IOException {
         ProjectConfig parsed = configLoader.parseYaml(yamlContent);
-        return saveConfig(name, parsed);
+        return saveConfig(name, parsed, expectedVersion,
+                changeSummary != null && !changeSummary.isBlank() ? changeSummary : "Edited sdg-project.yaml");
     }
 
     public ApiDtos.SchemaResponse uploadDdl(String name, String filename, String sqlContent, String dataSourceId) throws IOException {
@@ -515,9 +580,10 @@ public class WorkspaceService {
         int ddlCount = cfg.getDataSources().isEmpty()
                 ? cfg.getDdlFiles().size()
                 : cfg.getDataSources().stream().mapToInt(d -> d.getDdlFiles().size()).sum();
+        auditStore.record("PROJECT_IMPORT", finalName, Map.of("tables", tableCount));
         return new ApiDtos.WorkspaceSummary(
                 finalName, cfg.getDialect(), cfg.getSeed(), ddlCount, tableCount, dsList.size(),
-                cfg.getDdlFiles(), dsList, false
+                cfg.getDdlFiles(), dsList, false, store.getVersion(finalName)
         );
     }
 

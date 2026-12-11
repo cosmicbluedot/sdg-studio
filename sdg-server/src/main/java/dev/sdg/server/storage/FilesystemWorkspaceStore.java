@@ -9,7 +9,6 @@ import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -20,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
 import java.util.*;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -27,15 +27,16 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Default local-filesystem implementation of {@link WorkspaceStore}, persisting Git-friendly
- * {@code workspaces/<name>/sdg-project.yaml}, DDLs, lookup CSVs, and {@code .sdg-schemas/} snapshots.
+ * Local-filesystem implementation of {@link WorkspaceStore}, persisting Git-friendly
+ * {@code workspaces/<name>/sdg-project.yaml}, DDLs, lookup CSVs, {@code .sdg-schemas/} snapshots,
+ * and {@code .sdg-revisions/} immutable version history.
  */
-@Component
 public class FilesystemWorkspaceStore implements WorkspaceStore {
 
     private static final Logger log = LoggerFactory.getLogger(FilesystemWorkspaceStore.class);
     private static final String PROJECT_YAML = "sdg-project.yaml";
     private static final String SNAPSHOT_DIR = ".sdg-schemas";
+    private static final String REVISIONS_DIR = ".sdg-revisions";
     private static final int MAX_ZIP_ENTRIES = 500;
     private static final long MAX_ZIP_UNCOMPRESSED_BYTES = 50L * 1024 * 1024;
     private static final Set<String> ALLOWED_ZIP_EXTENSIONS = Set.of(
@@ -43,7 +44,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
     );
 
     private final Path workspacesRoot;
-    private final JsonMapper snapshotMapper = JsonMapper.builder()
+    private final JsonMapper jsonMapper = JsonMapper.builder()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .build();
 
@@ -55,11 +56,18 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
     }
 
     @Override
+    public String storageMode() { return "filesystem"; }
+
+    @Override
+    public String storageEngineLabel() { return "Local Filesystem"; }
+
+    @Override
     public List<String> listWorkspaceNames() throws IOException {
         if (!Files.isDirectory(workspacesRoot)) return List.of();
         try (Stream<Path> dirs = Files.list(workspacesRoot)) {
             return dirs.filter(Files::isDirectory)
                     .map(p -> p.getFileName().toString())
+                    .filter(n -> !n.startsWith("."))
                     .sorted()
                     .toList();
         }
@@ -71,17 +79,27 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
     }
 
     @Override
-    public void createWorkspace(String safeName, String initialYaml) throws IOException {
+    public int getVersion(String safeName) {
+        List<ProjectRevision> revs = listRevisions(safeName);
+        if (!revs.isEmpty()) {
+            return revs.getFirst().revNo();
+        }
+        return exists(safeName) ? 1 : 0;
+    }
+
+    @Override
+    public synchronized void createWorkspace(String safeName, String initialYaml) throws IOException {
         Path dir = resolveLocalWorkspaceDir(safeName);
         if (Files.exists(dir)) {
             throw new IllegalArgumentException("Project already exists: " + safeName);
         }
         Files.createDirectories(dir);
         Files.writeString(dir.resolve(PROJECT_YAML), initialYaml, StandardCharsets.UTF_8);
+        appendRevision(safeName, 1, initialYaml, "Initial project created", "local-user");
     }
 
     @Override
-    public void deleteWorkspace(String safeName) throws IOException {
+    public synchronized void deleteWorkspace(String safeName) throws IOException {
         Path dir = resolveLocalWorkspaceDir(safeName);
         if (!Files.exists(dir)) return;
         try (Stream<Path> walk = Files.walk(dir)) {
@@ -101,10 +119,93 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
     }
 
     @Override
-    public void writeConfigYaml(String safeName, String yamlContent) throws IOException {
+    public synchronized int writeConfigYaml(
+            String safeName,
+            String yamlContent,
+            Integer expectedVersion,
+            String changeSummary,
+            String actor
+    ) throws IOException {
         Path dir = resolveLocalWorkspaceDir(safeName);
         Files.createDirectories(dir);
+        int currentVersion = getVersion(safeName);
+        if (expectedVersion != null && currentVersion > 0 && expectedVersion != currentVersion) {
+            throw new OptimisticLockException(safeName, expectedVersion, currentVersion);
+        }
+        // Ensure v1 baseline exists if workspace predated revision tracking
+        if (Files.exists(dir.resolve(PROJECT_YAML)) && listRevisions(safeName).isEmpty()) {
+            String priorYaml = Files.readString(dir.resolve(PROJECT_YAML), StandardCharsets.UTF_8);
+            appendRevision(safeName, 1, priorYaml, "Baseline snapshot", "system");
+            currentVersion = 1;
+        }
+        int nextVersion = currentVersion + 1;
         Files.writeString(dir.resolve(PROJECT_YAML), yamlContent, StandardCharsets.UTF_8);
+        appendRevision(safeName, nextVersion, yamlContent,
+                changeSummary != null && !changeSummary.isBlank() ? changeSummary : "Updated configuration",
+                actor != null && !actor.isBlank() ? actor : "local-user");
+        return nextVersion;
+    }
+
+    @Override
+    public List<ProjectRevision> listRevisions(String safeName) {
+        Path revDir = resolveLocalWorkspaceDir(safeName).resolve(REVISIONS_DIR);
+        if (!Files.isDirectory(revDir)) return List.of();
+        List<ProjectRevision> list = new ArrayList<>();
+        try (Stream<Path> files = Files.list(revDir)) {
+            for (Path p : files.filter(Files::isRegularFile).toList()) {
+                try {
+                    ProjectRevision r = jsonMapper.readValue(Files.readString(p, StandardCharsets.UTF_8), ProjectRevision.class);
+                    if (r != null) list.add(r.withoutYaml());
+                } catch (Exception ignored) {}
+            }
+        } catch (IOException ignored) {}
+        list.sort(Comparator.comparingInt(ProjectRevision::revNo).reversed());
+        return list;
+    }
+
+    @Override
+    public Optional<ProjectRevision> getRevision(String safeName, int revNo) {
+        Path file = revisionPath(safeName, revNo);
+        if (!Files.isRegularFile(file)) return Optional.empty();
+        try {
+            return Optional.ofNullable(jsonMapper.readValue(Files.readString(file, StandardCharsets.UTF_8), ProjectRevision.class));
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public synchronized int restoreRevision(String safeName, int targetRevNo, String actor) throws IOException {
+        ProjectRevision target = getRevision(safeName, targetRevNo)
+                .orElseThrow(() -> new NoSuchElementException("Revision v" + targetRevNo + " not found for " + safeName));
+        return writeConfigYaml(safeName, target.configYaml(), null,
+                "Restored from revision v" + targetRevNo, actor);
+    }
+
+    private void appendRevision(String safeName, int revNo, String yaml, String summary, String actor) {
+        try {
+            Path file = revisionPath(safeName, revNo);
+            Files.createDirectories(file.getParent());
+            ProjectRevision rev = new ProjectRevision(
+                    UUID.randomUUID().toString(),
+                    safeName,
+                    revNo,
+                    ContentHashing.sha256Hex(yaml),
+                    summary,
+                    actor,
+                    Instant.now(),
+                    yaml
+            );
+            Files.writeString(file, jsonMapper.writerWithDefaultPrettyPrinter().writeValueAsString(rev), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            log.warn("Could not write revision v{} for {}: {}", revNo, safeName, e.getMessage());
+        }
+    }
+
+    private Path revisionPath(String safeName, int revNo) {
+        return resolveLocalWorkspaceDir(safeName)
+                .resolve(REVISIONS_DIR)
+                .resolve(String.format("rev-%05d.json", revNo));
     }
 
     @Override
@@ -132,7 +233,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
             Path target = snapshotPath(safeName, dataSourceId);
             Files.createDirectories(target.getParent());
             SchemaSnapshot snap = new SchemaSnapshot(model.dialect(), model.allTables());
-            String json = snapshotMapper.writerWithDefaultPrettyPrinter().writeValueAsString(snap);
+            String json = jsonMapper.writerWithDefaultPrettyPrinter().writeValueAsString(snap);
             Files.writeString(target, json, StandardCharsets.UTF_8);
         } catch (Exception e) {
             log.warn("Could not persist live schema snapshot for {} ({}): {}", safeName, dataSourceId, e.getMessage());
@@ -144,7 +245,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
         Path target = snapshotPath(safeName, dataSourceId);
         if (!Files.isRegularFile(target)) return Optional.empty();
         try {
-            SchemaSnapshot snap = snapshotMapper.readValue(
+            SchemaSnapshot snap = jsonMapper.readValue(
                     Files.readString(target, StandardCharsets.UTF_8), SchemaSnapshot.class);
             if (snap == null || snap.tables() == null) return Optional.empty();
             return Optional.of(new SchemaModel(
@@ -195,6 +296,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
              Stream<Path> walk = Files.walk(dir)) {
             for (Path p : walk.filter(Files::isRegularFile).sorted().toList()) {
                 String rel = dir.relativize(p).toString().replace('\\', '/');
+                if (rel.startsWith(REVISIONS_DIR + "/")) continue;
                 zos.putNextEntry(new ZipEntry(rel));
                 Files.copy(p, zos);
                 zos.closeEntry();
@@ -247,6 +349,10 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
                 zis.closeEntry();
             }
         }
+        if (foundYaml) {
+            String yaml = Files.readString(targetDir.resolve(PROJECT_YAML), StandardCharsets.UTF_8);
+            appendRevision(safeName, 1, yaml, "Imported from workspace archive", "local-user");
+        }
         return foundYaml;
     }
 
@@ -277,6 +383,8 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
                     }
                     configLoader.save(cfg, target.resolve(PROJECT_YAML));
                 }
+                String yaml = Files.readString(target.resolve(PROJECT_YAML), StandardCharsets.UTF_8);
+                appendRevision(exampleDir.getFileName().toString(), 1, yaml, "Bundled sample seeded", "system");
                 log.info("Seeded example workspace '{}'", exampleDir.getFileName());
             }
         } catch (IOException e) {

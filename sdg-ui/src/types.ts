@@ -138,6 +138,29 @@ export interface WorkspaceSummary {
   ddlFiles: string[];
   dataSources: DataSourceConfig[];
   sample: boolean;
+  version?: number;
+}
+
+export interface ProjectRevision {
+  revisionId: string;
+  projectName: string;
+  revNo: number;
+  contentHash: string;
+  changeSummary: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  configYaml?: string | null;
+}
+
+export interface AuditEvent {
+  eventId: string;
+  occurredAt: string;
+  actorId: string | null;
+  actorEmail: string | null;
+  action: string;
+  projectName: string | null;
+  targetEnv: string | null;
+  metadata: Record<string, unknown>;
 }
 
 export interface WeightedValue {

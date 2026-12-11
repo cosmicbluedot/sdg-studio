@@ -9,9 +9,17 @@ services:
     container_name: sdg-server
     ports:
       - "8080:8080"
+    environment:
+      # Default metadata DB is PostgreSQL (via Liquibase 4.x).
+      # Override SDG_META_DB_URL for MySQL, SQL Server, DB2, or Oracle, or set SDG_STORAGE_MODE=filesystem.
+      SDG_STORAGE_MODE: ${SDG_STORAGE_MODE:-database}
+      SDG_META_DB_URL: ${SDG_META_DB_URL:-jdbc:postgresql://sdg-postgres:5432/sdg_meta}
+      SDG_META_DB_USER: ${SDG_META_DB_USER:-sdg}
+      SDG_META_DB_PASSWORD: ${SDG_META_DB_PASSWORD:-sdg_dev_password}
     volumes:
       - ./workspaces:/app/workspaces
       - ./drivers:/app/drivers
+      - ./ext-drivers:/app/ext-drivers:ro
       - ./output:/app/output
       - ./runs:/app/runs
     depends_on:

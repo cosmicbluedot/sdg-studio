@@ -2,6 +2,7 @@
 set -e
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
+    CREATE DATABASE sdg_meta;
     CREATE DATABASE sdg_core;
     CREATE DATABASE sdg_billing;
 EOSQL

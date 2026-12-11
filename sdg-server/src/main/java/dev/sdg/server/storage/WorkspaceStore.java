@@ -11,19 +11,31 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Storage Service Provider Interface (Repository Port) for SDG Studio workspaces.
+ * Storage Service Provider Interface (Repository Port) for SDG Studio workspaces, files,
+ * optimistic locking versions, and immutable revision history.
  *
  * <p>Decouples project business logic from the persistence medium so SDG Server can run against
  * either local filesystem directories ({@link FilesystemWorkspaceStore}) or an enterprise metadata
- * database (PostgreSQL, SQL Server, Oracle, DB2, MySQL, H2) without changing any controllers or
- * domain services.</p>
+ * database ({@link JdbcWorkspaceStore}: PostgreSQL, SQL Server, Oracle, DB2, MySQL, H2) without
+ * changing any controllers or domain services.</p>
  */
 public interface WorkspaceStore {
+
+    /** Returns {@code "database"} or {@code "filesystem"} plus optional engine description. */
+    String storageMode();
+
+    /** Human-readable description of the backing store (e.g. {@code "PostgreSQL 17"} or {@code "Local Filesystem"}). */
+    default String storageEngineLabel() {
+        return storageMode();
+    }
 
     /** Lists all workspace identifiers in deterministic sorted order. */
     List<String> listWorkspaceNames() throws IOException;
 
     boolean exists(String safeName);
+
+    /** Returns the current optimistic-locking version number of the workspace (starts at 1). */
+    int getVersion(String safeName);
 
     void createWorkspace(String safeName, String initialYaml) throws IOException;
 
@@ -31,7 +43,37 @@ public interface WorkspaceStore {
 
     String readConfigYaml(String safeName) throws IOException;
 
-    void writeConfigYaml(String safeName, String yamlContent) throws IOException;
+    /**
+     * Persists updated YAML configuration, optionally enforcing optimistic locking against
+     * {@code expectedVersion} (throwing {@link OptimisticLockException} on mismatch), and appends
+     * an immutable revision record.
+     *
+     * @return the newly committed version number
+     */
+    int writeConfigYaml(
+            String safeName,
+            String yamlContent,
+            Integer expectedVersion,
+            String changeSummary,
+            String actor
+    ) throws IOException;
+
+    default void writeConfigYaml(String safeName, String yamlContent) throws IOException {
+        writeConfigYaml(safeName, yamlContent, null, "Updated configuration", "system");
+    }
+
+    /** Lists immutable revision summaries for a project (newest first, YAML omitted for speed). */
+    List<ProjectRevision> listRevisions(String safeName);
+
+    /** Retrieves a single revision including its full {@code configYaml} snapshot. */
+    Optional<ProjectRevision> getRevision(String safeName, int revNo);
+
+    /**
+     * Restores a historical revision non-destructively by committing its YAML as a brand-new version.
+     *
+     * @return the newly created version number
+     */
+    int restoreRevision(String safeName, int targetRevNo, String actor) throws IOException;
 
     void writeFile(String safeName, String relativeFile, String content) throws IOException;
 
@@ -52,7 +94,7 @@ public interface WorkspaceStore {
     void exportWorkspaceZip(String safeName, OutputStream out) throws IOException;
 
     /**
-     * Imports a ZIP archive into a new workspace directory with Zip-Slip, Zip-Bomb, and extension checks.
+     * Imports a ZIP archive into a new workspace with Zip-Slip, Zip-Bomb, and extension checks.
      *
      * @return {@code true} if the archive contained an {@code sdg-project.yaml} file.
      */

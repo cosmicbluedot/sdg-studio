@@ -8,6 +8,7 @@ import dev.sdg.exporters.JdbcRunRollback;
 import dev.sdg.server.jobs.CopyMaskOrchestrator;
 import dev.sdg.server.jobs.GenerationOrchestrator;
 import dev.sdg.server.jobs.RunEventBroadcaster;
+import dev.sdg.server.storage.AuditStore;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
 import org.springframework.stereotype.Service;
@@ -20,6 +21,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -36,6 +38,7 @@ public class GenerationJobService {
 
     private final WorkspaceService workspaceService;
     private final RunStore runStore;
+    private final AuditStore auditStore;
     private final RunEventBroadcaster broadcaster;
     private final GenerationOrchestrator generationOrchestrator;
     private final CopyMaskOrchestrator copyMaskOrchestrator;
@@ -44,12 +47,14 @@ public class GenerationJobService {
     public GenerationJobService(
             WorkspaceService workspaceService,
             RunStore runStore,
+            AuditStore auditStore,
             RunEventBroadcaster broadcaster,
             GenerationOrchestrator generationOrchestrator,
             CopyMaskOrchestrator copyMaskOrchestrator
     ) {
         this.workspaceService = workspaceService;
         this.runStore = runStore;
+        this.auditStore = auditStore;
         this.broadcaster = broadcaster;
         this.generationOrchestrator = generationOrchestrator;
         this.copyMaskOrchestrator = copyMaskOrchestrator;
@@ -75,8 +80,15 @@ public class GenerationJobService {
 
         RunRecord record = new RunRecord(runId, safeWs, formats, runOutDir);
         runStore.register(record);
+        auditStore.record("RUN_GENERATE_START", safeWs, Map.of("runId", runId, "formats", formats.toString()));
 
-        virtualExecutor.submit(() -> generationOrchestrator.execute(record, cfg, req));
+        virtualExecutor.submit(() -> {
+            generationOrchestrator.execute(record, cfg, req);
+            auditStore.record("RUN_GENERATE_" + record.status(), safeWs, Map.of(
+                    "runId", runId,
+                    "rowsEmitted", record.rowsEmitted().get()
+            ));
+        });
         return record.toResponse();
     }
 
@@ -107,7 +119,13 @@ public class GenerationJobService {
     }
 
     public JdbcRunRollback.RollbackResult rollbackRun(String runId, ApiDtos.RollbackRequest req) throws Exception {
-        return generationOrchestrator.rollback(requireRun(runId), req);
+        RunRecord record = requireRun(runId);
+        JdbcRunRollback.RollbackResult result = generationOrchestrator.rollback(record, req);
+        auditStore.record("RUN_ROLLBACK", record.workspace(), Map.of(
+                "runId", runId,
+                "deletedRows", result.totalDeleted()
+        ));
+        return result;
     }
 
     public JdbcCopyAndMaskRunner.DryRunPreview previewCopyAndMask(
@@ -134,16 +152,27 @@ public class GenerationJobService {
 
         RunRecord record = new RunRecord(runId, safeWs, formats, runOutDir);
         runStore.register(record);
+        auditStore.record("RUN_COPY_MASK_START", safeWs, Map.of(
+                "runId", runId,
+                "fkMode", req.fkMode() != null ? req.fkMode().name() : "FK_COHERENT"
+        ));
 
         virtualExecutor.submit(() -> {
             try {
-                copyMaskOrchestrator.execute(record, cfg, req);
+                JdbcCopyAndMaskRunner.CopyMaskSummary summary = copyMaskOrchestrator.execute(record, cfg, req);
+                auditStore.record("RUN_COPY_MASK_COMPLETED", safeWs, Map.of(
+                        "runId", runId,
+                        "rowsCopied", summary.totalRowsCopied(),
+                        "valuesMasked", summary.totalValuesMasked(),
+                        "piiLeaksFailed", summary.piiLeakChecksFailed()
+                ));
             } catch (Throwable t) {
                 record.setStatus("FAILED");
                 record.setFinishedAt(Instant.now());
                 record.setError(JdbcSecurityValidator.sanitizeErrorMessage(t.getMessage()));
                 runStore.persist(record);
                 broadcaster.complete(record);
+                auditStore.record("RUN_COPY_MASK_FAILED", safeWs, Map.of("runId", runId));
             }
         });
 

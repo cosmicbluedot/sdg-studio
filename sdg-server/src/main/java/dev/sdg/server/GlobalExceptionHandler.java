@@ -1,15 +1,16 @@
 package dev.sdg.server;
 
 import dev.sdg.core.security.JdbcSecurityValidator;
+import dev.sdg.server.storage.OptimisticLockException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.NoSuchElementException;
 
 /**
@@ -25,8 +26,33 @@ public class GlobalExceptionHandler {
             Instant timestamp,
             int status,
             String error,
-            String message
-    ) {}
+            String message,
+            Integer currentVersion,
+            Integer expectedVersion
+    ) {
+        public ErrorResponse(Instant timestamp, int status, String error, String message) {
+            this(timestamp, status, error, message, null, null);
+        }
+    }
+
+    @ExceptionHandler(OptimisticLockException.class)
+    public ResponseEntity<ErrorResponse> handleConflict(OptimisticLockException ex) {
+        log.warn("Optimistic lock conflict: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ErrorResponse(
+                        Instant.now(), 409, "Conflict", ex.getMessage(),
+                        ex.currentVersion(), ex.expectedVersion()
+                ));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ErrorResponse> handleResponseStatus(ResponseStatusException ex) {
+        int code = ex.getStatusCode().value();
+        String safeMsg = JdbcSecurityValidator.sanitizeErrorMessage(
+                ex.getReason() != null ? ex.getReason() : ex.getMessage());
+        return ResponseEntity.status(ex.getStatusCode())
+                .body(new ErrorResponse(Instant.now(), code, ex.getStatusCode().toString(), safeMsg));
+    }
 
     @ExceptionHandler(SecurityException.class)
     public ResponseEntity<ErrorResponse> handleSecurity(SecurityException ex) {

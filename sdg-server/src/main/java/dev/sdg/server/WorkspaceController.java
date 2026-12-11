@@ -4,10 +4,13 @@ import dev.sdg.core.config.GeneratorType;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.TableMode;
 import dev.sdg.core.dialect.DialectType;
+import dev.sdg.server.storage.AuditStore;
+import dev.sdg.server.storage.ProjectRevision;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -42,6 +45,8 @@ public class WorkspaceController {
                 "generatorTypes", GeneratorType.values(),
                 "tableModes", TableMode.values(),
                 "allowProjectDelete", props.isProjectDeleteAllowed(),
+                "storageMode", workspaceService.storageMode(),
+                "storageEngine", workspaceService.storageEngineLabel(),
                 "correlatedGroupTypes", List.of("US_ADDRESS", "PERSON_EMAIL"),
                 "fakerPresets", List.of(
                         "name.firstName", "name.lastName", "name.fullName",
@@ -105,23 +110,100 @@ public class WorkspaceController {
     }
 
     @GetMapping("/workspaces/{name}/config")
-    public ProjectConfig getConfig(@PathVariable String name) throws IOException {
-        return workspaceService.getConfig(name);
+    public ResponseEntity<ProjectConfig> getConfig(@PathVariable String name) throws IOException {
+        ProjectConfig cfg = workspaceService.getConfig(name);
+        int version = workspaceService.getVersion(name);
+        return ResponseEntity.ok()
+                .eTag("\"v" + version + "\"")
+                .header("X-SDG-Version", String.valueOf(version))
+                .body(cfg);
     }
 
     @PutMapping("/workspaces/{name}/config")
-    public ProjectConfig saveConfig(@PathVariable String name, @RequestBody ProjectConfig config) throws IOException {
-        return workspaceService.saveConfig(name, config);
+    public ResponseEntity<ProjectConfig> saveConfig(
+            @PathVariable String name,
+            @RequestBody ProjectConfig config,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+            @RequestParam(required = false) Integer expectedVersion,
+            @RequestParam(required = false) String summary
+    ) throws IOException {
+        Integer effectiveExpected = expectedVersion != null ? expectedVersion : parseVersionHeader(ifMatch);
+        ProjectConfig saved = workspaceService.saveConfig(name, config, effectiveExpected, summary);
+        int version = workspaceService.getVersion(name);
+        return ResponseEntity.ok()
+                .eTag("\"v" + version + "\"")
+                .header("X-SDG-Version", String.valueOf(version))
+                .body(saved);
     }
 
     @GetMapping(value = "/workspaces/{name}/config/yaml", produces = MediaType.TEXT_PLAIN_VALUE)
-    public String getConfigYaml(@PathVariable String name) throws IOException {
-        return workspaceService.getConfigYaml(name);
+    public ResponseEntity<String> getConfigYaml(@PathVariable String name) throws IOException {
+        String yaml = workspaceService.getConfigYaml(name);
+        int version = workspaceService.getVersion(name);
+        return ResponseEntity.ok()
+                .eTag("\"v" + version + "\"")
+                .header("X-SDG-Version", String.valueOf(version))
+                .body(yaml);
     }
 
     @PutMapping(value = "/workspaces/{name}/config/yaml", consumes = MediaType.TEXT_PLAIN_VALUE)
-    public ProjectConfig saveConfigYaml(@PathVariable String name, @RequestBody String yaml) throws IOException {
-        return workspaceService.saveConfigYaml(name, yaml);
+    public ResponseEntity<ProjectConfig> saveConfigYaml(
+            @PathVariable String name,
+            @RequestBody String yaml,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+            @RequestParam(required = false) Integer expectedVersion,
+            @RequestParam(required = false) String summary
+    ) throws IOException {
+        Integer effectiveExpected = expectedVersion != null ? expectedVersion : parseVersionHeader(ifMatch);
+        ProjectConfig saved = workspaceService.saveConfigYaml(name, yaml, effectiveExpected, summary);
+        int version = workspaceService.getVersion(name);
+        return ResponseEntity.ok()
+                .eTag("\"v" + version + "\"")
+                .header("X-SDG-Version", String.valueOf(version))
+                .body(saved);
+    }
+
+    @GetMapping("/workspaces/{name}/revisions")
+    public List<ProjectRevision> listRevisions(@PathVariable String name) {
+        return workspaceService.listRevisions(name);
+    }
+
+    @GetMapping("/workspaces/{name}/revisions/{revNo}")
+    public ProjectRevision getRevision(@PathVariable String name, @PathVariable int revNo) {
+        return workspaceService.getRevision(name, revNo)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Revision v" + revNo + " not found"));
+    }
+
+    @PostMapping("/workspaces/{name}/revisions/{revNo}/restore")
+    public ResponseEntity<ProjectConfig> restoreRevision(@PathVariable String name, @PathVariable int revNo) throws IOException {
+        ProjectConfig restored = workspaceService.restoreRevision(name, revNo);
+        int version = workspaceService.getVersion(name);
+        return ResponseEntity.ok()
+                .eTag("\"v" + version + "\"")
+                .header("X-SDG-Version", String.valueOf(version))
+                .body(restored);
+    }
+
+    @GetMapping("/workspaces/{name}/audit")
+    public List<AuditStore.AuditEvent> listWorkspaceAudit(
+            @PathVariable String name,
+            @RequestParam(defaultValue = "50") int limit
+    ) {
+        return workspaceService.listAuditEvents(name, limit);
+    }
+
+    private static Integer parseVersionHeader(String ifMatch) {
+        if (ifMatch == null || ifMatch.isBlank()) return null;
+        String cleaned = ifMatch.trim();
+        if (cleaned.startsWith("W/")) cleaned = cleaned.substring(2).trim();
+        cleaned = cleaned.replace("\"", "").trim();
+        if (cleaned.startsWith("v") || cleaned.startsWith("V")) cleaned = cleaned.substring(1);
+        if ("*".equals(cleaned)) return null;
+        try {
+            return Integer.parseInt(cleaned);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     @GetMapping("/workspaces/{name}/schema")

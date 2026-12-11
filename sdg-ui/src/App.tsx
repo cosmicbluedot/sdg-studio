@@ -40,6 +40,7 @@ import {
   FileCode2,
   FolderKanban,
   GitBranch,
+  History,
   Layers,
   Moon,
   MoreHorizontal,
@@ -56,7 +57,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { api } from './api';
+import { ApiConflictError, api } from './api';
 import { ColumnRulesEditor } from './components/ColumnRulesEditor';
 import { CopyMaskView } from './components/CopyMaskView';
 import { DataSourcesView, dataSourceColor } from './components/DataSourcesView';
@@ -68,6 +69,7 @@ import { TemplatesView } from './components/TemplatesView';
 import { YamlCiCdView } from './components/YamlCiCdView';
 import { CommandPaletteModal } from './components/modals/CommandPaletteModal';
 import { DriversModal } from './components/modals/DriversModal';
+import { RevisionHistoryModal } from './components/modals/RevisionHistoryModal';
 import { SchemaDriftModal } from './components/modals/SchemaDriftModal';
 import { SmartRulesModal } from './components/modals/SmartRulesModal';
 import {
@@ -162,8 +164,19 @@ export function App() {
     setCollapsedDataSources((prev) => ({ ...prev, [dsId]: !prev[dsId] }));
   }
 
-  // New / Delete Project Modals
+  // New / Delete Project Modals + Storage Metadata & Version History / Conflict Guard
   const [allowProjectDelete, setAllowProjectDelete] = useState(true);
+  const [storageMode, setStorageMode] = useState<string>('filesystem');
+  const [storageEngine, setStorageEngine] = useState<string>('Local Filesystem');
+  const [projectVersion, setProjectVersion] = useState<number | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [conflictState, setConflictState] = useState<{
+    message: string;
+    currentVersion: number | null;
+    pendingKind: 'config' | 'yaml';
+    pendingConfig?: ProjectConfig;
+    pendingYaml?: string;
+  } | null>(null);
   const [newWsOpen, setNewWsOpen] = useState(false);
   const [newWsName, setNewWsName] = useState('');
   const [newWsDialect, setNewWsDialect] = useState<DialectType>('DB2_ZOS');
@@ -246,15 +259,16 @@ export function App() {
     setTableSearch('');
     setDriftDiff(null);
 
-    const [s, c, y, runs] = await Promise.all([
+    const [s, cfgRes, y, runs] = await Promise.all([
       api.getSchema(name),
-      api.getConfig(name),
+      api.getConfigWithVersion(name),
       api.getConfigYaml(name),
       api.listWorkspaceRuns(name),
     ]);
     setSchema(s);
-    setConfig(c);
-    setSavedConfig(structuredClone(c));
+    setConfig(cfgRes.data);
+    setSavedConfig(structuredClone(cfgRes.data));
+    setProjectVersion(cfgRes.version);
     setYamlText(y);
     setSavedYamlText(y);
     setProjectRunCount(runs.length);
@@ -265,17 +279,18 @@ export function App() {
 
   async function refreshActiveProject() {
     if (!activeWs) return;
-    const [list, s, c, y, runs] = await Promise.all([
+    const [list, s, cfgRes, y, runs] = await Promise.all([
       api.listWorkspaces(),
       api.getSchema(activeWs),
-      api.getConfig(activeWs),
+      api.getConfigWithVersion(activeWs),
       api.getConfigYaml(activeWs),
       api.listWorkspaceRuns(activeWs),
     ]);
     setWorkspaces(list);
     setSchema(s);
-    setConfig(c);
-    setSavedConfig(structuredClone(c));
+    setConfig(cfgRes.data);
+    setSavedConfig(structuredClone(cfgRes.data));
+    setProjectVersion(cfgRes.version);
     setYamlText(y);
     setSavedYamlText(y);
     setProjectRunCount(runs.length);
@@ -287,7 +302,11 @@ export function App() {
   useEffect(() => {
     api
       .getMetadata()
-      .then((m) => setAllowProjectDelete(m.allowProjectDelete !== false))
+      .then((m) => {
+        setAllowProjectDelete(m.allowProjectDelete !== false);
+        if (m.storageMode) setStorageMode(m.storageMode);
+        if (m.storageEngine) setStorageEngine(m.storageEngine);
+      })
       .catch(() => {});
     loadWorkspaces().catch((e) =>
       notifications.show({ title: 'Load error', message: String(e), color: 'red' })
@@ -334,15 +353,33 @@ export function App() {
     }
   }
 
-  async function handleSaveConfig(updated: ProjectConfig) {
+  async function handleSaveConfig(updated: ProjectConfig, forceOverwrite = false) {
     if (!activeWs) return;
-    const saved = await api.saveConfig(activeWs, updated);
-    const freshYaml = await api.getConfigYaml(activeWs);
-    setConfig(saved);
-    setSavedConfig(structuredClone(saved));
-    setYamlText(freshYaml);
-    setSavedYamlText(freshYaml);
-    setSchema(await api.getSchema(activeWs));
+    try {
+      const { data: saved, version } = await api.saveConfig(
+        activeWs,
+        updated,
+        forceOverwrite ? null : projectVersion
+      );
+      const freshYaml = await api.getConfigYaml(activeWs);
+      setConfig(saved);
+      setSavedConfig(structuredClone(saved));
+      if (version != null) setProjectVersion(version);
+      setYamlText(freshYaml);
+      setSavedYamlText(freshYaml);
+      setSchema(await api.getSchema(activeWs));
+    } catch (e) {
+      if (e instanceof ApiConflictError) {
+        setConflictState({
+          message: e.message,
+          currentVersion: e.currentVersion,
+          pendingKind: 'config',
+          pendingConfig: updated,
+        });
+        return;
+      }
+      throw e;
+    }
   }
 
   function handleRevertConfig() {
@@ -351,18 +388,36 @@ export function App() {
     notifications.show({ title: 'Changes reverted', message: 'Restored last saved table rules.', color: 'gray' });
   }
 
-  async function handleSaveYaml() {
+  async function handleSaveYaml(forceOverwrite = false) {
     if (!activeWs) return;
     try {
-      const saved = await api.saveConfigYaml(activeWs, yamlText);
+      const { data: saved, version } = await api.saveConfigYaml(
+        activeWs,
+        yamlText,
+        forceOverwrite ? null : projectVersion
+      );
       const freshYaml = await api.getConfigYaml(activeWs);
       setConfig(saved);
       setSavedConfig(structuredClone(saved));
+      if (version != null) setProjectVersion(version);
       setYamlText(freshYaml);
       setSavedYamlText(freshYaml);
       setSchema(await api.getSchema(activeWs));
-      notifications.show({ title: 'YAML Saved', message: 'sdg-project.yaml updated', color: 'green' });
+      notifications.show({
+        title: 'YAML Saved',
+        message: `sdg-project.yaml saved as v${version ?? (projectVersion ?? 1)}`,
+        color: 'green',
+      });
     } catch (e) {
+      if (e instanceof ApiConflictError) {
+        setConflictState({
+          message: e.message,
+          currentVersion: e.currentVersion,
+          pendingKind: 'yaml',
+          pendingYaml: yamlText,
+        });
+        return;
+      }
       notifications.show({ title: 'Invalid YAML', message: String(e), color: 'red' });
     }
   }
@@ -725,10 +780,24 @@ export function App() {
                   {dataSources.length} DBs
                 </Badge>
               )}
+              {activeWs && projectVersion != null && (
+                <Tooltip label={`Version History & Audit Log · ${storageEngine}`}>
+                  <Badge
+                    size="xs"
+                    color="indigo"
+                    variant="light"
+                    style={{ cursor: 'pointer' }}
+                    leftSection={<History size={10} />}
+                    onClick={() => setHistoryOpen(true)}
+                  >
+                    v{projectVersion}
+                  </Badge>
+                </Tooltip>
+              )}
 
-              <Menu position="bottom-start" shadow="md" width={210}>
+              <Menu position="bottom-start" shadow="md" width={220}>
                 <Menu.Target>
-                  <Tooltip label="Project actions (Export, Import, Delete)">
+                  <Tooltip label="Project actions (Version History, Export, Import, Delete)">
                     <ActionIcon size="sm" variant="default" aria-label="Project actions">
                       <MoreHorizontal size={15} />
                     </ActionIcon>
@@ -736,6 +805,14 @@ export function App() {
                 </Menu.Target>
                 <Menu.Dropdown>
                   <Menu.Label>Project Workspace</Menu.Label>
+                  {activeWs && (
+                    <Menu.Item
+                      leftSection={<History size={14} />}
+                      onClick={() => setHistoryOpen(true)}
+                    >
+                      Version History &amp; Audit
+                    </Menu.Item>
+                  )}
                   {activeWs && (
                     <Menu.Item
                       component="a"
@@ -1551,6 +1628,7 @@ export function App() {
           { label: 'YAML & CI/CD Snippets', group: 'Navigate', run: () => setSection('yaml') },
           { label: 'Generate & Runs', group: 'Navigate', run: () => setSection('runs') },
           { label: 'Copy & Mask (Migrate)', group: 'Navigate', run: () => setSection('copy-mask') },
+          { label: 'Version History & Audit Log', group: 'Action', run: () => setHistoryOpen(true) },
           { label: 'Manage Project Table Scope', group: 'Action', run: () => openProjectScopeModal() },
           { label: 'Auto-Configure Smart Rules', group: 'Action', run: () => handleOpenSmartRules() },
           { label: 'Open JDBC Drivers Manager', group: 'Action', run: () => handleOpenDrivers() },
@@ -1566,6 +1644,76 @@ export function App() {
       />
 
       <SchemaDriftModal driftDiff={driftDiff} onClose={() => setDriftDiff(null)} />
+
+      <RevisionHistoryModal
+        opened={historyOpen}
+        workspace={activeWs}
+        currentVersion={projectVersion}
+        storageMode={storageMode}
+        storageEngine={storageEngine}
+        onClose={() => setHistoryOpen(false)}
+        onRestored={async () => {
+          await refreshActiveProject();
+        }}
+      />
+
+      <Modal
+        opened={conflictState !== null}
+        onClose={() => setConflictState(null)}
+        title={
+          <Group gap="xs">
+            <AlertTriangle size={16} color="var(--mantine-color-orange-6)" />
+            <Text fw={700} size="sm">
+              Concurrent Edit Conflict (409)
+            </Text>
+          </Group>
+        }
+      >
+        <Stack gap="sm">
+          <Alert color="orange" variant="light">
+            {conflictState?.message}
+          </Alert>
+          <Text size="xs" c="dimmed">
+            Another tab or teammate saved version{' '}
+            <strong>v{conflictState?.currentVersion ?? '?'}</strong> while you were editing. Reload the
+            latest version to avoid overwriting their work, or force-save your local changes on top.
+          </Text>
+          <Group justify="flex-end" gap="xs" mt="xs">
+            <Button
+              size="xs"
+              variant="default"
+              onClick={async () => {
+                setConflictState(null);
+                await refreshActiveProject();
+                notifications.show({
+                  title: 'Reloaded latest version',
+                  message: 'Your workspace is now synced with the newest saved revision.',
+                  color: 'blue',
+                });
+              }}
+            >
+              Reload Latest
+            </Button>
+            <Button
+              size="xs"
+              color="orange"
+              onClick={async () => {
+                const pending = conflictState;
+                setConflictState(null);
+                if (!pending) return;
+                if (pending.pendingKind === 'config' && pending.pendingConfig) {
+                  await handleSaveConfig(pending.pendingConfig, true);
+                  notifications.show({ title: 'Force-saved changes', message: 'Saved as a new revision.', color: 'orange' });
+                } else if (pending.pendingKind === 'yaml') {
+                  await handleSaveYaml(true);
+                }
+              }}
+            >
+              Overwrite Anyway
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </AppShell>
   );
 }

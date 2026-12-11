@@ -1,4 +1,5 @@
 import type {
+  AuditEvent,
   CopyMaskDryRunPreview,
   CopyMaskResponse,
   DetectedPiiColumn,
@@ -12,24 +13,48 @@ import type {
   MaskStrategy,
   PreviewResponse,
   ProjectConfig,
+  ProjectRevision,
   RunStatusResponse,
   SchemaResponse,
   SmartRuleSuggestionResult,
   WorkspaceSummary,
 } from './types';
 
+export class ApiConflictError extends Error {
+  readonly currentVersion: number | null;
+  readonly expectedVersion: number | null;
+
+  constructor(message: string, currentVersion: number | null, expectedVersion: number | null) {
+    super(message);
+    this.name = 'ApiConflictError';
+    this.currentVersion = currentVersion;
+    this.expectedVersion = expectedVersion;
+  }
+}
+
+async function parseErrorAndThrow(res: Response): Promise<never> {
+  let msg = `${res.status} ${res.statusText}`;
+  let currentVersion: number | null = null;
+  let expectedVersion: number | null = null;
+  try {
+    const body = await res.json();
+    if (body?.message) msg = body.message;
+    else if (body?.error) msg = body.error;
+    if (typeof body?.currentVersion === 'number') currentVersion = body.currentVersion;
+    if (typeof body?.expectedVersion === 'number') expectedVersion = body.expectedVersion;
+  } catch {
+    // keep HTTP text
+  }
+  if (res.status === 409) {
+    throw new ApiConflictError(msg, currentVersion, expectedVersion);
+  }
+  throw new Error(msg);
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   if (!res.ok) {
-    let msg = `${res.status} ${res.statusText}`;
-    try {
-      const body = await res.json();
-      if (body?.message) msg = body.message;
-      else if (body?.error) msg = body.error;
-    } catch {
-      // keep HTTP text
-    }
-    throw new Error(msg);
+    await parseErrorAndThrow(res);
   }
   const ct = res.headers.get('content-type') ?? '';
   if (ct.includes('application/json')) {
@@ -38,8 +63,24 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return (await res.text()) as unknown as T;
 }
 
+async function requestWithVersion<T>(url: string, init?: RequestInit): Promise<{ data: T; version: number | null }> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    await parseErrorAndThrow(res);
+  }
+  const verHdr = res.headers.get('X-SDG-Version');
+  const parsed = verHdr ? Number(verHdr) : NaN;
+  const version = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  const ct = res.headers.get('content-type') ?? '';
+  const data = ct.includes('application/json')
+    ? ((await res.json()) as T)
+    : ((await res.text()) as unknown as T);
+  return { data, version };
+}
+
 export const api = {
-  getMetadata: () => request<{ allowProjectDelete: boolean }>('/api/metadata'),
+  getMetadata: () =>
+    request<{ allowProjectDelete: boolean; storageMode?: string; storageEngine?: string }>('/api/metadata'),
 
   listWorkspaces: () => request<WorkspaceSummary[]>('/api/workspaces'),
 
@@ -111,22 +152,51 @@ export const api = {
   getConfig: (name: string) =>
     request<ProjectConfig>(`/api/workspaces/${encodeURIComponent(name)}/config`),
 
-  saveConfig: (name: string, config: ProjectConfig) =>
-    request<ProjectConfig>(`/api/workspaces/${encodeURIComponent(name)}/config`, {
+  getConfigWithVersion: (name: string) =>
+    requestWithVersion<ProjectConfig>(`/api/workspaces/${encodeURIComponent(name)}/config`),
+
+  saveConfig: (name: string, config: ProjectConfig, expectedVersion?: number | null, summary?: string) => {
+    const qs = summary ? `?summary=${encodeURIComponent(summary)}` : '';
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (expectedVersion != null && expectedVersion > 0) {
+      headers['If-Match'] = `"v${expectedVersion}"`;
+    }
+    return requestWithVersion<ProjectConfig>(`/api/workspaces/${encodeURIComponent(name)}/config${qs}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(config),
-    }),
+    });
+  },
 
   getConfigYaml: (name: string) =>
     request<string>(`/api/workspaces/${encodeURIComponent(name)}/config/yaml`),
 
-  saveConfigYaml: (name: string, yaml: string) =>
-    request<ProjectConfig>(`/api/workspaces/${encodeURIComponent(name)}/config/yaml`, {
+  saveConfigYaml: (name: string, yaml: string, expectedVersion?: number | null, summary?: string) => {
+    const qs = summary ? `?summary=${encodeURIComponent(summary)}` : '';
+    const headers: Record<string, string> = { 'Content-Type': 'text/plain' };
+    if (expectedVersion != null && expectedVersion > 0) {
+      headers['If-Match'] = `"v${expectedVersion}"`;
+    }
+    return requestWithVersion<ProjectConfig>(`/api/workspaces/${encodeURIComponent(name)}/config/yaml${qs}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'text/plain' },
+      headers,
       body: yaml,
+    });
+  },
+
+  listRevisions: (name: string) =>
+    request<ProjectRevision[]>(`/api/workspaces/${encodeURIComponent(name)}/revisions`),
+
+  getRevision: (name: string, revNo: number) =>
+    request<ProjectRevision>(`/api/workspaces/${encodeURIComponent(name)}/revisions/${revNo}`),
+
+  restoreRevision: (name: string, revNo: number) =>
+    requestWithVersion<ProjectConfig>(`/api/workspaces/${encodeURIComponent(name)}/revisions/${revNo}/restore`, {
+      method: 'POST',
     }),
+
+  listWorkspaceAudit: (name: string, limit = 50) =>
+    request<AuditEvent[]>(`/api/workspaces/${encodeURIComponent(name)}/audit?limit=${limit}`),
 
   uploadDdlFile: (name: string, file: File, dataSourceId?: string) => {
     const fd = new FormData();
