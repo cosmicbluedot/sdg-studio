@@ -29,46 +29,44 @@ SDG Studio runs as a single self-contained **Spring Boot 4 (Java 25)** server th
 ```mermaid
 flowchart TB
     subgraph Clients["Clients & Automation"]
-        Browser["Browser SPA (React 19 + Mantine v8)"]
-        CICD["CI/CD Pipelines (GitHub Actions / Jenkins / sdg-cli)"]
+        Browser["Browser SPA\n(React 19 + Mantine)"]
+        CICD["CI/CD & CLI\n(Actions / Jenkins / sdg-cli)"]
     end
 
-    subgraph IdP["Enterprise Identity Provider (Optional in none/dev)"]
-        Entra["Microsoft Entra ID / Keycloak 26.8 / Okta / Google"]
-    end
+    IdP["Identity Provider (Optional)\nEntra ID / Keycloak / Okta"]
 
     subgraph Server["SDG Studio Server (Java 25 · Spring Boot 4 · Virtual Threads)"]
-        BFF["OIDC BFF + Session Cookie (HttpOnly) + SPA CSRF"]
-        TokenFilter["Scoped API Token Filter (sdg_pat_... SHA-256) + Bearer JWT"]
-        PEP["AuthorizationService (Capability PBAC + PII Separation of Duties)"]
-        Engine["Generation & Copy/Mask Engine (HMAC-SHA256 · Parallel Workers)"]
-        Stores["JdbcClient Stores (Workspaces · Runs · Audit · Security · Teams)"]
-        Drivers["JDBC Driver Layer (/app/ext-drivers + /app/drivers)"]
+        BFF["OIDC BFF + Session Cookie\n(HttpOnly + SPA CSRF)"]
+        TokenFilter["API Token Filter (SHA-256)\n+ Bearer JWT"]
+        PEP["AuthorizationService\n(Capability PBAC + PII SoD)"]
+        Engine["Generate & Copy/Mask Engine\n(HMAC-SHA256 · Parallel Workers)"]
+        Stores["JdbcClient Stores\n(Workspaces · Audit · Teams)"]
+        Drivers["JDBC Drivers\n(/app/ext-drivers + /app/drivers)"]
     end
 
-    subgraph MetaDB["Metadata Persistence (Choose One)"]
-        PG["Enterprise Meta DB (PostgreSQL 19 / SQL Server 2025 / DB2 / Oracle / MySQL 8.4)"]
-        FS["Local Filesystem (./workspaces + ./runs)"]
+    subgraph MetaDB["Metadata Storage"]
+        PG["Enterprise Meta DB\n(PG 19 / MSSQL / DB2 / Oracle / MySQL)"]
+        FS["Local Filesystem\n(./workspaces + ./runs)"]
     end
 
-    subgraph Targets["Target / Source Application Databases"]
-        SrcDB["Read-Only Source DB (Copy & Mask)"]
-        TgtDB["Dev / QA Target DBs (DB2 / SQL Server / PostgreSQL / MySQL / Oracle)"]
+    subgraph Targets["Application Databases"]
+        SrcDB["Read-Only Source DB\n(Copy & Mask)"]
+        TgtDB["Dev / QA Target DBs\n(DB2 / MSSQL / PG / MySQL / Oracle)"]
     end
 
-    Browser -->|"HttpOnly Session Cookie + X-XSRF-TOKEN"| BFF
-    Browser -.->|"OIDC Authorization Code + RP-Initiated Logout"| Entra
-    BFF <-->|"Token Exchange & JWKS (Backchannel URI)"| Entra
-    CICD -->|"X-SDG-API-Key or Bearer JWT"| TokenFilter
+    Browser -->|"Cookie + CSRF"| BFF
+    Browser -.->|"OIDC Login / Logout"| IdP
+    BFF <-->|"Token + JWKS"| IdP
+    CICD -->|"X-SDG-API-Key / JWT"| TokenFilter
     BFF --> PEP
     TokenFilter --> PEP
     PEP --> Engine
     PEP --> Stores
-    Stores -->|"SDG_STORAGE_MODE=database"| PG
-    Stores -.->|"SDG_STORAGE_MODE=filesystem"| FS
+    Stores -->|"database mode"| PG
+    Stores -.->|"filesystem mode"| FS
     Engine --> Drivers
     Drivers -->|"Read-Only SELECT"| SrcDB
-    Drivers -->|"Chunked Batch INSERT / Rollback"| TgtDB
+    Drivers -->|"Batch INSERT / Rollback"| TgtDB
 ```
 
 ### Verified Baseline Stack Versions
@@ -161,20 +159,20 @@ In regulated enterprises where **only DBAs hold `CREATE TABLE` / `ALTER TABLE` p
 
 ```mermaid
 sequenceDiagram
-    actor Eng as Platform Engineer
-    participant CLI as sdg-server.jar (Offline)
-    actor DBA as Enterprise DBA
-    participant DB as Prod Meta DB (DB2 / MSSQL / PG / Oracle)
-    participant App as sdg-server (Runtime Pod)
+    actor Eng as Engineer
+    participant CLI as sdg-server.jar
+    actor DBA as DBA
+    participant DB as Prod Meta DB
+    participant App as sdg-server Pod
 
-    Eng->>CLI: java -jar sdg-server.jar --export-meta-ddl db2 --schema SDG_META --output sdg-meta-db2.sql
-    CLI-->>Eng: Generates clean dialect-exact SQL (zero DB connection, zero DATABASECHANGELOG)
-    Eng->>DBA: Attach sdg-meta-db2.sql to Change Ticket (ServiceNow / Jira)
-    DBA->>DB: Review & execute DDL + GRANT SELECT,INSERT,UPDATE,DELETE to sdg_app_user
-    App->>DB: Boot with SDG_META_DB_MIGRATION_MODE=validate & SDG_META_DB_SCHEMA=SDG_META
-    App->>DB: Read-only check: SELECT 1 FROM <each of 10 sdg_* tables> WHERE 1=0
-    DB-->>App: All 10 tables readable (ZERO DDL executed)
-    App-->>Eng: Healthy & Ready (DML-only runtime!)
+    Eng->>CLI: --export-meta-ddl db2 --schema SDG_META
+    CLI-->>Eng: Clean SQL file (offline, zero DATABASECHANGELOG)
+    Eng->>DBA: Attach SQL to Change Ticket
+    DBA->>DB: Execute DDL + grant DML-only to sdg_app_user
+    App->>DB: Boot with MIGRATION_MODE=validate
+    App->>DB: Read-only SELECT 1 check on all 10 sdg_* tables
+    DB-->>App: All 10 tables readable (zero DDL run)
+    App-->>Eng: Healthy and ready (DML-only runtime)
 ```
 
 ### Step 1: Export Dialect-Exact SQL Offline (No DB Connection Needed)
@@ -253,27 +251,27 @@ Unlike SPA MSAL patterns that store access tokens in browser `localStorage`/`ses
 
 ```mermaid
 sequenceDiagram
-    actor User as Browser User
-    participant SDG as SDG Studio Server (BFF)
-    participant IdP as Entra ID / Keycloak / Okta
-    participant Meta as Metadata DB (sdg_users · sdg_teams · sdg_project_memberships)
+    actor User as Browser
+    participant SDG as SDG Server (BFF)
+    participant IdP as Entra / Keycloak / Okta
+    participant Meta as Metadata DB
 
     User->>SDG: GET / (unauthenticated)
     SDG-->>User: Sign-In Gate (authMode=oidc)
-    User->>SDG: Click "Sign in" -> GET /oauth2/authorization/sdg
-    SDG-->>User: 302 Redirect to IdP /authorize (Authorization Code + PKCE/State)
-    User->>IdP: Authenticate (Corporate Password + MFA)
-    IdP-->>User: 302 Redirect to /login/oauth2/code/sdg?code=...
+    User->>SDG: GET /oauth2/authorization/sdg
+    SDG-->>User: 302 Redirect to IdP /authorize
+    User->>IdP: Corporate Password + MFA
+    IdP-->>User: 302 Redirect /login/oauth2/code/sdg?code=...
     User->>SDG: GET /login/oauth2/code/sdg?code=...
-    SDG->>IdP: Backchannel POST /token (with server-side client_secret)
-    IdP-->>SDG: id_token + access_token (stays strictly on server!)
-    SDG->>Meta: JIT upsertUserOnLogin(issuer, sub, email) + load DB teams & project roles
-    SDG-->>User: Set-Cookie: JSESSIONID (HttpOnly; SameSite=Lax) + XSRF-TOKEN -> 302 /
-    Note over User,SDG: Browser JS never sees any OIDC access/refresh/id token!
+    SDG->>IdP: Backchannel POST /token (with client_secret)
+    IdP-->>SDG: id_token + access_token (kept on server only)
+    SDG->>Meta: Upsert user + load DB teams and project roles
+    SDG-->>User: Set HttpOnly JSESSIONID + XSRF-TOKEN cookie
+    Note over User,SDG: Browser JS never sees any OIDC token
     User->>SDG: POST /api/auth/logout (with X-XSRF-TOKEN)
-    SDG-->>User: Invalidates session + returns IdP end_session_endpoint?id_token_hint=...
-    User->>IdP: Browser navigates to IdP end_session_endpoint
-    IdP-->>User: Clears IdP SSO cookie -> 302 back to SDG Sign-In Gate
+    SDG-->>User: Clear session + return IdP end_session_endpoint
+    User->>IdP: Navigate to IdP end_session_endpoint
+    IdP-->>User: Clear SSO cookie and redirect to Sign-In Gate
 ```
 
 ### 6.1 Microsoft Entra ID (Azure AD) Setup — Works Even with ZERO Entra Groups/Roles!
