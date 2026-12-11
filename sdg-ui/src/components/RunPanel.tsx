@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -55,19 +55,17 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../api';
+import { useRunStream } from '../hooks/useRunStream';
 import {
   formatBytes,
   formatDialectLabel,
   formatDurationSeconds,
   formatTableId,
   resolveProjectScope,
-  type CopyMaskResponse,
   type DataSourceConfig,
-  type DetectedPiiColumn,
   type ExportFormat,
   type GraphPreviewResponse,
   type JdbcTargetSpec,
-  type MaskStrategy,
   type RunStatusResponse,
   type TableDef,
 } from '../types';
@@ -101,23 +99,6 @@ const CATEGORY_COLORS: Record<string, string> = {
   REPORT: 'orange',
   OTHER: 'gray',
 };
-
-const MASK_STRATEGY_OPTIONS: { value: MaskStrategy; label: string }[] = [
-  { value: 'FIRST_NAME', label: 'First Name' },
-  { value: 'LAST_NAME', label: 'Last Name' },
-  { value: 'FULL_NAME', label: 'Full Name' },
-  { value: 'EMAIL', label: 'Email Address' },
-  { value: 'PHONE', label: 'Phone Number' },
-  { value: 'SSN', label: 'Test SSN (900-xx-xxxx)' },
-  { value: 'ADDRESS', label: 'Street Address' },
-  { value: 'CITY', label: 'City' },
-  { value: 'ZIP', label: 'ZIP / Postal Code' },
-  { value: 'COMPANY', label: 'Company Name' },
-  { value: 'ACCOUNT_CODE', label: 'Account / Member Code' },
-  { value: 'CREDIT_CARD', label: 'Luhn Test Card' },
-  { value: 'HASH_PRESERVE_FORMAT', label: 'Format-Preserving Hash' },
-  { value: 'TEXT_REDACT', label: 'Redact Text' },
-];
 
 interface RunPanelProps {
   workspace: string;
@@ -191,14 +172,7 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
-  const activeEsRef = useRef<EventSource | null>(null);
-
-  useEffect(() => {
-    return () => {
-      activeEsRef.current?.close();
-      activeEsRef.current = null;
-    };
-  }, [workspace]);
+  const { subscribe } = useRunStream(workspace);
 
   // In-browser artifact file preview modal
   const [previewFile, setPreviewFile] = useState<{ path: string; content: string; truncated: boolean } | null>(null);
@@ -209,27 +183,6 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
   const [graphPreviewRows, setGraphPreviewRows] = useState<number>(4);
   const [graphPreviewLoading, setGraphPreviewLoading] = useState(false);
   const [graphPreviewData, setGraphPreviewData] = useState<GraphPreviewResponse | null>(null);
-
-  // Copy & Mask (PII Anonymization) modal
-  const [copyMaskOpen, setCopyMaskOpen] = useState(false);
-  const [copyMaskLoadingPii, setCopyMaskLoadingPii] = useState(false);
-  const [copyMaskRunning, setCopyMaskRunning] = useState(false);
-  const [copyMaskResult, setCopyMaskResult] = useState<CopyMaskResponse | null>(null);
-  const [copyMaskDsId, setCopyMaskDsId] = useState<string>(dataSources[0]?.id ?? 'default');
-  const [copyMaskSourceUrl, setCopyMaskSourceUrl] = useState('');
-  const [copyMaskSourceUser, setCopyMaskSourceUser] = useState('');
-  const [copyMaskSourcePass, setCopyMaskSourcePass] = useState('');
-  const [copyMaskFormats, setCopyMaskFormats] = useState<ExportFormat[]>(['SQL', 'CSV']);
-  const [copyMaskTargetUrl, setCopyMaskTargetUrl] = useState('');
-  const [copyMaskTargetUser, setCopyMaskTargetUser] = useState('');
-  const [copyMaskTargetPass, setCopyMaskTargetPass] = useState('');
-  const [copyMaskTargetMode, setCopyMaskTargetMode] = useState<'APPEND' | 'CLEAN_AND_LOAD'>('APPEND');
-  const [copyMaskMaxRows, setCopyMaskMaxRows] = useState<number>(1000);
-  const [copyMaskSeed, setCopyMaskSeed] = useState<number>(defaultSeed);
-  const [piiRows, setPiiRows] = useState<(DetectedPiiColumn & { enabled: boolean })[]>([]);
-  const [addPiiTable, setAddPiiTable] = useState<string | null>(null);
-  const [addPiiCol, setAddPiiCol] = useState<string | null>(null);
-  const [addPiiStrategy, setAddPiiStrategy] = useState<MaskStrategy>('HASH_PRESERVE_FORMAT');
 
   const effectiveSources: DataSourceConfig[] =
     dataSources.length > 0
@@ -277,103 +230,6 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
   function handleOpenGraphPreview() {
     setGraphPreviewOpen(true);
     void loadGraphPreview(graphPreviewRows);
-  }
-
-  async function handleOpenCopyMask() {
-    setCopyMaskOpen(true);
-    setCopyMaskResult(null);
-    const firstDs = effectiveSources[0];
-    if (firstDs) {
-      setCopyMaskDsId(firstDs.id);
-      const spec = targets[firstDs.id];
-      setCopyMaskSourceUrl(spec?.jdbcUrl || firstDs.jdbcUrl || '');
-      setCopyMaskSourceUser(spec?.username || '');
-      setCopyMaskSourcePass(spec?.password || '');
-    }
-    setCopyMaskSeed(seedOverride ?? defaultSeed);
-    setCopyMaskLoadingPii(true);
-    try {
-      const detected = await api.detectPii(workspace);
-      setPiiRows(detected.map((d) => ({ ...d, enabled: true })));
-    } catch (e) {
-      notifications.show({ title: 'PII scan failed', message: String(e), color: 'red' });
-    } finally {
-      setCopyMaskLoadingPii(false);
-    }
-  }
-
-  function handleCopyMaskDsChange(dsId: string | null) {
-    if (!dsId) return;
-    setCopyMaskDsId(dsId);
-    const ds = effectiveSources.find((d) => d.id === dsId);
-    const spec = targets[dsId];
-    setCopyMaskSourceUrl(spec?.jdbcUrl || ds?.jdbcUrl || '');
-    setCopyMaskSourceUser(spec?.username || '');
-    setCopyMaskSourcePass(spec?.password || '');
-  }
-
-  function handleAddCustomPiiColumn() {
-    if (!addPiiTable || !addPiiCol) return;
-    setPiiRows((prev) => {
-      const exists = prev.some((r) => r.table === addPiiTable && r.column === addPiiCol);
-      if (exists) {
-        return prev.map((r) =>
-          r.table === addPiiTable && r.column === addPiiCol ? { ...r, enabled: true, strategy: addPiiStrategy } : r
-        );
-      }
-      return [...prev, { table: addPiiTable, column: addPiiCol, strategy: addPiiStrategy, enabled: true }];
-    });
-    setAddPiiCol(null);
-  }
-
-  async function handleRunCopyMask() {
-    if (!copyMaskSourceUrl.trim()) {
-      notifications.show({ title: 'Missing Source JDBC URL', message: 'Enter a source database JDBC URL.', color: 'orange' });
-      return;
-    }
-    if (copyMaskFormats.length === 0) {
-      notifications.show({ title: 'Select format', message: 'Pick at least one output format.', color: 'orange' });
-      return;
-    }
-    const masksByTable: Record<string, Record<string, MaskStrategy>> = {};
-    for (const r of piiRows) {
-      if (!r.enabled) continue;
-      masksByTable[r.table] = masksByTable[r.table] ?? {};
-      masksByTable[r.table][r.column] = r.strategy;
-    }
-    const dsObj = effectiveSources.find((d) => d.id === copyMaskDsId);
-    setCopyMaskRunning(true);
-    try {
-      const res = await api.runCopyAndMask(workspace, {
-        sourceDataSourceId: dataSources.length > 1 ? copyMaskDsId : undefined,
-        sourceJdbcUrl: copyMaskSourceUrl.trim(),
-        sourceUsername: copyMaskSourceUser,
-        sourcePassword: copyMaskSourcePass,
-        sourceDialect: dsObj?.dialect,
-        targetJdbcUrl: copyMaskFormats.includes('JDBC') ? copyMaskTargetUrl.trim() : undefined,
-        targetUsername: copyMaskFormats.includes('JDBC') ? copyMaskTargetUser : undefined,
-        targetPassword: copyMaskFormats.includes('JDBC') ? copyMaskTargetPass : undefined,
-        targetLoadMode: copyMaskTargetMode,
-        formats: copyMaskFormats,
-        seed: copyMaskSeed,
-        maxRowsPerTable: copyMaskMaxRows,
-        masksByTable,
-      });
-      setCopyMaskResult(res);
-      notifications.show({
-        title: 'Copy & Mask Complete',
-        message: `Copied ${res.totalRowsCopied.toLocaleString()} rows & masked ${res.totalValuesMasked.toLocaleString()} PII values.`,
-        color: 'teal',
-      });
-      const refreshed = await api.listWorkspaceRuns(workspace);
-      setRuns(refreshed);
-      onRunCountChange?.(refreshed.length);
-      setSelectedRunId(res.runId);
-    } catch (e) {
-      notifications.show({ title: 'Copy & Mask failed', message: String(e), color: 'red' });
-    } finally {
-      setCopyMaskRunning(false);
-    }
   }
 
   function updateTarget(dsId: string, patch: Partial<JdbcTargetSpec>) {
@@ -507,16 +363,12 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
       });
       setSelectedRunId(created.runId);
 
-      activeEsRef.current?.close();
-      const es = new EventSource(`/api/runs/${encodeURIComponent(created.runId)}/events`);
-      activeEsRef.current = es;
-      es.addEventListener('status', (ev) => {
-        try {
-          const update = JSON.parse((ev as MessageEvent).data) as RunStatusResponse;
+      subscribe(created.runId, {
+        onUpdate: (update) => {
           setRuns((prev) => prev.map((r) => (r.runId === update.runId ? update : r)));
+        },
+        onTerminal: (update) => {
           if (update.status === 'COMPLETED' || update.status === 'FAILED') {
-            es.close();
-            if (activeEsRef.current === es) activeEsRef.current = null;
             notifications.show({
               title: update.status === 'COMPLETED' ? 'Generation Complete' : 'Generation Failed',
               message:
@@ -526,14 +378,8 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
               color: update.status === 'COMPLETED' ? 'green' : 'red',
             });
           }
-        } catch {
-          // ignore malformed SSE chunk
-        }
+        },
       });
-      es.onerror = () => {
-        es.close();
-        if (activeEsRef.current === es) activeEsRef.current = null;
-      };
     } catch (e) {
       notifications.show({ title: 'Launch failed', message: String(e), color: 'red' });
     } finally {
@@ -676,15 +522,17 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
               >
                 Preview Graph
               </Button>
-              <Button
-                size="sm"
-                variant="light"
-                color="teal"
-                leftSection={<ShieldAlert size={15} />}
-                onClick={onOpenCopyMask ?? handleOpenCopyMask}
-              >
-                Copy &amp; Mask (PII)
-              </Button>
+              {onOpenCopyMask && (
+                <Button
+                  size="sm"
+                  variant="light"
+                  color="teal"
+                  leftSection={<ShieldAlert size={15} />}
+                  onClick={onOpenCopyMask}
+                >
+                  Copy &amp; Mask (PII)
+                </Button>
+              )}
               <Button size="sm" leftSection={<Play size={15} />} loading={launching} onClick={handleStartRun}>
                 Run Generator
               </Button>
@@ -1583,268 +1431,6 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
               No preview rows generated.
             </Text>
           )}
-        </Stack>
-      </Modal>
-
-      {/* Copy & Mask (PII Anonymization) Modal */}
-      <Modal
-        opened={copyMaskOpen}
-        onClose={() => setCopyMaskOpen(false)}
-        size="xl"
-        title={
-          <Group gap="xs">
-            <ThemeIcon size="sm" variant="light" color="teal">
-              <ShieldAlert size={14} />
-            </ThemeIcon>
-            <Text fw={700} size="sm">
-              Copy &amp; Mask (PII Anonymizer) — {workspace}
-            </Text>
-          </Group>
-        }
-      >
-        <Stack gap="md">
-          <Alert color="teal" variant="light" py={8}>
-            <Text size="xs">
-              Streams real rows from a source database, replaces PII columns deterministically (the same email/SSN/name masks identically across every table so joins remain valid), and exports anonymized SQL/CSV/JSON/Parquet or loads directly into a Dev/QA database.
-            </Text>
-          </Alert>
-
-          <Paper withBorder p="sm" radius="md">
-            <Stack gap="xs">
-              <Text size="xs" fw={700} tt="uppercase" c="dimmed">
-                1. Source Database (Read-Only)
-              </Text>
-              {effectiveSources.length > 1 && (
-                <Select
-                  size="xs"
-                  label="Source Data Source"
-                  data={effectiveSources.map((ds) => ({
-                    value: ds.id,
-                    label: `${ds.name} (${formatDialectLabel(ds.dialect)})`,
-                  }))}
-                  value={copyMaskDsId}
-                  onChange={handleCopyMaskDsChange}
-                />
-              )}
-              <TextInput
-                size="xs"
-                label="Source JDBC URL"
-                placeholder="jdbc:postgresql://host:5432/source_db"
-                value={copyMaskSourceUrl}
-                onChange={(e) => setCopyMaskSourceUrl(e.currentTarget.value)}
-              />
-              <Group grow>
-                <TextInput
-                  size="xs"
-                  label="Username"
-                  value={copyMaskSourceUser}
-                  onChange={(e) => setCopyMaskSourceUser(e.currentTarget.value)}
-                />
-                <PasswordInput
-                  size="xs"
-                  label="Password"
-                  value={copyMaskSourcePass}
-                  onChange={(e) => setCopyMaskSourcePass(e.currentTarget.value)}
-                />
-              </Group>
-              <Group grow>
-                <NumberInput
-                  size="xs"
-                  label="Max Rows per Table"
-                  min={1}
-                  max={500000}
-                  value={copyMaskMaxRows}
-                  onChange={(v) => setCopyMaskMaxRows(typeof v === 'number' ? v : 1000)}
-                />
-                <NumberInput
-                  size="xs"
-                  label="Deterministic Mask Seed"
-                  value={copyMaskSeed}
-                  onChange={(v) => setCopyMaskSeed(typeof v === 'number' ? v : defaultSeed)}
-                />
-              </Group>
-            </Stack>
-          </Paper>
-
-          <Paper withBorder p="sm" radius="md">
-            <Stack gap="xs">
-              <Group justify="space-between">
-                <Text size="xs" fw={700} tt="uppercase" c="dimmed">
-                  2. PII Columns to Mask ({piiRows.filter((r) => r.enabled).length} selected)
-                </Text>
-                {copyMaskLoadingPii && <Loader size="xs" />}
-              </Group>
-
-              {piiRows.length === 0 ? (
-                <Text size="xs" c="dimmed">
-                  No PII column names auto-detected. You can add any column manually below.
-                </Text>
-              ) : (
-                <ScrollArea.Autosize mah={210}>
-                  <Table striped withTableBorder fz="xs">
-                    <Table.Thead>
-                      <Table.Tr>
-                        <Table.Th w={36}>Mask</Table.Th>
-                        <Table.Th>Table</Table.Th>
-                        <Table.Th>Column</Table.Th>
-                        <Table.Th w={220}>Strategy</Table.Th>
-                      </Table.Tr>
-                    </Table.Thead>
-                    <Table.Tbody>
-                      {piiRows.map((row, idx) => (
-                        <Table.Tr key={`${row.table}.${row.column}`}>
-                          <Table.Td>
-                            <Checkbox
-                              size="xs"
-                              checked={row.enabled}
-                              onChange={(e) => {
-                                const checked = e.currentTarget.checked;
-                                setPiiRows((prev) => prev.map((r, i) => (i === idx ? { ...r, enabled: checked } : r)));
-                              }}
-                            />
-                          </Table.Td>
-                          <Table.Td ff="monospace">{row.table}</Table.Td>
-                          <Table.Td ff="monospace" fw={600}>
-                            {row.column}
-                          </Table.Td>
-                          <Table.Td>
-                            <Select
-                              size="xs"
-                              data={MASK_STRATEGY_OPTIONS}
-                              value={row.strategy}
-                              onChange={(v) => {
-                                if (!v) return;
-                                setPiiRows((prev) =>
-                                  prev.map((r, i) => (i === idx ? { ...r, strategy: v as MaskStrategy } : r))
-                                );
-                              }}
-                            />
-                          </Table.Td>
-                        </Table.Tr>
-                      ))}
-                    </Table.Tbody>
-                  </Table>
-                </ScrollArea.Autosize>
-              )}
-
-              <Group gap="xs" align="flex-end" wrap="wrap">
-                <Select
-                  size="xs"
-                  label="Add Column — Table"
-                  placeholder="Pick table"
-                  searchable
-                  style={{ flex: 1, minWidth: 160 }}
-                  data={tables.map((t) => formatTableId(t.id))}
-                  value={addPiiTable}
-                  onChange={(v) => {
-                    setAddPiiTable(v);
-                    setAddPiiCol(null);
-                  }}
-                />
-                <Select
-                  size="xs"
-                  label="Column"
-                  placeholder="Pick column"
-                  searchable
-                  style={{ flex: 1, minWidth: 130 }}
-                  data={
-                    (tables.find((t) => formatTableId(t.id) === addPiiTable)?.columns ?? []).map((c) => c.name)
-                  }
-                  value={addPiiCol}
-                  onChange={setAddPiiCol}
-                />
-                <Select
-                  size="xs"
-                  label="Strategy"
-                  style={{ width: 185 }}
-                  data={MASK_STRATEGY_OPTIONS}
-                  value={addPiiStrategy}
-                  onChange={(v) => setAddPiiStrategy((v as MaskStrategy) ?? 'HASH_PRESERVE_FORMAT')}
-                />
-                <Button size="xs" variant="light" disabled={!addPiiTable || !addPiiCol} onClick={handleAddCustomPiiColumn}>
-                  Add
-                </Button>
-              </Group>
-            </Stack>
-          </Paper>
-
-          <Paper withBorder p="sm" radius="md">
-            <Stack gap="xs">
-              <Text size="xs" fw={700} tt="uppercase" c="dimmed">
-                3. Anonymized Output
-              </Text>
-              <Chip.Group multiple value={copyMaskFormats} onChange={(v) => setCopyMaskFormats(v as ExportFormat[])}>
-                <Group gap="xs">
-                  {FORMAT_OPTIONS.map((opt) => (
-                    <Chip key={opt.value} value={opt.value} variant="light" size="xs">
-                      {opt.label}
-                    </Chip>
-                  ))}
-                </Group>
-              </Chip.Group>
-
-              {copyMaskFormats.includes('JDBC') && (
-                <Stack gap="xs" mt="xs">
-                  <TextInput
-                    size="xs"
-                    label="Target Dev/QA JDBC URL"
-                    placeholder="jdbc:postgresql://dev-host:5432/target_db"
-                    value={copyMaskTargetUrl}
-                    onChange={(e) => setCopyMaskTargetUrl(e.currentTarget.value)}
-                  />
-                  <Group grow>
-                    <TextInput
-                      size="xs"
-                      label="Target Username"
-                      value={copyMaskTargetUser}
-                      onChange={(e) => setCopyMaskTargetUser(e.currentTarget.value)}
-                    />
-                    <PasswordInput
-                      size="xs"
-                      label="Target Password"
-                      value={copyMaskTargetPass}
-                      onChange={(e) => setCopyMaskTargetPass(e.currentTarget.value)}
-                    />
-                  </Group>
-                  <Select
-                    size="xs"
-                    label="Target Write Mode"
-                    data={[
-                      { value: 'APPEND', label: 'Append safely' },
-                      { value: 'CLEAN_AND_LOAD', label: 'Clean & reload target tables' },
-                    ]}
-                    value={copyMaskTargetMode}
-                    onChange={(v) => setCopyMaskTargetMode((v as 'APPEND' | 'CLEAN_AND_LOAD') ?? 'APPEND')}
-                  />
-                </Stack>
-              )}
-            </Stack>
-          </Paper>
-
-          {copyMaskResult && (
-            <Alert color="teal" title={`Anonymized Run Ready (${copyMaskResult.runId})`}>
-              <Text size="xs">
-                Copied <b>{copyMaskResult.totalRowsCopied.toLocaleString()}</b> rows across{' '}
-                <b>{Object.keys(copyMaskResult.rowsByTable).length}</b> tables and masked{' '}
-                <b>{copyMaskResult.totalValuesMasked.toLocaleString()}</b> PII values. Close this modal to inspect or download the anonymized artifacts in the Runs tab.
-              </Text>
-            </Alert>
-          )}
-
-          <Group justify="flex-end">
-            <Button variant="default" size="xs" onClick={() => setCopyMaskOpen(false)}>
-              Close
-            </Button>
-            <Button
-              color="teal"
-              size="xs"
-              leftSection={<ShieldAlert size={14} />}
-              loading={copyMaskRunning}
-              onClick={handleRunCopyMask}
-            >
-              Run Copy &amp; Mask
-            </Button>
-          </Group>
         </Stack>
       </Modal>
     </Stack>

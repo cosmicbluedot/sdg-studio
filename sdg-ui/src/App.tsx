@@ -5,9 +5,6 @@ import {
   AppShell,
   Badge,
   Button,
-  Card,
-  Code,
-  CopyButton,
   Divider,
   FileButton,
   Group,
@@ -21,7 +18,6 @@ import {
   SegmentedControl,
   Select,
   Stack,
-  Tabs,
   Text,
   Textarea,
   TextInput,
@@ -34,8 +30,6 @@ import { Dropzone } from '@mantine/dropzone';
 import { notifications } from '@mantine/notifications';
 import {
   AlertTriangle,
-  Check,
-  Copy,
   Database,
   Download,
   FileCode2,
@@ -47,7 +41,6 @@ import {
   PlugZap,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   ShieldAlert,
   SlidersHorizontal,
@@ -66,6 +59,11 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { RunPanel } from './components/RunPanel';
 import { TableScopePicker } from './components/TableScopePicker';
 import { TemplatesView } from './components/TemplatesView';
+import { YamlCiCdView } from './components/YamlCiCdView';
+import { CommandPaletteModal } from './components/modals/CommandPaletteModal';
+import { DriversModal } from './components/modals/DriversModal';
+import { SchemaDriftModal } from './components/modals/SchemaDriftModal';
+import { SmartRulesModal } from './components/modals/SmartRulesModal';
 import {
   formatDialectLabel,
   formatSqlTableName,
@@ -1080,126 +1078,15 @@ export function App() {
               ))}
 
             {section === 'yaml' && (
-              <Stack gap="md">
-                <Card withBorder shadow="xs" padding="md">
-                  <Group justify="space-between" mb="sm" wrap="wrap">
-                    <div>
-                      <Group gap="xs">
-                        <Title order={5}>Project Specification (sdg-project.yaml)</Title>
-                        {isYamlDirty && (
-                          <Badge color="orange" variant="light" size="xs">
-                            Unsaved changes
-                          </Badge>
-                        )}
-                      </Group>
-                      <Text size="xs" c="dimmed">
-                        Version-control this file in Git so your Web UI, CLI, Spring Boot tests, and CI/CD pipelines stay 100% in sync.
-                      </Text>
-                    </div>
-                    <Group gap="xs">
-                      <CopyButton value={yamlText}>
-                        {({ copied, copy }) => (
-                          <Button
-                            size="xs"
-                            variant="subtle"
-                            color={copied ? 'teal' : 'gray'}
-                            leftSection={copied ? <Check size={13} /> : <Copy size={13} />}
-                            onClick={copy}
-                          >
-                            {copied ? 'Copied' : 'Copy YAML'}
-                          </Button>
-                        )}
-                      </CopyButton>
-                      <Button
-                        size="xs"
-                        variant="subtle"
-                        leftSection={<Download size={13} />}
-                        onClick={() => {
-                          const blob = new Blob([yamlText], { type: 'text/yaml;charset=utf-8' });
-                          const url = URL.createObjectURL(blob);
-                          const a = document.createElement('a');
-                          a.href = url;
-                          a.download = `${activeWs}-sdg-project.yaml`;
-                          a.click();
-                          URL.revokeObjectURL(url);
-                        }}
-                      >
-                        Download
-                      </Button>
-                      <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} disabled={!isYamlDirty} onClick={handleRevertYaml}>
-                        Revert
-                      </Button>
-                      <Button size="xs" disabled={!isYamlDirty} onClick={handleSaveYaml}>
-                        Save YAML
-                      </Button>
-                    </Group>
-                  </Group>
-                  <Textarea
-                    autosize
-                    minRows={16}
-                    maxRows={28}
-                    className="sdg-code-editor"
-                    value={yamlText}
-                    onChange={(e) => setYamlText(e.currentTarget.value)}
-                  />
-                </Card>
-
-                <Card withBorder shadow="xs" padding="md">
-                  <Title order={5} mb="xs">
-                    Ready-to-Copy CLI, CI/CD &amp; Spring Boot 4 Snippets
-                  </Title>
-                  <Tabs defaultValue="cli">
-                    <Tabs.List mb="sm">
-                      <Tabs.Tab value="cli">CLI / Podman</Tabs.Tab>
-                      <Tabs.Tab value="gha">GitHub Actions</Tabs.Tab>
-                      <Tabs.Tab value="gitlab">GitLab CI</Tabs.Tab>
-                      <Tabs.Tab value="spring">Spring Boot 4 (@SdgSeed)</Tabs.Tab>
-                    </Tabs.List>
-
-                    {(() => {
-                      const cliSnippet = `# 1. Validate rules against schema in CI:\npodman run --rm -v ./workspaces:/app/workspaces sdg-cli validate \\\n  -p /app/workspaces/${activeWs}/sdg-project.yaml\n\n# 2. Generate deterministic synthetic data:\npodman run --rm -v ./workspaces:/app/workspaces -v ./output:/app/output sdg-cli generate \\\n  -p /app/workspaces/${activeWs}/sdg-project.yaml \\\n  -f SQL,CSV,PARQUET -o /app/output --seed ${config.seed}`;
-
-                      const ghaSnippet = `name: Seed Synthetic Test Data (${activeWs})\non: [pull_request]\njobs:\n  seed-and-test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: Validate SDG rules\n        run: |\n          docker run --rm -v "$PWD/workspaces:/app/workspaces" sdg-cli:local \\\n            validate -p /app/workspaces/${activeWs}/sdg-project.yaml\n      - name: Generate deterministic SQL scripts\n        run: |\n          docker run --rm -v "$PWD/workspaces:/app/workspaces" -v "$PWD/output:/app/output" sdg-cli:local \\\n            generate -p /app/workspaces/${activeWs}/sdg-project.yaml -f SQL -o /app/output --seed ${config.seed}`;
-
-                      const gitlabSnippet = `seed_test_data:\n  stage: test\n  image: sdg-cli:local\n  script:\n    - java -jar /app/sdg-cli.jar validate -p workspaces/${activeWs}/sdg-project.yaml\n    - java -jar /app/sdg-cli.jar generate -p workspaces/${activeWs}/sdg-project.yaml -f SQL -o output --seed ${config.seed}\n  artifacts:\n    paths:\n      - output/`;
-
-                      const springSnippet = `// Add dependency: dev.sdg:sdg-spring-boot-starter:0.1.0-SNAPSHOT\n@SpringBootTest\nclass ${activeWs.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^./, (c) => c.toUpperCase())}IntegrationTest {\n\n    @Test\n    @SdgSeed(\n        project = "classpath:sdg/${activeWs}/sdg-project.yaml",\n        seed = ${config.seed}L,\n        rollbackAfter = true\n    )\n    void testsBusinessLogicWithDeterministicData() {\n        // Synthetic rows + parent aggregate rollups are already committed!\n        // Surgical PK-manifest rollback cleans them up automatically after this test.\n    }\n}`;
-
-                      const renderSnippet = (val: string) => (
-                        <Stack gap="xs">
-                          <Group justify="flex-end">
-                            <CopyButton value={val}>
-                              {({ copied, copy }) => (
-                                <Button
-                                  size="compact-xs"
-                                  variant="light"
-                                  color={copied ? 'teal' : 'indigo'}
-                                  leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
-                                  onClick={copy}
-                                >
-                                  {copied ? 'Copied' : 'Copy Snippet'}
-                                </Button>
-                              )}
-                            </CopyButton>
-                          </Group>
-                          <Code block className="sdg-code-editor">
-                            {val}
-                          </Code>
-                        </Stack>
-                      );
-
-                      return (
-                        <>
-                          <Tabs.Panel value="cli">{renderSnippet(cliSnippet)}</Tabs.Panel>
-                          <Tabs.Panel value="gha">{renderSnippet(ghaSnippet)}</Tabs.Panel>
-                          <Tabs.Panel value="gitlab">{renderSnippet(gitlabSnippet)}</Tabs.Panel>
-                          <Tabs.Panel value="spring">{renderSnippet(springSnippet)}</Tabs.Panel>
-                        </>
-                      );
-                    })()}
-                  </Tabs>
-                </Card>
-              </Stack>
+              <YamlCiCdView
+                workspace={activeWs}
+                seed={config.seed}
+                yamlText={yamlText}
+                isYamlDirty={isYamlDirty}
+                onYamlChange={setYamlText}
+                onRevertYaml={handleRevertYaml}
+                onSaveYaml={handleSaveYaml}
+              />
             )}
 
             {section === 'runs' && (
@@ -1487,284 +1374,51 @@ export function App() {
         </Stack>
       </Modal>
 
-      {/* Smart Rules Auto-Configure Modal */}
-      <Modal
+      <SmartRulesModal
         opened={smartModalOpen}
+        loading={smartLoading}
+        applying={smartApplying}
+        suggestions={smartSuggestions}
         onClose={() => setSmartModalOpen(false)}
-        title="Auto-Configure Smart Rules"
-        size="lg"
-      >
-        <Stack gap="sm">
-          <Text size="sm" c="dimmed">
-            SDG analyzed your tables, column names, CHECK/ENUM constraints, and foreign keys. Existing rules you already configured will never be overwritten.
-          </Text>
-          {smartLoading ? (
-            <Text size="sm" c="dimmed">
-              Analyzing schema...
-            </Text>
-          ) : smartSuggestions.length === 0 ? (
-            <Alert color="teal" title="Already well configured">
-              No additional smart rule suggestions found — your tables already have rules for all detected patterns.
-            </Alert>
-          ) : (
-            <ScrollArea.Autosize mah={380}>
-              <Stack gap={6}>
-                {smartSuggestions.map((s, idx) => (
-                  <Card key={idx} withBorder padding="xs" radius="sm">
-                    <Group justify="space-between" wrap="nowrap" gap="xs">
-                      <Stack gap={2} style={{ minWidth: 0 }}>
-                        <Group gap={6}>
-                          <Badge size="xs" color="teal" variant="light">
-                            {s.category}
-                          </Badge>
-                          <Text size="xs" fw={700} ff="monospace" truncate>
-                            {s.table} · {s.target}
-                          </Text>
-                        </Group>
-                        <Text size="xs" c="dimmed">
-                          {s.summary}
-                        </Text>
-                      </Stack>
-                    </Group>
-                  </Card>
-                ))}
-              </Stack>
-            </ScrollArea.Autosize>
-          )}
-          <Group justify="flex-end" mt="xs">
-            <Button variant="default" onClick={() => setSmartModalOpen(false)}>
-              Cancel
-            </Button>
-            {smartSuggestions.length > 0 && (
-              <Button
-                color="teal"
-                loading={smartApplying}
-                leftSection={<Sparkles size={14} />}
-                onClick={handleApplySmartRules}
-              >
-                Apply {smartSuggestions.length} Smart Rule{smartSuggestions.length === 1 ? '' : 's'}
-              </Button>
-            )}
-          </Group>
-        </Stack>
-      </Modal>
+        onApply={handleApplySmartRules}
+      />
 
-      {/* JDBC Drivers Manager Modal */}
-      <Modal opened={driversOpen} onClose={() => setDriversOpen(false)} title="JDBC Drivers Manager" size="lg">
-        <Stack gap="md">
-          <Text size="xs" c="dimmed">
-            PostgreSQL and MySQL drivers are bundled out-of-the-box. Upload proprietary enterprise JDBC driver JARs (e.g. DB2 <code>db2jcc4.jar</code>, SQL Server <code>mssql-jdbc.jar</code>, Oracle <code>ojdbc11.jar</code>) to hot-register them without restarting SDG.
-          </Text>
+      <DriversModal
+        opened={driversOpen}
+        driversInfo={driversInfo}
+        uploading={driverUploading}
+        onClose={() => setDriversOpen(false)}
+        onUploadJar={handleUploadDriverJar}
+      />
 
-          {driversInfo && (
-            <Stack gap="xs">
-              {driversInfo.dialects.map((d) => (
-                <Group
-                  key={d.dialect}
-                  justify="space-between"
-                  px="sm"
-                  py={8}
-                  style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}
-                >
-                  <div>
-                    <Group gap="xs">
-                      <Text size="sm" fw={600}>
-                        {d.displayName}
-                      </Text>
-                      <Badge size="xs" color={d.available ? 'teal' : 'gray'} variant={d.available ? 'filled' : 'light'}>
-                        {d.available ? 'Loaded' : 'Not installed'}
-                      </Badge>
-                    </Group>
-                    <Text size="xs" c="dimmed" ff="monospace">
-                      {d.available ? d.driverClass : d.sampleJarHint}
-                    </Text>
-                  </div>
-                </Group>
-              ))}
-
-              {driversInfo.uploadedJars.length > 0 && (
-                <Group gap={6} wrap="wrap" mt={4}>
-                  <Text size="xs" fw={600} c="dimmed">
-                    Uploaded JARs:
-                  </Text>
-                  {driversInfo.uploadedJars.map((j) => (
-                    <Badge key={j} size="xs" variant="outline" color="indigo">
-                      {j}
-                    </Badge>
-                  ))}
-                </Group>
-              )}
-            </Stack>
-          )}
-
-          <Group justify="space-between" mt="xs">
-            <FileButton accept=".jar" onChange={handleUploadDriverJar}>
-              {(props) => (
-                <Button {...props} size="xs" variant="light" loading={driverUploading} leftSection={<Upload size={14} />}>
-                  Upload JDBC Driver (.jar)
-                </Button>
-              )}
-            </FileButton>
-            <Button size="xs" variant="default" onClick={() => setDriversOpen(false)}>
-              Close
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
-
-      {/* Command Palette Modal (Cmd+K / Ctrl+K) */}
-      <Modal
+      <CommandPaletteModal
         opened={cmdOpen}
+        query={cmdQuery}
+        activeWs={activeWs}
+        tables={schema?.tables ?? []}
+        workspaces={workspaces}
+        actions={[
+          { label: 'Data Sources & Mappings', group: 'Navigate', run: () => setSection('sources') },
+          { label: 'Schema Map (ER Graph)', group: 'Navigate', run: () => setSection('diagram') },
+          { label: 'Templates, Locale & Quality Gates', group: 'Navigate', run: () => setSection('templates') },
+          { label: 'YAML & CI/CD Snippets', group: 'Navigate', run: () => setSection('yaml') },
+          { label: 'Generate & Runs', group: 'Navigate', run: () => setSection('runs') },
+          { label: 'Copy & Mask (Migrate)', group: 'Navigate', run: () => setSection('copy-mask') },
+          { label: 'Manage Project Table Scope', group: 'Action', run: () => openProjectScopeModal() },
+          { label: 'Auto-Configure Smart Rules', group: 'Action', run: () => handleOpenSmartRules() },
+          { label: 'Open JDBC Drivers Manager', group: 'Action', run: () => handleOpenDrivers() },
+          { label: 'Create New Project', group: 'Action', run: () => setNewWsOpen(true) },
+        ]}
+        onQueryChange={setCmdQuery}
         onClose={() => setCmdOpen(false)}
-        withCloseButton={false}
-        size="md"
-        padding="sm"
-      >
-        <Stack gap="xs">
-          <TextInput
-            autoFocus
-            placeholder="Jump to table, project, or action..."
-            leftSection={<Search size={15} />}
-            value={cmdQuery}
-            onChange={(e) => setCmdQuery(e.currentTarget.value)}
-          />
-          <ScrollArea.Autosize mah={360}>
-            <Stack gap={4}>
-              {(() => {
-                const q = cmdQuery.trim().toLowerCase();
-                const actions = [
-                  { label: 'Data Sources & Mappings', group: 'Navigate', run: () => setSection('sources') },
-                  { label: 'Schema Map (ER Graph)', group: 'Navigate', run: () => setSection('diagram') },
-                  { label: 'Templates, Locale & Quality Gates', group: 'Navigate', run: () => setSection('templates') },
-                  { label: 'YAML & CI/CD Snippets', group: 'Navigate', run: () => setSection('yaml') },
-                  { label: 'Generate & Runs', group: 'Navigate', run: () => setSection('runs') },
-                  { label: 'Copy & Mask (Migrate)', group: 'Navigate', run: () => setSection('copy-mask') },
-                  { label: 'Manage Project Table Scope', group: 'Action', run: () => openProjectScopeModal() },
-                  { label: 'Auto-Configure Smart Rules', group: 'Action', run: () => handleOpenSmartRules() },
-                  { label: 'Open JDBC Drivers Manager', group: 'Action', run: () => handleOpenDrivers() },
-                  { label: 'Create New Project', group: 'Action', run: () => setNewWsOpen(true) },
-                ].filter((a) => !q || a.label.toLowerCase().includes(q));
+        onSelectTable={(fq) => {
+          setSelectedTable(fq);
+          setSection('rules');
+        }}
+        onSwitchProject={switchProject}
+      />
 
-                const tables = (schema?.tables ?? [])
-                  .filter(
-                    (t) =>
-                      !q ||
-                      t.id.name.toLowerCase().includes(q) ||
-                      (t.id.schema ?? '').toLowerCase().includes(q) ||
-                      (t.id.dataSource ?? '').toLowerCase().includes(q)
-                  )
-                  .slice(0, 12);
-
-                const matchingProjects = workspaces.filter((w) => w.name !== activeWs && (!q || w.name.toLowerCase().includes(q)));
-
-                return (
-                  <>
-                    {tables.length > 0 && (
-                      <>
-                        <Text size="xs" fw={700} c="dimmed" px="xs" pt={4}>
-                          Tables in {activeWs}
-                        </Text>
-                        {tables.map((t) => {
-                          const fq = formatTableId(t.id);
-                          return (
-                            <NavLink
-                              key={fq}
-                              label={t.id.name}
-                              description={t.id.dataSource ? `${t.id.dataSource} · ${t.id.schema ?? ''}` : t.id.schema ?? undefined}
-                              leftSection={<Table2 size={14} />}
-                              onClick={() => {
-                                setSelectedTable(fq);
-                                setSection('rules');
-                                setCmdOpen(false);
-                              }}
-                            />
-                          );
-                        })}
-                      </>
-                    )}
-                    {actions.length > 0 && (
-                      <>
-                        <Text size="xs" fw={700} c="dimmed" px="xs" pt={4}>
-                          Actions &amp; Views
-                        </Text>
-                        {actions.map((a) => (
-                          <NavLink
-                            key={a.label}
-                            label={a.label}
-                            rightSection={
-                              <Badge size="xs" variant="light" color="gray">
-                                {a.group}
-                              </Badge>
-                            }
-                            onClick={() => {
-                              setCmdOpen(false);
-                              a.run();
-                            }}
-                          />
-                        ))}
-                      </>
-                    )}
-                    {matchingProjects.length > 0 && (
-                      <>
-                        <Text size="xs" fw={700} c="dimmed" px="xs" pt={4}>
-                          Switch Project
-                        </Text>
-                        {matchingProjects.map((w) => (
-                          <NavLink
-                            key={w.name}
-                            label={w.name}
-                            leftSection={<FolderKanban size={14} />}
-                            onClick={() => {
-                              setCmdOpen(false);
-                              switchProject(w.name);
-                            }}
-                          />
-                        ))}
-                      </>
-                    )}
-                  </>
-                );
-              })()}
-            </Stack>
-          </ScrollArea.Autosize>
-        </Stack>
-      </Modal>
-
-      {/* Schema Drift Diff Modal */}
-      <Modal opened={driftDiff != null} onClose={() => setDriftDiff(null)} title="Schema Drift Detected" size="lg">
-        {driftDiff && (
-          <Stack gap="sm">
-            {driftDiff.hasBreakingChanges && (
-              <Alert color="red" title="Breaking Schema Drift">
-                Existing rules on preserved columns were kept intact. Review breaking column changes below.
-              </Alert>
-            )}
-            {driftDiff.addedTables.length > 0 && (
-              <Text size="sm">
-                <b>Added tables:</b> {driftDiff.addedTables.map(formatTableId).join(', ')}
-              </Text>
-            )}
-            {driftDiff.removedTables.length > 0 && (
-              <Text size="sm" c="red">
-                <b>Removed tables:</b> {driftDiff.removedTables.map(formatTableId).join(', ')}
-              </Text>
-            )}
-            {driftDiff.columnChanges.map((cc, i) => (
-              <Group key={i} gap="xs">
-                <Badge color={cc.breaking ? 'red' : 'indigo'} size="xs">
-                  {cc.kind}
-                </Badge>
-                <Text size="xs" ff="monospace">
-                  {formatTableId(cc.tableId)}.{cc.columnName}: {cc.details}
-                </Text>
-              </Group>
-            ))}
-            <Group justify="flex-end">
-              <Button onClick={() => setDriftDiff(null)}>Acknowledge</Button>
-            </Group>
-          </Stack>
-        )}
-      </Modal>
+      <SchemaDriftModal driftDiff={driftDiff} onClose={() => setDriftDiff(null)} />
     </AppShell>
   );
 }

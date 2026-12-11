@@ -1,0 +1,313 @@
+package dev.sdg.server.storage;
+
+import dev.sdg.core.config.ProjectConfig;
+import dev.sdg.core.config.ProjectConfigLoader;
+import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.schema.SchemaModel;
+import dev.sdg.core.schema.TableDef;
+import dev.sdg.server.SdgProperties;
+import dev.sdg.server.WorkspaceService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.*;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+
+/**
+ * Default local-filesystem implementation of {@link WorkspaceStore}, persisting Git-friendly
+ * {@code workspaces/<name>/sdg-project.yaml}, DDLs, lookup CSVs, and {@code .sdg-schemas/} snapshots.
+ */
+@Component
+public class FilesystemWorkspaceStore implements WorkspaceStore {
+
+    private static final Logger log = LoggerFactory.getLogger(FilesystemWorkspaceStore.class);
+    private static final String PROJECT_YAML = "sdg-project.yaml";
+    private static final String SNAPSHOT_DIR = ".sdg-schemas";
+    private static final int MAX_ZIP_ENTRIES = 500;
+    private static final long MAX_ZIP_UNCOMPRESSED_BYTES = 50L * 1024 * 1024;
+    private static final Set<String> ALLOWED_ZIP_EXTENSIONS = Set.of(
+            ".yaml", ".yml", ".sql", ".ddl", ".csv", ".json", ".txt", ".md"
+    );
+
+    private final Path workspacesRoot;
+    private final JsonMapper snapshotMapper = JsonMapper.builder()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+            .build();
+
+    private record SchemaSnapshot(DialectType dialect, List<TableDef> tables) {}
+
+    public FilesystemWorkspaceStore(SdgProperties props) throws IOException {
+        this.workspacesRoot = Path.of(props.workspacesDir()).toAbsolutePath().normalize();
+        Files.createDirectories(this.workspacesRoot);
+    }
+
+    @Override
+    public List<String> listWorkspaceNames() throws IOException {
+        if (!Files.isDirectory(workspacesRoot)) return List.of();
+        try (Stream<Path> dirs = Files.list(workspacesRoot)) {
+            return dirs.filter(Files::isDirectory)
+                    .map(p -> p.getFileName().toString())
+                    .sorted()
+                    .toList();
+        }
+    }
+
+    @Override
+    public boolean exists(String safeName) {
+        return Files.exists(resolveLocalWorkspaceDir(safeName));
+    }
+
+    @Override
+    public void createWorkspace(String safeName, String initialYaml) throws IOException {
+        Path dir = resolveLocalWorkspaceDir(safeName);
+        if (Files.exists(dir)) {
+            throw new IllegalArgumentException("Project already exists: " + safeName);
+        }
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve(PROJECT_YAML), initialYaml, StandardCharsets.UTF_8);
+    }
+
+    @Override
+    public void deleteWorkspace(String safeName) throws IOException {
+        Path dir = resolveLocalWorkspaceDir(safeName);
+        if (!Files.exists(dir)) return;
+        try (Stream<Path> walk = Files.walk(dir)) {
+            for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(p);
+            }
+        }
+    }
+
+    @Override
+    public String readConfigYaml(String safeName) throws IOException {
+        Path yaml = resolveLocalWorkspaceDir(safeName).resolve(PROJECT_YAML);
+        if (!Files.exists(yaml)) {
+            throw new NoSuchElementException("Workspace not found: " + safeName);
+        }
+        return Files.readString(yaml, StandardCharsets.UTF_8);
+    }
+
+    @Override
+    public void writeConfigYaml(String safeName, String yamlContent) throws IOException {
+        Path dir = resolveLocalWorkspaceDir(safeName);
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve(PROJECT_YAML), yamlContent, StandardCharsets.UTF_8);
+    }
+
+    @Override
+    public void writeFile(String safeName, String relativeFile, String content) throws IOException {
+        Path target = resolveSafeFile(safeName, relativeFile);
+        Files.createDirectories(target.getParent());
+        Files.writeString(target, content, StandardCharsets.UTF_8);
+    }
+
+    @Override
+    public Optional<String> readFile(String safeName, String relativeFile) throws IOException {
+        Path target = resolveSafeFile(safeName, relativeFile);
+        if (!Files.isRegularFile(target)) return Optional.empty();
+        return Optional.of(Files.readString(target, StandardCharsets.UTF_8));
+    }
+
+    @Override
+    public boolean fileExists(String safeName, String relativeFile) {
+        return Files.isRegularFile(resolveSafeFile(safeName, relativeFile));
+    }
+
+    @Override
+    public void writeSchemaSnapshot(String safeName, String dataSourceId, SchemaModel model) {
+        try {
+            Path target = snapshotPath(safeName, dataSourceId);
+            Files.createDirectories(target.getParent());
+            SchemaSnapshot snap = new SchemaSnapshot(model.dialect(), model.allTables());
+            String json = snapshotMapper.writerWithDefaultPrettyPrinter().writeValueAsString(snap);
+            Files.writeString(target, json, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            log.warn("Could not persist live schema snapshot for {} ({}): {}", safeName, dataSourceId, e.getMessage());
+        }
+    }
+
+    @Override
+    public Optional<SchemaModel> readSchemaSnapshot(String safeName, String dataSourceId) {
+        Path target = snapshotPath(safeName, dataSourceId);
+        if (!Files.isRegularFile(target)) return Optional.empty();
+        try {
+            SchemaSnapshot snap = snapshotMapper.readValue(
+                    Files.readString(target, StandardCharsets.UTF_8), SchemaSnapshot.class);
+            if (snap == null || snap.tables() == null) return Optional.empty();
+            return Optional.of(new SchemaModel(
+                    snap.dialect() != null ? snap.dialect() : DialectType.GENERIC, snap.tables()));
+        } catch (Exception e) {
+            log.warn("Ignoring unreadable schema snapshot {}: {}", target, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public void deleteSchemaSnapshot(String safeName, String dataSourceId) {
+        try {
+            Files.deleteIfExists(snapshotPath(safeName, dataSourceId));
+        } catch (IOException ignored) {}
+    }
+
+    @Override
+    public void deleteAllSchemaSnapshots(String safeName) {
+        Path dir = resolveLocalWorkspaceDir(safeName).resolve(SNAPSHOT_DIR);
+        if (!Files.isDirectory(dir)) return;
+        try (Stream<Path> files = Files.list(dir)) {
+            for (Path f : files.toList()) {
+                Files.deleteIfExists(f);
+            }
+        } catch (IOException ignored) {}
+    }
+
+    @Override
+    public void migrateDefaultSnapshotToPrimary(String safeName) {
+        Path defFile = snapshotPath(safeName, null);
+        Path primaryFile = snapshotPath(safeName, "primary");
+        if (Files.isRegularFile(defFile) && !Files.exists(primaryFile)) {
+            try {
+                Files.createDirectories(primaryFile.getParent());
+                Files.move(defFile, primaryFile, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException ignored) {}
+        }
+    }
+
+    @Override
+    public void exportWorkspaceZip(String safeName, OutputStream out) throws IOException {
+        Path dir = resolveLocalWorkspaceDir(safeName);
+        if (!Files.isDirectory(dir)) {
+            throw new NoSuchElementException("Workspace not found: " + safeName);
+        }
+        try (ZipOutputStream zos = new ZipOutputStream(out);
+             Stream<Path> walk = Files.walk(dir)) {
+            for (Path p : walk.filter(Files::isRegularFile).sorted().toList()) {
+                String rel = dir.relativize(p).toString().replace('\\', '/');
+                zos.putNextEntry(new ZipEntry(rel));
+                Files.copy(p, zos);
+                zos.closeEntry();
+            }
+        }
+    }
+
+    @Override
+    public boolean importWorkspaceZip(String safeName, InputStream zipStream) throws IOException {
+        Path targetDir = resolveLocalWorkspaceDir(safeName);
+        Files.createDirectories(targetDir);
+
+        boolean foundYaml = false;
+        int entryCount = 0;
+        long totalBytes = 0;
+        byte[] buf = new byte[8192];
+
+        try (ZipInputStream zis = new ZipInputStream(zipStream)) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                if (entry.isDirectory()) continue;
+                if (++entryCount > MAX_ZIP_ENTRIES) {
+                    throw new SecurityException("Workspace archive exceeds maximum allowed entry count (" + MAX_ZIP_ENTRIES + ")");
+                }
+                String entryName = entry.getName().replace('\\', '/');
+                while (entryName.startsWith("/")) entryName = entryName.substring(1);
+                Path dest = targetDir.resolve(entryName).normalize();
+                if (!dest.startsWith(targetDir)) {
+                    throw new SecurityException("Invalid zip entry path (Zip Slip blocked): " + entry.getName());
+                }
+                String lowerFile = dest.getFileName().toString().toLowerCase(Locale.ROOT);
+                boolean extAllowed = ALLOWED_ZIP_EXTENSIONS.stream().anyMatch(lowerFile::endsWith);
+                if (!extAllowed) {
+                    throw new SecurityException("Disallowed file type in workspace archive: " + dest.getFileName());
+                }
+                Files.createDirectories(dest.getParent());
+                try (OutputStream out = Files.newOutputStream(dest)) {
+                    int n;
+                    while ((n = zis.read(buf)) > 0) {
+                        totalBytes += n;
+                        if (totalBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
+                            throw new SecurityException("Workspace archive exceeds maximum uncompressed size (50 MB)");
+                        }
+                        out.write(buf, 0, n);
+                    }
+                }
+                if (PROJECT_YAML.equals(dest.getFileName().toString())) {
+                    foundYaml = true;
+                }
+                zis.closeEntry();
+            }
+        }
+        return foundYaml;
+    }
+
+    @Override
+    public Path resolveLocalWorkspaceDir(String safeName) {
+        Path resolved = workspacesRoot.resolve(safeName).normalize();
+        if (!resolved.startsWith(workspacesRoot)) {
+            throw new IllegalArgumentException("Invalid workspace path");
+        }
+        return resolved;
+    }
+
+    @Override
+    public void seedExamplesIfEmpty(Path examplesRoot, ProjectConfigLoader configLoader) {
+        if (!Files.isDirectory(examplesRoot)) return;
+        try (Stream<Path> examples = Files.list(examplesRoot)) {
+            for (Path exampleDir : examples.filter(Files::isDirectory).toList()) {
+                Path target = workspacesRoot.resolve(exampleDir.getFileName());
+                if (Files.exists(target)) continue;
+                copyDirectory(exampleDir, target);
+                if (!Files.exists(target.resolve(PROJECT_YAML))) {
+                    ProjectConfig cfg = new ProjectConfig();
+                    cfg.setName(exampleDir.getFileName().toString());
+                    cfg.setDialect(exampleDir.getFileName().toString().contains("sqlserver")
+                            ? DialectType.SQL_SERVER : DialectType.GENERIC);
+                    if (Files.exists(target.resolve("schema.sql"))) {
+                        cfg.setDdlFiles(List.of("schema.sql"));
+                    }
+                    configLoader.save(cfg, target.resolve(PROJECT_YAML));
+                }
+                log.info("Seeded example workspace '{}'", exampleDir.getFileName());
+            }
+        } catch (IOException e) {
+            log.warn("Could not seed example workspaces: {}", e.getMessage());
+        }
+    }
+
+    private Path resolveSafeFile(String safeName, String relativeFile) {
+        Path dir = resolveLocalWorkspaceDir(safeName);
+        Path target = dir.resolve(relativeFile).normalize();
+        if (!target.startsWith(dir)) {
+            throw new IllegalArgumentException("Invalid workspace file path: " + relativeFile);
+        }
+        return target;
+    }
+
+    private Path snapshotPath(String safeName, String dsId) {
+        String file = (dsId == null || dsId.isBlank())
+                ? "default.json"
+                : WorkspaceService.sanitizeWorkspaceName(dsId) + ".json";
+        return resolveLocalWorkspaceDir(safeName).resolve(SNAPSHOT_DIR).resolve(file);
+    }
+
+    private static void copyDirectory(Path src, Path dst) throws IOException {
+        Files.createDirectories(dst);
+        try (Stream<Path> files = Files.list(src)) {
+            for (Path f : files.toList()) {
+                if (Files.isRegularFile(f)) {
+                    Files.copy(f, dst.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+    }
+}

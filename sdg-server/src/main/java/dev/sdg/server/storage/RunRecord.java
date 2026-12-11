@@ -1,0 +1,100 @@
+package dev.sdg.server.storage;
+
+import dev.sdg.core.generator.QualityReport;
+import dev.sdg.exporters.ExportFormat;
+import dev.sdg.server.ApiDtos;
+
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * Clean domain state for a single Generation or Copy &amp; Mask execution run,
+ * decoupled from SSE emitters and storage implementation details.
+ */
+public final class RunRecord {
+
+    private final String runId;
+    private final String workspace;
+    private final Instant startedAt;
+    private final List<ExportFormat> formats;
+    private final Path outputDir;
+    private final AtomicLong rowsEmitted = new AtomicLong();
+
+    private volatile String status = "PENDING";
+    private volatile Instant finishedAt;
+    private volatile String currentTable;
+    private volatile QualityReport qualityReport;
+    private volatile Map<String, Long> postLoadCounts = Map.of();
+    private volatile ApiDtos.CopyMaskAudit copyMaskAudit;
+    private volatile Map<String, Path> manifestsByDataSource = Map.of();
+    private volatile List<String> exportedFiles = List.of();
+    private volatile List<ApiDtos.ExportedFileInfo> fileDetails = List.of();
+    private volatile String error;
+
+    public RunRecord(String runId, String workspace, List<ExportFormat> formats, Path outputDir) {
+        this(runId, workspace, formats, outputDir, Instant.now());
+    }
+
+    public RunRecord(String runId, String workspace, List<ExportFormat> formats, Path outputDir, Instant startedAt) {
+        this.runId = runId;
+        this.workspace = workspace;
+        this.formats = formats;
+        this.outputDir = outputDir;
+        this.startedAt = startedAt;
+    }
+
+    public String runId() { return runId; }
+    public String workspace() { return workspace; }
+    public Instant startedAt() { return startedAt; }
+    public List<ExportFormat> formats() { return formats; }
+    public Path outputDir() { return outputDir; }
+    public AtomicLong rowsEmitted() { return rowsEmitted; }
+
+    public String status() { return status; }
+    public void setStatus(String status) { this.status = status; }
+
+    public Instant finishedAt() { return finishedAt; }
+    public void setFinishedAt(Instant finishedAt) { this.finishedAt = finishedAt; }
+
+    public String currentTable() { return currentTable; }
+    public void setCurrentTable(String currentTable) { this.currentTable = currentTable; }
+
+    public QualityReport qualityReport() { return qualityReport; }
+    public void setQualityReport(QualityReport qualityReport) { this.qualityReport = qualityReport; }
+
+    public Map<String, Long> postLoadCounts() { return postLoadCounts; }
+    public void setPostLoadCounts(Map<String, Long> postLoadCounts) { this.postLoadCounts = postLoadCounts; }
+
+    public ApiDtos.CopyMaskAudit copyMaskAudit() { return copyMaskAudit; }
+    public void setCopyMaskAudit(ApiDtos.CopyMaskAudit copyMaskAudit) { this.copyMaskAudit = copyMaskAudit; }
+
+    public Map<String, Path> manifestsByDataSource() { return manifestsByDataSource; }
+    public void setManifestsByDataSource(Map<String, Path> manifestsByDataSource) {
+        this.manifestsByDataSource = manifestsByDataSource;
+    }
+
+    public List<String> exportedFiles() { return exportedFiles; }
+    public void setExportedFiles(List<String> exportedFiles) { this.exportedFiles = exportedFiles; }
+
+    public List<ApiDtos.ExportedFileInfo> fileDetails() { return fileDetails; }
+    public void setFileDetails(List<ApiDtos.ExportedFileInfo> fileDetails) { this.fileDetails = fileDetails; }
+
+    public String error() { return error; }
+    public void setError(String error) { this.error = error; }
+
+    public boolean isTerminal() {
+        return !"RUNNING".equals(status) && !"PENDING".equals(status);
+    }
+
+    public ApiDtos.RunStatusResponse toResponse() {
+        List<String> manifestSources = List.copyOf(manifestsByDataSource.keySet());
+        return new ApiDtos.RunStatusResponse(
+                runId, workspace, status, startedAt, finishedAt, formats,
+                currentTable, rowsEmitted.get(), !manifestSources.isEmpty(), manifestSources,
+                exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit, error
+        );
+    }
+}

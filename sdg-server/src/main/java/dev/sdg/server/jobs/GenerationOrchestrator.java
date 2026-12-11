@@ -1,0 +1,319 @@
+package dev.sdg.server.jobs;
+
+import dev.sdg.core.config.ProjectConfig;
+import dev.sdg.core.config.TableMode;
+import dev.sdg.core.dialect.DialectRegistry;
+import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.generator.*;
+import dev.sdg.core.parser.JdbcSchemaIntrospector;
+import dev.sdg.core.planner.DependencyPlanner;
+import dev.sdg.core.planner.GenerationPlan;
+import dev.sdg.core.schema.SchemaModel;
+import dev.sdg.core.schema.TableDef;
+import dev.sdg.core.security.JdbcSecurityValidator;
+import dev.sdg.exporters.*;
+import dev.sdg.exporters.parquet.ParquetExporter;
+import dev.sdg.server.ApiDtos;
+import dev.sdg.server.WorkspaceService;
+import dev.sdg.server.storage.RunRecord;
+import dev.sdg.server.storage.RunStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.time.Instant;
+import java.util.*;
+
+/**
+ * Orchestrates synthetic data generation runs (file exports, multi-datasource JDBC loads,
+ * post-load row-count verification) and surgical run rollbacks.
+ */
+@Component
+public class GenerationOrchestrator {
+
+    private static final Logger log = LoggerFactory.getLogger(GenerationOrchestrator.class);
+
+    private final WorkspaceService workspaceService;
+    private final RunStore runStore;
+    private final RunEventBroadcaster broadcaster;
+
+    public GenerationOrchestrator(
+            WorkspaceService workspaceService,
+            RunStore runStore,
+            RunEventBroadcaster broadcaster
+    ) {
+        this.workspaceService = workspaceService;
+        this.runStore = runStore;
+        this.broadcaster = broadcaster;
+    }
+
+    public void execute(RunRecord record, ProjectConfig cfg, ApiDtos.GenerateRequest req) {
+        record.setStatus("RUNNING");
+        broadcaster.broadcast(record);
+
+        List<Connection> openConnections = new ArrayList<>();
+        try {
+            Path wsDir = workspaceService.resolveWorkspaceDir(record.workspace());
+            SchemaModel schema = resolveExecutionSchema(record.workspace(), cfg, req);
+            GenerationPlan plan = new DependencyPlanner().plan(schema, cfg);
+
+            List<RowSink> sinks = new ArrayList<>();
+            Map<String, ExistingKeyProvider> existingProvidersByDs = new HashMap<>();
+            Map<String, Connection> connectionsByDs = new LinkedHashMap<>();
+            Map<String, DialectType> dialectsByDs = new LinkedHashMap<>();
+            MultiDataSourceJdbcExporter multiJdbcExporter = null;
+            JdbcBatchExporter singleJdbcExporter = null;
+
+            if (record.formats().contains(ExportFormat.JDBC)) {
+                boolean hasMultiTargets = req.jdbcTargets() != null && !req.jdbcTargets().isEmpty();
+                if (hasMultiTargets) {
+                    multiJdbcExporter = setupMultiTargetJdbc(
+                            record, cfg, req, schema, plan,
+                            openConnections, connectionsByDs, dialectsByDs, existingProvidersByDs);
+                    sinks.add(multiJdbcExporter);
+                } else {
+                    singleJdbcExporter = setupSingleTargetJdbc(
+                            record, cfg, req, plan,
+                            openConnections, connectionsByDs, dialectsByDs, existingProvidersByDs);
+                    sinks.add(singleJdbcExporter);
+                }
+            }
+
+            ExistingKeyProvider keyProvider = (table, cols) -> {
+                String dsKey = table.id().dataSource() != null ? table.id().dataSource() : "default";
+                ExistingKeyProvider p = existingProvidersByDs.getOrDefault(
+                        dsKey, existingProvidersByDs.getOrDefault("default", ExistingKeyProvider.EMPTY));
+                return p.loadExistingKeys(table, cols);
+            };
+
+            addFileExporters(record, cfg, schema, sinks);
+            sinks.add(progressSink(record));
+
+            QualityReport report;
+            try (CompositeRowSink composite = new CompositeRowSink(sinks)) {
+                report = new SyntheticDataGenerator().generate(schema, cfg, composite, wsDir, keyProvider);
+            }
+
+            Files.writeString(record.outputDir().resolve("quality-report.json"), report.toJson());
+            Files.writeString(record.outputDir().resolve("quality-report.md"), report.toMarkdown());
+
+            record.setQualityReport(report);
+            if (!connectionsByDs.isEmpty()) {
+                record.setPostLoadCounts(collectPostLoadRowCounts(plan, connectionsByDs, dialectsByDs));
+            }
+            if (multiJdbcExporter != null) {
+                record.setManifestsByDataSource(new LinkedHashMap<>(multiJdbcExporter.manifestsByDataSource()));
+            } else if (singleJdbcExporter != null && singleJdbcExporter.manifestPath() != null) {
+                record.setManifestsByDataSource(Map.of("default", singleJdbcExporter.manifestPath()));
+            }
+
+            List<ApiDtos.ExportedFileInfo> details = runStore.collectFileDetails(record.outputDir());
+            record.setFileDetails(details);
+            record.setExportedFiles(details.stream().map(ApiDtos.ExportedFileInfo::path).toList());
+            record.setStatus("COMPLETED");
+            record.setFinishedAt(Instant.now());
+            runStore.persist(record);
+            broadcaster.complete(record);
+        } catch (Exception e) {
+            log.error("Generation run {} failed: {}", record.runId(), e.getMessage(), e);
+            record.setStatus("FAILED");
+            record.setError(e.getMessage());
+            record.setFinishedAt(Instant.now());
+            runStore.persist(record);
+            broadcaster.complete(record);
+        } finally {
+            for (Connection c : openConnections) {
+                try { c.close(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    public JdbcRunRollback.RollbackResult rollback(RunRecord record, ApiDtos.RollbackRequest req) throws Exception {
+        if (record.manifestsByDataSource().isEmpty()) {
+            throw new IllegalArgumentException("No rollback manifest available for run: " + record.runId());
+        }
+        int chunk = req.chunkSize() != null ? req.chunkSize() : 2000;
+        long totalDeleted = 0;
+        Map<String, Long> combinedDeleted = new LinkedHashMap<>();
+
+        List<Map.Entry<String, Path>> entries = new ArrayList<>(record.manifestsByDataSource().entrySet());
+        Collections.reverse(entries); // downstream data sources first
+
+        for (Map.Entry<String, Path> entry : entries) {
+            String dsId = entry.getKey();
+            Path manifestPath = entry.getValue();
+            if (!Files.exists(manifestPath)) continue;
+
+            ApiDtos.JdbcTargetSpec spec = (req.jdbcTargets() != null) ? req.jdbcTargets().get(dsId) : null;
+            String url = spec != null && spec.jdbcUrl() != null && !spec.jdbcUrl().isBlank()
+                    ? spec.jdbcUrl() : req.jdbcUrl();
+            String user = spec != null && spec.username() != null ? spec.username() : req.username();
+            String pass = spec != null && spec.password() != null ? spec.password() : req.password();
+            if (url == null || url.isBlank()) {
+                throw new IllegalArgumentException("Missing JDBC URL for rolling back data source: " + dsId);
+            }
+            JdbcSecurityValidator.validateJdbcUrl(url);
+
+            try (Connection conn = DriverManager.getConnection(url, user, pass)) {
+                JdbcRunRollback.RollbackResult res = new JdbcRunRollback().rollback(conn, manifestPath, chunk);
+                totalDeleted += res.totalDeleted();
+                res.deletedByTable().forEach((tbl, cnt) ->
+                        combinedDeleted.put("default".equals(dsId) || tbl.contains("::") ? tbl : dsId + "::" + tbl, cnt));
+            }
+        }
+
+        record.setStatus("ROLLED_BACK");
+        runStore.persist(record);
+        broadcaster.broadcast(record);
+        return new JdbcRunRollback.RollbackResult(record.runId(), totalDeleted, combinedDeleted);
+    }
+
+    private SchemaModel resolveExecutionSchema(String workspace, ProjectConfig cfg, ApiDtos.GenerateRequest req) throws Exception {
+        if (Boolean.TRUE.equals(req.introspectLive()) && req.jdbcUrl() != null && !req.jdbcUrl().isBlank()) {
+            JdbcSecurityValidator.validateJdbcUrl(req.jdbcUrl());
+            var dialect = cfg.getDialect() != null ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(req.jdbcUrl());
+            try (Connection introConn = DriverManager.getConnection(req.jdbcUrl(), req.username(), req.password())) {
+                return new JdbcSchemaIntrospector().introspect(introConn, dialect, req.schemas());
+            }
+        }
+        return workspaceService.resolveSchema(workspace, cfg);
+    }
+
+    private MultiDataSourceJdbcExporter setupMultiTargetJdbc(
+            RunRecord record, ProjectConfig cfg, ApiDtos.GenerateRequest req,
+            SchemaModel schema, GenerationPlan plan,
+            List<Connection> openConnections,
+            Map<String, Connection> connectionsByDs,
+            Map<String, DialectType> dialectsByDs,
+            Map<String, ExistingKeyProvider> existingProvidersByDs
+    ) throws Exception {
+        Map<String, JdbcBatchExporter> exportersByDs = new LinkedHashMap<>();
+        Path runManifestDir = runStore.resolveRunsDir(record.workspace());
+        for (Map.Entry<String, ApiDtos.JdbcTargetSpec> entry : req.jdbcTargets().entrySet()) {
+            String dsId = entry.getKey();
+            ApiDtos.JdbcTargetSpec spec = entry.getValue();
+            if (spec == null || spec.jdbcUrl() == null || spec.jdbcUrl().isBlank()) continue;
+            JdbcSecurityValidator.validateJdbcUrl(spec.jdbcUrl());
+
+            Connection conn = DriverManager.getConnection(spec.jdbcUrl(), spec.username(), spec.password());
+            openConnections.add(conn);
+
+            DialectType dsDialect = schema.dataSourceDialects().getOrDefault(
+                    dsId, DialectRegistry.detectFromJdbcUrl(spec.jdbcUrl()));
+            connectionsByDs.put(dsId, conn);
+            dialectsByDs.put(dsId, dsDialect);
+
+            JdbcBatchExporter.LoadMode mode = spec.loadMode() != null
+                    ? spec.loadMode()
+                    : (req.loadMode() != null ? req.loadMode() : JdbcBatchExporter.LoadMode.APPEND);
+            boolean prodOverride = Boolean.TRUE.equals(spec.allowProdOverride())
+                    || Boolean.TRUE.equals(req.allowProdOverride());
+
+            String dsFilter = "default".equals(dsId) ? null : dsId;
+            JdbcBatchExporter exp = new JdbcBatchExporter(
+                    conn, spec.jdbcUrl(), cfg, dsDialect, plan, mode, prodOverride, runManifestDir, dsFilter);
+            exportersByDs.put(dsId, exp);
+            existingProvidersByDs.put(dsId, new JdbcExistingKeyProvider(conn, dsDialect));
+        }
+        if (exportersByDs.isEmpty()) {
+            throw new IllegalArgumentException("Provide at least one target JDBC URL for Direct DB export");
+        }
+        return new MultiDataSourceJdbcExporter(exportersByDs);
+    }
+
+    private JdbcBatchExporter setupSingleTargetJdbc(
+            RunRecord record, ProjectConfig cfg, ApiDtos.GenerateRequest req,
+            GenerationPlan plan,
+            List<Connection> openConnections,
+            Map<String, Connection> connectionsByDs,
+            Map<String, DialectType> dialectsByDs,
+            Map<String, ExistingKeyProvider> existingProvidersByDs
+    ) throws Exception {
+        if (req.jdbcUrl() == null || req.jdbcUrl().isBlank()) {
+            throw new IllegalArgumentException("jdbcUrl is required for Direct DB (JDBC) export");
+        }
+        JdbcSecurityValidator.validateJdbcUrl(req.jdbcUrl());
+        Connection conn = DriverManager.getConnection(req.jdbcUrl(), req.username(), req.password());
+        openConnections.add(conn);
+        connectionsByDs.put("default", conn);
+        dialectsByDs.put("default", cfg.getDialect());
+
+        JdbcBatchExporter.LoadMode mode = req.loadMode() != null ? req.loadMode() : JdbcBatchExporter.LoadMode.APPEND;
+        JdbcBatchExporter exporter = new JdbcBatchExporter(
+                conn, req.jdbcUrl(), cfg, cfg.getDialect(), plan, mode,
+                Boolean.TRUE.equals(req.allowProdOverride()),
+                runStore.resolveRunsDir(record.workspace()), null);
+        existingProvidersByDs.put("default", new JdbcExistingKeyProvider(conn, cfg.getDialect()));
+        return exporter;
+    }
+
+    private static void addFileExporters(
+            RunRecord record, ProjectConfig cfg, SchemaModel schema, List<RowSink> sinks
+    ) throws Exception {
+        for (ExportFormat fmt : record.formats()) {
+            switch (fmt) {
+                case JDBC -> {}
+                case SQL -> sinks.add(new SqlScriptExporter(
+                        record.outputDir().resolve("sql"),
+                        cfg.getDialect(),
+                        schema.dataSourceDialects(),
+                        true,
+                        cfg.getChunkCommitSize()));
+                case CSV -> sinks.add(new CsvExporter(record.outputDir().resolve("csv")));
+                case JSON -> sinks.add(new JsonExporter(record.outputDir().resolve("json"), false));
+                case NDJSON -> sinks.add(new JsonExporter(record.outputDir().resolve("ndjson"), true));
+                case PARQUET -> sinks.add(new ParquetExporter(record.outputDir().resolve("parquet")));
+            }
+        }
+    }
+
+    private RowSink progressSink(RunRecord record) {
+        return new RowSink() {
+            @Override
+            public void onTableStart(TableDef table, TableMode mode) {
+                record.setCurrentTable(table.id().qualifiedName());
+                broadcaster.broadcast(record);
+            }
+
+            @Override
+            public void onRow(GeneratedRow row) {
+                long count = record.rowsEmitted().incrementAndGet();
+                if (count % 500 == 0) {
+                    broadcaster.broadcast(record);
+                }
+            }
+        };
+    }
+
+    private static Map<String, Long> collectPostLoadRowCounts(
+            GenerationPlan plan,
+            Map<String, Connection> connectionsByDs,
+            Map<String, DialectType> dialectsByDs
+    ) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (var tp : plan.insertOrder()) {
+            if (tp.mode() == TableMode.SKIP || tp.mode() == TableMode.EXISTING_DB) continue;
+            TableDef table = tp.table();
+            String dsKey = table.id().dataSource() != null ? table.id().dataSource() : "default";
+            Connection conn = connectionsByDs.getOrDefault(dsKey, connectionsByDs.get("default"));
+            if (conn == null) continue;
+            DialectType dt = dialectsByDs.getOrDefault(dsKey, dialectsByDs.getOrDefault("default", DialectType.GENERIC));
+            String fqTable = DialectRegistry.get(dt).formatTableName(table.id());
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM " + fqTable)) {
+                if (rs.next()) {
+                    counts.put(table.id().qualifiedName(), rs.getLong(1));
+                }
+            } catch (Exception ignored) {
+                // best-effort post-load verification
+            }
+        }
+        return counts;
+    }
+}

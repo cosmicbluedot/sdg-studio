@@ -1,0 +1,164 @@
+import type {
+  DataSourceConfig,
+  ExportFormat,
+  MaskingConfig,
+  MaskStrategy,
+  ProjectConfig,
+} from '../../types';
+
+export const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
+  { value: 'JDBC', label: 'Direct Target DB (JDBC)' },
+  { value: 'SQL', label: 'SQL Script' },
+  { value: 'CSV', label: 'CSV' },
+  { value: 'JSON', label: 'JSON' },
+  { value: 'NDJSON', label: 'NDJSON' },
+  { value: 'PARQUET', label: 'Parquet' },
+];
+
+export const MASK_STRATEGIES: { group: string; items: { value: MaskStrategy; label: string }[] }[] = [
+  {
+    group: 'Identity & Contact',
+    items: [
+      { value: 'FIRST_NAME', label: 'First Name' },
+      { value: 'LAST_NAME', label: 'Last Name' },
+      { value: 'FULL_NAME', label: 'Full Name' },
+      { value: 'EMAIL', label: 'Email (@example.test)' },
+      { value: 'EMAIL_PRESERVE_DOMAIN', label: 'Email (Preserve Domain)' },
+      { value: 'PHONE', label: 'Phone Number' },
+      { value: 'SSN', label: 'Test SSN (9xx-xx-xxxx)' },
+    ],
+  },
+  {
+    group: 'Location & Org',
+    items: [
+      { value: 'ADDRESS', label: 'Street Address' },
+      { value: 'CITY', label: 'City' },
+      { value: 'ZIP', label: 'ZIP / Postal Code' },
+      { value: 'COMPANY', label: 'Company Name' },
+    ],
+  },
+  {
+    group: 'Financial & Codes',
+    items: [
+      { value: 'CREDIT_CARD', label: 'Luhn Test Card' },
+      { value: 'ACCOUNT_CODE', label: 'Account / Member Code' },
+      { value: 'HASH_PRESERVE_FORMAT', label: 'Format-Preserving HMAC' },
+    ],
+  },
+  {
+    group: 'Dates & Numbers',
+    items: [
+      { value: 'DATE_SHIFT', label: 'Date Shift (±30 days)' },
+      { value: 'NUMERIC_NOISE', label: 'Numeric Noise (±15%)' },
+    ],
+  },
+  {
+    group: 'Redaction',
+    items: [
+      { value: 'TEXT_REDACT', label: 'Redact Free Text' },
+      { value: 'CONSTANT', label: 'Fixed Constant (REDACTED)' },
+      { value: 'NULLIFY', label: 'Set to NULL' },
+    ],
+  },
+];
+
+export interface SessionCreds {
+  sourceDsId: string;
+  sourceUrl: string;
+  sourceUser: string;
+  sourcePass: string;
+  targetUrl: string;
+  targetUser: string;
+  targetPass: string;
+  targetLoadMode: 'APPEND' | 'CLEAN_AND_LOAD';
+}
+
+export function credStorageKey(workspace: string): string {
+  return `sdg.copyMaskCreds.${workspace}`;
+}
+
+export function loadSessionCreds(workspace: string, dataSources: DataSourceConfig[]): SessionCreds {
+  const firstDs = dataSources[0];
+  try {
+    const raw = window.sessionStorage.getItem(credStorageKey(workspace));
+    if (raw) return JSON.parse(raw) as SessionCreds;
+  } catch {
+    // ignore storage errors
+  }
+  return {
+    sourceDsId: firstDs?.id ?? 'default',
+    sourceUrl: firstDs?.jdbcUrl ?? '',
+    sourceUser: '',
+    sourcePass: '',
+    targetUrl: '',
+    targetUser: '',
+    targetPass: '',
+    targetLoadMode: 'APPEND',
+  };
+}
+
+export function saveSessionCreds(workspace: string, creds: SessionCreds): void {
+  try {
+    window.sessionStorage.setItem(credStorageKey(workspace), JSON.stringify(creds));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function guessDefaultMaskStrategy(col: { name: string; logicalType: string }): MaskStrategy {
+  const norm = col.name.replace(/_/g, '').toLowerCase();
+  if (col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP') return 'DATE_SHIFT';
+  if (
+    col.logicalType === 'DECIMAL' ||
+    col.logicalType === 'INTEGER' ||
+    col.logicalType === 'BIGINT' ||
+    col.logicalType === 'DOUBLE'
+  ) {
+    return 'NUMERIC_NOISE';
+  }
+  if (norm === 'firstname' || norm === 'fname' || norm === 'givenname') return 'FIRST_NAME';
+  if (norm === 'lastname' || norm === 'lname' || norm === 'surname') return 'LAST_NAME';
+  if (norm === 'fullname' || norm.includes('customername') || norm.includes('contactname')) return 'FULL_NAME';
+  if (norm.includes('email')) return 'EMAIL';
+  if (norm.includes('phone') || norm.includes('mobile')) return 'PHONE';
+  if (norm.includes('ssn') || norm.includes('taxid')) return 'SSN';
+  if (norm.includes('street') || norm.includes('address')) return 'ADDRESS';
+  if (norm === 'city' || norm === 'cityname') return 'CITY';
+  if (norm === 'zip' || norm === 'zipcode' || norm === 'postalcode') return 'ZIP';
+  if (norm.includes('company') || norm.includes('vendor')) return 'COMPANY';
+  if (norm.includes('cardnum') || norm.includes('creditcard')) return 'CREDIT_CARD';
+  if (norm === 'bio' || norm === 'notes' || norm.includes('comment')) return 'TEXT_REDACT';
+  return 'HASH_PRESERVE_FORMAT';
+}
+
+export function buildCopyMaskCliSnippet(params: {
+  workspace: string;
+  multiDataSource: boolean;
+  creds: SessionCreds;
+  formats: ExportFormat[];
+  effectiveIncludedTables: string[];
+  masking: MaskingConfig;
+  config: ProjectConfig;
+}): string {
+  const { workspace, multiDataSource, creds, formats, effectiveIncludedTables, masking, config } = params;
+  return [
+    'java -jar sdg-cli.jar copy-mask \\',
+    `  -p workspaces/${workspace}/sdg-project.yaml \\`,
+    ...(multiDataSource ? [`  --source-ds "${creds.sourceDsId}" \\`] : []),
+    `  --source-url "${creds.sourceUrl || 'jdbc:postgresql://staging-host:5432/appdb'}" \\`,
+    '  --source-user "$SDG_SRC_USER" --source-password "$SDG_SRC_PASS" \\',
+    ...(formats.includes('JDBC')
+      ? [
+          `  --target-url "${creds.targetUrl || 'jdbc:postgresql://qa-host:5432/appdb'}" \\`,
+          '  --target-user "$SDG_TGT_USER" --target-password "$SDG_TGT_PASS" \\',
+          `  --load-mode ${creds.targetLoadMode} \\`,
+        ]
+      : []),
+    ...(effectiveIncludedTables.length > 0 ? [`  --tables "${effectiveIncludedTables.join(',')}" \\`] : []),
+    `  --fk-mode ${masking.fkMode ?? 'FK_COHERENT'} \\`,
+    `  --max-rows ${masking.defaultMaxRowsPerTable ?? 5000} \\`,
+    `  --batch-size ${masking.batchCommitSize ?? config.chunkCommitSize ?? 2000} \\`,
+    `  --parallelism ${masking.parallelism ?? 4} \\`,
+    `  -f ${formats.join(',') || 'SQL'}`,
+  ].join('\n');
+}
