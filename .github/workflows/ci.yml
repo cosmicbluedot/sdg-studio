@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: sdg-ui/package.json
+
+      - name: Build Web UI
+        working-directory: sdg-ui
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      - name: Copy built UI into sdg-server static resources
+        run: |
+          mkdir -p sdg-server/src/main/resources/static
+          cp -r sdg-ui/dist/* sdg-server/src/main/resources/static/
+
+      - name: Run full Maven test & package suite
+        run: mvn -B test package

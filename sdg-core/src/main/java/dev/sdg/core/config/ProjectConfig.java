@@ -1,0 +1,195 @@
+package dev.sdg.core.config;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.schema.TableId;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Root workspace configuration serialized to/from {@code sdg-project.yaml} and shared across
+ * Web UI, CLI, and CI/CD pipelines.
+ */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public class ProjectConfig {
+
+    private String name = "default-project";
+    private DialectType dialect = DialectType.GENERIC;
+    private String locale = "en-US";
+    private String referenceDate;
+    private long seed = 42L;
+    private int defaultRows = 100;
+    private double edgeCaseRate = 0.0;
+    private int chunkCommitSize = 2000;
+    private List<String> ddlFiles = new ArrayList<>();
+    private List<DataSourceConfig> dataSources = new ArrayList<>();
+    private List<String> projectTables = new ArrayList<>();
+    private List<String> subsetTables = new ArrayList<>();
+    private boolean includeChildTables = false;
+    private List<String> protectedHostPatterns = new ArrayList<>(List.of("(?i).*prod.*", "(?i).*prd.*"));
+    private Map<String, ColumnRuleConfig> templates = new LinkedHashMap<>();
+    private Map<String, String> templateColumnPatterns = new LinkedHashMap<>();
+    private List<LogicalForeignKeyConfig> logicalForeignKeys = new ArrayList<>();
+    private List<AssertionConfig> assertions = new ArrayList<>();
+    private MaskingConfig masking;
+    private Map<String, TableConfig> tables = new LinkedHashMap<>();
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class AssertionConfig {
+        private String name;
+        private String table;
+        private String column;
+        private Long minRows;
+        private Long maxRows;
+        private Double maxNullRate;
+        private Long minDistinct;
+
+        public String getName() { return name; }
+        public void setName(String name) { this.name = name; }
+        public String getTable() { return table; }
+        public void setTable(String table) { this.table = table; }
+        public String getColumn() { return column; }
+        public void setColumn(String column) { this.column = column; }
+        public Long getMinRows() { return minRows; }
+        public void setMinRows(Long minRows) { this.minRows = minRows; }
+        public Long getMaxRows() { return maxRows; }
+        public void setMaxRows(Long maxRows) { this.maxRows = maxRows; }
+        public Double getMaxNullRate() { return maxNullRate; }
+        public void setMaxNullRate(Double maxNullRate) { this.maxNullRate = maxNullRate; }
+        public Long getMinDistinct() { return minDistinct; }
+        public void setMinDistinct(Long minDistinct) { this.minDistinct = minDistinct; }
+    }
+
+    public static class LogicalForeignKeyConfig {
+        private String name;
+        private String sourceTable;
+        private List<String> sourceColumns = new ArrayList<>();
+        private String targetTable;
+        private List<String> targetColumns = new ArrayList<>();
+
+        public String getName() { return name; }
+        public void setName(String name) { this.name = name; }
+        public String getSourceTable() { return sourceTable; }
+        public void setSourceTable(String sourceTable) { this.sourceTable = sourceTable; }
+        public List<String> getSourceColumns() { return sourceColumns; }
+        public void setSourceColumns(List<String> sourceColumns) { this.sourceColumns = sourceColumns; }
+        public String getTargetTable() { return targetTable; }
+        public void setTargetTable(String targetTable) { this.targetTable = targetTable; }
+        public List<String> getTargetColumns() { return targetColumns; }
+        public void setTargetColumns(List<String> targetColumns) { this.targetColumns = targetColumns; }
+    }
+
+    public Optional<TableConfig> findTableConfig(TableId tableId) {
+        if (tables == null || tableId == null) return Optional.empty();
+        // 1. Exact qualified match (including dataSource if present)
+        for (Map.Entry<String, TableConfig> entry : tables.entrySet()) {
+            TableId cfgId = TableId.parse(entry.getKey(), tableId.dataSource(), tableId.schema());
+            if (cfgId.equals(tableId)) {
+                return Optional.ofNullable(entry.getValue());
+            }
+        }
+        // 2. Fallback to schema.table or bare table name when single-source or unprefixed
+        for (Map.Entry<String, TableConfig> entry : tables.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(tableId.sqlName())
+                    || entry.getKey().equalsIgnoreCase(tableId.name())) {
+                return Optional.ofNullable(entry.getValue());
+            }
+        }
+        return Optional.empty();
+    }
+
+    public boolean isMultiDataSource() {
+        return dataSources != null && dataSources.size() > 1;
+    }
+
+    public Optional<DataSourceConfig> findDataSource(String id) {
+        if (dataSources == null || id == null) return Optional.empty();
+        return dataSources.stream().filter(ds -> id.equalsIgnoreCase(ds.getId())).findFirst();
+    }
+
+    /**
+     * Resolves a column's effective rule by combining explicit column config, referenced template,
+     * and wildcard column-name template patterns (e.g. {@code *_MEMBER_ID -> nine_digit_id}).
+     */
+    public Optional<ColumnRuleConfig> resolveColumnRule(TableId tableId, String columnName) {
+        ColumnRuleConfig explicit = findTableConfig(tableId)
+                .map(tc -> findColumnCaseInsensitive(tc.getColumns(), columnName))
+                .orElse(null);
+
+        if (explicit != null) {
+            if (explicit.getTemplate() != null && templates != null) {
+                ColumnRuleConfig base = templates.get(explicit.getTemplate());
+                return Optional.of(explicit.mergeOver(base));
+            }
+            return Optional.of(explicit);
+        }
+
+        if (templateColumnPatterns != null && templates != null) {
+            for (Map.Entry<String, String> entry : templateColumnPatterns.entrySet()) {
+                if (wildcardMatches(entry.getKey(), columnName)) {
+                    ColumnRuleConfig tpl = templates.get(entry.getValue());
+                    if (tpl != null) return Optional.of(tpl);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static ColumnRuleConfig findColumnCaseInsensitive(Map<String, ColumnRuleConfig> cols, String name) {
+        if (cols == null) return null;
+        for (Map.Entry<String, ColumnRuleConfig> e : cols.entrySet()) {
+            if (e.getKey().equalsIgnoreCase(name)) return e.getValue();
+        }
+        return null;
+    }
+
+    private static boolean wildcardMatches(String pattern, String value) {
+        String regex = "(?i)^" + pattern.replace(".", "\\.").replace("*", ".*").replace("?", ".") + "$";
+        return value.matches(regex);
+    }
+
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public DialectType getDialect() { return dialect; }
+    public void setDialect(DialectType dialect) { this.dialect = dialect; }
+    public String getLocale() { return locale == null || locale.isBlank() ? "en-US" : locale; }
+    public void setLocale(String locale) { this.locale = locale; }
+    public String getReferenceDate() { return referenceDate; }
+    public void setReferenceDate(String referenceDate) { this.referenceDate = referenceDate; }
+    public long getSeed() { return seed; }
+    public void setSeed(long seed) { this.seed = seed; }
+    public int getDefaultRows() { return defaultRows; }
+    public void setDefaultRows(int defaultRows) { this.defaultRows = defaultRows; }
+    public double getEdgeCaseRate() { return edgeCaseRate; }
+    public void setEdgeCaseRate(double edgeCaseRate) { this.edgeCaseRate = edgeCaseRate; }
+    public int getChunkCommitSize() { return chunkCommitSize; }
+    public void setChunkCommitSize(int chunkCommitSize) { this.chunkCommitSize = chunkCommitSize; }
+    public List<String> getDdlFiles() { return ddlFiles; }
+    public void setDdlFiles(List<String> ddlFiles) { this.ddlFiles = ddlFiles; }
+    public List<DataSourceConfig> getDataSources() { return dataSources; }
+    public void setDataSources(List<DataSourceConfig> dataSources) { this.dataSources = dataSources; }
+    public List<String> getProjectTables() { return projectTables; }
+    public void setProjectTables(List<String> projectTables) { this.projectTables = projectTables == null ? new ArrayList<>() : projectTables; }
+    public List<String> getSubsetTables() { return subsetTables; }
+    public void setSubsetTables(List<String> subsetTables) { this.subsetTables = subsetTables; }
+    public boolean isIncludeChildTables() { return includeChildTables; }
+    public void setIncludeChildTables(boolean includeChildTables) { this.includeChildTables = includeChildTables; }
+    public List<String> getProtectedHostPatterns() { return protectedHostPatterns; }
+    public void setProtectedHostPatterns(List<String> protectedHostPatterns) { this.protectedHostPatterns = protectedHostPatterns; }
+    public Map<String, ColumnRuleConfig> getTemplates() { return templates; }
+    public void setTemplates(Map<String, ColumnRuleConfig> templates) { this.templates = templates; }
+    public Map<String, String> getTemplateColumnPatterns() { return templateColumnPatterns; }
+    public void setTemplateColumnPatterns(Map<String, String> templateColumnPatterns) { this.templateColumnPatterns = templateColumnPatterns; }
+    public List<LogicalForeignKeyConfig> getLogicalForeignKeys() { return logicalForeignKeys; }
+    public void setLogicalForeignKeys(List<LogicalForeignKeyConfig> logicalForeignKeys) { this.logicalForeignKeys = logicalForeignKeys; }
+    public List<AssertionConfig> getAssertions() { return assertions; }
+    public void setAssertions(List<AssertionConfig> assertions) { this.assertions = assertions; }
+    public MaskingConfig getMasking() { return masking; }
+    public void setMasking(MaskingConfig masking) { this.masking = masking; }
+    public Map<String, TableConfig> getTables() { return tables; }
+    public void setTables(Map<String, TableConfig> tables) { this.tables = tables; }
+}

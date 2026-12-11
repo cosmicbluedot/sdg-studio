@@ -1,0 +1,110 @@
+name: banking-db2-zos
+dialect: DB2_ZOS
+seed: 20260101
+defaultRows: 100
+edgeCaseRate: 0.03
+
+ddlFiles:
+  - schema.sql
+
+templates:
+  nine_digit_id:
+    type: SEQUENCE
+    start: 100000001
+    step: 1
+    format: "%09d"
+  account_mask:
+    type: PATTERN
+    mask: "ACC-####-????"
+
+tables:
+  CORE.BRANCH:
+    mode: GENERATE
+    rows: 25
+    columns:
+      BRANCH_CODE:
+        type: SEQUENCE
+        start: 1001
+        format: "%04d"
+      BRANCH_NAME:
+        type: FAKER
+        provider: company.name
+
+  CORE.MEMBER:
+    mode: GENERATE
+    rows: 500
+    correlatedGroups:
+      - type: US_ADDRESS
+        columns:
+          city: CITY
+          state: STATE_CODE
+          zip: ZIP_CODE
+      - type: PERSON_EMAIL
+        columns:
+          firstName: FIRST_NAME
+          lastName: LAST_NAME
+          email: EMAIL
+    scenarios:
+      - name: delinquent_vip
+        count: 25
+        columnOverrides:
+          STATUS_CODE:
+            type: CODE_SET
+            values:
+              - { value: "DEL", weight: 100 }
+          RISK_SCORE:
+            type: RANGE
+            min: 300
+            max: 450
+    columns:
+      TENANT_ID:
+        type: CODE_SET
+        values:
+          - { value: "T01", weight: 60 }
+          - { value: "T02", weight: 40 }
+      MEMBER_ID:
+        template: nine_digit_id
+      STATUS_CODE:
+        type: CODE_SET
+        values:
+          - { value: "ACT", weight: 75 }
+          - { value: "PEN", weight: 10 }
+          - { value: "DEL", weight: 10 }
+          - { value: "CLS", weight: 5 }
+      ENROLL_DATE_NUM:
+        type: LEGACY_DATE
+        format: "yyyyMMdd"
+        asNumber: true
+        startDate: "2020-01-01"
+        endDate: "2026-12-01"
+
+  BILLING.ACCOUNT:
+    mode: GENERATE
+    minPerParent: 1
+    maxPerParent: 3
+    parentTable: CORE.MEMBER
+    columns:
+      ACCOUNT_NUM:
+        template: account_mask
+      BALANCE_AMT:
+        type: RANGE
+        min: 0.00
+        max: 75000.00
+        scale: 2
+      OPENED_DATE:
+        type: RANGE
+        startDate: "2021-01-01"
+        endDate: "2026-06-01"
+      CLOSED_DATE:
+        type: RELATIVE_DATE
+        afterColumn: OPENED_DATE
+        minDays: 30
+        maxDays: 730
+        nullRate: 0.80
+      METADATA_JSON:
+        type: PAYLOAD
+        payloadFormat: JSON
+        payloadTemplate: '{"channel":"{{enum:WEB,MOBILE,BRANCH}}","tier":"{{enum:STD,GOLD,PLAT}}"}'
+
+  BILLING.ACCOUNT_AUDIT:
+    mode: SKIP

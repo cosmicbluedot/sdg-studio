@@ -1,0 +1,378 @@
+package dev.sdg.core.dialect;
+
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.regex.Pattern;
+
+/**
+ * Registry providing built-in database dialects for DB2 z/OS, DB2 LUW, SQL Server,
+ * PostgreSQL, MySQL, Oracle, and Generic SQL.
+ */
+public final class DialectRegistry {
+
+    private static final Map<DialectType, DatabaseDialect> DIALECTS = new EnumMap<>(DialectType.class);
+
+    static {
+        register(new Db2ZosDialect());
+        register(new Db2LuwDialect());
+        register(new SqlServerDialect());
+        register(new PostgresDialect());
+        register(new MySqlDialect());
+        register(new OracleDialect());
+        register(new GenericDialect());
+    }
+
+    private DialectRegistry() {}
+
+    public static void register(DatabaseDialect dialect) {
+        Objects.requireNonNull(dialect, "dialect must not be null");
+        DIALECTS.put(dialect.type(), dialect);
+    }
+
+    public static DatabaseDialect get(DialectType type) {
+        return DIALECTS.getOrDefault(type == null ? DialectType.GENERIC : type, DIALECTS.get(DialectType.GENERIC));
+    }
+
+    /**
+     * Best-effort dialect detection from a JDBC URL.
+     */
+    public static DialectType detectFromJdbcUrl(String jdbcUrl) {
+        if (jdbcUrl == null) return DialectType.GENERIC;
+        String lower = jdbcUrl.toLowerCase();
+        if (lower.startsWith("jdbc:db2:")) return DialectType.DB2_LUW;
+        if (lower.startsWith("jdbc:sqlserver:")) return DialectType.SQL_SERVER;
+        if (lower.startsWith("jdbc:postgresql:")) return DialectType.POSTGRESQL;
+        if (lower.startsWith("jdbc:mysql:") || lower.startsWith("jdbc:mariadb:")) return DialectType.MYSQL;
+        if (lower.startsWith("jdbc:oracle:")) return DialectType.ORACLE;
+        return DialectType.GENERIC;
+    }
+
+    // --- Concrete Dialects ---
+
+    private static abstract class AbstractDb2Dialect implements DatabaseDialect {
+        private static final Pattern WITH_DEFAULT = Pattern.compile("(?i)\\bWITH\\s+DEFAULT\\s+CURRENT\\s+TIMESTAMP\\b");
+        private static final Pattern WITH_DEFAULT_VAL = Pattern.compile("(?i)\\bWITH\\s+DEFAULT\\b");
+        private static final Pattern FOR_BIT_DATA = Pattern.compile("(?i)\\bFOR\\s+(BIT|SBCS|MIXED)\\s+DATA\\b");
+        private static final Pattern GENERATED_IDENTITY = Pattern.compile(
+                "(?i)\\bGENERATED\\s+(ALWAYS|BY\\s+DEFAULT)\\s+AS\\s+IDENTITY\\s*(\\([^)]*\\))?");
+        private static final Pattern GENERATED_TEMPORAL = Pattern.compile(
+                "(?i)\\bGENERATED\\s+(ALWAYS|BY\\s+DEFAULT)\\s+AS\\s+(ROW\\s+BEGIN|ROW\\s+END|TRANSACTION\\s+START\\s+ID)\\b");
+        private static final Pattern PERIOD_CLAUSE = Pattern.compile(
+                "(?i),\\s*PERIOD\\s+SYSTEM_TIME\\s*\\([^)]*\\)");
+        private static final Pattern TIMESTAMP_PRECISION = Pattern.compile("(?i)\\bTIMESTAMP\\s*\\(\\s*\\d+\\s*\\)");
+        private static final Pattern TABLE_TRAILING_OPTIONS = Pattern.compile(
+                "(?is)\\)\\s*(?:IN\\s+[\\w.\"]+|CCSID\\s+\\w+|AUDIT\\s+\\w+|DATA\\s+CAPTURE\\s+\\w+|COMPRESS\\s+\\w+|APPEND\\s+\\w+|VOLATILE|NOT\\s+VOLATILE|ORGANIZE\\s+BY\\s+\\w+|DISTRIBUTE\\s+BY\\s*\\([^)]*\\)|EDITPROC\\s+\\w+|VALIDPROC\\s+\\w+|OBID\\s+\\d+|\\s)+(?=;)");
+
+        @Override
+        public String preprocessDdl(String rawDdl) {
+            if (rawDdl == null) return "";
+            String sql = rawDdl;
+            sql = PERIOD_CLAUSE.matcher(sql).replaceAll("");
+            sql = GENERATED_TEMPORAL.matcher(sql).replaceAll("");
+            sql = GENERATED_IDENTITY.matcher(sql).replaceAll("");
+            sql = FOR_BIT_DATA.matcher(sql).replaceAll("");
+            sql = WITH_DEFAULT.matcher(sql).replaceAll("DEFAULT CURRENT_TIMESTAMP");
+            sql = WITH_DEFAULT_VAL.matcher(sql).replaceAll("DEFAULT");
+            sql = TIMESTAMP_PRECISION.matcher(sql).replaceAll("TIMESTAMP");
+            sql = TABLE_TRAILING_OPTIONS.matcher(sql).replaceAll(")");
+            return sql;
+        }
+
+        @Override
+        public String formatBooleanLiteral(boolean value) {
+            return value ? "1" : "0";
+        }
+    }
+
+    public static final class Db2ZosDialect extends AbstractDb2Dialect {
+        @Override
+        public DialectType type() {
+            return DialectType.DB2_ZOS;
+        }
+
+        @Override
+        public Optional<String> catalogCheckConstraintQuery() {
+            return Optional.of("""
+                    SELECT TBOWNER AS TABLE_SCHEMA, TBNAME AS TABLE_NAME,
+                           CHECKNAME AS CONSTRAINT_NAME, CHECKCONDITION AS CHECK_CLAUSE
+                    FROM SYSIBM.SYSCHECKS
+                    """);
+        }
+
+        @Override
+        public Optional<String> catalogSystemMaintainedColumnsQuery() {
+            return Optional.of("""
+                    SELECT TBCREATOR AS TABLE_SCHEMA, TBNAME AS TABLE_NAME, NAME AS COLUMN_NAME
+                    FROM SYSIBM.SYSCOLUMNS
+                    WHERE DEFAULT IN ('E', 'G', 'H', 'I', 'J', 'K', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X')
+                       OR HIDDEN = 'I'
+                    """);
+        }
+    }
+
+    public static final class Db2LuwDialect extends AbstractDb2Dialect {
+        @Override
+        public DialectType type() {
+            return DialectType.DB2_LUW;
+        }
+
+        @Override
+        public String formatBooleanLiteral(boolean value) {
+            return value ? "TRUE" : "FALSE";
+        }
+
+        @Override
+        public Optional<String> catalogCheckConstraintQuery() {
+            return Optional.of("""
+                    SELECT TABSCHEMA AS TABLE_SCHEMA, TABNAME AS TABLE_NAME,
+                           CONSTNAME AS CONSTRAINT_NAME, TEXT AS CHECK_CLAUSE
+                    FROM SYSCAT.CHECKS
+                    WHERE TYPE = 'C'
+                    """);
+        }
+
+        @Override
+        public Optional<String> catalogSystemMaintainedColumnsQuery() {
+            return Optional.of("""
+                    SELECT TABSCHEMA AS TABLE_SCHEMA, TABNAME AS TABLE_NAME, COLNAME AS COLUMN_NAME
+                    FROM SYSCAT.COLUMNS
+                    WHERE GENERATED = 'A'
+                      AND (ROWBEGIN = 'Y' OR ROWEND = 'Y' OR TRANSACTIONSTARTID = 'Y' OR HIDDEN = 'I')
+                    """);
+        }
+
+        @Override
+        public Optional<String> catalogHistoryTablesQuery() {
+            return Optional.of("""
+                    SELECT TABSCHEMA AS TABLE_SCHEMA, TABNAME AS TABLE_NAME
+                    FROM SYSCAT.TABLES
+                    WHERE TEMPORALTYPE = 'H'
+                    """);
+        }
+    }
+
+    public static final class SqlServerDialect implements DatabaseDialect {
+        private static final Pattern GO_BATCH = Pattern.compile("(?im)^\\s*GO\\s*$");
+        private static final Pattern BRACKET_IDENT = Pattern.compile("\\[([^\\]]+)]");
+        private static final Pattern IDENTITY_CLAUSE = Pattern.compile("(?i)\\bIDENTITY\\s*\\(\\s*\\d+\\s*,\\s*\\d+\\s*\\)");
+        private static final Pattern CLUSTERED_KEYWORD = Pattern.compile("(?i)\\b(NONCLUSTERED|CLUSTERED)\\b");
+        private static final Pattern NAMED_DEFAULT = Pattern.compile("(?i)\\bCONSTRAINT\\s+(?:\\[[^\\]]+]|\"[^\"]+\"|\\w+)\\s+DEFAULT\\b");
+        private static final Pattern COMPUTED_COL = Pattern.compile(
+                "(?i)(?<col>\\[[^\\]]+]|\"[^\"]+\"|\\w+)\\s+AS\\s+\\([^)]+\\)(?:\\s+PERSISTED)?(?:\\s+NOT\\s+NULL|\\s+NULL)?");
+        private static final Pattern ON_FILEGROUP = Pattern.compile("(?i)\\)\\s*ON\\s+(?:\\[[^\\]]+]|\"[^\"]+\"|\\w+)(?:\\s+TEXTIMAGE_ON\\s+(?:\\[[^\\]]+]|\"[^\"]+\"|\\w+))?");
+        private static final Pattern DATETIME2_PREC = Pattern.compile("(?i)\\bDATETIME2\\s*\\(\\s*\\d+\\s*\\)");
+        private static final Pattern MAX_LEN = Pattern.compile("(?i)\\(\\s*MAX\\s*\\)");
+
+        @Override
+        public DialectType type() {
+            return DialectType.SQL_SERVER;
+        }
+
+        @Override
+        public String defaultSchema() {
+            return "dbo";
+        }
+
+        @Override
+        public String quoteIdentifier(String identifier) {
+            return "[" + identifier + "]";
+        }
+
+        @Override
+        public String formatBooleanLiteral(boolean value) {
+            return value ? "1" : "0";
+        }
+
+        @Override
+        public String preprocessDdl(String rawDdl) {
+            if (rawDdl == null) return "";
+            String sql = GO_BATCH.matcher(rawDdl).replaceAll(";");
+            sql = COMPUTED_COL.matcher(sql).replaceAll("${col} VARCHAR(255) NULL");
+            sql = IDENTITY_CLAUSE.matcher(sql).replaceAll("");
+            sql = CLUSTERED_KEYWORD.matcher(sql).replaceAll("");
+            sql = NAMED_DEFAULT.matcher(sql).replaceAll("DEFAULT");
+            sql = DATETIME2_PREC.matcher(sql).replaceAll("TIMESTAMP");
+            sql = MAX_LEN.matcher(sql).replaceAll("(4000)");
+            sql = ON_FILEGROUP.matcher(sql).replaceAll(")");
+            sql = BRACKET_IDENT.matcher(sql).replaceAll("\"$1\"");
+            return sql;
+        }
+
+        @Override
+        public Optional<String> catalogCheckConstraintQuery() {
+            return Optional.of("""
+                    SELECT s.name AS TABLE_SCHEMA, t.name AS TABLE_NAME,
+                           cc.name AS CONSTRAINT_NAME, cc.definition AS CHECK_CLAUSE
+                    FROM sys.check_constraints cc
+                    JOIN sys.tables t ON cc.parent_object_id = t.object_id
+                    JOIN sys.schemas s ON t.schema_id = s.schema_id
+                    """);
+        }
+
+        @Override
+        public Optional<String> catalogSystemMaintainedColumnsQuery() {
+            return Optional.of("""
+                    SELECT s.name AS TABLE_SCHEMA, t.name AS TABLE_NAME, c.name AS COLUMN_NAME
+                    FROM sys.columns c
+                    JOIN sys.tables t ON c.object_id = t.object_id
+                    JOIN sys.schemas s ON t.schema_id = s.schema_id
+                    WHERE c.generated_always_type > 0
+                    """);
+        }
+
+        @Override
+        public Optional<String> catalogHistoryTablesQuery() {
+            return Optional.of("""
+                    SELECT s.name AS TABLE_SCHEMA, t.name AS TABLE_NAME
+                    FROM sys.tables t
+                    JOIN sys.schemas s ON t.schema_id = s.schema_id
+                    WHERE t.temporal_type = 1
+                    """);
+        }
+    }
+
+    public static final class PostgresDialect implements DatabaseDialect {
+        private static final Pattern GENERATED_IDENTITY = Pattern.compile(
+                "(?i)\\bGENERATED\\s+(ALWAYS|BY\\s+DEFAULT)\\s+AS\\s+IDENTITY\\b");
+        private static final Pattern GENERATED_STORED = Pattern.compile(
+                "(?i)\\bGENERATED\\s+ALWAYS\\s+AS\\s*\\([^)]*\\)\\s*STORED\\b");
+
+        @Override
+        public DialectType type() {
+            return DialectType.POSTGRESQL;
+        }
+
+        @Override
+        public String defaultSchema() {
+            return "public";
+        }
+
+        @Override
+        public String preprocessDdl(String rawDdl) {
+            if (rawDdl == null) return "";
+            String sql = GENERATED_STORED.matcher(rawDdl).replaceAll("");
+            sql = GENERATED_IDENTITY.matcher(sql).replaceAll("");
+            return sql;
+        }
+
+        @Override
+        public Optional<String> catalogCheckConstraintQuery() {
+            return Optional.of("""
+                    SELECT tc.table_schema AS TABLE_SCHEMA, tc.table_name AS TABLE_NAME,
+                           cc.constraint_name AS CONSTRAINT_NAME, cc.check_clause AS CHECK_CLAUSE
+                    FROM information_schema.check_constraints cc
+                    JOIN information_schema.table_constraints tc
+                      ON cc.constraint_name = tc.constraint_name AND cc.constraint_schema = tc.constraint_schema
+                    WHERE tc.table_schema NOT IN ('pg_catalog', 'information_schema')
+                      AND cc.check_clause NOT LIKE '% IS NOT NULL'
+                    """);
+        }
+
+        @Override
+        public Optional<String> catalogEnumQuery() {
+            return Optional.of("""
+                    SELECT n.nspname AS TABLE_SCHEMA, c.relname AS TABLE_NAME, a.attname AS COLUMN_NAME,
+                           string_agg(e.enumlabel, chr(31) ORDER BY e.enumsortorder) AS ENUM_VALUES
+                    FROM pg_attribute a
+                    JOIN pg_class c ON a.attrelid = c.oid AND c.relkind IN ('r', 'p')
+                    JOIN pg_namespace n ON c.relnamespace = n.oid
+                    JOIN pg_type t ON a.atttypid = t.oid
+                    JOIN pg_enum e ON t.oid = e.enumtypid
+                    WHERE a.attnum > 0 AND NOT a.attisdropped
+                      AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                    GROUP BY n.nspname, c.relname, a.attname
+                    """);
+        }
+    }
+
+    public static final class MySqlDialect implements DatabaseDialect {
+        private static final Pattern GENERATED_COL = Pattern.compile(
+                "(?i)\\bGENERATED\\s+ALWAYS\\s+AS\\s*\\([^)]*\\)\\s*(STORED|VIRTUAL)?\\b");
+
+        @Override
+        public DialectType type() {
+            return DialectType.MYSQL;
+        }
+
+        @Override
+        public String quoteIdentifier(String identifier) {
+            return "`" + identifier + "`";
+        }
+
+        @Override
+        public String preprocessDdl(String rawDdl) {
+            if (rawDdl == null) return "";
+            return GENERATED_COL.matcher(rawDdl).replaceAll("");
+        }
+
+        @Override
+        public Optional<String> catalogCheckConstraintQuery() {
+            return Optional.of("""
+                    SELECT tc.table_schema AS TABLE_SCHEMA, tc.table_name AS TABLE_NAME,
+                           cc.constraint_name AS CONSTRAINT_NAME, cc.check_clause AS CHECK_CLAUSE
+                    FROM information_schema.check_constraints cc
+                    JOIN information_schema.table_constraints tc
+                      ON cc.constraint_name = tc.constraint_name AND cc.constraint_schema = tc.constraint_schema
+                    WHERE tc.table_schema NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')
+                    """);
+        }
+
+        @Override
+        public Optional<String> catalogEnumQuery() {
+            return Optional.of("""
+                    SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, COLUMN_TYPE AS ENUM_VALUES
+                    FROM information_schema.columns
+                    WHERE DATA_TYPE = 'enum'
+                      AND TABLE_SCHEMA NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')
+                    """);
+        }
+    }
+
+    public static final class OracleDialect implements DatabaseDialect {
+        private static final Pattern GENERATED_IDENTITY = Pattern.compile(
+                "(?i)\\bGENERATED\\s+(ALWAYS|BY\\s+DEFAULT(?:\\s+ON\\s+NULL)?)\\s+AS\\s+IDENTITY\\b");
+        private static final Pattern ENABLE_NOVALIDATE = Pattern.compile("(?i)\\b(ENABLE|DISABLE)(\\s+(NO)?VALIDATE)?\\b");
+        private static final Pattern TABLESPACE_OPT = Pattern.compile("(?is)\\)\\s*(?:TABLESPACE\\s+\\w+|PCTFREE\\s+\\d+|LOGGING|NOLOGGING|\\s)+(?=;)");
+        private static final Pattern BYTE_CHAR_SEMANTICS = Pattern.compile("(?i)(\\(\\s*\\d+)\\s+(BYTE|CHAR)\\s*\\)");
+
+        @Override
+        public DialectType type() {
+            return DialectType.ORACLE;
+        }
+
+        @Override
+        public String formatBooleanLiteral(boolean value) {
+            return value ? "1" : "0";
+        }
+
+        @Override
+        public String preprocessDdl(String rawDdl) {
+            if (rawDdl == null) return "";
+            String sql = GENERATED_IDENTITY.matcher(rawDdl).replaceAll("");
+            sql = BYTE_CHAR_SEMANTICS.matcher(sql).replaceAll("$1)");
+            sql = ENABLE_NOVALIDATE.matcher(sql).replaceAll("");
+            sql = TABLESPACE_OPT.matcher(sql).replaceAll(")");
+            return sql;
+        }
+
+        @Override
+        public Optional<String> catalogCheckConstraintQuery() {
+            return Optional.of("""
+                    SELECT OWNER AS TABLE_SCHEMA, TABLE_NAME, CONSTRAINT_NAME, SEARCH_CONDITION_VC AS CHECK_CLAUSE
+                    FROM ALL_CONSTRAINTS
+                    WHERE CONSTRAINT_TYPE = 'C'
+                      AND GENERATED = 'USER NAME'
+                      AND OWNER NOT IN ('SYS', 'SYSTEM', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS', 'OUTLN', 'DBSNMP')
+                    """);
+        }
+    }
+
+    public static final class GenericDialect implements DatabaseDialect {
+        @Override
+        public DialectType type() {
+            return DialectType.GENERIC;
+        }
+    }
+}

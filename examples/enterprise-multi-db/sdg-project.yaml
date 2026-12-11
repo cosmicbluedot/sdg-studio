@@ -1,0 +1,79 @@
+name: enterprise-multi-db
+dialect: DB2_ZOS
+seed: 20260501
+defaultRows: 100
+edgeCaseRate: 0.02
+
+dataSources:
+  - id: core-db2
+    name: Core Mainframe (DB2 z/OS)
+    dialect: DB2_ZOS
+    ddlFiles:
+      - core-db2.sql
+  - id: claims-mssql
+    name: Claims Service (SQL Server)
+    dialect: SQL_SERVER
+    ddlFiles:
+      - claims-mssql.sql
+
+logicalForeignKeys:
+  - name: MAP_CLAIM_TO_DB2_MEMBER
+    sourceTable: claims-mssql::dbo.Claim
+    sourceColumns: [TenantId, MemberId]
+    targetTable: core-db2::CORE.MEMBER
+    targetColumns: [TENANT_ID, MEMBER_ID]
+
+templates:
+  nine_digit_member:
+    type: SEQUENCE
+    start: 100000001
+    step: 1
+    format: "%09d"
+
+tables:
+  core-db2::CORE.MEMBER:
+    mode: GENERATE
+    rows: 100
+    correlatedGroups:
+      - type: PERSON_EMAIL
+        columns:
+          firstName: FIRST_NAME
+          lastName: LAST_NAME
+          email: EMAIL
+    columns:
+      TENANT_ID:
+        type: CODE_SET
+        values:
+          - { value: "T01", weight: 60 }
+          - { value: "T02", weight: 40 }
+      MEMBER_ID:
+        template: nine_digit_member
+
+  claims-mssql::dbo.Claim:
+    mode: GENERATE
+    parentTable: core-db2::CORE.MEMBER
+    minPerParent: 1
+    maxPerParent: 3
+    columns:
+      ClaimNumber:
+        type: PATTERN
+        mask: "CLM-####-????"
+      FiledDate:
+        type: RANGE
+        startDate: "2024-01-01"
+        endDate: "2026-11-30"
+      TotalAmount:
+        type: RANGE
+        min: 50.00
+        max: 15000.00
+        scale: 2
+
+  claims-mssql::dbo.ClaimNote:
+    mode: GENERATE
+    parentTable: claims-mssql::dbo.Claim
+    minPerParent: 1
+    maxPerParent: 2
+    columns:
+      NoteText:
+        type: FAKER
+        provider: lorem.sentence

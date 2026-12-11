@@ -1,0 +1,205 @@
+package dev.sdg.core.generator;
+
+import dev.sdg.core.config.TableMode;
+import dev.sdg.core.schema.TableId;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.Instant;
+import java.util.*;
+
+/**
+ * Structured Generation Quality & Audit Report emitted after every run for QA dashboards and CI/CD artifacts.
+ */
+public record QualityReport(
+        String projectName,
+        long seed,
+        Instant startedAt,
+        long durationMs,
+        long totalRowsGenerated,
+        double rowsPerSecond,
+        boolean allForeignKeysVerified,
+        List<TableQualityStats> tables,
+        List<AssertionResult> assertions,
+        boolean allAssertionsPassed
+) {
+    public QualityReport(
+            String projectName,
+            long seed,
+            Instant startedAt,
+            long durationMs,
+            long totalRowsGenerated,
+            double rowsPerSecond,
+            boolean allForeignKeysVerified,
+            List<TableQualityStats> tables
+    ) {
+        this(projectName, seed, startedAt, durationMs, totalRowsGenerated, rowsPerSecond,
+                allForeignKeysVerified, tables, List.of(), true);
+    }
+
+    public QualityReport {
+        tables = tables == null ? List.of() : List.copyOf(tables);
+        assertions = assertions == null ? List.of() : List.copyOf(assertions);
+    }
+
+    public record AssertionResult(
+            String name,
+            String table,
+            boolean passed,
+            String details
+    ) {}
+    public record TableQualityStats(
+            String table,
+            TableMode mode,
+            long rowsGenerated,
+            long deferredUpdates,
+            Map<String, Long> scenarioCounts,
+            List<ColumnQualityStats> columns
+    ) {}
+
+    public record ColumnQualityStats(
+            String column,
+            long nonNullCount,
+            long nullCount,
+            double nullRate,
+            long distinctCount,
+            boolean distinctCapped,
+            long edgeCaseCount,
+            String minValue,
+            String maxValue
+    ) {}
+
+    public String toJson() {
+        ObjectMapper mapper = JsonMapper.builder()
+                .enable(SerializationFeature.INDENT_OUTPUT)
+                .build();
+        return mapper.writeValueAsString(this);
+    }
+
+    public String toMarkdown() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("# SDG Generation Quality Report\n\n");
+        sb.append("- **Project**: ").append(projectName).append('\n');
+        sb.append("- **Seed**: `").append(seed).append("`\n");
+        sb.append("- **Total Rows**: ").append(totalRowsGenerated).append('\n');
+        sb.append("- **Duration**: ").append(durationMs).append(" ms (")
+                .append(String.format(Locale.ROOT, "%.0f", rowsPerSecond)).append(" rows/sec)\n");
+        sb.append("- **FK Integrity Verified**: ").append(allForeignKeysVerified ? "PASS" : "FAIL").append("\n\n");
+
+        sb.append("| Table | Mode | Rows | Deferred Updates | Scenarios |\n");
+        sb.append("|---|---|---:|---:|---|\n");
+        for (TableQualityStats t : tables) {
+            sb.append("| `").append(t.table()).append("` | ")
+                    .append(t.mode()).append(" | ")
+                    .append(t.rowsGenerated()).append(" | ")
+                    .append(t.deferredUpdates()).append(" | ")
+                    .append(t.scenarioCounts().isEmpty() ? "-" : t.scenarioCounts()).append(" |\n");
+        }
+        if (!assertions.isEmpty()) {
+            sb.append("\n## Quality-Gate Assertions (").append(allAssertionsPassed ? "ALL PASS" : "FAILED").append(")\n\n");
+            for (AssertionResult ar : assertions) {
+                sb.append("- [").append(ar.passed() ? "x" : " ").append("] **")
+                        .append(ar.name()).append("** (`").append(ar.table()).append("`): ")
+                        .append(ar.details()).append('\n');
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Streaming accumulator used during generation so quality stats stay low-memory even at 100k+ rows.
+     */
+    static final class Accumulator {
+        private static final int DISTINCT_CAP = 50_000;
+
+        private final TableId tableId;
+        private final TableMode mode;
+        private long rows;
+        private long deferredUpdates;
+        private final Map<String, Long> scenarioCounts = new LinkedHashMap<>();
+        private final Map<String, ColAcc> columns = new LinkedHashMap<>();
+
+        Accumulator(TableId tableId, TableMode mode) {
+            this.tableId = tableId;
+            this.mode = mode;
+        }
+
+        void recordRow(GeneratedRow row, Set<String> edgeCaseColumns) {
+            rows++;
+            if (row.scenarioName() != null) {
+                scenarioCounts.merge(row.scenarioName(), 1L, Long::sum);
+            }
+            for (Map.Entry<String, Object> e : row.values().entrySet()) {
+                ColAcc acc = columns.computeIfAbsent(e.getKey(), _ -> new ColAcc());
+                acc.record(e.getValue(), edgeCaseColumns.contains(e.getKey()));
+            }
+        }
+
+        void incrementDeferredUpdates() {
+            deferredUpdates++;
+        }
+
+        TableQualityStats build() {
+            List<ColumnQualityStats> colStats = columns.entrySet().stream()
+                    .map(e -> e.getValue().build(e.getKey()))
+                    .toList();
+            return new TableQualityStats(
+                    tableId.qualifiedName(), mode, rows, deferredUpdates,
+                    Map.copyOf(scenarioCounts), colStats
+            );
+        }
+
+        private static final class ColAcc {
+            long nonNull;
+            long nulls;
+            long edgeCases;
+            boolean capped;
+            final Set<Object> distinct = new HashSet<>();
+            Comparable<Object> minComparable;
+            Comparable<Object> maxComparable;
+            String minStr;
+            String maxStr;
+
+            @SuppressWarnings("unchecked")
+            void record(Object val, boolean isEdge) {
+                if (isEdge) edgeCases++;
+                if (val == null) {
+                    nulls++;
+                    return;
+                }
+                nonNull++;
+                if (!capped) {
+                    if (distinct.size() < DISTINCT_CAP) {
+                        distinct.add(val);
+                    } else {
+                        capped = true;
+                    }
+                }
+                if (val instanceof Comparable<?> c) {
+                    try {
+                        Comparable<Object> comp = (Comparable<Object>) c;
+                        if (minComparable == null || comp.compareTo(minComparable) < 0) {
+                            minComparable = comp;
+                            minStr = val.toString();
+                        }
+                        if (maxComparable == null || comp.compareTo(maxComparable) > 0) {
+                            maxComparable = comp;
+                            maxStr = val.toString();
+                        }
+                    } catch (ClassCastException ignored) {
+                        // mixed types in column
+                    }
+                }
+            }
+
+            ColumnQualityStats build(String name) {
+                long total = nonNull + nulls;
+                double nullRate = total == 0 ? 0.0 : Math.round(((double) nulls / total) * 10000.0) / 10000.0;
+                return new ColumnQualityStats(
+                        name, nonNull, nulls, nullRate, distinct.size(), capped, edgeCases, minStr, maxStr
+                );
+            }
+        }
+    }
+}

@@ -1,0 +1,162 @@
+name: live-pg-mysql-multi-db
+dialect: POSTGRESQL
+seed: 20260601
+defaultRows: 50
+edgeCaseRate: 0.02
+
+dataSources:
+  - id: pg-core
+    name: Core Members (PostgreSQL DB 1)
+    dialect: POSTGRESQL
+    jdbcUrl: jdbc:postgresql://sdg-postgres:5432/sdg_core
+    schemas: [core]
+    ddlFiles:
+      - pg-core.sql
+  - id: pg-billing
+    name: Billing Service (PostgreSQL DB 2)
+    dialect: POSTGRESQL
+    jdbcUrl: jdbc:postgresql://sdg-postgres:5432/sdg_billing
+    schemas: [billing]
+    ddlFiles:
+      - pg-billing.sql
+  - id: mysql-analytics
+    name: Event Analytics (MySQL 8.4)
+    dialect: MYSQL
+    jdbcUrl: jdbc:mysql://sdg-mysql:3306/sdg_analytics?allowPublicKeyRetrieval=true&useSSL=false
+    schemas: [sdg_analytics]
+    ddlFiles:
+      - mysql-analytics.sql
+
+logicalForeignKeys:
+  - name: MAP_INVOICE_TO_CORE_MEMBER
+    sourceTable: pg-billing::billing.invoices
+    sourceColumns: [member_no]
+    targetTable: pg-core::core.members
+    targetColumns: [member_no]
+  - name: MAP_EVENT_TO_CORE_MEMBER
+    sourceTable: mysql-analytics::sdg_analytics.member_events
+    sourceColumns: [member_no]
+    targetTable: pg-core::core.members
+    targetColumns: [member_no]
+  - name: MAP_EVENT_TO_BILLING_INVOICE
+    sourceTable: mysql-analytics::sdg_analytics.member_events
+    sourceColumns: [invoice_no]
+    targetTable: pg-billing::billing.invoices
+    targetColumns: [invoice_no]
+
+templates:
+  nine_digit_member:
+    type: SEQUENCE
+    start: 200000001
+    step: 1
+    format: "%09d"
+
+tables:
+  pg-core::core.members:
+    mode: GENERATE
+    rows: 60
+    correlatedGroups:
+      - type: US_ADDRESS
+        columns:
+          city: city
+          state: state_code
+          zip: zip_code
+      - type: PERSON_EMAIL
+        columns:
+          firstName: first_name
+          lastName: last_name
+          email: email
+    columns:
+      member_no:
+        template: nine_digit_member
+      status:
+        type: CODE_SET
+        values:
+          - { value: "ACTIVE", weight: 75 }
+          - { value: "PENDING", weight: 15 }
+          - { value: "SUSPENDED", weight: 10 }
+      enrolled_date:
+        type: RANGE
+        startDate: "2023-01-01"
+        endDate: "2026-06-01"
+
+  pg-billing::billing.invoices:
+    mode: GENERATE
+    parentTable: pg-core::core.members
+    minPerParent: 1
+    maxPerParent: 3
+    columns:
+      invoice_no:
+        type: PATTERN
+        mask: "INV-####-????"
+      invoice_date:
+        type: RANGE
+        startDate: "2024-01-01"
+        endDate: "2026-10-01"
+      due_date:
+        type: RELATIVE_DATE
+        afterColumn: invoice_date
+        minDays: 15
+        maxDays: 45
+      amount:
+        type: RANGE
+        min: 25.00
+        max: 4500.00
+        scale: 2
+      status:
+        type: CODE_SET
+        values:
+          - { value: "PAID", weight: 65 }
+          - { value: "OPEN", weight: 25 }
+          - { value: "OVERDUE", weight: 10 }
+
+  pg-billing::billing.invoice_items:
+    mode: GENERATE
+    parentTable: pg-billing::billing.invoices
+    minPerParent: 1
+    maxPerParent: 3
+    columns:
+      description:
+        type: FAKER
+        provider: company.name
+      line_total:
+        type: COMPUTED
+        expression: "#row['quantity'] * #row['unit_price']"
+
+  mysql-analytics::sdg_analytics.member_events:
+    mode: GENERATE
+    parentTable: pg-core::core.members
+    minPerParent: 1
+    maxPerParent: 2
+    columns:
+      event_type:
+        type: CODE_SET
+        values:
+          - { value: "LOGIN", weight: 40 }
+          - { value: "INVOICE_VIEWED", weight: 35 }
+          - { value: "PAYMENT_SUBMITTED", weight: 25 }
+      channel:
+        type: CODE_SET
+        values:
+          - { value: "WEB", weight: 55 }
+          - { value: "MOBILE", weight: 35 }
+          - { value: "API", weight: 10 }
+
+  mysql-analytics::sdg_analytics.event_tags:
+    mode: GENERATE
+    parentTable: mysql-analytics::sdg_analytics.member_events
+    minPerParent: 1
+    maxPerParent: 2
+    columns:
+      tag_key:
+        type: CODE_SET
+        values:
+          - { value: "env", weight: 40 }
+          - { value: "campaign", weight: 35 }
+          - { value: "segment", weight: 25 }
+      tag_value:
+        type: CODE_SET
+        values:
+          - { value: "local", weight: 35 }
+          - { value: "q4-promo", weight: 35 }
+          - { value: "enterprise", weight: 30 }

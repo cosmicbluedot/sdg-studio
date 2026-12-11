@@ -1,0 +1,117 @@
+services:
+  # Full SDG Studio (Spring Boot 4 REST API + React/Mantine Web UI) on http://localhost:8080
+  sdg-server:
+    build:
+      context: .
+      dockerfile: Containerfile
+      target: server
+    image: sdg-server:local
+    container_name: sdg-server
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./workspaces:/app/workspaces
+      - ./drivers:/app/drivers
+      - ./output:/app/output
+      - ./runs:/app/runs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+
+  # Native ARM64/AMD64 PostgreSQL 17 hosting 3 demo DBs: sdg_demo, sdg_core, and sdg_billing
+  postgres:
+    image: postgres:17-alpine
+    container_name: sdg-postgres
+    environment:
+      POSTGRES_DB: sdg_demo
+      POSTGRES_USER: sdg
+      POSTGRES_PASSWORD: sdg_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./examples/ecommerce-postgres/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./examples/live-pg-mysql-multi-db/init-postgres-multi-db.sh:/docker-entrypoint-initdb.d/02-init-multi-db.sh:ro
+      - ./examples/live-pg-mysql-multi-db/pg-core.sql:/docker-entrypoint-initdb.d/sql/pg-core.sql:ro
+      - ./examples/live-pg-mysql-multi-db/pg-billing.sql:/docker-entrypoint-initdb.d/sql/pg-billing.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sdg -d sdg_demo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Native ARM64/AMD64 MySQL 8.4 hosting sdg_analytics for live multi-DB testing
+  mysql:
+    image: mysql:8.4
+    container_name: sdg-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: sdg_root_password
+      MYSQL_DATABASE: sdg_analytics
+      MYSQL_USER: sdg
+      MYSQL_PASSWORD: sdg_dev_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./examples/live-pg-mysql-multi-db/mysql-analytics.sql:/docker-entrypoint-initdb.d/01-analytics.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "sdg", "-psdg_dev_password"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Opt-in SQL Server 2022 Developer Edition:
+  #   podman compose --profile mssql up -d
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: sdg-mssql
+    platform: linux/amd64
+    profiles: ["mssql", "all-dbs"]
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Developer"
+      MSSQL_SA_PASSWORD: "SdgDevPassword!2026"
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql-data:/var/opt/mssql
+
+  # Opt-in IBM DB2 LUW Community Edition (slow first init; persistent volume speeds up restarts):
+  #   podman compose --profile db2 up -d
+  db2:
+    image: icr.io/db2_community/db2:latest
+    container_name: sdg-db2
+    platform: linux/amd64
+    profiles: ["db2", "all-dbs"]
+    privileged: true
+    environment:
+      LICENSE: "accept"
+      DB2INSTANCE: "db2inst1"
+      DB2INST1_PASSWORD: "SdgDevPassword!2026"
+      DBNAME: "SDGDEMO"
+      BLU: "false"
+      ENABLE_ORACLE_COMPATIBILITY: "false"
+      SAMPLEDB: "false"
+    ports:
+      - "50000:50000"
+    volumes:
+      - db2-data:/database
+
+  # Containerized Java 25 + Maven build/test runner (zero host JDK setup required):
+  #   podman compose --profile dev run --rm maven-dev mvn test
+  maven-dev:
+    image: maven:3.9-eclipse-temurin-25
+    profiles: ["dev"]
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - m2-cache:/root/.m2
+
+volumes:
+  pg-data:
+  mysql-data:
+  mssql-data:
+  db2-data:
+  m2-cache:

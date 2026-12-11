@@ -1,0 +1,28 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: synthetic-data-generator
+  threads:
+    virtual:
+      enabled: true
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+
+sdg:
+  workspaces-dir: ${SDG_WORKSPACES_DIR:./workspaces}
+  drivers-dir: ${SDG_DRIVERS_DIR:./drivers}
+  output-dir: ${SDG_OUTPUT_DIR:./output}
+  runs-dir: ${SDG_RUNS_DIR:./runs}
+  examples-dir: ${SDG_EXAMPLES_DIR:./examples}
+  allow-project-delete: ${SDG_ALLOW_PROJECT_DELETE:true}
+  allow-driver-upload: ${SDG_ALLOW_DRIVER_UPLOAD:true}
+
+logging:
+  level:
+    dev.sdg: INFO
+    org.apache.parquet: WARN
+    net.datafaker: WARN

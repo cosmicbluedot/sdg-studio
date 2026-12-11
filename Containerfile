@@ -1,0 +1,55 @@
+# syntax=docker/dockerfile:1.7
+
+# Stage 1: Build React + TypeScript + Mantine + React Flow Web UI (Node 26 Active LTS)
+FROM node:26-alpine AS ui-builder
+WORKDIR /ui
+COPY sdg-ui/package.json ./
+RUN npm install --no-audit --no-fund
+COPY sdg-ui ./
+RUN npm run build
+
+# Stage 2: Build & Test Java 25 + Spring Boot 4 Multi-Module Maven Project
+FROM maven:3.9-eclipse-temurin-25 AS java-builder
+WORKDIR /workspace
+
+COPY pom.xml ./
+COPY sdg-core/pom.xml ./sdg-core/pom.xml
+COPY sdg-exporters/pom.xml ./sdg-exporters/pom.xml
+COPY sdg-exporter-parquet/pom.xml ./sdg-exporter-parquet/pom.xml
+COPY sdg-cli/pom.xml ./sdg-cli/pom.xml
+COPY sdg-server/pom.xml ./sdg-server/pom.xml
+COPY sdg-spring-boot-starter/pom.xml ./sdg-spring-boot-starter/pom.xml
+RUN mvn -B dependency:go-offline
+
+COPY sdg-core ./sdg-core
+COPY sdg-exporters ./sdg-exporters
+COPY sdg-exporter-parquet ./sdg-exporter-parquet
+COPY sdg-cli ./sdg-cli
+COPY sdg-server ./sdg-server
+COPY sdg-spring-boot-starter ./sdg-spring-boot-starter
+COPY examples ./examples
+COPY --from=ui-builder /ui/dist ./sdg-server/src/main/resources/static
+
+RUN mvn -B test package
+
+# Stage 3: Standalone CLI Runtime Image (Local & CI/CD)
+FROM eclipse-temurin:25-jre-alpine AS cli
+WORKDIR /app
+RUN mkdir -p /app/workspaces /app/drivers /app/output /app/runs
+COPY --from=java-builder /workspace/sdg-cli/target/sdg-cli.jar /app/sdg-cli.jar
+COPY examples /app/examples
+ENTRYPOINT ["java", "-jar", "/app/sdg-cli.jar"]
+
+# Stage 4: Full Web UI + Spring Boot 4 REST Server Runtime Image (Default target)
+FROM eclipse-temurin:25-jre-alpine AS server
+WORKDIR /app
+RUN mkdir -p /app/workspaces /app/drivers /app/output /app/runs
+COPY --from=java-builder /workspace/sdg-server/target/sdg-server-*.jar /app/sdg-server.jar
+COPY examples /app/examples
+ENV SDG_WORKSPACES_DIR=/app/workspaces \
+    SDG_DRIVERS_DIR=/app/drivers \
+    SDG_OUTPUT_DIR=/app/output \
+    SDG_RUNS_DIR=/app/runs \
+    SDG_EXAMPLES_DIR=/app/examples
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "/app/sdg-server.jar"]

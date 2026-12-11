@@ -1,0 +1,265 @@
+package dev.sdg.server;
+
+import dev.sdg.core.config.DataSourceConfig;
+import dev.sdg.core.config.ProjectConfig;
+import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.generator.QualityReport;
+import dev.sdg.core.planner.GenerationPlan;
+import dev.sdg.core.schema.SchemaDiff;
+import dev.sdg.core.schema.TableDef;
+import dev.sdg.exporters.ExportFormat;
+import dev.sdg.exporters.JdbcBatchExporter;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * REST request and response DTOs for {@code sdg-server}.
+ */
+public final class ApiDtos {
+
+    private ApiDtos() {}
+
+    public record WorkspaceSummary(
+            String name,
+            DialectType dialect,
+            long seed,
+            int ddlFileCount,
+            int tableCount,
+            int dataSourceCount,
+            List<String> ddlFiles,
+            List<DataSourceConfig> dataSources,
+            boolean sample
+    ) {}
+
+    public record CreateWorkspaceRequest(
+            String name,
+            DialectType dialect,
+            Long seed,
+            Integer defaultRows
+    ) {}
+
+    public record AddDataSourceRequest(
+            String id,
+            String name,
+            DialectType dialect
+    ) {}
+
+    public record SchemaResponse(
+            String workspace,
+            DialectType dialect,
+            List<DataSourceConfig> dataSources,
+            List<TableDef> tables,
+            GenerationPlan plan,
+            List<String> validationIssues,
+            SchemaDiff diff
+    ) {}
+
+    public record DbConnectionRequest(
+            String jdbcUrl,
+            String username,
+            String password,
+            DialectType dialect,
+            List<String> schemas,
+            String dataSourceId,
+            List<String> includeTables
+    ) {}
+
+    public record DbDiscoverResponse(
+            List<String> items,
+            String error
+    ) {}
+
+    public record ResolveDependenciesRequest(
+            String jdbcUrl,
+            String username,
+            String password,
+            DialectType dialect,
+            List<String> schemas,
+            List<String> selectedTables,
+            Boolean includeParents,
+            Boolean includeChildren,
+            Integer childDepth
+    ) {}
+
+    public record ResolveDependenciesResponse(
+            List<String> selectedTables,
+            List<String> addedParents,
+            List<String> addedChildren,
+            Map<String, String> reasons,
+            List<String> allTables,
+            String error
+    ) {}
+
+    public record DriverDialectStatus(
+            DialectType dialect,
+            String displayName,
+            boolean available,
+            String driverClass,
+            String sampleJarHint
+    ) {}
+
+    public record DriversResponse(
+            List<DriverDialectStatus> dialects,
+            List<String> uploadedJars
+    ) {}
+
+    public record DbTestResponse(
+            boolean connected,
+            String productName,
+            String productVersion,
+            String error
+    ) {}
+
+    public record PreviewRequest(
+            String table,
+            Integer sampleSize,
+            ProjectConfig configOverride
+    ) {}
+
+    public record PreviewResponse(
+            String table,
+            List<String> columns,
+            List<Map<String, Object>> rows
+    ) {}
+
+    public record GraphPreviewRequest(
+            Integer rowsPerTable,
+            List<String> subsetTables,
+            Boolean includeChildTables
+    ) {}
+
+    public record GraphPreviewResponse(
+            List<PreviewResponse> tables
+    ) {}
+
+    public record CopyMaskRequest(
+            String sourceDataSourceId,
+            String sourceJdbcUrl,
+            String sourceUsername,
+            String sourcePassword,
+            DialectType sourceDialect,
+            String targetJdbcUrl,
+            String targetUsername,
+            String targetPassword,
+            JdbcBatchExporter.LoadMode targetLoadMode,
+            Boolean allowProdOverride,
+            Boolean allowSameDatabase,
+            dev.sdg.core.config.MaskingConfig.FkHandlingMode fkMode,
+            Boolean revalidateConstraints,
+            Boolean preserveSourceIds,
+            List<ExportFormat> formats,
+            Long seed,
+            String maskSecret,
+            Integer maxRowsPerTable,
+            Integer batchCommitSize,
+            Integer parallelism,
+            List<String> includedTables,
+            Map<String, String> tableWhereClauses,
+            Map<String, Integer> tableRowLimits,
+            Map<String, Map<String, dev.sdg.core.generator.DataMasker.MaskStrategy>> masksByTable
+    ) {}
+
+    public record CopyMaskPreviewRequest(
+            String sourceDataSourceId,
+            String sourceJdbcUrl,
+            String sourceUsername,
+            String sourcePassword,
+            DialectType sourceDialect,
+            String targetJdbcUrl,
+            String targetUsername,
+            String targetPassword,
+            dev.sdg.core.config.MaskingConfig.FkHandlingMode fkMode,
+            Long seed,
+            String maskSecret,
+            Integer sampleRows,
+            List<String> includedTables,
+            Map<String, String> tableWhereClauses,
+            Map<String, Map<String, dev.sdg.core.generator.DataMasker.MaskStrategy>> masksByTable
+    ) {}
+
+    public record CopyMaskAudit(
+            long totalRowsCopied,
+            long totalValuesMasked,
+            long piiLeakChecksFailed,
+            long durationMs,
+            double rowsPerSecond,
+            int parallelismUsed,
+            dev.sdg.core.config.MaskingConfig.FkHandlingMode fkMode,
+            Map<String, Long> rowsByTable,
+            List<String> maskedColumns,
+            List<String> warnings
+    ) {}
+
+    public record CopyMaskResponse(
+            String runId,
+            long totalRowsCopied,
+            long totalValuesMasked,
+            long piiLeakChecksFailed,
+            long durationMs,
+            double rowsPerSecond,
+            int parallelismUsed,
+            dev.sdg.core.config.MaskingConfig.FkHandlingMode fkMode,
+            Map<String, Long> rowsByTable,
+            List<String> maskedColumns,
+            List<String> warnings,
+            List<String> exportedFiles
+    ) {}
+
+    public record JdbcTargetSpec(
+            String jdbcUrl,
+            String username,
+            String password,
+            JdbcBatchExporter.LoadMode loadMode,
+            Boolean allowProdOverride
+    ) {}
+
+    public record GenerateRequest(
+            List<ExportFormat> formats,
+            Long seedOverride,
+            String jdbcUrl,
+            String username,
+            String password,
+            JdbcBatchExporter.LoadMode loadMode,
+            Boolean allowProdOverride,
+            Boolean introspectLive,
+            List<String> schemas,
+            Map<String, JdbcTargetSpec> jdbcTargets,
+            List<String> subsetTables,
+            Boolean includeChildTables
+    ) {}
+
+    public record RollbackRequest(
+            String jdbcUrl,
+            String username,
+            String password,
+            Integer chunkSize,
+            Map<String, JdbcTargetSpec> jdbcTargets
+    ) {}
+
+    public record ExportedFileInfo(
+            String path,
+            String category,
+            long sizeBytes
+    ) {}
+
+    public record RunStatusResponse(
+            String runId,
+            String workspace,
+            String status,
+            Instant startedAt,
+            Instant finishedAt,
+            List<ExportFormat> formats,
+            String currentTable,
+            long rowsEmitted,
+            boolean hasManifest,
+            List<String> manifestDataSources,
+            List<String> exportedFiles,
+            List<ExportedFileInfo> fileDetails,
+            QualityReport qualityReport,
+            Map<String, Long> postLoadCounts,
+            CopyMaskAudit copyMaskAudit,
+            String error
+    ) {}
+}

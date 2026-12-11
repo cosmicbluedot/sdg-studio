@@ -1,0 +1,2223 @@
+import { useMemo, useState } from 'react';
+import {
+  ActionIcon,
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Divider,
+  Drawer,
+  FileButton,
+  Group,
+  NumberInput,
+  ScrollArea,
+  SegmentedControl,
+  Select,
+  SimpleGrid,
+  Slider,
+  Stack,
+  Switch,
+  Table,
+  Tabs,
+  Text,
+  TextInput,
+  Tooltip,
+} from '@mantine/core';
+import { notifications } from '@mantine/notifications';
+import {
+  Calculator,
+  Eye,
+  FileSpreadsheet,
+  FlaskConical,
+  History,
+  KeyRound,
+  Link2,
+  Lock,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Upload,
+  Users,
+} from 'lucide-react';
+import { api } from '../api';
+import {
+  formatSqlTableName,
+  formatTableId,
+  type ColumnDef,
+  type ColumnRuleConfig,
+  type GeneratorType,
+  type PreviewResponse,
+  type ProjectConfig,
+  type RollupRuleConfig,
+  type TableConfig,
+  type TableDef,
+  type TableMode,
+  type WeightedValue,
+} from '../types';
+
+const GENERATOR_OPTIONS: { value: GeneratorType; label: string }[] = [
+  { value: 'AUTO', label: 'Auto (Smart Default)' },
+  { value: 'PATTERN', label: 'Mask / Pattern (e.g. CUST-#####)' },
+  { value: 'SEQUENCE', label: 'Formatted Sequence (%09d)' },
+  { value: 'REGEX', label: 'Regular Expression' },
+  { value: 'STRING', label: 'Random String (Length + Charset)' },
+  { value: 'CODE_SET', label: 'Allowed Codes / Enum (Weighted)' },
+  { value: 'RANGE', label: 'Number or Date Range' },
+  { value: 'RELATIVE_DATE', label: 'Date Relative to Another Column' },
+  { value: 'LEGACY_DATE', label: 'Legacy Date (YYYYMMDD Number/Text)' },
+  { value: 'PAYLOAD', label: 'JSON / XML Payload Template' },
+  { value: 'FAKER', label: 'Realistic Faker Preset' },
+  { value: 'CONDITIONAL', label: 'Conditional (If / Then / Else)' },
+  { value: 'COMPUTED', label: 'Formula (SpEL Expression)' },
+  { value: 'CONSTANT', label: 'Fixed Value' },
+];
+
+const POPULATE_OPTIONS: { value: TableMode; label: string }[] = [
+  { value: 'GENERATE', label: 'Generate synthetic rows' },
+  { value: 'SKIP', label: 'Skip table (e.g., trigger-populated audit)' },
+  { value: 'EXISTING_DB', label: 'Use existing rows from live DB (lookup)' },
+  { value: 'SEED_FILE', label: 'Load static rows from CSV file' },
+];
+
+const START_DATE_PRESETS = [
+  { label: 'Today', value: 'TODAY' },
+  { label: 'Yesterday (-1d)', value: 'TODAY-1d' },
+  { label: '-30d', value: 'TODAY-30d' },
+  { label: '-5m', value: 'TODAY-5m' },
+  { label: '-1y', value: 'TODAY-1y' },
+  { label: 'Start of Year', value: 'START_OF_YEAR' },
+];
+
+const END_DATE_PRESETS = [
+  { label: 'Today', value: 'TODAY' },
+  { label: 'Yesterday (-1d)', value: 'TODAY-1d' },
+  { label: '+30d', value: 'TODAY+30d' },
+  { label: '+90d', value: 'TODAY+90d' },
+  { label: '+1y', value: 'TODAY+1y' },
+  { label: 'End of Year', value: 'END_OF_YEAR' },
+];
+
+function previewDynamicDate(raw?: string): { text: string; valid: boolean } | null {
+  if (!raw || !raw.trim()) return null;
+  const s = raw.trim();
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}:\d{2}))?$/.exec(s);
+  if (isoMatch) {
+    const dt = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+    if (
+      dt.getFullYear() === Number(isoMatch[1]) &&
+      dt.getMonth() === Number(isoMatch[2]) - 1 &&
+      dt.getDate() === Number(isoMatch[3])
+    ) {
+      return { text: s, valid: true };
+    }
+    return { text: 'Invalid calendar date', valid: false };
+  }
+
+  const anchorMatch =
+    /^(TODAY|CURRENT_DATE|NOW|CURRENT_TIMESTAMP|START_OF_MONTH|END_OF_MONTH|START_OF_YEAR|END_OF_YEAR)(.*)$/i.exec(s);
+  if (!anchorMatch) {
+    return { text: 'Use YYYY-MM-DD or TODAY-1d / TODAY-5m', valid: false };
+  }
+  const anchor = anchorMatch[1].toUpperCase();
+  const rem = anchorMatch[2].trim();
+  const now = new Date();
+  let cur = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds());
+  if (anchor === 'START_OF_MONTH') cur.setDate(1);
+  else if (anchor === 'END_OF_MONTH') cur = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  else if (anchor === 'START_OF_YEAR') cur = new Date(now.getFullYear(), 0, 1);
+  else if (anchor === 'END_OF_YEAR') cur = new Date(now.getFullYear(), 11, 31);
+
+  if (rem) {
+    const termRe = /\s*([+-])\s*(\d+)\s*(years?|yrs?|y|months?|mons?|mo|m|weeks?|wks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|min)?\s*/gi;
+    let pos = 0;
+    let m: RegExpExecArray | null;
+    while ((m = termRe.exec(rem)) !== null) {
+      if (m.index !== pos) return { text: 'Invalid offset syntax', valid: false };
+      const sign = m[1] === '-' ? -1 : 1;
+      const amt = Number(m[2]) * sign;
+      const unit = (m[3] || 'd').toLowerCase();
+      if (unit.startsWith('y')) cur.setFullYear(cur.getFullYear() + amt);
+      else if (unit === 'm' || unit.startsWith('mo')) cur.setMonth(cur.getMonth() + amt);
+      else if (unit.startsWith('w')) cur.setDate(cur.getDate() + amt * 7);
+      else if (unit.startsWith('d')) cur.setDate(cur.getDate() + amt);
+      else if (unit.startsWith('h')) cur.setHours(cur.getHours() + amt);
+      else if (unit.startsWith('min')) cur.setMinutes(cur.getMinutes() + amt);
+      else return { text: `Unknown unit '${unit}'`, valid: false };
+      pos = termRe.lastIndex;
+    }
+    if (pos !== rem.length) return { text: 'Invalid offset syntax', valid: false };
+  }
+
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const datePart = `${cur.getFullYear()}-${pad(cur.getMonth() + 1)}-${pad(cur.getDate())}`;
+  const showTime = anchor === 'NOW' || anchor === 'CURRENT_TIMESTAMP' || /\d+\s*(h|hr|hrs|hour|hours|min|mins|minute|minutes)\b/i.test(rem);
+  return {
+    text: showTime ? `${datePart} ${pad(cur.getHours())}:${pad(cur.getMinutes())}:${pad(cur.getSeconds())}` : datePart,
+    valid: true,
+  };
+}
+
+const FAKER_PRESETS = [
+  'name.firstName',
+  'name.lastName',
+  'name.fullName',
+  'internet.emailAddress',
+  'company.name',
+  'commerce.productName',
+  'address.city',
+  'address.stateAbbr',
+  'address.zipCode',
+  'phone.phoneNumber',
+  'lorem.sentence',
+  'finance.iban',
+  'finance.luhnCard',
+  'finance.routingNumber',
+  'id.testSsn',
+  'id.testEin',
+];
+
+interface ColumnRulesEditorProps {
+  workspace: string;
+  table: TableDef;
+  allTables: TableDef[];
+  config: ProjectConfig;
+  isDirty: boolean;
+  onConfigChange: (updated: ProjectConfig) => void;
+  onSaveConfig: (updated: ProjectConfig) => Promise<void>;
+  onRevertConfig: () => void;
+}
+
+type ColFilter = 'all' | 'custom' | 'keys' | 'constrained';
+
+export function ColumnRulesEditor({
+  workspace,
+  table,
+  allTables,
+  config,
+  isDirty,
+  onConfigChange,
+  onSaveConfig,
+  onRevertConfig,
+}: ColumnRulesEditorProps) {
+  const tableKey = formatTableId(table.id);
+  const existingCfg =
+    config.tables?.[tableKey] ??
+    config.tables?.[formatSqlTableName(table.id)] ??
+    config.tables?.[table.id.name] ?? { mode: 'GENERATE', columns: {} };
+
+  const [colSearch, setColSearch] = useState('');
+  const [colFilter, setColFilter] = useState<ColFilter>('all');
+  const [editingColName, setEditingColName] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PreviewResponse | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Rollup form state
+  const [newRollupTarget, setNewRollupTarget] = useState<string | null>(null);
+  const [newRollupFn, setNewRollupFn] = useState<RollupRuleConfig['function']>('SUM');
+  const [newRollupChild, setNewRollupChild] = useState<string | null>(null);
+  const [newRollupChildCol, setNewRollupChildCol] = useState<string | null>(null);
+
+  // Correlated group form state
+  const [newGroupType, setNewGroupType] = useState<'PERSON_EMAIL' | 'US_ADDRESS'>('PERSON_EMAIL');
+  const [grpFirst, setGrpFirst] = useState<string | null>(null);
+  const [grpLast, setGrpLast] = useState<string | null>(null);
+  const [grpEmail, setGrpEmail] = useState<string | null>(null);
+  const [grpStreet, setGrpStreet] = useState<string | null>(null);
+  const [grpCity, setGrpCity] = useState<string | null>(null);
+  const [grpState, setGrpState] = useState<string | null>(null);
+  const [grpZip, setGrpZip] = useState<string | null>(null);
+
+  // Scenario form state
+  const [scenName, setScenName] = useState('');
+  const [scenCount, setScenCount] = useState<number>(10);
+  const [scenCol, setScenCol] = useState<string | null>(null);
+  const [scenVal, setScenVal] = useState('');
+
+  // Conditional quick builder helper state
+  const [condCol, setCondCol] = useState<string | null>(null);
+  const [condOp, setCondOp] = useState<string>('==');
+  const [condVal, setCondVal] = useState<string>('');
+
+  // Correlated Custom Lookup CSV builder state
+  const [lookupFile, setLookupFile] = useState('');
+  const [lookupHeaders, setLookupHeaders] = useState<string[]>([]);
+  const [lookupMapping, setLookupMapping] = useState<Record<string, string>>({});
+  const [lookupWeightCol, setLookupWeightCol] = useState<string | null>(null);
+  const [lookupMapTableCol, setLookupMapTableCol] = useState<string | null>(null);
+  const [lookupMapCsvCol, setLookupMapCsvCol] = useState<string | null>(null);
+
+  const tableCfg: TableConfig = {
+    mode: existingCfg.mode ?? 'GENERATE',
+    rows: existingCfg.rows,
+    parentTable: existingCfg.parentTable,
+    minPerParent: existingCfg.minPerParent,
+    maxPerParent: existingCfg.maxPerParent,
+    fkDistribution: existingCfg.fkDistribution ?? 'UNIFORM',
+    seedFile: existingCfg.seedFile,
+    correlatedGroups: existingCfg.correlatedGroups ?? [],
+    scenarios: existingCfg.scenarios ?? [],
+    rollups: existingCfg.rollups ?? [],
+    lookupGroups: existingCfg.lookupGroups ?? [],
+    scd2: existingCfg.scd2,
+    columns: existingCfg.columns ?? {},
+  };
+
+  const pkColSet = useMemo(
+    () => new Set(table.primaryKeyColumns.map((c) => c.toUpperCase())),
+    [table.primaryKeyColumns]
+  );
+  const fkColSet = useMemo(
+    () => new Set(table.foreignKeys.flatMap((fk) => fk.sourceColumns.map((c) => c.toUpperCase()))),
+    [table.foreignKeys]
+  );
+  const correlatedByCol = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const g of tableCfg.correlatedGroups ?? []) {
+      Object.values(g.columns ?? {}).forEach((c) => m.set(c.toUpperCase(), g.type));
+    }
+    for (const lg of tableCfg.lookupGroups ?? []) {
+      Object.keys(lg.columnMapping ?? {}).forEach((c) => m.set(c.toUpperCase(), `Lookup CSV (${lg.csvFile})`));
+    }
+    return m;
+  }, [tableCfg.correlatedGroups, tableCfg.lookupGroups]);
+
+  const templateNames = Object.keys(config.templates ?? {});
+  const parentOptions = Array.from(
+    new Set(table.foreignKeys.filter((fk) => formatTableId(fk.targetTable) !== tableKey).map((fk) => formatTableId(fk.targetTable)))
+  );
+  const childTables = useMemo(
+    () =>
+      allTables.filter((t) =>
+        t.foreignKeys.some((fk) => formatTableId(fk.targetTable) === tableKey && formatTableId(t.id) !== tableKey)
+      ),
+    [allTables, tableKey]
+  );
+
+  const rowStrategy: 'fixed' | 'perParent' =
+    tableCfg.minPerParent != null && tableCfg.maxPerParent != null ? 'perParent' : 'fixed';
+
+  function updateTableConfig(patch: Partial<TableConfig>) {
+    const nextTables = { ...config.tables };
+    delete nextTables[formatSqlTableName(table.id)];
+    delete nextTables[table.id.name];
+    nextTables[tableKey] = { ...tableCfg, ...patch };
+    onConfigChange({ ...config, tables: nextTables });
+  }
+
+  function switchRowStrategy(strategy: 'fixed' | 'perParent') {
+    if (strategy === 'fixed') {
+      updateTableConfig({
+        rows: tableCfg.rows ?? config.defaultRows ?? 100,
+        parentTable: undefined,
+        minPerParent: undefined,
+        maxPerParent: undefined,
+      });
+    } else {
+      updateTableConfig({
+        rows: undefined,
+        parentTable: tableCfg.parentTable ?? parentOptions[0],
+        minPerParent: tableCfg.minPerParent ?? 1,
+        maxPerParent: tableCfg.maxPerParent ?? 3,
+      });
+    }
+  }
+
+  function updateColumnRule(colName: string, patch: Partial<ColumnRuleConfig>) {
+    const current = tableCfg.columns?.[colName] ?? {};
+    const merged: ColumnRuleConfig = { ...current, ...patch };
+    const nextCols = { ...(tableCfg.columns ?? {}), [colName]: merged };
+    updateTableConfig({ columns: nextCols });
+  }
+
+  function resetColumnRule(colName: string) {
+    const nextCols = { ...(tableCfg.columns ?? {}) };
+    delete nextCols[colName];
+    updateTableConfig({ columns: nextCols });
+  }
+
+  async function handleSave() {
+    setSaving(true);
+    try {
+      await onSaveConfig(config);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handlePreview() {
+    setPreviewLoading(true);
+    try {
+      const res = await api.previewTable(workspace, tableKey, 8, config);
+      setPreview(res);
+    } catch (e) {
+      notifications.show({ title: 'Preview failed', message: String(e), color: 'red' });
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
+  function summarizeRule(col: ColumnDef, rule: ColumnRuleConfig): { badge: string; color: string; detail: string } {
+    if (col.systemManaged) {
+      return { badge: 'DB Managed', color: 'gray', detail: 'Populated automatically by database' };
+    }
+    if (fkColSet.has(col.name.toUpperCase())) {
+      const fk = table.foreignKeys.find((f) => f.sourceColumns.some((sc) => sc.toUpperCase() === col.name.toUpperCase()));
+      return {
+        badge: fk?.logical ? 'Mapped FK' : 'Foreign Key',
+        color: fk?.logical ? 'teal' : 'indigo',
+        detail: fk ? `Matches ${formatTableId(fk.targetTable)}.${fk.targetColumns.join(', ')}` : 'Parent FK',
+      };
+    }
+    const corr = correlatedByCol.get(col.name.toUpperCase());
+    if (corr && !rule.type) {
+      return { badge: corr, color: 'teal', detail: 'Generated as part of correlated tuple' };
+    }
+    if (rule.template) {
+      return { badge: 'Template', color: 'violet', detail: rule.template };
+    }
+    const type = rule.type ?? 'AUTO';
+    switch (type) {
+      case 'PATTERN':
+        return { badge: 'Pattern', color: 'indigo', detail: rule.mask || '#########' };
+      case 'SEQUENCE':
+        return { badge: 'Sequence', color: 'indigo', detail: `${rule.format || '%d'} from ${rule.start ?? 1}` };
+      case 'REGEX':
+        return { badge: 'Regex', color: 'indigo', detail: rule.regex || '' };
+      case 'STRING':
+        return { badge: 'String', color: 'indigo', detail: `${rule.minLength ?? 4}–${rule.maxLength ?? col.length ?? 16} chars (${rule.charset ?? 'ALPHANUMERIC'})` };
+      case 'CODE_SET':
+        return {
+          badge: 'Code Set',
+          color: 'grape',
+          detail: (rule.values ?? []).map((v) => `${v.value} (${v.weight})`).join(', ') || 'No codes yet',
+        };
+      case 'RANGE': {
+        const distTag = rule.distribution && rule.distribution !== 'UNIFORM' ? ` · ${rule.distribution}` : '';
+        const bdayTag = rule.businessDaysOnly ? ' · Mon–Fri' : '';
+        return {
+          badge: 'Range',
+          color: 'cyan',
+          detail:
+            col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP'
+              ? `${rule.startDate ?? '2020-01-01'} → ${rule.endDate ?? '2026-12-31'}${distTag}${bdayTag}`
+              : `${rule.min ?? 0} .. ${rule.max ?? 1000}${distTag}`,
+        };
+      }
+      case 'RELATIVE_DATE':
+        return {
+          badge: 'Relative Date',
+          color: 'cyan',
+          detail: `+${rule.minDays ?? 1}..${rule.maxDays ?? 30}d after ${rule.afterColumn ?? '?'}${rule.businessDaysOnly ? ' · Mon–Fri' : ''}`,
+        };
+      case 'LEGACY_DATE':
+        return {
+          badge: 'Legacy Date',
+          color: 'cyan',
+          detail: `${rule.format ?? 'yyyyMMdd'}${rule.businessDaysOnly ? ' · Mon–Fri' : ''}`,
+        };
+      case 'FAKER':
+        return { badge: 'Faker', color: 'teal', detail: rule.provider ?? 'name.fullName' };
+      case 'COMPUTED':
+        return { badge: 'Formula', color: 'orange', detail: rule.expression ?? '' };
+      case 'CONDITIONAL':
+        return {
+          badge: 'If / Else',
+          color: 'violet',
+          detail: rule.when ? `if ${rule.when}` : 'Conditional rule',
+        };
+      case 'PAYLOAD':
+        return { badge: rule.payloadFormat ?? 'JSON', color: 'orange', detail: rule.payloadTemplate ?? 'Template' };
+      case 'CONSTANT':
+        return { badge: 'Fixed', color: 'gray', detail: String(rule.constantValue ?? '') };
+      default: {
+        const ck = table.checkConstraints.find((c) => c.columnName?.toUpperCase() === col.name.toUpperCase());
+        if (ck?.allowedValues?.length) {
+          return {
+            badge: ck.name?.startsWith('ENUM_') ? 'Auto ENUM' : 'Auto CHECK',
+            color: 'teal',
+            detail: ck.allowedValues.join(', '),
+          };
+        }
+        if (ck?.comparedColumn && ck.comparisonOp) {
+          return { badge: 'Auto CHECK', color: 'teal', detail: `${ck.comparisonOp} ${ck.comparedColumn}` };
+        }
+        if (ck && (ck.minValue != null || ck.maxValue != null)) {
+          return { badge: 'Auto CHECK', color: 'teal', detail: `[${ck.minValue ?? ''}..${ck.maxValue ?? ''}]` };
+        }
+        return { badge: 'Auto', color: 'gray', detail: col.logicalType };
+      }
+    }
+  }
+
+  const filteredColumns = useMemo(() => {
+    const q = colSearch.trim().toLowerCase();
+    return table.columns.filter((col) => {
+      if (q && !col.name.toLowerCase().includes(q) && !col.rawSqlType.toLowerCase().includes(q)) {
+        return false;
+      }
+      const rule = tableCfg.columns?.[col.name];
+      const hasCustom = Boolean(rule && (rule.type && rule.type !== 'AUTO' || rule.template || (rule.nullRate ?? 0) > 0));
+      const isKey = pkColSet.has(col.name.toUpperCase()) || fkColSet.has(col.name.toUpperCase());
+      const hasCheck = table.checkConstraints.some((c) => c.columnName?.toUpperCase() === col.name.toUpperCase());
+      if (colFilter === 'custom') return hasCustom || correlatedByCol.has(col.name.toUpperCase());
+      if (colFilter === 'keys') return isKey;
+      if (colFilter === 'constrained') return hasCheck;
+      return true;
+    });
+  }, [table.columns, table.checkConstraints, tableCfg.columns, colSearch, colFilter, pkColSet, fkColSet, correlatedByCol]);
+
+  const editingCol = editingColName ? table.columns.find((c) => c.name === editingColName) ?? null : null;
+  const editingRule: ColumnRuleConfig = editingCol ? tableCfg.columns?.[editingCol.name] ?? {} : {};
+
+  function renderDrawerRuleControls(col: ColumnDef, rule: ColumnRuleConfig) {
+    const type = rule.type ?? 'AUTO';
+    switch (type) {
+      case 'PATTERN':
+        return (
+          <Stack gap="xs">
+            <TextInput
+              label="Pattern Mask"
+              description="Use # for digit (0-9), ? for uppercase letter (A-Z), @ for lowercase, * for alphanumeric"
+              placeholder="CUST-#####"
+              ff="monospace"
+              value={rule.mask ?? ''}
+              onChange={(e) => updateColumnRule(col.name, { mask: e.currentTarget.value })}
+            />
+            <Group gap={6}>
+              {['CUST-#####', 'ORD-######', 'ACC-####-????', '###-###-####', '#########'].map((preset) => (
+                <Badge
+                  key={preset}
+                  size="sm"
+                  variant="outline"
+                  color="indigo"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => updateColumnRule(col.name, { mask: preset })}
+                >
+                  {preset}
+                </Badge>
+              ))}
+            </Group>
+          </Stack>
+        );
+      case 'REGEX':
+        return (
+          <TextInput
+            label="Regular Expression"
+            placeholder="[A-Z]{3}-[0-9]{6}"
+            ff="monospace"
+            value={rule.regex ?? ''}
+            onChange={(e) => updateColumnRule(col.name, { regex: e.currentTarget.value })}
+          />
+        );
+      case 'SEQUENCE':
+        return (
+          <Stack gap="xs">
+            <SimpleGrid cols={2}>
+              <NumberInput
+                label="Start"
+                value={rule.start ?? 1}
+                onChange={(v) => updateColumnRule(col.name, { start: Number(v) || 1 })}
+              />
+              <NumberInput
+                label="Step"
+                value={rule.step ?? 1}
+                onChange={(v) => updateColumnRule(col.name, { step: Number(v) || 1 })}
+              />
+            </SimpleGrid>
+            <TextInput
+              label="String Format (Java printf)"
+              placeholder="%09d"
+              ff="monospace"
+              value={rule.format ?? ''}
+              onChange={(e) => updateColumnRule(col.name, { format: e.currentTarget.value })}
+            />
+          </Stack>
+        );
+      case 'STRING':
+        return (
+          <Stack gap="xs">
+            <SimpleGrid cols={2}>
+              <NumberInput
+                label="Min Length"
+                min={1}
+                value={rule.minLength ?? 4}
+                onChange={(v) => updateColumnRule(col.name, { minLength: Number(v) || 1 })}
+              />
+              <NumberInput
+                label="Max Length"
+                min={1}
+                value={rule.maxLength ?? col.length ?? 16}
+                onChange={(v) => updateColumnRule(col.name, { maxLength: Number(v) || 16 })}
+              />
+            </SimpleGrid>
+            <Select
+              label="Character Set"
+              data={['ALPHANUMERIC', 'ALPHANUMERIC_UPPER', 'NUMERIC', 'ALPHA', 'UPPERCASE', 'LOWERCASE']}
+              value={rule.charset ?? 'ALPHANUMERIC'}
+              onChange={(v) => updateColumnRule(col.name, { charset: v ?? 'ALPHANUMERIC' })}
+            />
+          </Stack>
+        );
+      case 'CODE_SET': {
+        const values: WeightedValue[] = rule.values ?? [{ value: 'ACTIVE', weight: 70 }, { value: 'INACTIVE', weight: 30 }];
+        const totalWeight = values.reduce((acc, v) => acc + Math.max(1, v.weight || 1), 0);
+        const setValues = (next: WeightedValue[]) => updateColumnRule(col.name, { values: next });
+        return (
+          <Stack gap="xs">
+            <Group justify="space-between">
+              <Text size="sm" fw={500}>
+                Allowed Values &amp; Weights
+              </Text>
+              <Button
+                size="compact-xs"
+                variant="light"
+                leftSection={<Plus size={12} />}
+                onClick={() => setValues([...values, { value: 'NEW_CODE', weight: 10 }])}
+              >
+                Add Code
+              </Button>
+            </Group>
+            {values.map((wv, idx) => {
+              const pct = totalWeight > 0 ? Math.round((Math.max(1, wv.weight || 1) / totalWeight) * 100) : 0;
+              return (
+                <Group key={idx} gap="xs" wrap="nowrap">
+                  <TextInput
+                    size="xs"
+                    flex={1}
+                    value={wv.value}
+                    onChange={(e) => {
+                      const next = [...values];
+                      next[idx] = { ...wv, value: e.currentTarget.value };
+                      setValues(next);
+                    }}
+                  />
+                  <NumberInput
+                    size="xs"
+                    w={74}
+                    min={1}
+                    value={wv.weight}
+                    onChange={(v) => {
+                      const next = [...values];
+                      next[idx] = { ...wv, weight: Number(v) || 1 };
+                      setValues(next);
+                    }}
+                  />
+                  <Badge size="xs" variant="light" color="gray" w={44}>
+                    {pct}%
+                  </Badge>
+                  <ActionIcon
+                    size="sm"
+                    variant="subtle"
+                    color="red"
+                    disabled={values.length <= 1}
+                    onClick={() => setValues(values.filter((_, i) => i !== idx))}
+                  >
+                    <Trash2 size={13} />
+                  </ActionIcon>
+                </Group>
+              );
+            })}
+          </Stack>
+        );
+      }
+      case 'RANGE':
+        if (col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP') {
+          const startVal = rule.startDate ?? 'TODAY-1y';
+          const endVal = rule.endDate ?? 'TODAY';
+          const startPrev = previewDynamicDate(startVal);
+          const endPrev = previewDynamicDate(endVal);
+          return (
+            <Stack gap="sm">
+              <SimpleGrid cols={2}>
+                <Stack gap={4}>
+                  <TextInput
+                    label="Start Date (ISO or TODAY-5m / TODAY-1d)"
+                    placeholder="TODAY-5m or 2024-01-01"
+                    ff="monospace"
+                    value={rule.startDate ?? '2022-01-01'}
+                    error={startPrev && !startPrev.valid ? startPrev.text : undefined}
+                    description={startPrev?.valid ? `Resolves to → ${startPrev.text}` : undefined}
+                    onChange={(e) => updateColumnRule(col.name, { startDate: e.currentTarget.value })}
+                  />
+                  <Group gap={4} wrap="wrap">
+                    {START_DATE_PRESETS.map((p) => (
+                      <Badge
+                        key={p.value}
+                        size="xs"
+                        variant={rule.startDate === p.value ? 'filled' : 'light'}
+                        color="indigo"
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => updateColumnRule(col.name, { startDate: p.value })}
+                      >
+                        {p.label}
+                      </Badge>
+                    ))}
+                  </Group>
+                </Stack>
+                <Stack gap={4}>
+                  <TextInput
+                    label="End Date (ISO or TODAY / TODAY+30d)"
+                    placeholder="TODAY or TODAY+30d"
+                    ff="monospace"
+                    value={rule.endDate ?? '2026-12-31'}
+                    error={endPrev && !endPrev.valid ? endPrev.text : undefined}
+                    description={endPrev?.valid ? `Resolves to → ${endPrev.text}` : undefined}
+                    onChange={(e) => updateColumnRule(col.name, { endDate: e.currentTarget.value })}
+                  />
+                  <Group gap={4} wrap="wrap">
+                    {END_DATE_PRESETS.map((p) => (
+                      <Badge
+                        key={p.value}
+                        size="xs"
+                        variant={rule.endDate === p.value ? 'filled' : 'light'}
+                        color="teal"
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => updateColumnRule(col.name, { endDate: p.value })}
+                      >
+                        {p.label}
+                      </Badge>
+                    ))}
+                  </Group>
+                </Stack>
+              </SimpleGrid>
+              <Group justify="space-between" wrap="wrap" gap="sm">
+                <Select
+                  size="xs"
+                  label="Date Distribution"
+                  w={200}
+                  data={[
+                    { value: 'UNIFORM', label: 'Uniform across range' },
+                    { value: 'RECENT_WEIGHTED', label: 'Recent-weighted (more near end)' },
+                  ]}
+                  value={rule.distribution ?? 'UNIFORM'}
+                  onChange={(v) =>
+                    updateColumnRule(col.name, {
+                      distribution: (v as ColumnRuleConfig['distribution']) ?? 'UNIFORM',
+                    })
+                  }
+                />
+                <Switch
+                  size="xs"
+                  mt="md"
+                  label="Business days only (Mon–Fri)"
+                  checked={Boolean(rule.businessDaysOnly)}
+                  onChange={(e) => updateColumnRule(col.name, { businessDaysOnly: e.currentTarget.checked })}
+                />
+              </Group>
+              <Text size="xs" c="dimmed">
+                Supports fixed dates (<code>2025-01-01</code>) or dynamic offsets like <code>TODAY-1d</code>,{' '}
+                <code>TODAY-5m</code>, <code>TODAY+30d</code>, <code>NOW-24h</code>, <code>START_OF_MONTH-3m</code>.
+              </Text>
+            </Stack>
+          );
+        }
+        return (
+          <Stack gap="sm">
+            <SimpleGrid cols={3}>
+              <NumberInput
+                label="Min"
+                value={rule.min ?? 0}
+                onChange={(v) => updateColumnRule(col.name, { min: Number(v) })}
+              />
+              <NumberInput
+                label="Max"
+                value={rule.max ?? 1000}
+                onChange={(v) => updateColumnRule(col.name, { max: Number(v) })}
+              />
+              <NumberInput
+                label="Decimals"
+                min={0}
+                max={6}
+                value={rule.scale ?? col.scale ?? 2}
+                onChange={(v) => updateColumnRule(col.name, { scale: Number(v) })}
+              />
+            </SimpleGrid>
+            <SimpleGrid cols={rule.distribution === 'NORMAL' ? 3 : 1}>
+              <Select
+                size="xs"
+                label="Numeric Distribution"
+                data={[
+                  { value: 'UNIFORM', label: 'Uniform (flat)' },
+                  { value: 'NORMAL', label: 'Normal (Bell curve)' },
+                  { value: 'LOG_NORMAL', label: 'Log-Normal (Right-skewed amounts)' },
+                ]}
+                value={rule.distribution ?? 'UNIFORM'}
+                onChange={(v) =>
+                  updateColumnRule(col.name, {
+                    distribution: (v as ColumnRuleConfig['distribution']) ?? 'UNIFORM',
+                  })
+                }
+              />
+              {rule.distribution === 'NORMAL' && (
+                <>
+                  <NumberInput
+                    size="xs"
+                    label="Mean (optional)"
+                    placeholder="Midpoint"
+                    value={rule.mean ?? ''}
+                    onChange={(v) => updateColumnRule(col.name, { mean: v === '' ? undefined : Number(v) })}
+                  />
+                  <NumberInput
+                    size="xs"
+                    label="Std Dev (optional)"
+                    placeholder="(Max-Min)/6"
+                    value={rule.stdDev ?? ''}
+                    onChange={(v) => updateColumnRule(col.name, { stdDev: v === '' ? undefined : Number(v) })}
+                  />
+                </>
+              )}
+            </SimpleGrid>
+          </Stack>
+        );
+      case 'RELATIVE_DATE':
+        return (
+          <Stack gap="xs">
+            <Select
+              label="After Column"
+              data={table.columns.filter((c) => c.name !== col.name).map((c) => c.name)}
+              value={rule.afterColumn ?? null}
+              onChange={(v) => updateColumnRule(col.name, { afterColumn: v ?? undefined })}
+            />
+            <SimpleGrid cols={2}>
+              <NumberInput
+                label="Min Days After"
+                value={rule.minDays ?? 1}
+                onChange={(v) => updateColumnRule(col.name, { minDays: Number(v) || 0 })}
+              />
+              <NumberInput
+                label="Max Days After"
+                value={rule.maxDays ?? 30}
+                onChange={(v) => updateColumnRule(col.name, { maxDays: Number(v) || 1 })}
+              />
+            </SimpleGrid>
+            <Switch
+              size="xs"
+              label="Business days only (snap weekends to Mon)"
+              checked={Boolean(rule.businessDaysOnly)}
+              onChange={(e) => updateColumnRule(col.name, { businessDaysOnly: e.currentTarget.checked })}
+            />
+          </Stack>
+        );
+      case 'LEGACY_DATE': {
+        const legStartPrev = previewDynamicDate(rule.startDate ?? '2020-01-01');
+        const legEndPrev = previewDynamicDate(rule.endDate ?? 'TODAY');
+        return (
+          <Stack gap="xs">
+            <TextInput
+              label="Format Pattern"
+              placeholder="yyyyMMdd"
+              ff="monospace"
+              value={rule.format ?? 'yyyyMMdd'}
+              onChange={(e) => updateColumnRule(col.name, { format: e.currentTarget.value })}
+            />
+            <SimpleGrid cols={2}>
+              <TextInput
+                label="Start Date (ISO or TODAY-5m)"
+                ff="monospace"
+                value={rule.startDate ?? '2020-01-01'}
+                error={legStartPrev && !legStartPrev.valid ? legStartPrev.text : undefined}
+                description={legStartPrev?.valid ? `→ ${legStartPrev.text}` : undefined}
+                onChange={(e) => updateColumnRule(col.name, { startDate: e.currentTarget.value })}
+              />
+              <TextInput
+                label="End Date (ISO or TODAY)"
+                ff="monospace"
+                value={rule.endDate ?? 'TODAY'}
+                error={legEndPrev && !legEndPrev.valid ? legEndPrev.text : undefined}
+                description={legEndPrev?.valid ? `→ ${legEndPrev.text}` : undefined}
+                onChange={(e) => updateColumnRule(col.name, { endDate: e.currentTarget.value })}
+              />
+            </SimpleGrid>
+            <Switch
+              size="xs"
+              label="Business days only (Mon–Fri)"
+              checked={Boolean(rule.businessDaysOnly)}
+              onChange={(e) => updateColumnRule(col.name, { businessDaysOnly: e.currentTarget.checked })}
+            />
+          </Stack>
+        );
+      }
+      case 'PAYLOAD':
+        return (
+          <Stack gap="xs">
+            <Select
+              label="Format"
+              data={['JSON', 'XML']}
+              value={rule.payloadFormat ?? 'JSON'}
+              onChange={(v) => updateColumnRule(col.name, { payloadFormat: v ?? 'JSON' })}
+            />
+            <TextInput
+              label="Template"
+              description="Supports {{enum:A,B}}, {{int:1,99}}, {{uuid}}, {{date}}, {{row.colName}}"
+              ff="monospace"
+              value={rule.payloadTemplate ?? '{"channel":"{{enum:WEB,APP}}","ref":"{{uuid}}"}'}
+              onChange={(e) => updateColumnRule(col.name, { payloadTemplate: e.currentTarget.value })}
+            />
+          </Stack>
+        );
+      case 'FAKER':
+        return (
+          <Select
+            label="Datafaker Provider"
+            searchable
+            data={FAKER_PRESETS}
+            value={rule.provider ?? 'name.fullName'}
+            onChange={(v) => updateColumnRule(col.name, { provider: v ?? 'name.fullName' })}
+          />
+        );
+      case 'CONDITIONAL': {
+        const otherCols = table.columns.filter((c) => c.name !== col.name).map((c) => c.name);
+        const thenMode = rule.thenRule ? rule.thenRule.type ?? 'CONSTANT' : 'NULL';
+        const elseMode = rule.elseRule ? rule.elseRule.type ?? 'CONSTANT' : 'NULL';
+
+        const applyQuickCondition = () => {
+          if (!condCol) return;
+          const v = condVal.trim();
+          const isNumeric = /^-?\d+(\.\d+)?$/.test(v);
+          const expr =
+            condOp === 'IN'
+              ? `{${v
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                  .map((s) => `'${s}'`)
+                  .join(',')}}.contains(#row['${condCol}'])`
+              : `#row['${condCol}'] ${condOp} ${isNumeric ? v : `'${v}'`}`;
+          updateColumnRule(col.name, { when: expr });
+        };
+
+        const renderBranch = (
+          label: string,
+          color: string,
+          branchMode: string,
+          branchRule: ColumnRuleConfig | undefined,
+          onUpdateBranch: (next: ColumnRuleConfig | undefined) => void
+        ) => (
+          <Stack gap={6} p="xs" style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}>
+            <Group justify="space-between">
+              <Badge size="xs" color={color} variant="light">
+                {label}
+              </Badge>
+              <Select
+                size="xs"
+                w={190}
+                data={[
+                  { value: 'NULL', label: 'Leave NULL' },
+                  { value: 'CONSTANT', label: 'Fixed / Dynamic Value' },
+                  { value: 'RANGE', label: 'Number / Date Range' },
+                  { value: 'RELATIVE_DATE', label: 'Relative Date' },
+                  { value: 'AUTO', label: 'Auto (Smart Default)' },
+                ]}
+                value={branchMode}
+                onChange={(v) => {
+                  if (!v || v === 'NULL') onUpdateBranch(undefined);
+                  else if (v === 'CONSTANT') onUpdateBranch({ type: 'CONSTANT', constantValue: '' });
+                  else if (v === 'RANGE')
+                    onUpdateBranch(
+                      col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP'
+                        ? { type: 'RANGE', startDate: 'TODAY-30d', endDate: 'TODAY' }
+                        : { type: 'RANGE', min: 0, max: 100 }
+                    );
+                  else if (v === 'RELATIVE_DATE')
+                    onUpdateBranch({ type: 'RELATIVE_DATE', afterColumn: otherCols[0], minDays: 1, maxDays: 30 });
+                  else onUpdateBranch({ type: 'AUTO' });
+                }}
+              />
+            </Group>
+            {branchRule?.type === 'CONSTANT' && (
+              <TextInput
+                size="xs"
+                placeholder={col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP' ? 'TODAY-1d or 2026-01-01' : 'Fixed value'}
+                ff="monospace"
+                value={String(branchRule.constantValue ?? '')}
+                onChange={(e) => onUpdateBranch({ ...branchRule, constantValue: e.currentTarget.value })}
+              />
+            )}
+            {branchRule?.type === 'RANGE' &&
+              (col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP' ? (
+                <SimpleGrid cols={2}>
+                  <TextInput
+                    size="xs"
+                    label="Start"
+                    ff="monospace"
+                    value={branchRule.startDate ?? 'TODAY-30d'}
+                    onChange={(e) => onUpdateBranch({ ...branchRule, startDate: e.currentTarget.value })}
+                  />
+                  <TextInput
+                    size="xs"
+                    label="End"
+                    ff="monospace"
+                    value={branchRule.endDate ?? 'TODAY'}
+                    onChange={(e) => onUpdateBranch({ ...branchRule, endDate: e.currentTarget.value })}
+                  />
+                </SimpleGrid>
+              ) : (
+                <SimpleGrid cols={2}>
+                  <NumberInput
+                    size="xs"
+                    label="Min"
+                    value={branchRule.min ?? 0}
+                    onChange={(v) => onUpdateBranch({ ...branchRule, min: Number(v) })}
+                  />
+                  <NumberInput
+                    size="xs"
+                    label="Max"
+                    value={branchRule.max ?? 100}
+                    onChange={(v) => onUpdateBranch({ ...branchRule, max: Number(v) })}
+                  />
+                </SimpleGrid>
+              ))}
+            {branchRule?.type === 'RELATIVE_DATE' && (
+              <Group grow>
+                <Select
+                  size="xs"
+                  label="After"
+                  data={otherCols}
+                  value={branchRule.afterColumn ?? null}
+                  onChange={(v) => onUpdateBranch({ ...branchRule, afterColumn: v ?? undefined })}
+                />
+                <NumberInput
+                  size="xs"
+                  label="Min Days"
+                  value={branchRule.minDays ?? 1}
+                  onChange={(v) => onUpdateBranch({ ...branchRule, minDays: Number(v) || 0 })}
+                />
+                <NumberInput
+                  size="xs"
+                  label="Max Days"
+                  value={branchRule.maxDays ?? 30}
+                  onChange={(v) => onUpdateBranch({ ...branchRule, maxDays: Number(v) || 1 })}
+                />
+              </Group>
+            )}
+          </Stack>
+        );
+
+        return (
+          <Stack gap="xs">
+            <Text size="xs" fw={600}>
+              Quick Condition Builder
+            </Text>
+            <Group gap="xs" align="flex-end" wrap="wrap">
+              <Select
+                size="xs"
+                label="If Column"
+                placeholder="status"
+                w={140}
+                data={otherCols}
+                value={condCol}
+                onChange={setCondCol}
+              />
+              <Select
+                size="xs"
+                label="Op"
+                w={75}
+                data={['==', '!=', '>', '>=', '<', '<=', 'IN']}
+                value={condOp}
+                onChange={(v) => setCondOp(v ?? '==')}
+              />
+              <TextInput
+                size="xs"
+                label="Value"
+                placeholder={condOp === 'IN' ? 'CLOSED, CANCELLED' : 'CLOSED'}
+                style={{ flex: 1, minWidth: 110 }}
+                value={condVal}
+                onChange={(e) => setCondVal(e.currentTarget.value)}
+              />
+              <Button size="xs" variant="light" disabled={!condCol} onClick={applyQuickCondition}>
+                Set IF
+              </Button>
+            </Group>
+            <TextInput
+              size="xs"
+              label="Condition Expression (SpEL)"
+              placeholder="#row['status'] == 'CLOSED'"
+              ff="monospace"
+              value={rule.when ?? ''}
+              onChange={(e) => updateColumnRule(col.name, { when: e.currentTarget.value })}
+            />
+            {renderBranch('THEN (when condition is true)', 'teal', thenMode, rule.thenRule, (next) =>
+              updateColumnRule(col.name, { thenRule: next })
+            )}
+            {renderBranch('ELSE (when condition is false)', 'gray', elseMode, rule.elseRule, (next) =>
+              updateColumnRule(col.name, { elseRule: next })
+            )}
+          </Stack>
+        );
+      }
+      case 'COMPUTED':
+        return (
+          <Stack gap="xs">
+            <TextInput
+              label="SpEL Formula Expression"
+              description="Click any column badge below to insert it into the formula"
+              placeholder="#row['quantity'] * #row['unit_price']"
+              ff="monospace"
+              value={rule.expression ?? ''}
+              onChange={(e) => updateColumnRule(col.name, { expression: e.currentTarget.value })}
+            />
+            <Group gap={5} wrap="wrap">
+              {table.columns
+                .filter((c) => c.name !== col.name)
+                .map((c) => (
+                  <Badge
+                    key={c.name}
+                    size="xs"
+                    variant="light"
+                    color="orange"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() =>
+                      updateColumnRule(col.name, {
+                        expression: `${rule.expression ? rule.expression + ' ' : ''}#row['${c.name}']`,
+                      })
+                    }
+                  >
+                    + {c.name}
+                  </Badge>
+                ))}
+            </Group>
+          </Stack>
+        );
+      case 'CONSTANT': {
+        const isDateCol = col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP';
+        const constPrev = isDateCol ? previewDynamicDate(String(rule.constantValue ?? '')) : null;
+        return (
+          <Stack gap={6}>
+            <TextInput
+              label={isDateCol ? 'Fixed Date / Dynamic Expression' : 'Fixed Value'}
+              placeholder={isDateCol ? 'TODAY-1d, TODAY-5m, NOW, or 2026-01-01' : undefined}
+              ff={isDateCol ? 'monospace' : undefined}
+              value={String(rule.constantValue ?? '')}
+              error={constPrev && !constPrev.valid ? constPrev.text : undefined}
+              description={constPrev?.valid ? `Resolves to → ${constPrev.text}` : undefined}
+              onChange={(e) => updateColumnRule(col.name, { constantValue: e.currentTarget.value })}
+            />
+            {isDateCol && (
+              <Group gap={4} wrap="wrap">
+                {['TODAY', 'TODAY-1d', 'TODAY-30d', 'TODAY-5m', 'TODAY-1y', 'TODAY+30d', 'NOW'].map((expr) => (
+                  <Badge
+                    key={expr}
+                    size="xs"
+                    variant={String(rule.constantValue ?? '') === expr ? 'filled' : 'light'}
+                    color="indigo"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => updateColumnRule(col.name, { constantValue: expr })}
+                  >
+                    {expr}
+                  </Badge>
+                ))}
+              </Group>
+            )}
+          </Stack>
+        );
+      }
+      default:
+        return (
+          <Alert color="gray" variant="light">
+            SDG will automatically synthesize realistic {col.logicalType} values while respecting any database CHECK / ENUM constraints and column name heuristics.
+          </Alert>
+        );
+    }
+  }
+
+  const allColNames = table.columns.filter((c) => !c.identity && !c.computed && !c.temporal).map((c) => c.name);
+  const numericTargetCols = table.columns
+    .filter((c) => !c.identity && !c.computed && !c.temporal && ['DECIMAL', 'DOUBLE', 'INTEGER', 'BIGINT'].includes(c.logicalType))
+    .map((c) => c.name);
+  const selectedChildDef = childTables.find((t) => formatTableId(t.id) === newRollupChild) ?? null;
+  const numericChildCols = (selectedChildDef?.columns ?? [])
+    .filter((c) => ['DECIMAL', 'DOUBLE', 'INTEGER', 'BIGINT'].includes(c.logicalType))
+    .map((c) => c.name);
+
+  function handleAddCorrelatedGroup() {
+    const cols: Record<string, string> = {};
+    if (newGroupType === 'PERSON_EMAIL') {
+      if (grpFirst) cols.firstName = grpFirst;
+      if (grpLast) cols.lastName = grpLast;
+      if (grpEmail) cols.email = grpEmail;
+    } else {
+      if (grpStreet) cols.street = grpStreet;
+      if (grpCity) cols.city = grpCity;
+      if (grpState) cols.state = grpState;
+      if (grpZip) cols.zip = grpZip;
+    }
+    if (Object.keys(cols).length < 2) {
+      notifications.show({ title: 'Pick at least 2 columns', message: 'A correlated group links 2 or more columns together.', color: 'orange' });
+      return;
+    }
+    updateTableConfig({
+      correlatedGroups: [...(tableCfg.correlatedGroups ?? []), { type: newGroupType, columns: cols }],
+    });
+    setGrpFirst(null);
+    setGrpLast(null);
+    setGrpEmail(null);
+    setGrpStreet(null);
+    setGrpCity(null);
+    setGrpState(null);
+    setGrpZip(null);
+  }
+
+  function handleAddScenario() {
+    if (!scenName.trim() || !scenCol) return;
+    const next = [
+      ...(tableCfg.scenarios ?? []),
+      {
+        name: scenName.trim(),
+        count: Math.max(1, scenCount),
+        columnOverrides: { [scenCol]: { type: 'CONSTANT' as GeneratorType, constantValue: scenVal } },
+      },
+    ];
+    updateTableConfig({ scenarios: next });
+    setScenName('');
+    setScenCol(null);
+    setScenVal('');
+  }
+
+  function handleAddRollup() {
+    if (!newRollupTarget || !newRollupChild) return;
+    if (newRollupFn !== 'COUNT' && !newRollupChildCol) return;
+    const next: RollupRuleConfig[] = [
+      ...(tableCfg.rollups ?? []),
+      {
+        targetColumn: newRollupTarget,
+        childTable: newRollupChild,
+        childColumn: newRollupFn === 'COUNT' ? undefined : newRollupChildCol ?? undefined,
+        function: newRollupFn,
+      },
+    ];
+    updateTableConfig({ rollups: next });
+    setNewRollupTarget(null);
+    setNewRollupChildCol(null);
+  }
+
+  return (
+    <Stack gap="md">
+      {/* Top Table Settings Card */}
+      <Card withBorder padding="md">
+        <Stack gap="sm">
+          <Group justify="space-between" wrap="wrap">
+            <Group gap="xs">
+              {table.id.dataSource && (
+                <Badge color="indigo" variant="filled">
+                  {table.id.dataSource}
+                </Badge>
+              )}
+              <Text fw={700} size="lg">
+                {table.id.name}
+              </Text>
+              {table.id.schema && (
+                <Text size="sm" c="dimmed">
+                  ({table.id.schema})
+                </Text>
+              )}
+              <Badge variant="outline" color="gray">
+                {table.columns.length} cols
+              </Badge>
+              {isDirty && (
+                <Badge color="orange" variant="light">
+                  Unsaved changes
+                </Badge>
+              )}
+            </Group>
+
+            <Group gap="xs">
+              <Button size="xs" variant="light" leftSection={<Eye size={14} />} loading={previewLoading} onClick={handlePreview}>
+                Preview Sample Rows
+              </Button>
+              <Button
+                size="xs"
+                variant="default"
+                leftSection={<RotateCcw size={14} />}
+                disabled={!isDirty}
+                onClick={() => {
+                  onRevertConfig();
+                  setPreview(null);
+                }}
+              >
+                Revert
+              </Button>
+              <Button size="xs" leftSection={<Save size={14} />} loading={saving} disabled={!isDirty} onClick={handleSave}>
+                Save Table Rules
+              </Button>
+            </Group>
+          </Group>
+
+          <Divider />
+
+          <Group align="flex-end" wrap="wrap" gap="md">
+            <Select
+              size="xs"
+              label="How should SDG populate this table?"
+              w={300}
+              data={POPULATE_OPTIONS}
+              value={tableCfg.mode ?? 'GENERATE'}
+              onChange={(v) => updateTableConfig({ mode: (v as TableMode) ?? 'GENERATE' })}
+            />
+
+            {(tableCfg.mode ?? 'GENERATE') === 'GENERATE' && (
+              <>
+                {parentOptions.length > 0 && (
+                  <div>
+                    <Text size="xs" fw={500} mb={4}>
+                      Row count strategy
+                    </Text>
+                    <SegmentedControl
+                      size="xs"
+                      value={rowStrategy}
+                      onChange={(v) => switchRowStrategy(v as 'fixed' | 'perParent')}
+                      data={[
+                        { value: 'fixed', label: 'Fixed row count' },
+                        { value: 'perParent', label: 'Per parent record' },
+                      ]}
+                    />
+                  </div>
+                )}
+
+                {rowStrategy === 'fixed' ? (
+                  <NumberInput
+                    size="xs"
+                    label="Rows to generate"
+                    w={150}
+                    min={0}
+                    value={tableCfg.rows ?? config.defaultRows}
+                    onChange={(v) => updateTableConfig({ rows: Number(v) || 0 })}
+                  />
+                ) : (
+                  <Group gap={8} align="center" pb={2}>
+                    <Text size="xs" fw={500}>
+                      Generate
+                    </Text>
+                    <NumberInput
+                      size="xs"
+                      w={66}
+                      min={0}
+                      value={tableCfg.minPerParent ?? 1}
+                      onChange={(v) => updateTableConfig({ minPerParent: Number(v) || 0 })}
+                    />
+                    <Text size="xs">to</Text>
+                    <NumberInput
+                      size="xs"
+                      w={66}
+                      min={1}
+                      value={tableCfg.maxPerParent ?? 3}
+                      onChange={(v) => updateTableConfig({ maxPerParent: Number(v) || 1 })}
+                    />
+                    <Text size="xs">rows per row in</Text>
+                    <Select
+                      size="xs"
+                      w={210}
+                      data={parentOptions}
+                      value={tableCfg.parentTable ?? parentOptions[0] ?? null}
+                      onChange={(v) => updateTableConfig({ parentTable: v ?? undefined })}
+                    />
+                  </Group>
+                )}
+                {parentOptions.length > 0 && (
+                  <div>
+                    <Text size="xs" fw={500} mb={4}>
+                      Parent distribution
+                    </Text>
+                    <SegmentedControl
+                      size="xs"
+                      value={tableCfg.fkDistribution ?? 'UNIFORM'}
+                      onChange={(v) => updateTableConfig({ fkDistribution: (v as 'UNIFORM' | 'ZIPF') ?? 'UNIFORM' })}
+                      data={[
+                        { value: 'UNIFORM', label: 'Uniform' },
+                        { value: 'ZIPF', label: '80/20 Skew (Zipf)' },
+                      ]}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+
+            {tableCfg.mode === 'SEED_FILE' && (
+              <Group gap="xs" align="flex-end">
+                <TextInput
+                  size="xs"
+                  label="Workspace CSV file name"
+                  w={200}
+                  placeholder="categories.csv"
+                  value={tableCfg.seedFile ?? ''}
+                  onChange={(e) => updateTableConfig({ seedFile: e.currentTarget.value })}
+                />
+                <FileButton
+                  accept=".csv,text/csv"
+                  onChange={async (file) => {
+                    if (!file) return;
+                    try {
+                      const res = await api.uploadSeedFile(workspace, file);
+                      updateTableConfig({ seedFile: res.seedFile });
+                      notifications.show({ title: 'Seed CSV uploaded', message: res.seedFile, color: 'teal' });
+                    } catch (e) {
+                      notifications.show({ title: 'Upload failed', message: String(e), color: 'red' });
+                    }
+                  }}
+                >
+                  {(props) => (
+                    <Button {...props} size="xs" variant="light" leftSection={<Upload size={13} />}>
+                      Upload CSV
+                    </Button>
+                  )}
+                </FileButton>
+              </Group>
+            )}
+          </Group>
+        </Stack>
+      </Card>
+
+      {tableCfg.mode === 'SKIP' && (
+        <Alert color="gray" title="This table will be skipped">
+          SDG will not generate or insert rows here (useful for trigger-populated audit tables).
+        </Alert>
+      )}
+
+      {/* Clean Scannable Columns Table */}
+      <Card withBorder padding="md">
+        <Stack gap="sm">
+          <Group justify="space-between" wrap="wrap" gap="xs">
+            <TextInput
+              size="xs"
+              w={260}
+              placeholder="Filter columns by name or SQL type..."
+              leftSection={<Search size={13} />}
+              value={colSearch}
+              onChange={(e) => setColSearch(e.currentTarget.value)}
+            />
+            <SegmentedControl
+              size="xs"
+              value={colFilter}
+              onChange={(v) => setColFilter(v as ColFilter)}
+              data={[
+                { label: `All (${table.columns.length})`, value: 'all' },
+                { label: 'Custom Rules', value: 'custom' },
+                { label: 'PK / FK', value: 'keys' },
+                { label: 'CHECK / ENUM', value: 'constrained' },
+              ]}
+            />
+          </Group>
+
+          <ScrollArea>
+            <Table highlightOnHover fz="xs" verticalSpacing="sm">
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Column</Table.Th>
+                  <Table.Th>Type &amp; Constraints</Table.Th>
+                  <Table.Th>Generation Rule</Table.Th>
+                  {preview && <Table.Th>Sample Value</Table.Th>}
+                  <Table.Th w={110} ta="right">
+                    Action
+                  </Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {filteredColumns.map((col) => {
+                  const rule = tableCfg.columns?.[col.name] ?? {};
+                  const isPk = pkColSet.has(col.name.toUpperCase());
+                  const isFk = fkColSet.has(col.name.toUpperCase());
+                  const locked = col.systemManaged || isFk;
+                  const summary = summarizeRule(col, rule);
+                  const sampleVal = preview?.rows?.[0]?.[col.name];
+
+                  return (
+                    <Table.Tr
+                      key={col.name}
+                      style={{ cursor: locked ? 'default' : 'pointer' }}
+                      onClick={() => {
+                        if (!locked) setEditingColName(col.name);
+                      }}
+                    >
+                      <Table.Td>
+                        <Group gap={6} wrap="nowrap">
+                          {isPk ? (
+                            <KeyRound size={13} color="var(--mantine-color-yellow-6)" />
+                          ) : isFk ? (
+                            <Link2 size={13} color="var(--mantine-color-indigo-5)" />
+                          ) : null}
+                          <Text size="xs" fw={600}>
+                            {col.name}
+                          </Text>
+                        </Group>
+                      </Table.Td>
+                      <Table.Td>
+                        <Group gap={5} wrap="wrap">
+                          <Text size="xs" ff="monospace" c="dimmed">
+                            {col.rawSqlType}
+                            {col.length ? `(${col.length})` : col.precision ? `(${col.precision},${col.scale ?? 0})` : ''}
+                          </Text>
+                          {!col.nullable && (
+                            <Badge size="xs" variant="outline" color="gray">
+                              NOT NULL
+                            </Badge>
+                          )}
+                          {col.identity && (
+                            <Badge size="xs" variant="light" color="violet">
+                              IDENTITY
+                            </Badge>
+                          )}
+                          {(rule.nullRate ?? 0) > 0 && (
+                            <Badge size="xs" variant="light" color="orange">
+                              {Math.round((rule.nullRate ?? 0) * 100)}% null
+                            </Badge>
+                          )}
+                        </Group>
+                      </Table.Td>
+                      <Table.Td>
+                        <Group gap={6} wrap="nowrap">
+                          <Badge size="xs" color={summary.color} variant="light" style={{ flexShrink: 0 }}>
+                            {summary.badge}
+                          </Badge>
+                          <Text size="xs" c="dimmed" ff="monospace" truncate maw={320} title={summary.detail}>
+                            {summary.detail}
+                          </Text>
+                        </Group>
+                      </Table.Td>
+                      {preview && (
+                        <Table.Td ff="monospace">
+                          <Text size="xs" truncate maw={170}>
+                            {sampleVal == null ? (
+                              <Text span c="dimmed" fs="italic">
+                                NULL
+                              </Text>
+                            ) : (
+                              String(sampleVal)
+                            )}
+                          </Text>
+                        </Table.Td>
+                      )}
+                      <Table.Td ta="right">
+                        {locked ? (
+                          <Tooltip label={isFk ? 'Managed automatically by Foreign Key relationship' : 'System-managed column'}>
+                            <Badge size="xs" color="gray" variant="light" leftSection={<Lock size={10} />}>
+                              Managed
+                            </Badge>
+                          </Tooltip>
+                        ) : (
+                          <Button
+                            size="compact-xs"
+                            variant="subtle"
+                            leftSection={<SlidersHorizontal size={12} />}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditingColName(col.name);
+                            }}
+                          >
+                            Edit Rule
+                          </Button>
+                        )}
+                      </Table.Td>
+                    </Table.Tr>
+                  );
+                })}
+              </Table.Tbody>
+            </Table>
+          </ScrollArea>
+        </Stack>
+      </Card>
+
+      {/* Advanced Table Behaviors Tabs: Correlated Groups, Parent Rollups, QA Scenarios */}
+      <Card withBorder padding="md">
+        <Tabs defaultValue="groups">
+          <Tabs.List mb="md">
+            <Tabs.Tab value="groups" leftSection={<Users size={14} />}>
+              Correlated Groups ({(tableCfg.correlatedGroups ?? []).length})
+            </Tabs.Tab>
+            <Tabs.Tab value="lookups" leftSection={<FileSpreadsheet size={14} />}>
+              Lookup CSVs ({(tableCfg.lookupGroups ?? []).length})
+            </Tabs.Tab>
+            <Tabs.Tab value="scd2" leftSection={<History size={14} />}>
+              SCD Type 2 {tableCfg.scd2 ? '(Active)' : ''}
+            </Tabs.Tab>
+            <Tabs.Tab value="rollups" leftSection={<Calculator size={14} />}>
+              Parent Rollups ({(tableCfg.rollups ?? []).length})
+            </Tabs.Tab>
+            <Tabs.Tab value="scenarios" leftSection={<FlaskConical size={14} />}>
+              QA Scenarios ({(tableCfg.scenarios ?? []).length})
+            </Tabs.Tab>
+          </Tabs.List>
+
+          <Tabs.Panel value="groups">
+            <Stack gap="sm">
+              <Text size="xs" c="dimmed">
+                Generate internally consistent tuples — matching person names with derived emails (`PERSON_EMAIL`) or state-accurate US cities &amp; ZIP codes (`US_ADDRESS`).
+              </Text>
+              {(tableCfg.correlatedGroups ?? []).map((g, idx) => (
+                <Group
+                  key={idx}
+                  justify="space-between"
+                  px="sm"
+                  py={6}
+                  style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}
+                >
+                  <Group gap="xs">
+                    <Badge size="xs" color="teal" variant="filled">
+                      {g.type}
+                    </Badge>
+                    <Text size="xs" ff="monospace">
+                      {Object.entries(g.columns ?? {})
+                        .map(([k, v]) => `${k} → ${v}`)
+                        .join(' · ')}
+                    </Text>
+                  </Group>
+                  <ActionIcon
+                    size="sm"
+                    variant="subtle"
+                    color="red"
+                    onClick={() =>
+                      updateTableConfig({
+                        correlatedGroups: (tableCfg.correlatedGroups ?? []).filter((_, i) => i !== idx),
+                      })
+                    }
+                  >
+                    <Trash2 size={14} />
+                  </ActionIcon>
+                </Group>
+              ))}
+
+              <Group align="flex-end" gap="xs" wrap="wrap">
+                <Select
+                  size="xs"
+                  label="Group Type"
+                  w={170}
+                  data={[
+                    { value: 'PERSON_EMAIL', label: 'Person + Email' },
+                    { value: 'US_ADDRESS', label: 'US City / State / ZIP' },
+                  ]}
+                  value={newGroupType}
+                  onChange={(v) => setNewGroupType((v as 'PERSON_EMAIL' | 'US_ADDRESS') ?? 'PERSON_EMAIL')}
+                />
+                {newGroupType === 'PERSON_EMAIL' ? (
+                  <>
+                    <Select size="xs" label="First Name" w={140} clearable data={allColNames} value={grpFirst} onChange={setGrpFirst} />
+                    <Select size="xs" label="Last Name" w={140} clearable data={allColNames} value={grpLast} onChange={setGrpLast} />
+                    <Select size="xs" label="Email" w={140} clearable data={allColNames} value={grpEmail} onChange={setGrpEmail} />
+                  </>
+                ) : (
+                  <>
+                    <Select size="xs" label="Street (opt)" w={130} clearable data={allColNames} value={grpStreet} onChange={setGrpStreet} />
+                    <Select size="xs" label="City" w={130} clearable data={allColNames} value={grpCity} onChange={setGrpCity} />
+                    <Select size="xs" label="State" w={130} clearable data={allColNames} value={grpState} onChange={setGrpState} />
+                    <Select size="xs" label="ZIP" w={130} clearable data={allColNames} value={grpZip} onChange={setGrpZip} />
+                  </>
+                )}
+                <Button size="xs" variant="light" leftSection={<Plus size={13} />} onClick={handleAddCorrelatedGroup}>
+                  Add Group
+                </Button>
+              </Group>
+            </Stack>
+          </Tabs.Panel>
+
+          <Tabs.Panel value="lookups">
+            <Stack gap="sm">
+              <Text size="xs" c="dimmed">
+                Upload a custom reference CSV (e.g. <code>branches.csv</code> or <code>gl_codes.csv</code>) and map multiple table columns to CSV headers so each generated row picks one consistent tuple (optionally weighted).
+              </Text>
+              {(tableCfg.lookupGroups ?? []).map((lg, idx) => (
+                <Group
+                  key={idx}
+                  justify="space-between"
+                  px="sm"
+                  py={6}
+                  style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}
+                >
+                  <Group gap="xs" wrap="wrap">
+                    <Badge size="xs" color="cyan" variant="filled">
+                      {lg.csvFile}
+                    </Badge>
+                    <Text size="xs" ff="monospace">
+                      {Object.entries(lg.columnMapping ?? {})
+                        .map(([tcCol, csvHdr]) => `${tcCol} ← ${csvHdr}`)
+                        .join(' · ')}
+                    </Text>
+                    {lg.weightColumn && (
+                      <Badge size="xs" color="gray" variant="outline">
+                        weight: {lg.weightColumn}
+                      </Badge>
+                    )}
+                  </Group>
+                  <ActionIcon
+                    size="sm"
+                    variant="subtle"
+                    color="red"
+                    onClick={() =>
+                      updateTableConfig({
+                        lookupGroups: (tableCfg.lookupGroups ?? []).filter((_, i) => i !== idx),
+                      })
+                    }
+                  >
+                    <Trash2 size={14} />
+                  </ActionIcon>
+                </Group>
+              ))}
+
+              <Group align="flex-end" gap="xs" wrap="wrap">
+                <TextInput
+                  size="xs"
+                  label="Lookup CSV File"
+                  placeholder="branches.csv"
+                  w={180}
+                  value={lookupFile}
+                  onChange={(e) => setLookupFile(e.currentTarget.value)}
+                />
+                <FileButton
+                  accept=".csv,text/csv"
+                  onChange={async (file) => {
+                    if (!file) return;
+                    try {
+                      const res = await api.uploadSeedFile(workspace, file);
+                      setLookupFile(res.seedFile);
+                      const cleanHeaders = Array.from(
+                        new Set((res.headers ?? []).map((h) => h.trim()).filter(Boolean))
+                      );
+                      setLookupHeaders(cleanHeaders);
+                      notifications.show({
+                        title: 'Lookup CSV uploaded',
+                        message: `${res.seedFile} (${cleanHeaders.length} columns detected)`,
+                        color: 'teal',
+                      });
+                    } catch (e) {
+                      notifications.show({ title: 'Upload failed', message: String(e), color: 'red' });
+                    }
+                  }}
+                >
+                  {(props) => (
+                    <Button {...props} size="xs" variant="light" leftSection={<Upload size={13} />}>
+                      Upload Lookup CSV
+                    </Button>
+                  )}
+                </FileButton>
+                {lookupHeaders.length > 0 && (
+                  <Select
+                    size="xs"
+                    label="Weight Column (opt)"
+                    w={150}
+                    clearable
+                    data={lookupHeaders}
+                    value={lookupWeightCol}
+                    onChange={setLookupWeightCol}
+                  />
+                )}
+              </Group>
+
+              {lookupFile && (
+                <Stack gap={6} p="xs" style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}>
+                  <Group align="flex-end" gap="xs" wrap="wrap">
+                    <Select
+                      size="xs"
+                      label="Table Column"
+                      w={160}
+                      data={allColNames}
+                      value={lookupMapTableCol}
+                      onChange={setLookupMapTableCol}
+                    />
+                    {lookupHeaders.length > 0 ? (
+                      <Select
+                        size="xs"
+                        label="CSV Header"
+                        w={160}
+                        data={lookupHeaders}
+                        value={lookupMapCsvCol}
+                        onChange={setLookupMapCsvCol}
+                      />
+                    ) : (
+                      <TextInput
+                        size="xs"
+                        label="CSV Header"
+                        w={160}
+                        placeholder="branch_code"
+                        value={lookupMapCsvCol ?? ''}
+                        onChange={(e) => setLookupMapCsvCol(e.currentTarget.value)}
+                      />
+                    )}
+                    <Button
+                      size="xs"
+                      variant="default"
+                      disabled={!lookupMapTableCol || !lookupMapCsvCol}
+                      onClick={() => {
+                        if (!lookupMapTableCol || !lookupMapCsvCol) return;
+                        setLookupMapping((prev) => ({ ...prev, [lookupMapTableCol]: lookupMapCsvCol }));
+                        setLookupMapTableCol(null);
+                        setLookupMapCsvCol(null);
+                      }}
+                    >
+                      Map Column
+                    </Button>
+                    <Button
+                      size="xs"
+                      color="teal"
+                      leftSection={<Plus size={13} />}
+                      disabled={Object.keys(lookupMapping).length === 0}
+                      onClick={() => {
+                        updateTableConfig({
+                          lookupGroups: [
+                            ...(tableCfg.lookupGroups ?? []),
+                            {
+                              csvFile: lookupFile.trim(),
+                              columnMapping: lookupMapping,
+                              weightColumn: lookupWeightCol || undefined,
+                            },
+                          ],
+                        });
+                        setLookupMapping({});
+                        setLookupWeightCol(null);
+                      }}
+                    >
+                      Save Lookup Group
+                    </Button>
+                  </Group>
+                  {Object.keys(lookupMapping).length > 0 && (
+                    <Group gap={6} wrap="wrap">
+                      {Object.entries(lookupMapping).map(([k, v]) => (
+                        <Badge key={k} size="xs" color="cyan" variant="light">
+                          {k} ← {v}
+                        </Badge>
+                      ))}
+                    </Group>
+                  )}
+                </Stack>
+              )}
+            </Stack>
+          </Tabs.Panel>
+
+          <Tabs.Panel value="scd2">
+            <Stack gap="sm">
+              <Group justify="space-between" align="center">
+                <Text size="xs" c="dimmed">
+                  Generate non-overlapping Slowly Changing Dimension (SCD Type 2) effective-dated history chains per entity, with <code>9999-12-31</code> and current flag on the latest version.
+                </Text>
+                <Switch
+                  size="xs"
+                  label="Enable SCD Type 2"
+                  checked={tableCfg.scd2 != null}
+                  onChange={(e) => {
+                    if (e.currentTarget.checked) {
+                      const dateCols = table.columns
+                        .filter((c) => c.logicalType === 'DATE' || c.logicalType === 'TIMESTAMP')
+                        .map((c) => c.name);
+                      updateTableConfig({
+                        scd2: {
+                          entityKeyColumn: allColNames[0],
+                          effectiveDateColumn: dateCols[0] ?? '',
+                          expirationDateColumn: dateCols[1] ?? dateCols[0] ?? '',
+                          openEndDate: '9999-12-31',
+                          minVersions: 2,
+                          maxVersions: 4,
+                          startDate: 'TODAY-2y',
+                          currentFlagTrue: 'Y',
+                          currentFlagFalse: 'N',
+                        },
+                      });
+                    } else {
+                      updateTableConfig({ scd2: undefined });
+                    }
+                  }}
+                />
+              </Group>
+
+              {tableCfg.scd2 && (
+                <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="xs">
+                  <Select
+                    size="xs"
+                    label="Entity Key Column (shared across versions)"
+                    clearable
+                    data={allColNames}
+                    value={tableCfg.scd2.entityKeyColumn ?? null}
+                    onChange={(v) => updateTableConfig({ scd2: { ...tableCfg.scd2!, entityKeyColumn: v ?? undefined } })}
+                  />
+                  <Select
+                    size="xs"
+                    label="Effective Date Column"
+                    data={table.columns.filter((c) => c.logicalType === 'DATE' || c.logicalType === 'TIMESTAMP').map((c) => c.name)}
+                    value={tableCfg.scd2.effectiveDateColumn || null}
+                    onChange={(v) => updateTableConfig({ scd2: { ...tableCfg.scd2!, effectiveDateColumn: v ?? '' } })}
+                  />
+                  <Select
+                    size="xs"
+                    label="Expiration Date Column"
+                    data={table.columns.filter((c) => c.logicalType === 'DATE' || c.logicalType === 'TIMESTAMP').map((c) => c.name)}
+                    value={tableCfg.scd2.expirationDateColumn || null}
+                    onChange={(v) => updateTableConfig({ scd2: { ...tableCfg.scd2!, expirationDateColumn: v ?? '' } })}
+                  />
+                  <Select
+                    size="xs"
+                    label="Current Flag Column (optional)"
+                    clearable
+                    data={allColNames}
+                    value={tableCfg.scd2.currentFlagColumn ?? null}
+                    onChange={(v) => updateTableConfig({ scd2: { ...tableCfg.scd2!, currentFlagColumn: v ?? undefined } })}
+                  />
+                  <TextInput
+                    size="xs"
+                    label="Open End Date"
+                    ff="monospace"
+                    value={tableCfg.scd2.openEndDate ?? '9999-12-31'}
+                    onChange={(e) => updateTableConfig({ scd2: { ...tableCfg.scd2!, openEndDate: e.currentTarget.value } })}
+                  />
+                  <TextInput
+                    size="xs"
+                    label="History Start Date"
+                    ff="monospace"
+                    value={tableCfg.scd2.startDate ?? 'TODAY-2y'}
+                    onChange={(e) => updateTableConfig({ scd2: { ...tableCfg.scd2!, startDate: e.currentTarget.value } })}
+                  />
+                  <NumberInput
+                    size="xs"
+                    label="Min Versions / Entity"
+                    min={1}
+                    max={20}
+                    value={tableCfg.scd2.minVersions ?? 2}
+                    onChange={(v) => updateTableConfig({ scd2: { ...tableCfg.scd2!, minVersions: Number(v) || 1 } })}
+                  />
+                  <NumberInput
+                    size="xs"
+                    label="Max Versions / Entity"
+                    min={1}
+                    max={20}
+                    value={tableCfg.scd2.maxVersions ?? 4}
+                    onChange={(v) => updateTableConfig({ scd2: { ...tableCfg.scd2!, maxVersions: Number(v) || 2 } })}
+                  />
+                  <Group grow>
+                    <TextInput
+                      size="xs"
+                      label="Current = True"
+                      value={tableCfg.scd2.currentFlagTrue ?? 'Y'}
+                      onChange={(e) => updateTableConfig({ scd2: { ...tableCfg.scd2!, currentFlagTrue: e.currentTarget.value } })}
+                    />
+                    <TextInput
+                      size="xs"
+                      label="Current = False"
+                      value={tableCfg.scd2.currentFlagFalse ?? 'N'}
+                      onChange={(e) => updateTableConfig({ scd2: { ...tableCfg.scd2!, currentFlagFalse: e.currentTarget.value } })}
+                    />
+                  </Group>
+                </SimpleGrid>
+              )}
+            </Stack>
+          </Tabs.Panel>
+
+          <Tabs.Panel value="rollups">
+            <Stack gap="sm">
+              <Text size="xs" c="dimmed">
+                Automatically update a numeric column on this parent table (e.g., <code>total_amount</code>) using SUM, COUNT, MIN, MAX, or AVG of its child rows after generation.
+              </Text>
+              {(tableCfg.rollups ?? []).map((r, idx) => (
+                <Group
+                  key={idx}
+                  justify="space-between"
+                  px="sm"
+                  py={6}
+                  style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}
+                >
+                  <Group gap="xs">
+                    <Badge size="xs" color="indigo" variant="filled">
+                      {r.function}
+                    </Badge>
+                    <Text size="xs" ff="monospace" fw={600}>
+                      {r.targetColumn} = {r.function}({r.childTable}
+                      {r.childColumn ? `.${r.childColumn}` : '.*'})
+                    </Text>
+                  </Group>
+                  <ActionIcon
+                    size="sm"
+                    variant="subtle"
+                    color="red"
+                    onClick={() =>
+                      updateTableConfig({
+                        rollups: (tableCfg.rollups ?? []).filter((_, i) => i !== idx),
+                      })
+                    }
+                  >
+                    <Trash2 size={14} />
+                  </ActionIcon>
+                </Group>
+              ))}
+              {childTables.length === 0 ? (
+                <Text size="xs" c="dimmed" fs="italic">
+                  This table has no child tables referencing it yet.
+                </Text>
+              ) : (
+                <Group align="flex-end" gap="xs" wrap="wrap">
+                  <Select
+                    size="xs"
+                    label="Parent Column"
+                    placeholder="total_amount"
+                    w={160}
+                    data={numericTargetCols}
+                    value={newRollupTarget}
+                    onChange={setNewRollupTarget}
+                  />
+                  <Select
+                    size="xs"
+                    label="Aggregate"
+                    w={105}
+                    data={['SUM', 'COUNT', 'AVG', 'MIN', 'MAX']}
+                    value={newRollupFn}
+                    onChange={(v) => setNewRollupFn((v as RollupRuleConfig['function']) ?? 'SUM')}
+                  />
+                  <Select
+                    size="xs"
+                    label="Child Table"
+                    placeholder="Select child table"
+                    w={220}
+                    data={childTables.map((t) => ({ value: formatTableId(t.id), label: formatSqlTableName(t.id) }))}
+                    value={newRollupChild}
+                    onChange={(v) => {
+                      setNewRollupChild(v);
+                      setNewRollupChildCol(null);
+                    }}
+                  />
+                  {newRollupFn !== 'COUNT' && (
+                    <Select
+                      size="xs"
+                      label="Child Column"
+                      placeholder="line_total"
+                      w={150}
+                      data={numericChildCols}
+                      value={newRollupChildCol}
+                      onChange={setNewRollupChildCol}
+                      disabled={!selectedChildDef}
+                    />
+                  )}
+                  <Button
+                    size="xs"
+                    variant="light"
+                    leftSection={<Plus size={13} />}
+                    disabled={!newRollupTarget || !newRollupChild || (newRollupFn !== 'COUNT' && !newRollupChildCol)}
+                    onClick={handleAddRollup}
+                  >
+                    Add Rollup
+                  </Button>
+                </Group>
+              )}
+            </Stack>
+          </Tabs.Panel>
+
+          <Tabs.Panel value="scenarios">
+            <Stack gap="sm">
+              <Text size="xs" c="dimmed">
+                Guarantee a specific number of rows matching targeted QA test personas (e.g., 20 VIP or overdue records).
+              </Text>
+              {(tableCfg.scenarios ?? []).map((sc, idx) => (
+                <Group
+                  key={idx}
+                  justify="space-between"
+                  px="sm"
+                  py={6}
+                  style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}
+                >
+                  <Group gap="xs">
+                    <Badge size="xs" color="grape" variant="light">
+                      {sc.name}
+                    </Badge>
+                    <Badge size="xs" color="gray" variant="outline">
+                      {sc.count} rows
+                    </Badge>
+                    <Text size="xs" ff="monospace" c="dimmed">
+                      {Object.entries(sc.columnOverrides ?? {})
+                        .map(([k, v]) => `${k}=${v.constantValue ?? v.type ?? ''}`)
+                        .join(', ')}
+                    </Text>
+                  </Group>
+                  <ActionIcon
+                    size="sm"
+                    variant="subtle"
+                    color="red"
+                    onClick={() =>
+                      updateTableConfig({
+                        scenarios: (tableCfg.scenarios ?? []).filter((_, i) => i !== idx),
+                      })
+                    }
+                  >
+                    <Trash2 size={14} />
+                  </ActionIcon>
+                </Group>
+              ))}
+
+              <Group align="flex-end" gap="xs" wrap="wrap">
+                <TextInput
+                  size="xs"
+                  label="Scenario Name"
+                  placeholder="vip_gold_customers"
+                  w={170}
+                  value={scenName}
+                  onChange={(e) => setScenName(e.currentTarget.value)}
+                />
+                <NumberInput
+                  size="xs"
+                  label="Row Count"
+                  w={90}
+                  min={1}
+                  value={scenCount}
+                  onChange={(v) => setScenCount(Number(v) || 1)}
+                />
+                <Select
+                  size="xs"
+                  label="Override Column"
+                  w={150}
+                  data={allColNames}
+                  value={scenCol}
+                  onChange={setScenCol}
+                />
+                <TextInput
+                  size="xs"
+                  label="Fixed Value"
+                  placeholder="PLATINUM"
+                  w={140}
+                  value={scenVal}
+                  onChange={(e) => setScenVal(e.currentTarget.value)}
+                />
+                <Button
+                  size="xs"
+                  variant="light"
+                  leftSection={<Plus size={13} />}
+                  disabled={!scenName.trim() || !scenCol}
+                  onClick={handleAddScenario}
+                >
+                  Add Scenario
+                </Button>
+              </Group>
+            </Stack>
+          </Tabs.Panel>
+        </Tabs>
+      </Card>
+
+      {/* Live Sample Preview Card */}
+      {preview && (
+        <Card withBorder padding="md">
+          <Group justify="space-between" mb="xs">
+            <Group gap="xs">
+              <Sparkles size={16} color="var(--mantine-color-indigo-6)" />
+              <Text fw={600} size="sm">
+                Sample Preview — {preview.table} ({preview.rows.length} rows)
+              </Text>
+            </Group>
+            <Button size="compact-xs" variant="subtle" onClick={() => setPreview(null)}>
+              Hide Preview
+            </Button>
+          </Group>
+          <ScrollArea>
+            <Table striped withTableBorder fz="xs">
+              <Table.Thead>
+                <Table.Tr>
+                  {preview.columns.map((c) => (
+                    <Table.Th key={c}>{c}</Table.Th>
+                  ))}
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {preview.rows.map((r, i) => (
+                  <Table.Tr key={i}>
+                    {preview.columns.map((c) => (
+                      <Table.Td key={c} ff="monospace">
+                        {r[c] == null ? (
+                          <Text span c="dimmed" fs="italic">
+                            NULL
+                          </Text>
+                        ) : (
+                          String(r[c])
+                        )}
+                      </Table.Td>
+                    ))}
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </ScrollArea>
+        </Card>
+      )}
+
+      {/* Spacious Slide-Out Column Rule Editor Drawer */}
+      <Drawer
+        opened={editingCol != null}
+        onClose={() => setEditingColName(null)}
+        position="right"
+        size="md"
+        title={
+          editingCol ? (
+            <Group gap="xs">
+              <SlidersHorizontal size={16} />
+              <Text fw={700} size="md">
+                {editingCol.name}
+              </Text>
+              <Badge size="xs" variant="light" color="gray" ff="monospace">
+                {editingCol.rawSqlType}
+                {editingCol.length ? `(${editingCol.length})` : ''}
+              </Badge>
+            </Group>
+          ) : null
+        }
+      >
+        {editingCol && (
+          <Stack gap="md">
+            {templateNames.length > 0 && (
+              <Select
+                label="Reusable Rule Template (optional)"
+                clearable
+                placeholder="None (configure directly below)"
+                data={templateNames}
+                value={editingRule.template ?? null}
+                onChange={(v) => updateColumnRule(editingCol.name, { template: v ?? undefined })}
+              />
+            )}
+
+            <Select
+              label="Value Generator"
+              data={GENERATOR_OPTIONS}
+              value={editingRule.type ?? 'AUTO'}
+              onChange={(v) => updateColumnRule(editingCol.name, { type: (v as GeneratorType) ?? 'AUTO' })}
+            />
+
+            <Divider label="Generator Settings" labelPosition="left" />
+            {renderDrawerRuleControls(editingCol, editingRule)}
+
+            {editingCol.nullable && (
+              <>
+                <Divider label="Null Rate" labelPosition="left" />
+                <Stack gap={4}>
+                  <Group justify="space-between">
+                    <Text size="xs" c="dimmed">
+                      Percentage of generated rows set to NULL
+                    </Text>
+                    <Badge size="sm" variant="light">
+                      {Math.round((editingRule.nullRate ?? 0) * 100)}%
+                    </Badge>
+                  </Group>
+                  <Slider
+                    min={0}
+                    max={95}
+                    step={5}
+                    value={Math.round((editingRule.nullRate ?? 0) * 100)}
+                    onChange={(v) => updateColumnRule(editingCol.name, { nullRate: v / 100 })}
+                  />
+                </Stack>
+              </>
+            )}
+
+            <Divider mt="md" />
+            <Group justify="space-between">
+              <Button
+                size="xs"
+                variant="subtle"
+                color="gray"
+                onClick={() => {
+                  resetColumnRule(editingCol.name);
+                  setEditingColName(null);
+                }}
+              >
+                Reset to Auto
+              </Button>
+              <Button size="xs" onClick={() => setEditingColName(null)}>
+                Done
+              </Button>
+            </Group>
+          </Stack>
+        )}
+      </Drawer>
+    </Stack>
+  );
+}

@@ -1,0 +1,203 @@
+package dev.sdg.core.config;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Declarative rule for a single column (or a reusable named template).
+ */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public class ColumnRuleConfig {
+
+    private String template;
+    private GeneratorType type;
+    private Double nullRate;
+    private Boolean unique;
+    private Double edgeCaseRate;
+
+    // PATTERN / REGEX
+    private String mask;
+    private String regex;
+
+    // SEQUENCE
+    private Long start;
+    private Long step;
+    private String format;
+
+    // STRING
+    private Integer minLength;
+    private Integer maxLength;
+    private String charset; // ALPHA, ALPHANUMERIC, ALPHANUMERIC_UPPER, NUMERIC, UPPERCASE, LOWERCASE
+
+    // CODE_SET
+    private List<WeightedValue> values;
+
+    // RANGE (numeric & date) + realistic distributions
+    private BigDecimal min;
+    private BigDecimal max;
+    private Integer scale;
+    private String distribution; // UNIFORM (default), NORMAL, LOG_NORMAL, RECENT_WEIGHTED
+    private BigDecimal mean;
+    private BigDecimal stdDev;
+    private String startDate;
+    private String endDate;
+    private Boolean businessDaysOnly;
+
+    // RELATIVE_DATE
+    private String afterColumn;
+    private Integer minDays;
+    private Integer maxDays;
+
+    // LEGACY_DATE
+    private Boolean asNumber;
+
+    // PAYLOAD (JSON / XML)
+    private String payloadFormat;
+    private String payloadTemplate;
+
+    // FAKER
+    private String provider;
+
+    // COMPUTED / CONDITIONAL
+    private String expression;
+    private String when;
+    private ColumnRuleConfig thenRule;
+    private ColumnRuleConfig elseRule;
+
+    // CONSTANT
+    private Object constantValue;
+
+    public static class WeightedValue {
+        private String value;
+        private int weight = 1;
+
+        public WeightedValue() {}
+
+        public WeightedValue(String value, int weight) {
+            this.value = value;
+            this.weight = weight;
+        }
+
+        public String getValue() { return value; }
+        public void setValue(String value) { this.value = value; }
+        public int getWeight() { return weight; }
+        public void setWeight(int weight) { this.weight = weight; }
+    }
+
+    /**
+     * Merges a base template with column-level overrides (non-null override fields win).
+     */
+    public ColumnRuleConfig mergeOver(ColumnRuleConfig base) {
+        if (base == null) return this;
+        ColumnRuleConfig merged = new ColumnRuleConfig();
+        merged.type = this.type != null ? this.type : base.type;
+        merged.nullRate = this.nullRate != null ? this.nullRate : base.nullRate;
+        merged.unique = this.unique != null ? this.unique : base.unique;
+        merged.edgeCaseRate = this.edgeCaseRate != null ? this.edgeCaseRate : base.edgeCaseRate;
+        merged.mask = this.mask != null ? this.mask : base.mask;
+        merged.regex = this.regex != null ? this.regex : base.regex;
+        merged.start = this.start != null ? this.start : base.start;
+        merged.step = this.step != null ? this.step : base.step;
+        merged.format = this.format != null ? this.format : base.format;
+        merged.minLength = this.minLength != null ? this.minLength : base.minLength;
+        merged.maxLength = this.maxLength != null ? this.maxLength : base.maxLength;
+        merged.charset = this.charset != null ? this.charset : base.charset;
+        merged.values = this.values != null ? new ArrayList<>(this.values) : base.values;
+        merged.min = this.min != null ? this.min : base.min;
+        merged.max = this.max != null ? this.max : base.max;
+        merged.scale = this.scale != null ? this.scale : base.scale;
+        merged.distribution = this.distribution != null ? this.distribution : base.distribution;
+        merged.mean = this.mean != null ? this.mean : base.mean;
+        merged.stdDev = this.stdDev != null ? this.stdDev : base.stdDev;
+        merged.startDate = this.startDate != null ? this.startDate : base.startDate;
+        merged.endDate = this.endDate != null ? this.endDate : base.endDate;
+        merged.businessDaysOnly = this.businessDaysOnly != null ? this.businessDaysOnly : base.businessDaysOnly;
+        merged.afterColumn = this.afterColumn != null ? this.afterColumn : base.afterColumn;
+        merged.minDays = this.minDays != null ? this.minDays : base.minDays;
+        merged.maxDays = this.maxDays != null ? this.maxDays : base.maxDays;
+        merged.asNumber = this.asNumber != null ? this.asNumber : base.asNumber;
+        merged.payloadFormat = this.payloadFormat != null ? this.payloadFormat : base.payloadFormat;
+        merged.payloadTemplate = this.payloadTemplate != null ? this.payloadTemplate : base.payloadTemplate;
+        merged.provider = this.provider != null ? this.provider : base.provider;
+        merged.expression = this.expression != null ? this.expression : base.expression;
+        merged.when = this.when != null ? this.when : base.when;
+        merged.thenRule = this.thenRule != null ? this.thenRule : base.thenRule;
+        merged.elseRule = this.elseRule != null ? this.elseRule : base.elseRule;
+        merged.constantValue = this.constantValue != null ? this.constantValue : base.constantValue;
+        return merged;
+    }
+
+    public String getTemplate() { return template; }
+    public void setTemplate(String template) { this.template = template; }
+    public GeneratorType getType() { return type; }
+    public void setType(GeneratorType type) { this.type = type; }
+    public Double getNullRate() { return nullRate; }
+    public void setNullRate(Double nullRate) { this.nullRate = nullRate; }
+    public Boolean getUnique() { return unique; }
+    public void setUnique(Boolean unique) { this.unique = unique; }
+    public Double getEdgeCaseRate() { return edgeCaseRate; }
+    public void setEdgeCaseRate(Double edgeCaseRate) { this.edgeCaseRate = edgeCaseRate; }
+    public String getMask() { return mask; }
+    public void setMask(String mask) { this.mask = mask; }
+    public String getRegex() { return regex; }
+    public void setRegex(String regex) { this.regex = regex; }
+    public Long getStart() { return start; }
+    public void setStart(Long start) { this.start = start; }
+    public Long getStep() { return step; }
+    public void setStep(Long step) { this.step = step; }
+    public String getFormat() { return format; }
+    public void setFormat(String format) { this.format = format; }
+    public Integer getMinLength() { return minLength; }
+    public void setMinLength(Integer minLength) { this.minLength = minLength; }
+    public Integer getMaxLength() { return maxLength; }
+    public void setMaxLength(Integer maxLength) { this.maxLength = maxLength; }
+    public String getCharset() { return charset; }
+    public void setCharset(String charset) { this.charset = charset; }
+    public List<WeightedValue> getValues() { return values; }
+    public void setValues(List<WeightedValue> values) { this.values = values; }
+    public BigDecimal getMin() { return min; }
+    public void setMin(BigDecimal min) { this.min = min; }
+    public BigDecimal getMax() { return max; }
+    public void setMax(BigDecimal max) { this.max = max; }
+    public Integer getScale() { return scale; }
+    public void setScale(Integer scale) { this.scale = scale; }
+    public String getDistribution() { return distribution; }
+    public void setDistribution(String distribution) { this.distribution = distribution; }
+    public BigDecimal getMean() { return mean; }
+    public void setMean(BigDecimal mean) { this.mean = mean; }
+    public BigDecimal getStdDev() { return stdDev; }
+    public void setStdDev(BigDecimal stdDev) { this.stdDev = stdDev; }
+    public String getStartDate() { return startDate; }
+    public void setStartDate(String startDate) { this.startDate = startDate; }
+    public String getEndDate() { return endDate; }
+    public void setEndDate(String endDate) { this.endDate = endDate; }
+    public Boolean getBusinessDaysOnly() { return businessDaysOnly; }
+    public void setBusinessDaysOnly(Boolean businessDaysOnly) { this.businessDaysOnly = businessDaysOnly; }
+    public String getAfterColumn() { return afterColumn; }
+    public void setAfterColumn(String afterColumn) { this.afterColumn = afterColumn; }
+    public Integer getMinDays() { return minDays; }
+    public void setMinDays(Integer minDays) { this.minDays = minDays; }
+    public Integer getMaxDays() { return maxDays; }
+    public void setMaxDays(Integer maxDays) { this.maxDays = maxDays; }
+    public Boolean getAsNumber() { return asNumber; }
+    public void setAsNumber(Boolean asNumber) { this.asNumber = asNumber; }
+    public String getPayloadFormat() { return payloadFormat; }
+    public void setPayloadFormat(String payloadFormat) { this.payloadFormat = payloadFormat; }
+    public String getPayloadTemplate() { return payloadTemplate; }
+    public void setPayloadTemplate(String payloadTemplate) { this.payloadTemplate = payloadTemplate; }
+    public String getProvider() { return provider; }
+    public void setProvider(String provider) { this.provider = provider; }
+    public String getExpression() { return expression; }
+    public void setExpression(String expression) { this.expression = expression; }
+    public String getWhen() { return when; }
+    public void setWhen(String when) { this.when = when; }
+    public ColumnRuleConfig getThenRule() { return thenRule; }
+    public void setThenRule(ColumnRuleConfig thenRule) { this.thenRule = thenRule; }
+    public ColumnRuleConfig getElseRule() { return elseRule; }
+    public void setElseRule(ColumnRuleConfig elseRule) { this.elseRule = elseRule; }
+    public Object getConstantValue() { return constantValue; }
+    public void setConstantValue(Object constantValue) { this.constantValue = constantValue; }
+}

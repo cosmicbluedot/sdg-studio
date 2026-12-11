@@ -1,0 +1,140 @@
+:root {
+  --sdg-canvas-bg: #f4f6fa;
+  --sdg-surface-bg: #ffffff;
+  --sdg-surface-subtle: #f8fafc;
+  --sdg-border: #e2e8f0;
+  --sdg-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --sdg-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+[data-mantine-color-scheme='dark'] {
+  --sdg-canvas-bg: #0e1117;
+  --sdg-surface-bg: #161a23;
+  --sdg-surface-subtle: #1c212c;
+  --sdg-border: #262c3a;
+  --sdg-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --sdg-shadow-md: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+body {
+  background-color: var(--sdg-canvas-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+.mantine-AppShell-main {
+  background-color: var(--sdg-canvas-bg);
+  min-height: 100vh;
+}
+
+.mantine-AppShell-header,
+.mantine-AppShell-navbar {
+  background-color: var(--sdg-surface-bg);
+  border-color: var(--sdg-border);
+}
+
+.mantine-Card-root[data-with-border='true'] {
+  background-color: var(--sdg-surface-bg);
+  border-color: var(--sdg-border);
+  box-shadow: var(--sdg-shadow-sm);
+}
+
+/* Custom React Flow DB Table Node */
+.react-flow__node-dbTable {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+.sdg-er-node {
+  width: 288px;
+  border-radius: 10px;
+  background: var(--sdg-surface-bg);
+  border: 1.5px solid var(--sdg-border);
+  box-shadow: var(--sdg-shadow-sm);
+  overflow: visible;
+  transition: box-shadow 140ms ease, border-color 140ms ease, opacity 160ms ease, transform 140ms ease;
+}
+
+.sdg-er-node:hover {
+  box-shadow: var(--sdg-shadow-md);
+}
+
+.sdg-er-node--dimmed {
+  opacity: 0.28;
+}
+
+.sdg-er-node-header {
+  position: relative;
+  border-top-left-radius: 8.5px;
+  border-top-right-radius: 8.5px;
+}
+
+.sdg-er-node-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px;
+  font-size: 11.5px;
+  border-top: 1px solid var(--sdg-border);
+  transition: background-color 110ms ease;
+}
+
+.sdg-er-node-row:first-child {
+  border-top: none;
+}
+
+.sdg-er-node-row:last-child {
+  border-bottom-left-radius: 8.5px;
+  border-bottom-right-radius: 8.5px;
+}
+
+.sdg-er-node-row--col:hover {
+  background-color: var(--sdg-surface-subtle);
+}
+
+.sdg-er-node-row--expand {
+  justify-content: center;
+  background: var(--sdg-surface-subtle);
+  cursor: pointer;
+  user-select: none;
+}
+
+.sdg-er-node-row--expand:hover {
+  filter: brightness(0.96);
+}
+
+.sdg-col-handle {
+  width: 8px !important;
+  height: 8px !important;
+  border-radius: 999px !important;
+  background: var(--sdg-border) !important;
+  border: 1.5px solid var(--sdg-surface-bg) !important;
+  opacity: 0.55;
+  cursor: crosshair !important;
+  transition: width 120ms ease, height 120ms ease, opacity 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.sdg-col-handle--active {
+  background: var(--mantine-color-indigo-5) !important;
+  opacity: 0.9;
+}
+
+.sdg-er-node-row--col:hover .sdg-col-handle,
+.sdg-er-node-header:hover .sdg-col-handle,
+.sdg-col-handle:hover,
+.sdg-col-handle.connectingfrom,
+.sdg-col-handle.connectingto {
+  width: 11px !important;
+  height: 11px !important;
+  opacity: 1 !important;
+  background: var(--mantine-color-teal-6) !important;
+  box-shadow: 0 0 0 3px rgba(12, 166, 120, 0.22);
+}
+
+.sdg-code-editor {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+}

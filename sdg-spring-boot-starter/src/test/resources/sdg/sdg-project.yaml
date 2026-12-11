@@ -1,0 +1,53 @@
+name: starter-h2-test
+dialect: GENERIC
+seed: 12345
+defaultRows: 10
+edgeCaseRate: 0.0
+
+ddlFiles:
+  - schema.sql
+
+tables:
+  customers:
+    mode: GENERATE
+    rows: 8
+    correlatedGroups:
+      - type: PERSON_EMAIL
+        columns:
+          firstName: first_name
+          lastName: last_name
+          email: email
+    columns:
+      customer_code:
+        type: PATTERN
+        mask: "CUST-#####"
+
+  orders:
+    mode: GENERATE
+    parentTable: customers
+    minPerParent: 1
+    maxPerParent: 2
+    rollups:
+      - targetColumn: total_amount
+        childTable: order_items
+        childColumn: line_total
+        function: SUM
+
+  order_items:
+    mode: GENERATE
+    parentTable: orders
+    minPerParent: 1
+    maxPerParent: 3
+    columns:
+      quantity:
+        type: RANGE
+        min: 1
+        max: 5
+      unit_price:
+        type: RANGE
+        min: 10.00
+        max: 100.00
+        scale: 2
+      line_total:
+        type: COMPUTED
+        expression: "#row['quantity'] * #row['unit_price']"

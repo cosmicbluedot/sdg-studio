@@ -1,0 +1,78 @@
+name: ecommerce-postgres
+dialect: POSTGRESQL
+seed: 42
+defaultRows: 100
+edgeCaseRate: 0.02
+
+ddlFiles:
+  - schema.sql
+
+tables:
+  shop.categories:
+    mode: SEED_FILE
+    seedFile: categories.csv
+
+  shop.customers:
+    mode: GENERATE
+    rows: 200
+    correlatedGroups:
+      - type: US_ADDRESS
+        columns:
+          city: city
+          state: state_code
+          zip: zip_code
+      - type: PERSON_EMAIL
+        columns:
+          firstName: first_name
+          lastName: last_name
+          email: email
+    columns:
+      member_no:
+        type: SEQUENCE
+        start: 100000001
+        format: "%09d"
+      created_date:
+        type: RANGE
+        startDate: "2023-01-01"
+        endDate: "2026-10-01"
+
+  shop.orders:
+    mode: GENERATE
+    minPerParent: 1
+    maxPerParent: 4
+    parentTable: shop.customers
+    filteredForeignKeys:
+      - fkColumns: [customer_id]
+        parentFilterColumn: status
+        parentAllowedValues: ["ACTIVE"]
+    columns:
+      order_number:
+        type: PATTERN
+        mask: "ORD-####-????"
+      total_amount:
+        type: COMPUTED
+        expression: "#row['quantity'] * #row['unit_price']"
+      order_date:
+        type: RANGE
+        startDate: "2024-01-01"
+        endDate: "2026-11-01"
+      shipped_date:
+        type: RELATIVE_DATE
+        afterColumn: order_date
+        minDays: 1
+        maxDays: 14
+        nullRate: 0.20
+
+  shop.activity_notes:
+    mode: GENERATE
+    rows: 150
+    polymorphicForeignKeys:
+      - discriminatorColumn: entity_type
+        targetColumn: entity_id
+        targets:
+          CUSTOMER: { table: "shop.customers", column: "customer_id" }
+          ORDER: { table: "shop.orders", column: "order_id" }
+    columns:
+      note_text:
+        type: FAKER
+        provider: lorem.sentence

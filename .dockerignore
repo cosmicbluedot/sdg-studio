@@ -1,0 +1,10 @@
+.git
+**/target
+sdg-ui/node_modules
+sdg-ui/dist
+sdg-server/src/main/resources/static
+workspaces
+output
+runs
+drivers/*.jar
+.DS_Store

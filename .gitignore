@@ -1,0 +1,29 @@
+# Maven / Java
+target/
+*.jar
+*.war
+*.ear
+*.class
+.mvn/timing.properties
+hs_err_pid*
+
+# Node / React UI
+sdg-ui/node_modules/
+sdg-ui/dist/
+sdg-server/src/main/resources/static/
+npm-debug.log*
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Runtime outputs & local secrets
+output/
+workspaces/
+runs/
+.env
+drivers/*.jar
+!drivers/.gitkeep
+!drivers/README.md
