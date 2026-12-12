@@ -14,8 +14,10 @@ import java.math.RoundingMode;
 import java.util.*;
 
 /**
- * Tracks cross-table parent aggregate rollups (SUM, COUNT, MIN, MAX, AVG) across generated child rows
- * and emits deferred parent updates after child tables finish streaming.
+ * Tracks cross-table parent aggregate rollups ({@code SUM}, {@code COUNT}, {@code MIN}, {@code MAX},
+ * {@code AVG}, {@code FIRST}, {@code LAST}) with optional SpEL {@code where} filtering,
+ * {@code orderByColumn} ordering, and bottom-up reverse-topological cascade across 3+ levels
+ * (e.g. {@code invoice_items -> invoices.amount -> accounts.total_billed}).
  */
 final class RollupTracker {
 
@@ -26,17 +28,25 @@ final class RollupTracker {
             TableId childTable,
             String childColumn,
             String function,
-            ForeignKeyDef childFk
+            String wherePredicate,
+            String orderByColumn,
+            ForeignKeyDef childFk,
+            boolean childColumnIsRollupTarget
     ) {}
 
+    private final List<TableId> reverseTopoOrder;
     private final Map<TableId, List<ActiveRollup>> byChild = new HashMap<>();
     private final Map<TableId, List<ActiveRollup>> byParent = new LinkedHashMap<>();
     private final Map<TableId, Map<List<Object>, Map<String, Object>>> parentPkIndex = new HashMap<>();
     private final Map<TableId, Map<List<Object>, Map<String, Object>>> parentPkValues = new LinkedHashMap<>();
     private final Map<TableId, Map<List<Object>, Map<String, Accumulator>>> stats = new LinkedHashMap<>();
+    // For multi-level cascading rollups: retain minimal row snapshots for mid-level rows whose rollup target feeds an ancestor
+    private final Map<TableId, Map<List<Object>, Map<String, Object>>> cascadingMidLevelRows = new HashMap<>();
 
     RollupTracker(GenerationPlan plan, ProjectConfig config, Map<TableId, Set<String>> retainedColumnsByTable) {
-        for (ActiveRollup ar : resolveActiveRollups(plan, config)) {
+        this.reverseTopoOrder = plan.deleteOrder();
+        List<ActiveRollup> resolved = resolveActiveRollups(plan, config);
+        for (ActiveRollup ar : resolved) {
             byChild.computeIfAbsent(ar.childTable(), _ -> new ArrayList<>()).add(ar);
             byParent.computeIfAbsent(ar.parentTable(), _ -> new ArrayList<>()).add(ar);
             retainedColumnsByTable.computeIfAbsent(ar.parentTable(), _ -> new HashSet<>())
@@ -64,47 +74,98 @@ final class RollupTracker {
 
         List<ActiveRollup> childRollups = byChild.get(table.id());
         if (childRollups != null) {
+            boolean needsMidLevelCascade = false;
             for (ActiveRollup ar : childRollups) {
-                List<Object> childFkTuple = extractKeyTuple(rowValues, ar.childFk().sourceColumns());
-                Map<String, Object> parentPkMap = parentPkIndex.getOrDefault(ar.parentTable(), Map.of()).get(childFkTuple);
-                if (parentPkMap == null) continue;
-                List<Object> pkKey = extractKeyTuple(parentPkMap, ar.parentDef().primaryKeyColumns());
-                Accumulator bucket = stats
-                        .getOrDefault(ar.parentTable(), Map.of())
-                        .getOrDefault(pkKey, Map.of())
-                        .get(ar.targetColumn().name());
-                if (bucket != null) {
-                    Object childVal = (ar.childColumn() != null) ? lookupCI(rowValues, ar.childColumn()) : null;
-                    bucket.accept(childVal);
+                if (ar.childColumnIsRollupTarget()) {
+                    needsMidLevelCascade = true;
+                    continue; // Will be fed after this mid-level table's own rollups are computed
+                }
+                feedChildIntoParent(ar, rowValues);
+            }
+            if (needsMidLevelCascade && !table.primaryKeyColumns().isEmpty()) {
+                List<Object> pkKey = extractKeyTuple(rowValues, table.primaryKeyColumns());
+                cascadingMidLevelRows
+                        .computeIfAbsent(table.id(), _ -> new LinkedHashMap<>())
+                        .put(pkKey, new LinkedHashMap<>(rowValues));
+            }
+        }
+    }
+
+    void emitDeferredUpdates(
+            RowSink sink,
+            Map<TableId, QualityReport.Accumulator> reportAccumulators,
+            InvariantEvaluator invariantEvaluator
+    ) {
+        if (byParent.isEmpty()) return;
+
+        // Iterate strictly bottom-up (reverse topological order: deepest child -> mid-level -> root parent)
+        for (TableId parentId : reverseTopoOrder) {
+            List<ActiveRollup> parentRollups = byParent.get(parentId);
+            if (parentRollups == null || parentRollups.isEmpty()) continue;
+
+            Map<List<Object>, Map<String, Object>> pkMapByKey = parentPkValues.getOrDefault(parentId, Map.of());
+            Map<List<Object>, Map<String, Accumulator>> statsByPk = stats.getOrDefault(parentId, Map.of());
+            QualityReport.Accumulator acc = reportAccumulators.get(parentId);
+            Map<List<Object>, Map<String, Object>> midRows = cascadingMidLevelRows.get(parentId);
+            List<ActiveRollup> upwardRollups = byChild.get(parentId);
+
+            for (Map.Entry<List<Object>, Map<String, Object>> pkEntry : pkMapByKey.entrySet()) {
+                List<Object> pkKey = pkEntry.getKey();
+                Map<String, Accumulator> colBuckets = statsByPk.getOrDefault(pkKey, Map.of());
+                Map<String, Object> rollupUpdates = new LinkedHashMap<>();
+
+                for (ActiveRollup ar : parentRollups) {
+                    Accumulator bucket = colBuckets.get(ar.targetColumn().name());
+                    if (bucket == null) continue;
+                    Object aggVal = bucket.compute(ar.function(), ar.targetColumn());
+                    if (aggVal != null) {
+                        rollupUpdates.put(ar.targetColumn().name(), aggVal);
+                    }
+                }
+
+                if (!rollupUpdates.isEmpty()) {
+                    sink.onDeferredUpdate(parentId, pkEntry.getValue(), rollupUpdates);
+                    if (acc != null) acc.incrementDeferredUpdates();
+                    if (invariantEvaluator != null) {
+                        invariantEvaluator.recordDeferredUpdate(parentId, pkEntry.getValue(), rollupUpdates);
+                    }
+                }
+
+                // Cascade updated mid-level row upward into any grandparent rollups
+                if (midRows != null && upwardRollups != null) {
+                    Map<String, Object> midRow = midRows.get(pkKey);
+                    if (midRow != null) {
+                        midRow.putAll(rollupUpdates);
+                        for (ActiveRollup up : upwardRollups) {
+                            if (up.childColumnIsRollupTarget()) {
+                                feedChildIntoParent(up, midRow);
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
-    void emitDeferredUpdates(RowSink sink, Map<TableId, QualityReport.Accumulator> reportAccumulators) {
-        for (Map.Entry<TableId, List<ActiveRollup>> entry : byParent.entrySet()) {
-            TableId parentId = entry.getKey();
-            List<ActiveRollup> parentRollups = entry.getValue();
-            Map<List<Object>, Map<String, Object>> pkMapByKey = parentPkValues.getOrDefault(parentId, Map.of());
-            Map<List<Object>, Map<String, Accumulator>> statsByPk = stats.getOrDefault(parentId, Map.of());
-            QualityReport.Accumulator acc = reportAccumulators.get(parentId);
-
-            for (Map.Entry<List<Object>, Map<String, Object>> pkEntry : pkMapByKey.entrySet()) {
-                Map<String, Accumulator> colBuckets = statsByPk.getOrDefault(pkEntry.getKey(), Map.of());
-                Map<String, Object> rollupUpdates = new LinkedHashMap<>();
-                for (ActiveRollup ar : parentRollups) {
-                    Accumulator bucket = colBuckets.get(ar.targetColumn().name());
-                    if (bucket == null) continue;
-                    Object aggVal = bucket.compute(ar.function(), ar.targetColumn());
-                    if (aggVal != null || ar.targetColumn().nullable()) {
-                        rollupUpdates.put(ar.targetColumn().name(), aggVal);
-                    }
-                }
-                if (!rollupUpdates.isEmpty()) {
-                    sink.onDeferredUpdate(parentId, pkEntry.getValue(), rollupUpdates);
-                    if (acc != null) acc.incrementDeferredUpdates();
-                }
+    private void feedChildIntoParent(ActiveRollup ar, Map<String, Object> childRow) {
+        if (ar.wherePredicate() != null && !ar.wherePredicate().isBlank()) {
+            if (!SpelExpressionEvaluator.SHARED.evaluateBoolean(ar.wherePredicate(), childRow, ParentContext.EMPTY)) {
+                return;
             }
+        }
+        List<Object> childFkTuple = extractKeyTuple(childRow, ar.childFk().sourceColumns());
+        Map<String, Object> parentPkMap = parentPkIndex.getOrDefault(ar.parentTable(), Map.of()).get(childFkTuple);
+        if (parentPkMap == null) return;
+        List<Object> pkKey = extractKeyTuple(parentPkMap, ar.parentDef().primaryKeyColumns());
+        Accumulator bucket = stats
+                .getOrDefault(ar.parentTable(), Map.of())
+                .getOrDefault(pkKey, Map.of())
+                .get(ar.targetColumn().name());
+        if (bucket != null) {
+            Object childVal = (ar.childColumn() != null) ? CaseInsensitiveRowView.getCI(childRow, ar.childColumn()) : null;
+            Object orderVal = (ar.orderByColumn() != null && !ar.orderByColumn().isBlank())
+                    ? CaseInsensitiveRowView.getCI(childRow, ar.orderByColumn()) : null;
+            bucket.accept(childVal, orderVal);
         }
     }
 
@@ -113,6 +174,19 @@ final class RollupTracker {
         for (TablePlan tp : plan.insertOrder()) {
             planByTable.put(tp.table().id(), tp);
         }
+
+        // First collect all (table, targetCol) pairs that are themselves rollup targets for cascade detection
+        Set<String> rollupTargets = new HashSet<>();
+        for (TablePlan parentPlan : plan.insertOrder()) {
+            TableConfig tc = config.findTableConfig(parentPlan.table().id()).orElse(null);
+            if (tc == null) continue;
+            for (TableConfig.RollupRuleConfig r : tc.getRollups()) {
+                if (r.getTargetColumn() != null) {
+                    rollupTargets.add(parentPlan.table().id().canonicalKey() + "::" + r.getTargetColumn().toUpperCase(Locale.ROOT));
+                }
+            }
+        }
+
         List<ActiveRollup> resolved = new ArrayList<>();
         for (TablePlan parentPlan : plan.insertOrder()) {
             TableDef parentDef = parentPlan.table();
@@ -134,11 +208,11 @@ final class RollupTracker {
 
                 ForeignKeyDef fk = childPlan.table().foreignKeys().stream()
                         .filter(f -> f.targetTable().equals(parentDef.id()))
-                        .filter(f -> r.getChildFkColumns() == null || r.getChildFkColumns().isEmpty()
+                        .filter(f -> r.getChildFkColumns().isEmpty()
                                 || matchesColumns(f.sourceColumns(), r.getChildFkColumns()))
                         .findFirst()
                         .orElse(null);
-                if (fk == null && r.getChildFkColumns() != null && !r.getChildFkColumns().isEmpty()
+                if (fk == null && !r.getChildFkColumns().isEmpty()
                         && r.getChildFkColumns().size() == parentDef.primaryKeyColumns().size()) {
                     List<String> resolvedChildCols = new ArrayList<>();
                     for (String colName : r.getChildFkColumns()) {
@@ -157,9 +231,13 @@ final class RollupTracker {
                 }
                 if (fk == null) continue;
 
+                boolean cascadesFromChildRollup = r.getChildColumn() != null && rollupTargets.contains(
+                        childPlan.table().id().canonicalKey() + "::" + r.getChildColumn().toUpperCase(Locale.ROOT));
+
                 resolved.add(new ActiveRollup(
                         parentDef.id(), parentDef, targetCol, childPlan.table().id(),
-                        r.getChildColumn(), r.getFunction().trim().toUpperCase(Locale.ROOT), fk
+                        r.getChildColumn(), r.getFunction().trim().toUpperCase(Locale.ROOT),
+                        r.getWhere(), r.getOrderByColumn(), fk, cascadesFromChildRollup
                 ));
             }
         }
@@ -168,22 +246,14 @@ final class RollupTracker {
 
     private static Map<String, Object> projectColumns(Map<String, Object> row, List<String> cols) {
         Map<String, Object> projected = new LinkedHashMap<>();
-        for (String col : cols) projected.put(col, lookupCI(row, col));
+        for (String col : cols) projected.put(col, CaseInsensitiveRowView.getCI(row, col));
         return projected;
     }
 
     private static List<Object> extractKeyTuple(Map<String, Object> row, List<String> cols) {
         List<Object> tuple = new ArrayList<>(cols.size());
-        for (String c : cols) tuple.add(lookupCI(row, c));
+        for (String c : cols) tuple.add(CaseInsensitiveRowView.getCI(row, c));
         return tuple;
-    }
-
-    private static Object lookupCI(Map<String, Object> map, String key) {
-        if (map.containsKey(key)) return map.get(key);
-        for (Map.Entry<String, Object> e : map.entrySet()) {
-            if (e.getKey().equalsIgnoreCase(key)) return e.getValue();
-        }
-        return null;
     }
 
     private static boolean matchesColumns(List<String> a, List<String> b) {
@@ -196,31 +266,85 @@ final class RollupTracker {
 
     private static final class Accumulator {
         long count = 0;
+        long seqCounter = 0;
         BigDecimal sum = BigDecimal.ZERO;
-        BigDecimal min = null;
-        BigDecimal max = null;
+        BigDecimal minNum = null;
+        BigDecimal maxNum = null;
+        Object minObj = null;
+        Object maxObj = null;
 
-        void accept(Object rawVal) {
+        Object firstVal = null;
+        Object firstOrderKey = null;
+        long firstArrival = Long.MAX_VALUE;
+
+        Object lastVal = null;
+        Object lastOrderKey = null;
+        long lastArrival = -1L;
+
+        void accept(Object rawVal, Object orderKey) {
             count++;
+            long arrival = seqCounter++;
+
+            // Track FIRST / LAST ordered by orderKey (or arrival order when orderKey is null)
+            if (firstArrival == Long.MAX_VALUE || compareOrder(orderKey, arrival, firstOrderKey, firstArrival) < 0) {
+                firstOrderKey = orderKey;
+                firstArrival = arrival;
+                firstVal = rawVal;
+            }
+            if (lastArrival == -1L || compareOrder(orderKey, arrival, lastOrderKey, lastArrival) >= 0) {
+                lastOrderKey = orderKey;
+                lastArrival = arrival;
+                lastVal = rawVal;
+            }
+
             if (rawVal == null) return;
+            if (minObj == null || compareValues(rawVal, minObj) < 0) minObj = rawVal;
+            if (maxObj == null || compareValues(rawVal, maxObj) > 0) maxObj = rawVal;
+
             BigDecimal num = toBigDecimal(rawVal);
-            if (num == null) return;
-            sum = sum.add(num);
-            if (min == null || num.compareTo(min) < 0) min = num;
-            if (max == null || num.compareTo(max) > 0) max = num;
+            if (num != null) {
+                sum = sum.add(num);
+                if (minNum == null || num.compareTo(minNum) < 0) minNum = num;
+                if (maxNum == null || num.compareTo(maxNum) > 0) maxNum = num;
+            }
         }
 
         Object compute(String function, ColumnDef targetCol) {
-            BigDecimal result = switch (function) {
-                case "COUNT" -> BigDecimal.valueOf(count);
-                case "SUM" -> sum;
-                case "MIN" -> min != null ? min : BigDecimal.ZERO;
-                case "MAX" -> max != null ? max : BigDecimal.ZERO;
-                case "AVG" -> count > 0
-                        ? sum.divide(BigDecimal.valueOf(count), targetCol.scale() != null ? targetCol.scale() : 2, RoundingMode.HALF_UP)
-                        : BigDecimal.ZERO;
-                default -> sum;
+            return switch (function) {
+                case "FIRST" -> count == 0 ? null : coerceGeneric(firstVal, targetCol);
+                case "LAST" -> count == 0 ? null : coerceGeneric(lastVal, targetCol);
+                case "MIN" -> {
+                    if (count == 0) yield targetCol.nullable() ? null : coerceNumeric(BigDecimal.ZERO, targetCol);
+                    yield minNum != null && isNumericColumn(targetCol)
+                            ? coerceNumeric(minNum, targetCol)
+                            : coerceGeneric(minObj, targetCol);
+                }
+                case "MAX" -> {
+                    if (count == 0) yield targetCol.nullable() ? null : coerceNumeric(BigDecimal.ZERO, targetCol);
+                    yield maxNum != null && isNumericColumn(targetCol)
+                            ? coerceNumeric(maxNum, targetCol)
+                            : coerceGeneric(maxObj, targetCol);
+                }
+                case "COUNT" -> coerceNumeric(BigDecimal.valueOf(count), targetCol);
+                case "AVG" -> {
+                    BigDecimal avg = count > 0
+                            ? sum.divide(BigDecimal.valueOf(count),
+                                    targetCol.scale() != null ? targetCol.scale() : 2, RoundingMode.HALF_UP)
+                            : BigDecimal.ZERO;
+                    yield coerceNumeric(avg, targetCol);
+                }
+                default -> coerceNumeric(sum, targetCol);
             };
+        }
+
+        private static boolean isNumericColumn(ColumnDef col) {
+            return switch (col.logicalType()) {
+                case INTEGER, BIGINT, DECIMAL, DOUBLE -> true;
+                default -> false;
+            };
+        }
+
+        private static Object coerceNumeric(BigDecimal result, ColumnDef targetCol) {
             return switch (targetCol.logicalType()) {
                 case INTEGER -> result.setScale(0, RoundingMode.HALF_UP).intValue();
                 case BIGINT -> result.setScale(0, RoundingMode.HALF_UP).longValue();
@@ -228,6 +352,33 @@ final class RollupTracker {
                 case DECIMAL -> result.setScale(targetCol.scale() != null ? targetCol.scale() : 2, RoundingMode.HALF_UP);
                 default -> result.toPlainString();
             };
+        }
+
+        private static Object coerceGeneric(Object val, ColumnDef targetCol) {
+            if (val == null) return null;
+            return DistributionSampler.coerceValue(val, targetCol);
+        }
+
+        @SuppressWarnings("unchecked")
+        private static int compareValues(Object a, Object b) {
+            if (a == b) return 0;
+            if (a == null) return -1;
+            if (b == null) return 1;
+            if (a instanceof Comparable<?> ca && a.getClass().isInstance(b)) {
+                return ((Comparable<Object>) ca).compareTo(b);
+            }
+            BigDecimal na = toBigDecimal(a);
+            BigDecimal nb = toBigDecimal(b);
+            if (na != null && nb != null) return na.compareTo(nb);
+            return a.toString().compareTo(b.toString());
+        }
+
+        private static int compareOrder(Object keyA, long arrA, Object keyB, long arrB) {
+            if (keyA != null && keyB != null) {
+                int cmp = compareValues(keyA, keyB);
+                if (cmp != 0) return cmp;
+            }
+            return Long.compare(arrA, arrB);
         }
 
         private static BigDecimal toBigDecimal(Object val) {

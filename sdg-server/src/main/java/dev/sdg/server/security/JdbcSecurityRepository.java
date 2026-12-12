@@ -672,7 +672,7 @@ public class JdbcSecurityRepository implements SecurityRepository {
         if (count != null && count > 0) return;
 
         switch (projectName) {
-            case "live-pg-mysql-multi-db" -> {
+            case "live-pg-mysql-multi-db", "enterprise-invariants" -> {
                 upsertMembership(projectName, PrincipalType.GROUP, "sdg-project-leads", ProjectRole.PROJECT_ADMIN, "system");
                 upsertMembership(projectName, PrincipalType.GROUP, "sdg-editors", ProjectRole.EDITOR, "system");
                 upsertMembership(projectName, PrincipalType.GROUP, "sdg-qa-runners", ProjectRole.RUNNER, "system");

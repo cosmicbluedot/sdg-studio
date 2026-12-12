@@ -32,7 +32,7 @@ public final class ColumnValueGenerator {
     private static final String ALPHANUM = ALPHA + DIGITS;
     private static final String ALPHANUM_UPPER = UPPER + DIGITS;
 
-    private final SpelExpressionEvaluator spelEvaluator = new SpelExpressionEvaluator();
+    private final SpelExpressionEvaluator spelEvaluator = SpelExpressionEvaluator.SHARED;
     private final Map<GeneratorType, ValueGeneratorStrategy> strategies = new EnumMap<>(GeneratorType.class);
 
     public record GeneratedValue(Object value, boolean edgeCase) {}
@@ -91,12 +91,30 @@ public final class ColumnValueGenerator {
             double defaultEdgeCaseRate,
             LocalDateTime referenceDateTime
     ) {
+        return generate(table, column, rule, rowIndex, rng, faker, currentRow, defaultEdgeCaseRate,
+                referenceDateTime, ParentContext.EMPTY, false);
+    }
+
+    public GeneratedValue generate(
+            TableDef table,
+            ColumnDef column,
+            ColumnRuleConfig rule,
+            long rowIndex,
+            RandomGenerator rng,
+            Faker faker,
+            Map<String, Object> currentRow,
+            double defaultEdgeCaseRate,
+            LocalDateTime referenceDateTime,
+            ParentContext parentContext,
+            boolean forceNonNull
+    ) {
         LocalDateTime refTime = referenceDateTime != null
                 ? referenceDateTime
                 : LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+        ParentContext pCtx = parentContext != null ? parentContext : ParentContext.EMPTY;
 
-        // 1. Nullability check
-        double nullRate = resolveNullRate(column, rule);
+        // 1. Nullability check (skipped when forceNonNull e.g. winning XOR exclusive-group branch)
+        double nullRate = forceNonNull ? 0.0 : resolveNullRate(column, rule);
         if (column.nullable() && nullRate > 0.0 && rng.nextDouble() < nullRate) {
             return new GeneratedValue(null, false);
         }
@@ -116,7 +134,7 @@ public final class ColumnValueGenerator {
 
         // 3. Dispatch registered Strategy
         ValueGenerationContext ctx = new ValueGenerationContext(
-                table, column, rule, rowIndex, rng, faker, currentRow, defaultEdgeCaseRate, refTime);
+                table, column, rule, rowIndex, rng, faker, currentRow, defaultEdgeCaseRate, refTime, pCtx);
         ValueGeneratorStrategy strategy = strategies.getOrDefault(type, strategies.get(GeneratorType.AUTO));
         return new GeneratedValue(strategy.generate(ctx), false);
     }
@@ -226,12 +244,8 @@ public final class ColumnValueGenerator {
                 return startTs.plusSeconds(rng.nextLong(spanSec));
             }
             LocalDate refDate = refTime.toLocalDate();
-            LocalDate start = (rule.getStartDate() != null && !rule.getStartDate().isBlank())
-                    ? DynamicDateParser.parseDate(rule.getStartDate(), refDate)
-                    : DistributionSampler.DEFAULT_START_DATE;
-            LocalDate end = (rule.getEndDate() != null && !rule.getEndDate().isBlank())
-                    ? DynamicDateParser.parseDate(rule.getEndDate(), refDate)
-                    : DistributionSampler.DEFAULT_END_DATE;
+            LocalDate start = resolveDateBound(rule.getStartDate(), ctx, refDate, DistributionSampler.DEFAULT_START_DATE);
+            LocalDate end = resolveDateBound(rule.getEndDate(), ctx, refDate, DistributionSampler.DEFAULT_END_DATE);
             if (start.isAfter(end)) {
                 LocalDate tmp = start; start = end; end = tmp;
             }
@@ -346,8 +360,14 @@ public final class ColumnValueGenerator {
             case "lorem.sentence" -> faker.lorem().sentence(6);
             case "lorem.word" -> faker.lorem().word();
             case "finance.iban" -> faker.finance().iban();
-            case "finance.luhncard" -> DistributionSampler.generateLuhnTestCard(rng);
-            case "finance.routingnumber" -> DistributionSampler.generateAbaRoutingNumber(rng);
+            case "finance.validiban" -> RegulatoryIdGenerator.generateValidIban(rng);
+            case "finance.luhncard" -> RegulatoryIdGenerator.generateLuhnTestCard(rng);
+            case "finance.routingnumber" -> RegulatoryIdGenerator.generateAbaRoutingNumber(rng);
+            case "finance.cusip" -> RegulatoryIdGenerator.generateCusip(rng);
+            case "finance.isin" -> RegulatoryIdGenerator.generateIsin(rng);
+            case "healthcare.npi" -> RegulatoryIdGenerator.generateNpi(rng);
+            case "auto.vin" -> RegulatoryIdGenerator.generateVin(rng);
+            case "id.validssn" -> RegulatoryIdGenerator.generateValidSsn(rng);
             case "id.testssn" -> String.format("9%02d-%02d-%04d", rng.nextInt(100), rng.nextInt(1, 99), rng.nextInt(1, 9999));
             case "id.testein" -> String.format("99-%07d", rng.nextInt(1_000_000, 9_999_999));
             default -> faker.expression("#{" + provider + "}");
@@ -359,7 +379,7 @@ public final class ColumnValueGenerator {
         var rule = ctx.rule();
         boolean matched = false;
         if (rule.getWhen() != null && !rule.getWhen().isBlank()) {
-            matched = Boolean.TRUE.equals(spelEvaluator.evaluate(rule.getWhen(), ctx.currentRow()));
+            matched = spelEvaluator.evaluateBoolean(rule.getWhen(), ctx.currentRow(), ctx.parentContext());
         }
         ColumnRuleConfig branch = matched ? rule.getThenRule() : rule.getElseRule();
         if (branch == null) {
@@ -367,7 +387,8 @@ public final class ColumnValueGenerator {
         }
         return generate(
                 ctx.table(), ctx.column(), branch, ctx.rowIndex(),
-                ctx.rng(), ctx.faker(), ctx.currentRow(), ctx.defaultEdgeCaseRate(), ctx.referenceDateTime()
+                ctx.rng(), ctx.faker(), ctx.currentRow(), ctx.defaultEdgeCaseRate(),
+                ctx.referenceDateTime(), ctx.parentContext(), false
         ).value();
     }
 
@@ -375,8 +396,18 @@ public final class ColumnValueGenerator {
         if (ctx.rule().getExpression() == null || ctx.rule().getExpression().isBlank()) {
             return null;
         }
-        Object result = spelEvaluator.evaluate(ctx.rule().getExpression(), ctx.currentRow());
+        Object result = spelEvaluator.evaluate(ctx.rule().getExpression(), ctx.currentRow(), ctx.parentContext());
         return DistributionSampler.coerceValue(result, ctx.column(), ctx.referenceDateTime());
+    }
+
+    private LocalDate resolveDateBound(String expr, ValueGenerationContext ctx, LocalDate refDate, LocalDate fallback) {
+        if (expr == null || expr.isBlank()) return fallback;
+        if (SpelExpressionEvaluator.looksLikeSpel(expr)) {
+            Object raw = spelEvaluator.evaluate(expr, ctx.currentRow(), ctx.parentContext());
+            LocalDate parsed = RowAssignmentPlanner.toLocalDate(raw);
+            return parsed != null ? parsed : fallback;
+        }
+        return DynamicDateParser.parseDate(expr, refDate);
     }
 
     private static String resolveCharset(String charset) {

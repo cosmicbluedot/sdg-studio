@@ -28,6 +28,13 @@ public class TableConfig {
     private List<RollupRuleConfig> rollups = new ArrayList<>();
     private List<LookupGroupConfig> lookupGroups = new ArrayList<>();
     private Scd2Config scd2;
+    private List<ParentCardinalityRuleConfig> parentCardinalityRules = new ArrayList<>();
+    private LifecycleChainConfig lifecycleChain;
+    private List<SiblingSplitConfig> siblingSplits = new ArrayList<>();
+    private List<ExclusiveGroupConfig> exclusiveGroups = new ArrayList<>();
+    private List<LogicalUniqueKeyConfig> logicalUniqueKeys = new ArrayList<>();
+    private List<RowInvariantConfig> rowInvariants = new ArrayList<>();
+    private SelfRefHierarchyConfig selfRefHierarchy;
     private Map<String, ColumnRuleConfig> columns = new LinkedHashMap<>();
 
     /**
@@ -96,7 +103,9 @@ public class TableConfig {
         private String targetColumn;
         private String childTable;
         private String childColumn;
-        private String function = "SUM"; // SUM, COUNT, MIN, MAX, AVG
+        private String function = "SUM"; // SUM, COUNT, MIN, MAX, AVG, FIRST, LAST
+        private String where;            // optional SpEL filter on child #row
+        private String orderByColumn;    // optional ordering column for FIRST / LAST
         private List<String> childFkColumns = new ArrayList<>();
 
         public RollupRuleConfig() {}
@@ -116,8 +125,14 @@ public class TableConfig {
         public void setChildColumn(String childColumn) { this.childColumn = childColumn; }
         public String getFunction() { return function == null || function.isBlank() ? "SUM" : function; }
         public void setFunction(String function) { this.function = function; }
-        public List<String> getChildFkColumns() { return childFkColumns; }
-        public void setChildFkColumns(List<String> childFkColumns) { this.childFkColumns = childFkColumns; }
+        public String getWhere() { return where; }
+        public void setWhere(String where) { this.where = where; }
+        public String getOrderByColumn() { return orderByColumn; }
+        public void setOrderByColumn(String orderByColumn) { this.orderByColumn = orderByColumn; }
+        public List<String> getChildFkColumns() { return childFkColumns == null ? List.of() : childFkColumns; }
+        public void setChildFkColumns(List<String> childFkColumns) {
+            this.childFkColumns = childFkColumns == null ? new ArrayList<>() : childFkColumns;
+        }
     }
 
     public static class CorrelatedGroupConfig {
@@ -209,10 +224,46 @@ public class TableConfig {
     public void setPolymorphicForeignKeys(List<PolymorphicForeignKeyConfig> polymorphicForeignKeys) { this.polymorphicForeignKeys = polymorphicForeignKeys; }
     public List<RollupRuleConfig> getRollups() { return rollups; }
     public void setRollups(List<RollupRuleConfig> rollups) { this.rollups = rollups; }
-    public List<LookupGroupConfig> getLookupGroups() { return lookupGroups; }
-    public void setLookupGroups(List<LookupGroupConfig> lookupGroups) { this.lookupGroups = lookupGroups; }
+    public List<LookupGroupConfig> getLookupGroups() { return lookupGroups == null ? List.of() : lookupGroups; }
+    public void setLookupGroups(List<LookupGroupConfig> lookupGroups) {
+        this.lookupGroups = lookupGroups == null ? new ArrayList<>() : lookupGroups;
+    }
     public Scd2Config getScd2() { return scd2; }
     public void setScd2(Scd2Config scd2) { this.scd2 = scd2; }
+    public List<ParentCardinalityRuleConfig> getParentCardinalityRules() {
+        return parentCardinalityRules == null ? List.of() : parentCardinalityRules;
+    }
+    public void setParentCardinalityRules(List<ParentCardinalityRuleConfig> parentCardinalityRules) {
+        this.parentCardinalityRules = parentCardinalityRules == null ? new ArrayList<>() : parentCardinalityRules;
+    }
+    public LifecycleChainConfig getLifecycleChain() { return lifecycleChain; }
+    public void setLifecycleChain(LifecycleChainConfig lifecycleChain) { this.lifecycleChain = lifecycleChain; }
+    public List<SiblingSplitConfig> getSiblingSplits() {
+        return siblingSplits == null ? List.of() : siblingSplits;
+    }
+    public void setSiblingSplits(List<SiblingSplitConfig> siblingSplits) {
+        this.siblingSplits = siblingSplits == null ? new ArrayList<>() : siblingSplits;
+    }
+    public List<ExclusiveGroupConfig> getExclusiveGroups() {
+        return exclusiveGroups == null ? List.of() : exclusiveGroups;
+    }
+    public void setExclusiveGroups(List<ExclusiveGroupConfig> exclusiveGroups) {
+        this.exclusiveGroups = exclusiveGroups == null ? new ArrayList<>() : exclusiveGroups;
+    }
+    public List<LogicalUniqueKeyConfig> getLogicalUniqueKeys() {
+        return logicalUniqueKeys == null ? List.of() : logicalUniqueKeys;
+    }
+    public void setLogicalUniqueKeys(List<LogicalUniqueKeyConfig> logicalUniqueKeys) {
+        this.logicalUniqueKeys = logicalUniqueKeys == null ? new ArrayList<>() : logicalUniqueKeys;
+    }
+    public List<RowInvariantConfig> getRowInvariants() {
+        return rowInvariants == null ? List.of() : rowInvariants;
+    }
+    public void setRowInvariants(List<RowInvariantConfig> rowInvariants) {
+        this.rowInvariants = rowInvariants == null ? new ArrayList<>() : rowInvariants;
+    }
+    public SelfRefHierarchyConfig getSelfRefHierarchy() { return selfRefHierarchy; }
+    public void setSelfRefHierarchy(SelfRefHierarchyConfig selfRefHierarchy) { this.selfRefHierarchy = selfRefHierarchy; }
     public Map<String, ColumnRuleConfig> getColumns() { return columns; }
     public void setColumns(Map<String, ColumnRuleConfig> columns) { this.columns = columns; }
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -37,14 +37,17 @@ import {
   RotateCcw,
   Save,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Table2,
   Trash2,
   Upload,
   Users,
   X,
 } from 'lucide-react';
 import { api } from '../api';
+import { BusinessRulesPanel, type BusinessRuleSectionId } from './BusinessRulesPanel';
 import {
   formatSqlTableName,
   formatTableId,
@@ -175,8 +178,14 @@ const FAKER_PRESETS = [
   'phone.phoneNumber',
   'lorem.sentence',
   'finance.iban',
+  'finance.validIban',
   'finance.luhnCard',
   'finance.routingNumber',
+  'finance.cusip',
+  'finance.isin',
+  'healthcare.npi',
+  'auto.vin',
+  'id.validSsn',
   'id.testSsn',
   'id.testEin',
 ];
@@ -191,6 +200,8 @@ interface ColumnRulesEditorProps {
   onConfigChange: (updated: ProjectConfig) => void;
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
   onRevertConfig: () => void;
+  focusRuleSection?: BusinessRuleSectionId | null;
+  onJumpToTable?: (tableKey: string, focusSection?: BusinessRuleSectionId) => void;
 }
 
 type ColFilter = 'all' | 'custom' | 'keys' | 'constrained';
@@ -205,6 +216,8 @@ export function ColumnRulesEditor({
   onConfigChange,
   onSaveConfig,
   onRevertConfig,
+  focusRuleSection,
+  onJumpToTable,
 }: ColumnRulesEditorProps) {
   const tableKey = formatTableId(table.id);
   const existingCfg =
@@ -224,9 +237,17 @@ export function ColumnRulesEditor({
   const [newRollupFn, setNewRollupFn] = useState<RollupRuleConfig['function']>('SUM');
   const [newRollupChild, setNewRollupChild] = useState<string | null>(null);
   const [newRollupChildCol, setNewRollupChildCol] = useState<string | null>(null);
+  const [newRollupWhere, setNewRollupWhere] = useState<string>('');
+  const [newRollupOrderBy, setNewRollupOrderBy] = useState<string | null>(null);
 
-  // Advanced table behavior tabs & built-in correlated preset form state
-  const [advancedTab, setAdvancedTab] = useState<string>('groups');
+  // Top-level table workspace tab (Columns | Business Rules | Presets | Lookups | SCD2 | Rollups | Scenarios)
+  const [advancedTab, setAdvancedTab] = useState<string>(() => (focusRuleSection ? 'invariants' : 'columns'));
+
+  useEffect(() => {
+    if (focusRuleSection) {
+      setAdvancedTab('invariants');
+    }
+  }, [focusRuleSection]);
   const [showAddGroupForm, setShowAddGroupForm] = useState(false);
   const [newGroupType, setNewGroupType] = useState<'PERSON_EMAIL' | 'US_ADDRESS'>('PERSON_EMAIL');
   const [grpFirst, setGrpFirst] = useState<string | null>(null);
@@ -257,18 +278,18 @@ export function ColumnRulesEditor({
   const [lookupMapCsvCol, setLookupMapCsvCol] = useState<string | null>(null);
 
   const tableCfg: TableConfig = {
+    ...existingCfg,
     mode: existingCfg.mode ?? 'GENERATE',
-    rows: existingCfg.rows,
-    parentTable: existingCfg.parentTable,
-    minPerParent: existingCfg.minPerParent,
-    maxPerParent: existingCfg.maxPerParent,
     fkDistribution: existingCfg.fkDistribution ?? 'UNIFORM',
-    seedFile: existingCfg.seedFile,
     correlatedGroups: existingCfg.correlatedGroups ?? [],
     scenarios: existingCfg.scenarios ?? [],
     rollups: existingCfg.rollups ?? [],
     lookupGroups: existingCfg.lookupGroups ?? [],
-    scd2: existingCfg.scd2,
+    parentCardinalityRules: existingCfg.parentCardinalityRules ?? [],
+    siblingSplits: existingCfg.siblingSplits ?? [],
+    exclusiveGroups: existingCfg.exclusiveGroups ?? [],
+    logicalUniqueKeys: existingCfg.logicalUniqueKeys ?? [],
+    rowInvariants: existingCfg.rowInvariants ?? [],
     columns: existingCfg.columns ?? {},
   };
 
@@ -1194,11 +1215,15 @@ export function ColumnRulesEditor({
         childTable: newRollupChild,
         childColumn: newRollupFn === 'COUNT' ? undefined : newRollupChildCol ?? undefined,
         function: newRollupFn,
+        where: newRollupWhere.trim() || undefined,
+        orderByColumn: newRollupOrderBy || undefined,
       },
     ];
     updateTableConfig({ rollups: next });
     setNewRollupTarget(null);
     setNewRollupChildCol(null);
+    setNewRollupWhere('');
+    setNewRollupOrderBy(null);
   }
 
   return (
@@ -1259,6 +1284,78 @@ export function ColumnRulesEditor({
 
           <Divider />
 
+          {/* Active Business Rules & Lifecycles summary strip (immediately visible above columns) */}
+          {((tableCfg.lifecycleChain?.steps?.length ?? 0) > 0 ||
+            (tableCfg.parentCardinalityRules?.length ?? 0) > 0 ||
+            (tableCfg.siblingSplits?.length ?? 0) > 0 ||
+            (tableCfg.exclusiveGroups?.length ?? 0) > 0 ||
+            (tableCfg.logicalUniqueKeys?.length ?? 0) > 0 ||
+            (tableCfg.rowInvariants?.length ?? 0) > 0 ||
+            tableCfg.selfRefHierarchy != null) && (
+            <Group
+              justify="space-between"
+              px="sm"
+              py={6}
+              style={{
+                borderRadius: 8,
+                background: 'var(--mantine-color-indigo-light)',
+                border: '1px solid var(--mantine-color-indigo-light-hover)',
+              }}
+            >
+              <Group gap="xs" wrap="wrap">
+                <Group gap={5}>
+                  <ShieldCheck size={14} color="var(--mantine-color-indigo-6)" />
+                  <Text size="xs" fw={700} c="indigo">
+                    Active Business Rules:
+                  </Text>
+                </Group>
+                {(tableCfg.lifecycleChain?.steps?.length ?? 0) > 0 && (
+                  <Badge size="xs" color="teal" variant="filled">
+                    Lifecycle Chain ({tableCfg.lifecycleChain!.steps.length} steps)
+                  </Badge>
+                )}
+                {(tableCfg.parentCardinalityRules?.length ?? 0) > 0 && (
+                  <Badge size="xs" color="indigo" variant="filled">
+                    Conditional Cardinality ({tableCfg.parentCardinalityRules!.length} rules)
+                  </Badge>
+                )}
+                {(tableCfg.siblingSplits?.length ?? 0) > 0 && (
+                  <Badge size="xs" color="violet" variant="filled">
+                    Sibling Split ({tableCfg.siblingSplits!.length})
+                  </Badge>
+                )}
+                {(tableCfg.exclusiveGroups?.length ?? 0) > 0 && (
+                  <Badge size="xs" color="orange" variant="filled">
+                    XOR Arc Group ({tableCfg.exclusiveGroups!.length})
+                  </Badge>
+                )}
+                {(tableCfg.logicalUniqueKeys?.length ?? 0) > 0 && (
+                  <Badge size="xs" color="cyan" variant="filled">
+                    Logical Unique ({tableCfg.logicalUniqueKeys!.length})
+                  </Badge>
+                )}
+                {(tableCfg.rowInvariants?.length ?? 0) > 0 && (
+                  <Badge size="xs" color="pink" variant="filled">
+                    Row Invariant ({tableCfg.rowInvariants!.length})
+                  </Badge>
+                )}
+                {tableCfg.selfRefHierarchy != null && (
+                  <Badge size="xs" color="blue" variant="filled">
+                    Tree Depth ≤ {tableCfg.selfRefHierarchy.maxDepth ?? 5}
+                  </Badge>
+                )}
+              </Group>
+              <Button
+                size="compact-xs"
+                variant="white"
+                color="indigo"
+                onClick={() => setAdvancedTab(advancedTab === 'invariants' ? 'columns' : 'invariants')}
+              >
+                {advancedTab === 'invariants' ? 'View Columns' : 'Open Business Rules Tab'}
+              </Button>
+            </Group>
+          )}
+
           <fieldset disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <Group align="flex-end" wrap="wrap" gap="md">
             <Select
@@ -1272,61 +1369,79 @@ export function ColumnRulesEditor({
 
             {(tableCfg.mode ?? 'GENERATE') === 'GENERATE' && (
               <>
-                {parentOptions.length > 0 && (
-                  <div>
-                    <Text size="xs" fw={500} mb={4}>
-                      Row count strategy
+                {(tableCfg.lifecycleChain?.steps?.length ?? 0) > 0 ? (
+                  <Alert variant="light" color="teal" py={6} px="sm" style={{ flex: 1, minWidth: 260 }}>
+                    <Text size="xs">
+                      Row count driven by <strong>Ordered Lifecycle Chain</strong> ({tableCfg.lifecycleChain!.steps.length} steps per parent in{' '}
+                      <code>{tableCfg.lifecycleChain!.parentTable || tableCfg.parentTable || parentOptions[0]}</code>).
                     </Text>
-                    <SegmentedControl
-                      size="xs"
-                      value={rowStrategy}
-                      onChange={(v) => switchRowStrategy(v as 'fixed' | 'perParent')}
-                      data={[
-                        { value: 'fixed', label: 'Fixed row count' },
-                        { value: 'perParent', label: 'Per parent record' },
-                      ]}
-                    />
-                  </div>
-                )}
-
-                {rowStrategy === 'fixed' ? (
-                  <NumberInput
-                    size="xs"
-                    label="Rows to generate"
-                    w={150}
-                    min={0}
-                    value={tableCfg.rows ?? config.defaultRows}
-                    onChange={(v) => updateTableConfig({ rows: Number(v) || 0 })}
-                  />
+                  </Alert>
+                ) : (tableCfg.parentCardinalityRules?.length ?? 0) > 0 ? (
+                  <Alert variant="light" color="indigo" py={6} px="sm" style={{ flex: 1, minWidth: 260 }}>
+                    <Text size="xs">
+                      Row count driven by <strong>Conditional Cardinality</strong> ({tableCfg.parentCardinalityRules!.length} rules on{' '}
+                      <code>{tableCfg.parentTable || parentOptions[0]}</code>).
+                    </Text>
+                  </Alert>
                 ) : (
-                  <Group gap={8} align="center" pb={2}>
-                    <Text size="xs" fw={500}>
-                      Generate
-                    </Text>
-                    <NumberInput
-                      size="xs"
-                      w={66}
-                      min={0}
-                      value={tableCfg.minPerParent ?? 1}
-                      onChange={(v) => updateTableConfig({ minPerParent: Number(v) || 0 })}
-                    />
-                    <Text size="xs">to</Text>
-                    <NumberInput
-                      size="xs"
-                      w={66}
-                      min={1}
-                      value={tableCfg.maxPerParent ?? 3}
-                      onChange={(v) => updateTableConfig({ maxPerParent: Number(v) || 1 })}
-                    />
-                    <Text size="xs">rows per row in</Text>
-                    <Select
-                      size="xs"
-                      w={210}
-                      data={parentOptions}
-                      value={tableCfg.parentTable ?? parentOptions[0] ?? null}
-                      onChange={(v) => updateTableConfig({ parentTable: v ?? undefined })}
-                    />
-                  </Group>
+                  <>
+                    {parentOptions.length > 0 && (
+                      <div>
+                        <Text size="xs" fw={500} mb={4}>
+                          Row count strategy
+                        </Text>
+                        <SegmentedControl
+                          size="xs"
+                          value={rowStrategy}
+                          onChange={(v) => switchRowStrategy(v as 'fixed' | 'perParent')}
+                          data={[
+                            { value: 'fixed', label: 'Fixed row count' },
+                            { value: 'perParent', label: 'Per parent record' },
+                          ]}
+                        />
+                      </div>
+                    )}
+
+                    {rowStrategy === 'fixed' ? (
+                      <NumberInput
+                        size="xs"
+                        label="Rows to generate"
+                        w={150}
+                        min={0}
+                        value={tableCfg.rows ?? config.defaultRows}
+                        onChange={(v) => updateTableConfig({ rows: Number(v) || 0 })}
+                      />
+                    ) : (
+                      <Group gap={8} align="center" pb={2}>
+                        <Text size="xs" fw={500}>
+                          Generate
+                        </Text>
+                        <NumberInput
+                          size="xs"
+                          w={66}
+                          min={0}
+                          value={tableCfg.minPerParent ?? 1}
+                          onChange={(v) => updateTableConfig({ minPerParent: Number(v) || 0 })}
+                        />
+                        <Text size="xs">to</Text>
+                        <NumberInput
+                          size="xs"
+                          w={66}
+                          min={1}
+                          value={tableCfg.maxPerParent ?? 3}
+                          onChange={(v) => updateTableConfig({ maxPerParent: Number(v) || 1 })}
+                        />
+                        <Text size="xs">rows per row in</Text>
+                        <Select
+                          size="xs"
+                          w={210}
+                          data={parentOptions}
+                          value={tableCfg.parentTable ?? parentOptions[0] ?? null}
+                          onChange={(v) => updateTableConfig({ parentTable: v ?? undefined })}
+                        />
+                      </Group>
+                    )}
+                  </>
                 )}
                 {parentOptions.length > 0 && (
                   <div>
@@ -1389,157 +1504,24 @@ export function ColumnRulesEditor({
         </Alert>
       )}
 
-      {/* Clean Scannable Columns Table */}
-      <Card withBorder padding="md">
-        <Stack gap="sm">
-          <Group justify="space-between" wrap="wrap" gap="xs">
-            <TextInput
-              size="xs"
-              w={260}
-              placeholder="Filter columns by name or SQL type..."
-              leftSection={<Search size={13} />}
-              value={colSearch}
-              onChange={(e) => setColSearch(e.currentTarget.value)}
-            />
-            <SegmentedControl
-              size="xs"
-              value={colFilter}
-              onChange={(v) => setColFilter(v as ColFilter)}
-              data={[
-                { label: `All (${table.columns.length})`, value: 'all' },
-                { label: 'Custom Rules', value: 'custom' },
-                { label: 'PK / FK', value: 'keys' },
-                { label: 'CHECK / ENUM', value: 'constrained' },
-              ]}
-            />
-          </Group>
-
-          <ScrollArea>
-            <Table highlightOnHover fz="xs" verticalSpacing="sm">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Column</Table.Th>
-                  <Table.Th>Type &amp; Constraints</Table.Th>
-                  <Table.Th>Generation Rule</Table.Th>
-                  {preview && <Table.Th>Sample Value</Table.Th>}
-                  <Table.Th w={110} ta="right">
-                    Action
-                  </Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {filteredColumns.map((col) => {
-                  const rule = tableCfg.columns?.[col.name] ?? {};
-                  const isPk = pkColSet.has(col.name.toUpperCase());
-                  const isFk = fkColSet.has(col.name.toUpperCase());
-                  const locked = col.systemManaged || isFk;
-                  const summary = summarizeRule(col, rule);
-                  const sampleVal = preview?.rows?.[0]?.[col.name];
-
-                  return (
-                    <Table.Tr
-                      key={col.name}
-                      style={{ cursor: locked || !canEdit ? 'default' : 'pointer' }}
-                      onClick={() => {
-                        if (!locked && canEdit) setEditingColName(col.name);
-                      }}
-                    >
-                      <Table.Td>
-                        <Group gap={6} wrap="nowrap">
-                          {isPk ? (
-                            <KeyRound size={13} color="var(--mantine-color-yellow-6)" />
-                          ) : isFk ? (
-                            <Link2 size={13} color="var(--mantine-color-indigo-5)" />
-                          ) : null}
-                          <Text size="xs" fw={600}>
-                            {col.name}
-                          </Text>
-                        </Group>
-                      </Table.Td>
-                      <Table.Td>
-                        <Group gap={5} wrap="wrap">
-                          <Text size="xs" ff="monospace" c="dimmed">
-                            {col.rawSqlType}
-                            {col.length ? `(${col.length})` : col.precision ? `(${col.precision},${col.scale ?? 0})` : ''}
-                          </Text>
-                          {!col.nullable && (
-                            <Badge size="xs" variant="outline" color="gray">
-                              NOT NULL
-                            </Badge>
-                          )}
-                          {col.identity && (
-                            <Badge size="xs" variant="light" color="violet">
-                              IDENTITY
-                            </Badge>
-                          )}
-                          {(rule.nullRate ?? 0) > 0 && (
-                            <Badge size="xs" variant="light" color="orange">
-                              {Math.round((rule.nullRate ?? 0) * 100)}% null
-                            </Badge>
-                          )}
-                        </Group>
-                      </Table.Td>
-                      <Table.Td>
-                        <Group gap={6} wrap="nowrap">
-                          <Badge size="xs" color={summary.color} variant="light" style={{ flexShrink: 0 }}>
-                            {summary.badge}
-                          </Badge>
-                          <Text size="xs" c="dimmed" ff="monospace" truncate maw={320} title={summary.detail}>
-                            {summary.detail}
-                          </Text>
-                        </Group>
-                      </Table.Td>
-                      {preview && (
-                        <Table.Td ff="monospace">
-                          <Text size="xs" truncate maw={170}>
-                            {sampleVal == null ? (
-                              <Text span c="dimmed" fs="italic">
-                                NULL
-                              </Text>
-                            ) : (
-                              String(sampleVal)
-                            )}
-                          </Text>
-                        </Table.Td>
-                      )}
-                      <Table.Td ta="right">
-                        {locked ? (
-                          <Tooltip label={isFk ? 'Managed automatically by Foreign Key relationship' : 'System-managed column'}>
-                            <Badge size="xs" color="gray" variant="light" leftSection={<Lock size={10} />}>
-                              Managed
-                            </Badge>
-                          </Tooltip>
-                        ) : canEdit ? (
-                          <Button
-                            size="compact-xs"
-                            variant="subtle"
-                            leftSection={<SlidersHorizontal size={12} />}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setEditingColName(col.name);
-                            }}
-                          >
-                            Edit Rule
-                          </Button>
-                        ) : (
-                          <Badge size="xs" color="gray" variant="outline" leftSection={<Lock size={10} />}>
-                            Read-only
-                          </Badge>
-                        )}
-                      </Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
-          </ScrollArea>
-        </Stack>
-      </Card>
-
-      {/* Advanced Table Behaviors Tabs: Built-in Presets, Custom Lookup CSVs, SCD2, Rollups, QA Scenarios */}
-      <Card withBorder padding="md">
-        <Tabs value={advancedTab} onChange={(v) => setAdvancedTab(v ?? 'groups')}>
+      {/* Unified Top-Level Table Workspace Tabs — zero scrolling past columns to reach Business Rules! */}
+      <Card withBorder padding="md" id="sdg-business-rules-section">
+        <Tabs value={advancedTab} onChange={(v) => setAdvancedTab(v ?? 'columns')}>
           <Tabs.List mb="md">
+            <Tabs.Tab value="columns" leftSection={<Table2 size={14} />}>
+              Columns ({table.columns.length})
+            </Tabs.Tab>
+            <Tabs.Tab value="invariants" leftSection={<ShieldCheck size={14} />}>
+              Business Rules &amp; Lifecycles (
+              {(tableCfg.parentCardinalityRules ?? []).length +
+                (tableCfg.lifecycleChain?.steps?.length ? 1 : 0) +
+                (tableCfg.siblingSplits ?? []).length +
+                (tableCfg.exclusiveGroups ?? []).length +
+                (tableCfg.logicalUniqueKeys ?? []).length +
+                (tableCfg.rowInvariants ?? []).length +
+                (tableCfg.selfRefHierarchy != null ? 1 : 0)}
+              )
+            </Tabs.Tab>
             <Tabs.Tab value="groups" leftSection={<Users size={14} />}>
               Built-in Presets ({(tableCfg.correlatedGroups ?? []).length})
             </Tabs.Tab>
@@ -1556,6 +1538,175 @@ export function ColumnRulesEditor({
               QA Scenarios ({(tableCfg.scenarios ?? []).length})
             </Tabs.Tab>
           </Tabs.List>
+
+          <Tabs.Panel value="columns">
+            <Stack gap="sm">
+              <Group justify="space-between" wrap="wrap" gap="xs">
+                <TextInput
+                  size="xs"
+                  w={260}
+                  placeholder="Filter columns by name or SQL type..."
+                  leftSection={<Search size={13} />}
+                  value={colSearch}
+                  onChange={(e) => setColSearch(e.currentTarget.value)}
+                />
+                <SegmentedControl
+                  size="xs"
+                  value={colFilter}
+                  onChange={(v) => setColFilter(v as ColFilter)}
+                  data={[
+                    { label: `All (${table.columns.length})`, value: 'all' },
+                    { label: 'Custom Rules', value: 'custom' },
+                    { label: 'PK / FK', value: 'keys' },
+                    { label: 'CHECK / ENUM', value: 'constrained' },
+                  ]}
+                />
+              </Group>
+
+              <ScrollArea>
+                <Table highlightOnHover fz="xs" verticalSpacing="sm">
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th>Column</Table.Th>
+                      <Table.Th>Type &amp; Constraints</Table.Th>
+                      <Table.Th>Generation Rule</Table.Th>
+                      {preview && <Table.Th>Sample Value</Table.Th>}
+                      <Table.Th w={110} ta="right">
+                        Action
+                      </Table.Th>
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {filteredColumns.map((col) => {
+                      const rule = tableCfg.columns?.[col.name] ?? {};
+                      const isPk = pkColSet.has(col.name.toUpperCase());
+                      const isFk = fkColSet.has(col.name.toUpperCase());
+                      const locked = col.systemManaged || isFk;
+                      const summary = summarizeRule(col, rule);
+                      const sampleVal = preview?.rows?.[0]?.[col.name];
+
+                      return (
+                        <Table.Tr
+                          key={col.name}
+                          style={{ cursor: locked || !canEdit ? 'default' : 'pointer' }}
+                          onClick={() => {
+                            if (!locked && canEdit) setEditingColName(col.name);
+                          }}
+                        >
+                          <Table.Td>
+                            <Group gap={6} wrap="nowrap">
+                              {isPk ? (
+                                <KeyRound size={13} color="var(--mantine-color-yellow-6)" />
+                              ) : isFk ? (
+                                <Link2 size={13} color="var(--mantine-color-indigo-5)" />
+                              ) : null}
+                              <Text size="xs" fw={600}>
+                                {col.name}
+                              </Text>
+                            </Group>
+                          </Table.Td>
+                          <Table.Td>
+                            <Group gap={5} wrap="wrap">
+                              <Text size="xs" ff="monospace" c="dimmed">
+                                {col.rawSqlType}
+                                {!col.rawSqlType.includes('(')
+                                  ? col.length
+                                    ? `(${col.length})`
+                                    : col.precision
+                                      ? `(${col.precision},${col.scale ?? 0})`
+                                      : ''
+                                  : ''}
+                              </Text>
+                              {!col.nullable && (
+                                <Badge size="xs" variant="outline" color="gray">
+                                  NOT NULL
+                                </Badge>
+                              )}
+                              {col.identity && (
+                                <Badge size="xs" variant="light" color="violet">
+                                  IDENTITY
+                                </Badge>
+                              )}
+                              {(rule.nullRate ?? 0) > 0 && (
+                                <Badge size="xs" variant="light" color="orange">
+                                  {Math.round((rule.nullRate ?? 0) * 100)}% null
+                                </Badge>
+                              )}
+                            </Group>
+                          </Table.Td>
+                          <Table.Td>
+                            <Group gap={6} wrap="nowrap">
+                              <Badge size="xs" color={summary.color} variant="light" style={{ flexShrink: 0 }}>
+                                {summary.badge}
+                              </Badge>
+                              <Text size="xs" c="dimmed" ff="monospace" truncate maw={320} title={summary.detail}>
+                                {summary.detail}
+                              </Text>
+                            </Group>
+                          </Table.Td>
+                          {preview && (
+                            <Table.Td ff="monospace">
+                              <Text size="xs" truncate maw={170}>
+                                {sampleVal == null ? (
+                                  <Text span c="dimmed" fs="italic">
+                                    NULL
+                                  </Text>
+                                ) : (
+                                  String(sampleVal)
+                                )}
+                              </Text>
+                            </Table.Td>
+                          )}
+                          <Table.Td ta="right">
+                            {locked ? (
+                              <Tooltip label={isFk ? 'Managed automatically by Foreign Key relationship' : 'System-managed column'}>
+                                <Badge size="xs" color="gray" variant="light" leftSection={<Lock size={10} />}>
+                                  Managed
+                                </Badge>
+                              </Tooltip>
+                            ) : canEdit ? (
+                              <Button
+                                size="compact-xs"
+                                variant="subtle"
+                                leftSection={<SlidersHorizontal size={12} />}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditingColName(col.name);
+                                }}
+                              >
+                                Edit Rule
+                              </Button>
+                            ) : (
+                              <Badge size="xs" color="gray" variant="outline" leftSection={<Lock size={10} />}>
+                                Read-only
+                              </Badge>
+                            )}
+                          </Table.Td>
+                        </Table.Tr>
+                      );
+                    })}
+                  </Table.Tbody>
+                </Table>
+              </ScrollArea>
+            </Stack>
+          </Tabs.Panel>
+
+          <Tabs.Panel value="invariants">
+            <BusinessRulesPanel
+              workspace={workspace}
+              projectConfig={config}
+              table={table}
+              allTables={allTables}
+              tableConfig={tableCfg}
+              canEdit={canEdit}
+              focusSection={focusRuleSection}
+              onUpdateTableConfig={updateTableConfig}
+              onAddInvariant={(inv) =>
+                onConfigChange({ ...config, invariants: [...(config.invariants ?? []), inv] })
+              }
+              onJumpToTable={onJumpToTable}
+            />
+          </Tabs.Panel>
 
           <Tabs.Panel value="groups">
             <Stack gap="sm">
@@ -2016,7 +2167,7 @@ export function ColumnRulesEditor({
           <Tabs.Panel value="rollups">
             <Stack gap="sm">
               <Text size="xs" c="dimmed">
-                Automatically update a numeric column on this parent table (e.g., <code>total_amount</code>) using SUM, COUNT, MIN, MAX, or AVG of its child rows after generation.
+                Automatically update a parent column using <code>SUM</code>, <code>COUNT</code>, <code>MIN</code>, <code>MAX</code>, <code>AVG</code>, <code>FIRST</code>, or <code>LAST</code> of its child rows (with optional <code>WHERE</code> filter, <code>ORDER BY</code> column, and 3-level bottom-up cascading).
               </Text>
               {(tableCfg.rollups ?? []).map((r, idx) => (
                 <Group
@@ -2026,13 +2177,15 @@ export function ColumnRulesEditor({
                   py={6}
                   style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}
                 >
-                  <Group gap="xs">
+                  <Group gap="xs" wrap="wrap">
                     <Badge size="xs" color="indigo" variant="filled">
                       {r.function}
                     </Badge>
                     <Text size="xs" ff="monospace" fw={600}>
                       {r.targetColumn} = {r.function}({r.childTable}
                       {r.childColumn ? `.${r.childColumn}` : '.*'})
+                      {r.where ? ` WHERE ${r.where}` : ''}
+                      {r.orderByColumn ? ` ORDER BY ${r.orderByColumn}` : ''}
                     </Text>
                   </Group>
                   {canEdit && (
@@ -2068,7 +2221,7 @@ export function ColumnRulesEditor({
                     label="Parent Column"
                     placeholder="total_amount"
                     w={160}
-                    data={numericTargetCols}
+                    data={newRollupFn === 'FIRST' || newRollupFn === 'LAST' || newRollupFn === 'MIN' || newRollupFn === 'MAX' ? allColNames : numericTargetCols}
                     value={newRollupTarget}
                     onChange={setNewRollupTarget}
                   />
@@ -2076,7 +2229,7 @@ export function ColumnRulesEditor({
                     size="xs"
                     label="Aggregate"
                     w={105}
-                    data={['SUM', 'COUNT', 'AVG', 'MIN', 'MAX']}
+                    data={['SUM', 'COUNT', 'AVG', 'MIN', 'MAX', 'FIRST', 'LAST']}
                     value={newRollupFn}
                     onChange={(v) => setNewRollupFn((v as RollupRuleConfig['function']) ?? 'SUM')}
                   />
@@ -2084,12 +2237,13 @@ export function ColumnRulesEditor({
                     size="xs"
                     label="Child Table"
                     placeholder="Select child table"
-                    w={220}
+                    w={200}
                     data={childTables.map((t) => ({ value: formatTableId(t.id), label: formatSqlTableName(t.id) }))}
                     value={newRollupChild}
                     onChange={(v) => {
                       setNewRollupChild(v);
                       setNewRollupChildCol(null);
+                      setNewRollupOrderBy(null);
                     }}
                   />
                   {newRollupFn !== 'COUNT' && (
@@ -2097,10 +2251,34 @@ export function ColumnRulesEditor({
                       size="xs"
                       label="Child Column"
                       placeholder="line_total"
-                      w={150}
-                      data={numericChildCols}
+                      w={145}
+                      data={
+                        newRollupFn === 'FIRST' || newRollupFn === 'LAST' || newRollupFn === 'MIN' || newRollupFn === 'MAX'
+                          ? (selectedChildDef?.columns.map((c) => c.name) ?? [])
+                          : numericChildCols
+                      }
                       value={newRollupChildCol}
                       onChange={setNewRollupChildCol}
+                      disabled={!selectedChildDef}
+                    />
+                  )}
+                  <TextInput
+                    size="xs"
+                    label="Optional WHERE (SpEL)"
+                    placeholder="#row['event_type'] == 'CLOSED'"
+                    w={210}
+                    value={newRollupWhere}
+                    onChange={(e) => setNewRollupWhere(e.currentTarget.value)}
+                  />
+                  {(newRollupFn === 'FIRST' || newRollupFn === 'LAST') && (
+                    <Select
+                      size="xs"
+                      label="Order By Column"
+                      clearable
+                      w={140}
+                      data={selectedChildDef?.columns.map((c) => c.name) ?? []}
+                      value={newRollupOrderBy}
+                      onChange={setNewRollupOrderBy}
                       disabled={!selectedChildDef}
                     />
                   )}
@@ -2277,7 +2455,7 @@ export function ColumnRulesEditor({
               </Text>
               <Badge size="xs" variant="light" color="gray" ff="monospace">
                 {editingCol.rawSqlType}
-                {editingCol.length ? `(${editingCol.length})` : ''}
+                {!editingCol.rawSqlType.includes('(') && editingCol.length ? `(${editingCol.length})` : ''}
               </Badge>
             </Group>
           ) : null

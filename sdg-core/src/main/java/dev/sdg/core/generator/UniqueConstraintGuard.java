@@ -1,5 +1,6 @@
 package dev.sdg.core.generator;
 
+import dev.sdg.core.config.LogicalUniqueKeyConfig;
 import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.UniqueConstraintDef;
@@ -7,55 +8,74 @@ import dev.sdg.core.schema.UniqueConstraintDef;
 import java.util.*;
 
 /**
- * Tracks Primary Key and UNIQUE constraint tuples per table and provides deterministic collision
- * fallback when bounded retry attempts are exhausted.
+ * Tracks Primary Key, physical SQL UNIQUE constraints, and logical / filtered unique keys
+ * ({@link LogicalUniqueKeyConfig} with optional SpEL {@code where} predicate) per table,
+ * providing deterministic collision fallback when bounded retry attempts are exhausted.
  */
 final class UniqueConstraintGuard {
 
     private static final class Tracker {
-        final UniqueConstraintDef constraint;
+        final List<String> columns;
+        final boolean primaryKey;
+        final String wherePredicate;
         final Set<List<Object>> seen = new HashSet<>();
 
-        Tracker(UniqueConstraintDef constraint) {
-            this.constraint = constraint;
+        Tracker(List<String> columns, boolean primaryKey, String wherePredicate) {
+            this.columns = List.copyOf(columns);
+            this.primaryKey = primaryKey;
+            this.wherePredicate = (wherePredicate != null && !wherePredicate.isBlank()) ? wherePredicate : null;
+        }
+
+        boolean applies(Map<String, Object> row) {
+            if (wherePredicate == null) return true;
+            return SpelExpressionEvaluator.SHARED.evaluateBoolean(wherePredicate, row, ParentContext.EMPTY);
         }
 
         boolean isAvailable(Map<String, Object> row) {
+            if (!applies(row)) return true;
             List<Object> key = extractKey(row);
-            if (!constraint.primaryKey() && key.stream().allMatch(Objects::isNull)) {
-                return true; // SQL UNIQUE allows multiple NULLs
+            if (!primaryKey && key.stream().allMatch(Objects::isNull)) {
+                return true; // SQL UNIQUE allows multiple all-NULL tuples
             }
             return !seen.contains(key);
         }
 
         void record(Map<String, Object> row) {
+            if (!applies(row)) return;
             List<Object> key = extractKey(row);
-            if (constraint.primaryKey() || key.stream().anyMatch(Objects::nonNull)) {
+            if (primaryKey || key.stream().anyMatch(Objects::nonNull)) {
                 seen.add(key);
             }
         }
 
         private List<Object> extractKey(Map<String, Object> row) {
-            List<Object> tuple = new ArrayList<>(constraint.columns().size());
-            for (String col : constraint.columns()) {
-                tuple.add(lookupCI(row, col));
+            List<Object> tuple = new ArrayList<>(columns.size());
+            for (String col : columns) {
+                tuple.add(CaseInsensitiveRowView.getCI(row, col));
             }
             return tuple;
-        }
-
-        private static Object lookupCI(Map<String, Object> map, String key) {
-            if (map.containsKey(key)) return map.get(key);
-            for (Map.Entry<String, Object> e : map.entrySet()) {
-                if (e.getKey().equalsIgnoreCase(key)) return e.getValue();
-            }
-            return null;
         }
     }
 
     private final List<Tracker> trackers;
 
     UniqueConstraintGuard(TableDef table) {
-        this.trackers = table.uniqueConstraints().stream().map(Tracker::new).toList();
+        this(table, List.of());
+    }
+
+    UniqueConstraintGuard(TableDef table, List<LogicalUniqueKeyConfig> logicalUniqueKeys) {
+        List<Tracker> all = new ArrayList<>();
+        for (UniqueConstraintDef uc : table.uniqueConstraints()) {
+            all.add(new Tracker(uc.columns(), uc.primaryKey(), null));
+        }
+        if (logicalUniqueKeys != null) {
+            for (LogicalUniqueKeyConfig luk : logicalUniqueKeys) {
+                if (luk != null && !luk.getColumns().isEmpty()) {
+                    all.add(new Tracker(luk.getColumns(), false, luk.getWhere()));
+                }
+            }
+        }
+        this.trackers = List.copyOf(all);
     }
 
     boolean allSatisfied(Map<String, Object> row) {
@@ -73,8 +93,8 @@ final class UniqueConstraintGuard {
 
     void applyFallback(TableDef table, Map<String, Object> row, int rowIndex) {
         for (Tracker t : trackers) {
-            if (!t.isAvailable(row)) {
-                String lastColName = t.constraint.columns().getLast();
+            if (!t.isAvailable(row) && !t.columns.isEmpty()) {
+                String lastColName = t.columns.getLast();
                 table.findColumn(lastColName).ifPresent(col -> {
                     String suffix = Integer.toString(rowIndex + 1);
                     if (col.logicalType() == LogicalType.STRING || col.logicalType() == LogicalType.CHAR) {

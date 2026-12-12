@@ -11,7 +11,7 @@ import java.util.random.RandomGenerator;
 
 /**
  * Immutable context passed to every {@link ValueGeneratorStrategy} invocation,
- * eliminating long parameter lists across column value generators.
+ * including optional cross-table {@link ParentContext} ({@code #parent}, {@code #fk}, {@code #step}).
  */
 public record ValueGenerationContext(
         TableDef table,
@@ -22,19 +22,45 @@ public record ValueGenerationContext(
         Faker faker,
         Map<String, Object> currentRow,
         double defaultEdgeCaseRate,
-        LocalDateTime referenceDateTime
+        LocalDateTime referenceDateTime,
+        ParentContext parentContext
 ) {
-    public ValueGenerationContext withRule(ColumnRuleConfig nextRule) {
-        return new ValueGenerationContext(
-                table, column, nextRule, rowIndex, rng, faker, currentRow, defaultEdgeCaseRate, referenceDateTime);
+    public ValueGenerationContext(
+            TableDef table,
+            ColumnDef column,
+            ColumnRuleConfig rule,
+            long rowIndex,
+            RandomGenerator rng,
+            Faker faker,
+            Map<String, Object> currentRow,
+            double defaultEdgeCaseRate,
+            LocalDateTime referenceDateTime
+    ) {
+        this(table, column, rule, rowIndex, rng, faker, currentRow, defaultEdgeCaseRate,
+                referenceDateTime, ParentContext.EMPTY);
     }
 
-    public Object lookupRowValue(String columnName) {
-        if (currentRow == null || columnName == null) return null;
-        if (currentRow.containsKey(columnName)) return currentRow.get(columnName);
-        for (Map.Entry<String, Object> e : currentRow.entrySet()) {
-            if (e.getKey().equalsIgnoreCase(columnName)) return e.getValue();
+    public ValueGenerationContext {
+        parentContext = parentContext == null ? ParentContext.EMPTY : parentContext;
+    }
+
+    public ValueGenerationContext withRule(ColumnRuleConfig nextRule) {
+        return new ValueGenerationContext(
+                table, column, nextRule, rowIndex, rng, faker, currentRow,
+                defaultEdgeCaseRate, referenceDateTime, parentContext);
+    }
+
+    /**
+     * Looks up a column value either from cross-table paths ({@code parent.<col>}, {@code fk.<fkCol>.<col>},
+     * or SpEL {@code #parent['...']}) or from the current row map (case-insensitive O(1) when wrapped).
+     */
+    public Object lookupRowValue(String columnRef) {
+        if (columnRef == null || columnRef.isBlank()) return null;
+        if (SpelExpressionEvaluator.looksLikeSpel(columnRef)) {
+            return SpelExpressionEvaluator.SHARED.evaluate(columnRef, currentRow, parentContext);
         }
-        return null;
+        Object fromParent = parentContext.resolvePath(columnRef);
+        if (fromParent != null) return fromParent;
+        return CaseInsensitiveRowView.getCI(currentRow, columnRef);
     }
 }

@@ -111,7 +111,6 @@ interface RunPanelProps {
   projectTables?: string[];
   canRun?: boolean;
   onRunCountChange?: (count: number) => void;
-  onOpenCopyMask?: () => void;
 }
 
 function sessionKey(workspace: string): string {
@@ -148,7 +147,7 @@ function buildInitialTargets(workspace: string, dataSources: DataSourceConfig[])
   return result;
 }
 
-export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectTables, canRun = true, onRunCountChange, onOpenCopyMask }: RunPanelProps) {
+export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectTables, canRun = true, onRunCountChange }: RunPanelProps) {
   const projectScope = useMemo(() => resolveProjectScope(tables, projectTables), [tables, projectTables]);
   const [formats, setFormats] = useState<ExportFormat[]>(['SQL']);
   const [seedOverride, setSeedOverride] = useState<number | undefined>(defaultSeed);
@@ -532,17 +531,6 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
               >
                 Preview Graph
               </Button>
-              {onOpenCopyMask && (
-                <Button
-                  size="sm"
-                  variant="light"
-                  color="teal"
-                  leftSection={<ShieldAlert size={15} />}
-                  onClick={onOpenCopyMask}
-                >
-                  Copy &amp; Mask
-                </Button>
-              )}
               <Tooltip
                 label={canRun ? 'Launch synthetic data generation' : 'Read-only access (VIEWER) — requires RUNNER role or higher'}
                 disabled={canRun}

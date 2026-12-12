@@ -1,16 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActionIcon,
   Alert,
   AppShell,
   Avatar,
   Badge,
+  Breadcrumbs,
   Button,
   Center,
   Code,
-  Collapse,
   Divider,
-  FileButton,
   Group,
   Kbd,
   Menu,
@@ -19,8 +18,6 @@ import {
   NavLink,
   Paper,
   PasswordInput,
-  ScrollArea,
-  SegmentedControl,
   Select,
   Stack,
   Text,
@@ -36,10 +33,9 @@ import { Dropzone } from '@mantine/dropzone';
 import { notifications } from '@mantine/notifications';
 import {
   AlertTriangle,
+  ArrowLeft,
   ChevronDown,
-  ChevronRight,
   Database,
-  Download,
   FileCode2,
   FolderKanban,
   GitBranch,
@@ -49,11 +45,11 @@ import {
   LogIn,
   LogOut,
   Moon,
-  MoreHorizontal,
   Play,
-  PlugZap,
   Plus,
   RefreshCw,
+  RotateCcw,
+  Save,
   Search,
   Settings,
   ShieldAlert,
@@ -69,32 +65,29 @@ import {
 import { ApiConflictError, api } from './api';
 import { AuthzProvider } from './auth/AuthzContext';
 import { AdminPortalView } from './components/AdminPortalView';
+import { BusinessRulesOverview, countProjectBusinessRules } from './components/BusinessRulesOverview';
+import type { BusinessRuleSectionId } from './components/BusinessRulesPanel';
 import { ColumnRulesEditor } from './components/ColumnRulesEditor';
 import { CopyMaskView } from './components/CopyMaskView';
-import { DataSourcesView, dataSourceColor } from './components/DataSourcesView';
+import { DataSourcesView } from './components/DataSourcesView';
 import { ErDiagram } from './components/ErDiagram';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { ProjectSettingsView } from './components/ProjectSettingsView';
+import { ProjectSettingsView, type SettingsViewTab } from './components/ProjectSettingsView';
 import { RunPanel } from './components/RunPanel';
 import { TableScopePicker } from './components/TableScopePicker';
 import { TemplatesView } from './components/TemplatesView';
-import { YamlCiCdView } from './components/YamlCiCdView';
+import { YamlCiCdView, type YamlViewTab } from './components/YamlCiCdView';
 import { AccessControlModal, roleBadgeColor } from './components/modals/AccessControlModal';
 import { CommandPaletteModal } from './components/modals/CommandPaletteModal';
-import { DriversModal } from './components/modals/DriversModal';
-import { RevisionHistoryModal } from './components/modals/RevisionHistoryModal';
 import { SchemaDriftModal } from './components/modals/SchemaDriftModal';
 import { SmartRulesModal } from './components/modals/SmartRulesModal';
 import {
-  formatDialectLabel,
   formatSqlTableName,
   formatTableId,
   resolveProjectScope,
   type AuthMeResponse,
   type DialectType,
-  type DriversResponse,
   type ProjectConfig,
-  type ProjectScopeFilter,
   type RuleSuggestion,
   type SchemaDiff,
   type SchemaResponse,
@@ -111,7 +104,71 @@ const DIALECTS: { value: DialectType; label: string }[] = [
   { value: 'GENERIC', label: 'Generic SQL' },
 ];
 
-type NavSection = 'sources' | 'diagram' | 'rules' | 'templates' | 'yaml' | 'runs' | 'copy-mask' | 'settings' | 'admin';
+type NavSection = 'sources' | 'diagram' | 'business-rules' | 'rules' | 'templates' | 'yaml' | 'runs' | 'copy-mask' | 'settings' | 'admin';
+
+const VALID_NAV_SECTIONS: Set<NavSection> = new Set([
+  'sources',
+  'diagram',
+  'business-rules',
+  'rules',
+  'templates',
+  'yaml',
+  'runs',
+  'copy-mask',
+  'settings',
+  'admin',
+]);
+
+const SECTION_LABELS: Record<NavSection, string> = {
+  sources: 'Data Sources & Tables',
+  diagram: 'Schema Map (ER Graph)',
+  'business-rules': 'Business Rules & Lifecycles',
+  rules: 'Table Rules',
+  templates: 'Templates & Quality Gates',
+  yaml: 'YAML & CI/CD',
+  runs: 'Generate & Runs',
+  'copy-mask': 'Copy & Mask (Migrate)',
+  settings: 'Settings & Access',
+  admin: 'Admin Portal',
+};
+
+interface NavEntry {
+  section: NavSection;
+  table: string | null;
+  label: string;
+}
+
+function parseRouteHash(): { ws?: string; section?: NavSection; table?: string } {
+  const raw = window.location.hash.replace(/^#\/?/, '');
+  if (!raw) return {};
+  const parts = raw.split('/').map((p) => {
+    try {
+      return decodeURIComponent(p);
+    } catch {
+      return p;
+    }
+  });
+  if (parts[0] === 'admin') return { section: 'admin' };
+  if (parts[0] !== 'p' || !parts[1]) return {};
+  const ws = parts[1];
+  if (parts[2] === 'tables' && parts[3]) {
+    return { ws, section: 'rules', table: parts[3] };
+  }
+  const sec = parts[2] as NavSection | undefined;
+  if (sec && VALID_NAV_SECTIONS.has(sec)) {
+    return { ws, section: sec };
+  }
+  return { ws };
+}
+
+function buildRouteHash(ws: string | null, section: NavSection, table: string | null): string {
+  if (section === 'admin') return '#/admin';
+  if (!ws) return '#/';
+  if (section === 'rules' && table) {
+    return `#/p/${encodeURIComponent(ws)}/tables/${encodeURIComponent(table)}`;
+  }
+  return `#/p/${encodeURIComponent(ws)}/${section}`;
+}
 
 export function App() {
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
@@ -124,27 +181,26 @@ export function App() {
   const [yamlText, setYamlText] = useState('');
   const [savedYamlText, setSavedYamlText] = useState('');
   const [projectRunCount, setProjectRunCount] = useState(0);
-  const [sidebarScopeFilter, setSidebarScopeFilter] = useState<ProjectScopeFilter>('project');
   const [scopeModalOpen, setScopeModalOpen] = useState(false);
   const [scopeDraft, setScopeDraft] = useState<string[]>([]);
   const [savingScope, setSavingScope] = useState(false);
-  const [selectedTable, setSelectedTable] = useState<string | null>(null);
-  const [tableSearch, setTableSearch] = useState('');
-  const [section, setSection] = useState<NavSection>('sources');
+  const [selectedTable, setSelectedTable] = useState<string | null>(() => parseRouteHash().table ?? null);
+  const [focusRuleSection, setFocusRuleSection] = useState<BusinessRuleSectionId | null>(null);
+  const [section, setSection] = useState<NavSection>(() => parseRouteHash().section ?? 'sources');
+  const [navHistory, setNavHistory] = useState<NavEntry[]>([]);
+  const [globalSaving, setGlobalSaving] = useState(false);
+  const applyingHashRef = useRef(false);
 
-  // Resizable & collapsible left sidebar state
+  // Resizable left sidebar state
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     try {
       const saved = Number(window.localStorage.getItem('sdg.sidebarWidth'));
-      return Number.isFinite(saved) && saved >= 220 && saved <= 480 ? saved : 276;
+      return Number.isFinite(saved) && saved >= 210 && saved <= 420 ? saved : 246;
     } catch {
-      return 276;
+      return 246;
     }
   });
   const [resizingSidebar, setResizingSidebar] = useState(false);
-  const [workspaceNavOpen, setWorkspaceNavOpen] = useState(true);
-  const [projectTablesOpen, setProjectTablesOpen] = useState(true);
-  const [collapsedDataSources, setCollapsedDataSources] = useState<Record<string, boolean>>({});
 
   function handleStartSidebarResize(e: React.MouseEvent) {
     e.preventDefault();
@@ -156,7 +212,7 @@ export function App() {
     document.body.style.userSelect = 'none';
 
     const onMouseMove = (ev: MouseEvent) => {
-      latestWidth = Math.min(480, Math.max(220, startWidth + (ev.clientX - startX)));
+      latestWidth = Math.min(420, Math.max(210, startWidth + (ev.clientX - startX)));
       setSidebarWidth(latestWidth);
     };
     const onMouseUp = () => {
@@ -175,10 +231,6 @@ export function App() {
     window.addEventListener('mouseup', onMouseUp);
   }
 
-  function toggleDataSourceCollapse(dsId: string) {
-    setCollapsedDataSources((prev) => ({ ...prev, [dsId]: !prev[dsId] }));
-  }
-
   // Auth, RBAC & Access Control state
   const [authMe, setAuthMe] = useState<AuthMeResponse | null>(null);
   const [authLoaded, setAuthLoaded] = useState(false);
@@ -189,7 +241,8 @@ export function App() {
   const [storageMode, setStorageMode] = useState<string>('filesystem');
   const [storageEngine, setStorageEngine] = useState<string>('Local Filesystem');
   const [projectVersion, setProjectVersion] = useState<number | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [yamlInitialTab, setYamlInitialTab] = useState<YamlViewTab>('yaml');
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsViewTab>('general');
   const [conflictState, setConflictState] = useState<{
     message: string;
     currentVersion: number | null;
@@ -230,11 +283,6 @@ export function App() {
   const [smartApplying, setSmartApplying] = useState(false);
   const [smartSuggestions, setSmartSuggestions] = useState<RuleSuggestion[]>([]);
 
-  // JDBC Drivers Manager Modal
-  const [driversOpen, setDriversOpen] = useState(false);
-  const [driversInfo, setDriversInfo] = useState<DriversResponse | null>(null);
-  const [driverUploading, setDriverUploading] = useState(false);
-
   // Command Palette (Cmd+K / Ctrl+K)
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
@@ -251,12 +299,83 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  function describeView(sec: NavSection, tbl: string | null): string {
+    if (sec === 'rules' && tbl) {
+      const found = schema?.tables.find((t) => formatTableId(t.id) === tbl);
+      return found ? formatSqlTableName(found.id) : tbl;
+    }
+    return SECTION_LABELS[sec];
+  }
+
+  function navigateTo(
+    nextSection: NavSection,
+    opts?: { table?: string | null; focusSection?: BusinessRuleSectionId | null; pushHistory?: boolean }
+  ) {
+    const nextTable = opts?.table !== undefined ? opts.table : selectedTable;
+    const isDifferent = nextSection !== section || (nextSection === 'rules' && nextTable !== selectedTable);
+    if (opts?.pushHistory && isDifferent) {
+      setNavHistory((prev) => [
+        ...prev.slice(-14),
+        { section, table: selectedTable, label: describeView(section, selectedTable) },
+      ]);
+    } else if (!opts?.pushHistory && nextSection !== 'rules') {
+      setNavHistory([]);
+    }
+    if (opts?.table !== undefined) setSelectedTable(opts.table);
+    setFocusRuleSection(opts?.focusSection ?? null);
+    setSection(nextSection);
+  }
+
+  function handleGoBack() {
+    if (navHistory.length === 0) {
+      navigateTo('business-rules');
+      return;
+    }
+    const prev = navHistory[navHistory.length - 1];
+    setNavHistory((h) => h.slice(0, -1));
+    if (prev.table !== undefined) setSelectedTable(prev.table);
+    setFocusRuleSection(null);
+    setSection(prev.section);
+  }
+
+  // Sync active project, section, and selected table to the URL hash (supports Refresh & browser Back/Forward!)
+  useEffect(() => {
+    if (applyingHashRef.current || !activeWs) return;
+    const targetHash = buildRouteHash(activeWs, section, selectedTable);
+    if (window.location.hash !== targetHash) {
+      window.history.pushState(null, '', targetHash);
+    }
+  }, [activeWs, section, selectedTable]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const parsed = parseRouteHash();
+      if (!parsed.section && !parsed.ws) return;
+      applyingHashRef.current = true;
+      if (parsed.ws && parsed.ws !== activeWs && workspaces.some((w) => w.name === parsed.ws)) {
+        switchProject(parsed.ws, parsed.table).finally(() => {
+          if (parsed.section) setSection(parsed.section);
+          applyingHashRef.current = false;
+        });
+      } else {
+        if (parsed.table) setSelectedTable(parsed.table);
+        if (parsed.section) setSection(parsed.section);
+        window.setTimeout(() => {
+          applyingHashRef.current = false;
+        }, 0);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [activeWs, workspaces]);
+
   async function loadWorkspaces(selectName?: string) {
     const list = await api.listWorkspaces();
     setWorkspaces(list);
-    const chosen = selectName ?? activeWs ?? list[0]?.name ?? null;
+    const hashRoute = parseRouteHash();
+    const chosen = selectName ?? activeWs ?? hashRoute.ws ?? list[0]?.name ?? null;
     if (chosen && list.some((w) => w.name === chosen)) {
-      await switchProject(chosen);
+      await switchProject(chosen, chosen === hashRoute.ws ? hashRoute.table : undefined);
     } else if (list.length > 0) {
       await switchProject(list[0].name);
     } else {
@@ -269,14 +388,14 @@ export function App() {
     }
   }
 
-  async function switchProject(name: string) {
+  async function switchProject(name: string, preferredTable?: string) {
     // Strictly clear previous project state first so nothing ever bleeds across projects
     setActiveWs(name);
     setSchema(null);
     setConfig(null);
     setSavedConfig(null);
     setSelectedTable(null);
-    setTableSearch('');
+    setNavHistory([]);
     setDriftDiff(null);
 
     const [s, cfgRes, y, runs] = await Promise.all([
@@ -292,7 +411,9 @@ export function App() {
     setYamlText(y);
     setSavedYamlText(y);
     setProjectRunCount(runs.length);
-    if (s.tables.length > 0) {
+    if (preferredTable && s.tables.some((t) => formatTableId(t.id) === preferredTable)) {
+      setSelectedTable(preferredTable);
+    } else if (s.tables.length > 0) {
       setSelectedTable(formatTableId(s.tables[0].id));
     }
   }
@@ -733,30 +854,6 @@ export function App() {
     }
   }
 
-  async function handleOpenDrivers() {
-    setDriversOpen(true);
-    try {
-      const info = await api.listDrivers();
-      setDriversInfo(info);
-    } catch (e) {
-      notifications.show({ title: 'Could not load drivers', message: String(e), color: 'red' });
-    }
-  }
-
-  async function handleUploadDriverJar(file: File | null) {
-    if (!file) return;
-    setDriverUploading(true);
-    try {
-      const info = await api.uploadDriverJar(file);
-      setDriversInfo(info);
-      notifications.show({ title: 'JDBC Driver Loaded', message: `${file.name} uploaded and registered live!`, color: 'teal' });
-    } catch (e) {
-      notifications.show({ title: 'Driver upload failed', message: String(e), color: 'red' });
-    } finally {
-      setDriverUploading(false);
-    }
-  }
-
   async function handleImportZip(file: File | null) {
     if (!file) return;
     try {
@@ -775,7 +872,55 @@ export function App() {
   const isMultiDs = dataSources.length > 1;
   const isConfigDirty = config != null && savedConfig != null && JSON.stringify(config) !== JSON.stringify(savedConfig);
   const isYamlDirty = yamlText !== savedYamlText;
-  const projectScope = resolveProjectScope(schema?.tables ?? [], config?.projectTables);
+  const openAuthMode = authMe?.authMode === 'none';
+  const activePermSet = new Set(activeSummary?.myPermissions ?? []);
+  const canEditActive = openAuthMode || activePermSet.has('PROJECT_EDIT' as never);
+
+  async function handleGlobalSave() {
+    if (!canEditActive || globalSaving) return;
+    if (section === 'yaml' && isYamlDirty) {
+      setGlobalSaving(true);
+      try {
+        await handleSaveYaml();
+      } finally {
+        setGlobalSaving(false);
+      }
+      return;
+    }
+    if (isConfigDirty && config) {
+      setGlobalSaving(true);
+      try {
+        await handleSaveConfig(config);
+        notifications.show({ title: 'Changes Saved', message: `Saved configuration for ${activeWs}.`, color: 'green' });
+      } catch (e) {
+        notifications.show({ title: 'Save failed', message: String(e), color: 'red' });
+      } finally {
+        setGlobalSaving(false);
+      }
+    }
+  }
+
+  // Global Cmd+S / Ctrl+S save shortcut & browser tab-close guard when unsaved changes exist
+  const hasUnsaved = canEditActive && (isConfigDirty || isYamlDirty);
+  useEffect(() => {
+    if (!hasUnsaved) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleGlobalSave();
+      }
+    };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [hasUnsaved, config, yamlText, section, activeWs, projectVersion]);
 
   function openProjectScopeModal() {
     setScopeDraft(config?.projectTables ?? []);
@@ -788,7 +933,6 @@ export function App() {
     try {
       const updated: ProjectConfig = { ...config, projectTables: scopeDraft };
       await handleSaveConfig(updated);
-      setSidebarScopeFilter(scopeDraft.length > 0 ? 'project' : 'all');
       setScopeModalOpen(false);
       notifications.show({
         title: 'Project Table Scope Updated',
@@ -851,15 +995,12 @@ export function App() {
 
   // Capability-Driven Authorization (PBAC): permissions come directly from the server
   // (WorkspaceSummary.myPermissions + /api/auth/me globalPermissions) — zero role-hierarchy math in React.
-  const openAuthMode = authMe?.authMode === 'none';
   const activeUserRole = authMe?.user?.appAdmin ? 'APP_ADMIN' : activeSummary?.myRole ?? 'VIEWER';
-  const activePermSet = new Set(activeSummary?.myPermissions ?? []);
   const globalPermSet = new Set(authMe?.user?.globalPermissions ?? []);
   const canActive = (perm: string) => openAuthMode || activePermSet.has(perm as never);
   const canGlobal = (perm: string) => openAuthMode || globalPermSet.has(perm as never);
 
   const canManageActive = canActive('MEMBERSHIP_MANAGE');
-  const canEditActive = canActive('PROJECT_EDIT');
   const canRunActive = canActive('RUN_EXECUTE');
   const canDeleteActive = allowProjectDelete && Boolean(activeWs) && canActive('PROJECT_DELETE');
   const canCreateProjects = canGlobal('PROJECT_CREATE');
@@ -927,78 +1068,22 @@ export function App() {
                 </Badge>
               )}
               {activeWs && projectVersion != null && (
-                <Tooltip label={`Version History & Audit Log · ${storageEngine}`}>
+                <Tooltip label={`Open YAML Version History (${storageEngine})`}>
                   <Badge
                     size="xs"
                     color="indigo"
                     variant="light"
                     style={{ cursor: 'pointer' }}
                     leftSection={<History size={10} />}
-                    onClick={() => setHistoryOpen(true)}
+                    onClick={() => {
+                      setYamlInitialTab('history');
+                      navigateTo('yaml', { pushHistory: true });
+                    }}
                   >
                     v{projectVersion}
                   </Badge>
                 </Tooltip>
               )}
-
-              <Menu position="bottom-start" shadow="md" width={220}>
-                <Menu.Target>
-                  <Tooltip label="Project actions (Version History, Export, Import, Delete)">
-                    <ActionIcon size="sm" variant="default" aria-label="Project actions">
-                      <MoreHorizontal size={15} />
-                    </ActionIcon>
-                  </Tooltip>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Label>Project Workspace</Menu.Label>
-                  {activeWs && (
-                    <Menu.Item
-                      leftSection={<History size={14} />}
-                      onClick={() => setHistoryOpen(true)}
-                    >
-                      Version History &amp; Audit
-                    </Menu.Item>
-                  )}
-                  {activeWs && (
-                    <Menu.Item
-                      leftSection={<Settings size={14} />}
-                      onClick={() => setSection('settings')}
-                    >
-                      Project Settings &amp; Access
-                    </Menu.Item>
-                  )}
-                  {activeWs && (
-                    <Menu.Item
-                      component="a"
-                      href={`/api/workspaces/${encodeURIComponent(activeWs)}/export-zip`}
-                      leftSection={<Download size={14} />}
-                    >
-                      Export Project (.zip)
-                    </Menu.Item>
-                  )}
-                  {canCreateProjects && (
-                    <FileButton accept=".zip,application/zip" onChange={handleImportZip}>
-                      {(props) => (
-                        <Menu.Item {...props} leftSection={<Upload size={14} />}>
-                          Import Project (.zip)
-                        </Menu.Item>
-                      )}
-                    </FileButton>
-                  )}
-                  {canDeleteActive && (
-                    <>
-                      <Menu.Divider />
-                      <Menu.Item
-                        color="red"
-                        leftSection={<Trash2 size={14} />}
-                        onClick={() => setDeleteWsOpen(true)}
-                      >
-                        Delete Project
-                      </Menu.Item>
-                    </>
-                  )}
-                </Menu.Dropdown>
-              </Menu>
             </Group>
           </Group>
 
@@ -1006,14 +1091,17 @@ export function App() {
             <Button
               size="xs"
               variant="default"
-              leftSection={<Search size={13} />}
+              w={225}
+              justify="space-between"
+              leftSection={<Search size={13} opacity={0.65} />}
               rightSection={<Kbd size="xs">⌘K</Kbd>}
+              styles={{ label: { flex: 1, textAlign: 'left', fontWeight: 400, color: 'var(--mantine-color-dimmed)' } }}
               onClick={() => {
                 setCmdQuery('');
                 setCmdOpen(true);
               }}
             >
-              Jump
+              Jump to table or page...
             </Button>
             {activeWs && canEditActive && (schema?.tables.length ?? 0) > 0 && (
               <Tooltip label="Analyze tables, constraints & relationships to auto-suggest realistic rules">
@@ -1028,56 +1116,46 @@ export function App() {
                 </Button>
               </Tooltip>
             )}
-            <Tooltip label="Manage JDBC Drivers (PostgreSQL, MySQL, DB2, SQL Server, Oracle)">
-              <Button size="xs" variant="default" leftSection={<PlugZap size={14} />} onClick={handleOpenDrivers}>
-                Drivers
-              </Button>
-            </Tooltip>
             {canCreateProjects && (
               <Button size="xs" variant="filled" color="indigo" leftSection={<Plus size={14} />} onClick={() => setNewWsOpen(true)}>
                 New Project
               </Button>
             )}
-            {authMe?.user?.canAccessAdminPortal && authMe.authMode !== 'none' && (
-              <Tooltip label={authMe.user.appAdmin ? 'Platform Admin Portal (Users, All Projects, Audit, Tokens)' : 'Project Admin Portal (Manage your administered projects & members)'}>
-                <Button
-                  size="xs"
-                  variant={section === 'admin' ? 'filled' : 'light'}
-                  color="violet"
-                  leftSection={<ShieldCheck size={14} />}
-                  onClick={() => setSection(section === 'admin' ? 'sources' : 'admin')}
-                >
-                  Admin
-                </Button>
-              </Tooltip>
-            )}
             {authMe && authMe.authMode !== 'none' && authMe.user && (
-              <Menu position="bottom-end" shadow="md" width={290}>
+              <Menu position="bottom-end" shadow="md" width={300}>
                 <Menu.Target>
                   <Button
                     size="xs"
-                    variant="default"
+                    variant={section === 'admin' ? 'light' : 'default'}
+                    color={section === 'admin' ? 'violet' : undefined}
                     px={8}
                     leftSection={
                       <Avatar size={18} radius="xl" color={roleBadgeColor(activeUserRole)}>
                         {(authMe.user.displayName || authMe.user.email).slice(0, 1).toUpperCase()}
                       </Avatar>
                     }
-                    rightSection={
-                      <Badge size="xs" variant="light" color={roleBadgeColor(activeUserRole)}>
-                        {activeUserRole}
-                      </Badge>
-                    }
+                    rightSection={<ChevronDown size={12} opacity={0.6} />}
                   >
-                    <Text size="xs" fw={500} maw={105} truncate>
+                    <Text size="xs" fw={500} maw={120} truncate>
                       {authMe.user.displayName}
                     </Text>
                   </Button>
                 </Menu.Target>
                 <Menu.Dropdown>
-                  <Menu.Label>
-                    {authMe.user.email} · {authMe.authMode === 'dev' ? 'DEV ROLE MODE' : authMe.providerName}
-                  </Menu.Label>
+                  <Paper px="sm" py={8} style={{ background: 'transparent' }}>
+                    <Group justify="space-between" wrap="nowrap" gap="xs">
+                      <Text size="xs" fw={700} truncate>
+                        {authMe.user.displayName}
+                      </Text>
+                      <Badge size="xs" variant="light" color={roleBadgeColor(activeUserRole)} style={{ flexShrink: 0 }}>
+                        {activeUserRole}
+                      </Badge>
+                    </Group>
+                    <Text size="11px" c="dimmed" truncate>
+                      {authMe.user.email} · {authMe.authMode === 'dev' ? 'DEV ROLE MODE' : authMe.providerName}
+                    </Text>
+                  </Paper>
+                  <Menu.Divider />
                   {authMe.authMode === 'dev' && authMe.devPersonas.length > 0 && (
                     <>
                       <Menu.Label>Switch Dev Persona (Matches Keycloak Realm)</Menu.Label>
@@ -1141,317 +1219,206 @@ export function App() {
           title="Drag to resize sidebar"
           onMouseDown={handleStartSidebarResize}
         />
-        <Stack gap="xs" h="100%">
-          {/* Collapsible Project-Scoped Primary Navigation */}
-          <Stack gap={2}>
-            <UnstyledButton
-              className="sdg-sidebar-toggle"
-              onClick={() => setWorkspaceNavOpen((o) => !o)}
-              aria-expanded={workspaceNavOpen}
-            >
-              <Group justify="space-between" wrap="nowrap" gap={6}>
-                <Group gap={5} wrap="nowrap">
-                  {workspaceNavOpen ? <ChevronDown size={13} opacity={0.7} /> : <ChevronRight size={13} opacity={0.7} />}
-                  <Text size="xs" fw={700} c="dimmed" tt="uppercase">
-                    Project Workspace
+        <Stack gap="sm" h="100%" justify="space-between">
+          <Stack gap={4}>
+            <Text size="xs" fw={700} c="dimmed" tt="uppercase" px={8} pt={2} pb={2}>
+              Project Workspace
+            </Text>
+            <NavLink
+              active={section === 'sources' || section === 'rules'}
+              label="Data Sources & Tables"
+              leftSection={<Database size={15} />}
+              rightSection={
+                <Badge size="xs" variant="light" color={isMultiDs ? 'teal' : 'indigo'}>
+                  {schema?.tables.length ?? 0}
+                </Badge>
+              }
+              onClick={() => navigateTo('sources')}
+            />
+            {section === 'rules' && activeTableDef && (
+              <Paper
+                ml={14}
+                px={8}
+                py={5}
+                radius="sm"
+                withBorder
+                style={{
+                  borderLeft: '2px solid var(--mantine-color-indigo-6)',
+                  background: 'var(--mantine-color-indigo-light)',
+                }}
+              >
+                <Group gap={6} wrap="nowrap">
+                  <Table2 size={12} color="var(--mantine-color-indigo-6)" style={{ flexShrink: 0 }} />
+                  <Text size="xs" fw={600} c="indigo" truncate>
+                    {activeTableDef.id.name}
                   </Text>
                 </Group>
-                {!workspaceNavOpen && (
-                  <Badge size="xs" variant="light" color="indigo">
-                    {section === 'sources'
-                      ? 'Sources'
-                      : section === 'diagram'
-                        ? 'ER Map'
-                        : section === 'templates'
-                          ? 'Templates'
-                          : section === 'yaml'
-                            ? 'YAML'
-                            : section === 'runs'
-                              ? 'Runs'
-                              : section === 'copy-mask'
-                                ? 'Copy & Mask'
-                                : 'Table'}
-                  </Badge>
-                )}
-              </Group>
-            </UnstyledButton>
-
-            <Collapse in={workspaceNavOpen}>
-              <Stack gap={2} mt={2}>
-                <NavLink
-                  active={section === 'sources'}
-                  label="Data Sources & Mappings"
-                  leftSection={<Database size={15} />}
-                  rightSection={
-                    <Badge size="xs" variant="light" color={isMultiDs ? 'teal' : 'indigo'}>
-                      {dataSources.length}
-                    </Badge>
-                  }
-                  onClick={() => setSection('sources')}
-                />
-                <NavLink
-                  active={section === 'diagram'}
-                  label="Schema Map (ER Graph)"
-                  leftSection={<GitBranch size={15} />}
-                  onClick={() => setSection('diagram')}
-                />
-                <NavLink
-                  active={section === 'templates'}
-                  label="Templates & Quality Gates"
-                  leftSection={<SlidersHorizontal size={15} />}
-                  rightSection={
-                    Object.keys(config?.templates ?? {}).length + (config?.assertions?.length ?? 0) > 0 ? (
-                      <Badge size="xs" variant="light" color="violet">
-                        {Object.keys(config?.templates ?? {}).length + (config?.assertions?.length ?? 0)}
-                      </Badge>
-                    ) : null
-                  }
-                  onClick={() => setSection('templates')}
-                />
-                <NavLink
-                  active={section === 'yaml'}
-                  label="YAML & CI/CD"
-                  leftSection={<FileCode2 size={15} />}
-                  onClick={() => setSection('yaml')}
-                />
-                <NavLink
-                  active={section === 'runs'}
-                  label="Generate & Runs"
-                  leftSection={<Play size={15} />}
-                  rightSection={
-                    projectRunCount > 0 ? (
-                      <Badge size="xs" color="indigo" variant="filled">
-                        {projectRunCount}
-                      </Badge>
-                    ) : null
-                  }
-                  onClick={() => setSection('runs')}
-                />
-                <NavLink
-                  active={section === 'copy-mask'}
-                  label="Copy & Mask (Migrate)"
-                  leftSection={<ShieldAlert size={15} />}
-                  rightSection={
-                    Object.values(config?.masking?.tables ?? {}).reduce((s, c) => s + Object.keys(c ?? {}).length, 0) > 0 ? (
-                      <Badge size="xs" color="teal" variant="light">
-                        {Object.values(config?.masking?.tables ?? {}).reduce((s, c) => s + Object.keys(c ?? {}).length, 0)} PII
-                      </Badge>
-                    ) : null
-                  }
-                  onClick={() => setSection('copy-mask')}
-                />
-                <NavLink
-                  active={section === 'settings'}
-                  label="Settings & Access"
-                  leftSection={<Settings size={15} />}
-                  onClick={() => setSection('settings')}
-                />
-              </Stack>
-            </Collapse>
-          </Stack>
-
-          <Divider />
-
-          {/* Project Tables (collapsible header + collapsible datasource tree) */}
-          <Group justify="space-between" px={2} gap={4} wrap="nowrap">
-            <UnstyledButton
-              className="sdg-sidebar-toggle"
-              style={{ flex: 1, minWidth: 0, paddingLeft: 4, paddingRight: 4 }}
-              onClick={() => setProjectTablesOpen((o) => !o)}
-              aria-expanded={projectTablesOpen}
-            >
-              <Group gap={4} wrap="nowrap">
-                {projectTablesOpen ? <ChevronDown size={13} opacity={0.7} style={{ flexShrink: 0 }} /> : <ChevronRight size={13} opacity={0.7} style={{ flexShrink: 0 }} />}
-                <Table2 size={13} opacity={0.7} style={{ flexShrink: 0 }} />
-                <Text size="xs" fw={700} c="dimmed" tt="uppercase" style={{ whiteSpace: 'nowrap' }}>
-                  Tables ({projectScope.hasScope ? `${projectScope.coreIds.size}/${schema?.tables.length ?? 0}` : (schema?.tables.length ?? 0)})
-                </Text>
-              </Group>
-            </UnstyledButton>
-            {canEditActive && (schema?.tables.length ?? 0) > 1 && (
-              <Tooltip label="Choose which core tables belong to your project scope">
-                <Button
-                  size="compact-xs"
-                  variant="subtle"
-                  color="indigo"
-                  leftSection={<SlidersHorizontal size={11} />}
-                  onClick={openProjectScopeModal}
-                >
-                  Scope
-                </Button>
-              </Tooltip>
+              </Paper>
             )}
-          </Group>
-
-          {projectTablesOpen && (
-          <>
-          {projectScope.hasScope && (
-            <SegmentedControl
-              size="xs"
-              fullWidth
-              value={sidebarScopeFilter}
-              onChange={(v) => setSidebarScopeFilter(v as ProjectScopeFilter)}
-              data={[
-                { label: `Proj (${projectScope.coreIds.size})`, value: 'project' },
-                { label: `+FK (${projectScope.corePlusFkIds.size})`, value: 'with_fk' },
-                { label: `All (${schema?.tables.length ?? 0})`, value: 'all' },
-              ]}
+            <NavLink
+              active={section === 'diagram'}
+              label="Schema Map (ER Graph)"
+              leftSection={<GitBranch size={15} />}
+              onClick={() => navigateTo('diagram')}
             />
-          )}
-
-          {(schema?.tables.length ?? 0) > 4 && (
-            <TextInput
-              size="xs"
-              placeholder="Search tables..."
-              leftSection={<Search size={12} />}
-              value={tableSearch}
-              onChange={(e) => setTableSearch(e.currentTarget.value)}
+            <NavLink
+              active={section === 'business-rules'}
+              label="Business Rules & Lifecycles"
+              leftSection={<ShieldCheck size={15} />}
+              rightSection={
+                countProjectBusinessRules(config) > 0 ? (
+                  <Badge size="xs" variant="light" color="indigo">
+                    {countProjectBusinessRules(config)}
+                  </Badge>
+                ) : null
+              }
+              onClick={() => navigateTo('business-rules')}
             />
-          )}
-
-          <ScrollArea style={{ flex: 1 }}>
-            <Stack gap={6}>
-              {(() => {
-                const q = tableSearch.trim().toLowerCase();
-                const matchingTables = (schema?.tables ?? []).filter((t) => {
-                  const fq = formatTableId(t.id);
-                  if (projectScope.hasScope && sidebarScopeFilter === 'project' && !projectScope.coreIds.has(fq)) {
-                    return false;
-                  }
-                  if (projectScope.hasScope && sidebarScopeFilter === 'with_fk' && !projectScope.corePlusFkIds.has(fq)) {
-                    return false;
-                  }
-                  return (
-                    !q ||
-                    t.id.name.toLowerCase().includes(q) ||
-                    (t.id.schema ?? '').toLowerCase().includes(q) ||
-                    (t.id.dataSource ?? '').toLowerCase().includes(q)
-                  );
-                });
-
-                const renderCompactTableRow = (t: (typeof matchingTables)[number], accentColor: string) => {
-                  const fq = formatTableId(t.id);
-                  const tc = config?.tables?.[fq] ?? config?.tables?.[formatSqlTableName(t.id)] ?? config?.tables?.[t.id.name];
-                  const mode = tc?.mode ?? 'GENERATE';
-                  const isFkRef = projectScope.hasScope && projectScope.fkDepIds.has(fq);
-                  const badgeText = isFkRef
-                    ? 'FK Ref'
-                    : mode === 'SKIP'
-                      ? 'Skip'
-                      : mode === 'SEED_FILE'
-                        ? 'CSV'
-                        : tc?.rows ?? (tc?.minPerParent != null ? `${tc.minPerParent}-${tc.maxPerParent}x` : config?.defaultRows);
-                  return (
-                    <NavLink
-                      key={fq}
-                      py={5}
-                      px={8}
-                      active={section === 'rules' && selectedTable === fq}
-                      label={
-                        <Text size="xs" fw={section === 'rules' && selectedTable === fq ? 600 : 500} truncate>
-                          {t.id.name}
-                        </Text>
-                      }
-                      description={
-                        t.id.schema ? (
-                          <Text size="10px" c="dimmed" truncate>
-                            {isFkRef ? `${t.id.schema} · FK Ref` : t.id.schema}
-                          </Text>
-                        ) : undefined
-                      }
-                      rightSection={
-                        <Badge size="xs" variant="light" color={mode === 'SKIP' ? 'gray' : isFkRef || mode === 'SEED_FILE' ? 'teal' : accentColor}>
-                          {badgeText}
-                        </Badge>
-                      }
-                      onClick={() => {
-                        setSelectedTable(fq);
-                        setSection('rules');
-                      }}
-                    />
-                  );
-                };
-
-                if (isMultiDs) {
-                  return dataSources.map((ds, dsIdx) => {
-                    const dsTables = matchingTables.filter((t) => t.id.dataSource === ds.id);
-                    if (dsTables.length === 0) return null;
-                    const color = dataSourceColor(dsIdx);
-                    const isCollapsed = Boolean(collapsedDataSources[ds.id]) && !q;
-                    return (
-                      <Stack key={ds.id} gap={2}>
-                        <UnstyledButton
-                          className="sdg-sidebar-toggle"
-                          onClick={() => toggleDataSourceCollapse(ds.id)}
-                          aria-expanded={!isCollapsed}
-                        >
-                          <Group justify="space-between" wrap="nowrap" gap={6}>
-                            <Group gap={5} wrap="nowrap" style={{ minWidth: 0 }}>
-                              {isCollapsed ? <ChevronRight size={13} opacity={0.7} /> : <ChevronDown size={13} opacity={0.7} />}
-                              <Badge size="xs" color={color} variant="dot" style={{ flexShrink: 0 }}>
-                                {ds.id}
-                              </Badge>
-                              <Text size="xs" c="dimmed" truncate>
-                                {formatDialectLabel(ds.dialect)}
-                              </Text>
-                            </Group>
-                            <Text size="xs" c="dimmed" fw={600} style={{ flexShrink: 0 }}>
-                              {dsTables.length}
-                            </Text>
-                          </Group>
-                        </UnstyledButton>
-                        <Collapse in={!isCollapsed}>
-                          <Stack gap={1} className="sdg-tree-children">
-                            {dsTables.map((t) => renderCompactTableRow(t, color))}
-                          </Stack>
-                        </Collapse>
-                      </Stack>
-                    );
-                  });
-                }
-
-                // Single-datasource collapsible group
-                const singleDs = dataSources[0];
-                const singleId = singleDs?.id ?? 'default';
-                const singleCollapsed = Boolean(collapsedDataSources[singleId]) && !q;
-                return (
-                  <Stack gap={2}>
-                    {singleDs && (
-                      <UnstyledButton
-                        className="sdg-sidebar-toggle"
-                        onClick={() => toggleDataSourceCollapse(singleId)}
-                        aria-expanded={!singleCollapsed}
-                      >
-                        <Group justify="space-between" wrap="nowrap" gap={6}>
-                          <Group gap={5} wrap="nowrap" style={{ minWidth: 0 }}>
-                            {singleCollapsed ? <ChevronRight size={13} opacity={0.7} /> : <ChevronDown size={13} opacity={0.7} />}
-                            <Badge size="xs" color="indigo" variant="dot" style={{ flexShrink: 0 }}>
-                              {formatDialectLabel(singleDs.dialect)}
-                            </Badge>
-                          </Group>
-                          <Text size="xs" c="dimmed" fw={600}>
-                            {matchingTables.length}
-                          </Text>
-                        </Group>
-                      </UnstyledButton>
-                    )}
-                    <Collapse in={!singleCollapsed}>
-                      <Stack gap={1} className={singleDs ? 'sdg-tree-children' : undefined}>
-                        {matchingTables.map((t) => renderCompactTableRow(t, 'indigo'))}
-                      </Stack>
-                    </Collapse>
-                  </Stack>
-                );
-              })()}
-            </Stack>
-          </ScrollArea>
-          </>
-          )}
+            <NavLink
+              active={section === 'templates'}
+              label="Templates & Quality Gates"
+              leftSection={<SlidersHorizontal size={15} />}
+              rightSection={
+                Object.keys(config?.templates ?? {}).length +
+                  (config?.assertions?.length ?? 0) +
+                  (config?.invariants?.length ?? 0) >
+                0 ? (
+                  <Badge size="xs" variant="light" color="violet">
+                    {Object.keys(config?.templates ?? {}).length +
+                      (config?.assertions?.length ?? 0) +
+                      (config?.invariants?.length ?? 0)}
+                  </Badge>
+                ) : null
+              }
+              onClick={() => navigateTo('templates')}
+            />
+            <NavLink
+              active={section === 'yaml'}
+              label="YAML & CI/CD"
+              leftSection={<FileCode2 size={15} />}
+              onClick={() => {
+                setYamlInitialTab('yaml');
+                navigateTo('yaml');
+              }}
+            />
+            <NavLink
+              active={section === 'runs'}
+              label="Generate & Runs"
+              leftSection={<Play size={15} />}
+              rightSection={
+                projectRunCount > 0 ? (
+                  <Badge size="xs" color="indigo" variant="filled">
+                    {projectRunCount}
+                  </Badge>
+                ) : null
+              }
+              onClick={() => navigateTo('runs')}
+            />
+            <NavLink
+              active={section === 'copy-mask'}
+              label="Copy & Mask (Migrate)"
+              leftSection={<ShieldAlert size={15} />}
+              rightSection={
+                Object.values(config?.masking?.tables ?? {}).reduce((s, c) => s + Object.keys(c ?? {}).length, 0) > 0 ? (
+                  <Badge size="xs" color="teal" variant="light">
+                    {Object.values(config?.masking?.tables ?? {}).reduce((s, c) => s + Object.keys(c ?? {}).length, 0)} PII
+                  </Badge>
+                ) : null
+              }
+              onClick={() => navigateTo('copy-mask')}
+            />
+            <NavLink
+              active={section === 'settings'}
+              label="Settings & Access"
+              leftSection={<Settings size={15} />}
+              onClick={() => {
+                setSettingsInitialTab('general');
+                navigateTo('settings');
+              }}
+            />
+          </Stack>
         </Stack>
       </AppShell.Navbar>
 
       <AppShell.Main>
         <ErrorBoundary scopeLabel={section} resetKey={`${activeWs ?? ''}::${section}::${selectedTable ?? ''}`}>
+        {/* Context Breadcrumb, Back Navigation & Instant Table Switcher Bar */}
+        {activeWs && section !== 'admin' && (navHistory.length > 0 || section === 'rules') && (
+          <Group
+            justify="space-between"
+            wrap="wrap"
+            gap="xs"
+            px="sm"
+            py={6}
+            mb="sm"
+            style={{
+              borderRadius: 8,
+              background: 'var(--mantine-color-default)',
+              border: '1px solid var(--mantine-color-default-border)',
+            }}
+          >
+            <Group gap="sm" wrap="wrap">
+              <Button
+                size="compact-xs"
+                variant="light"
+                color="indigo"
+                leftSection={<ArrowLeft size={12} />}
+                onClick={() => {
+                  if (navHistory.length > 0) handleGoBack();
+                  else navigateTo('sources');
+                }}
+              >
+                Back to {navHistory.length > 0 ? navHistory[navHistory.length - 1].label : 'Data Sources & Tables'}
+              </Button>
+              <Breadcrumbs separator="/" fz="xs">
+                <UnstyledButton onClick={() => navigateTo('sources')}>
+                  <Text size="xs" c="dimmed" fw={500}>
+                    {activeWs}
+                  </Text>
+                </UnstyledButton>
+                {section === 'rules' && (
+                  <UnstyledButton onClick={() => navigateTo('sources')}>
+                    <Text size="xs" c="dimmed" fw={500}>
+                      Tables
+                    </Text>
+                  </UnstyledButton>
+                )}
+                {section === 'rules' && (schema?.tables.length ?? 0) > 1 ? (
+                  <Select
+                    size="xs"
+                    w={210}
+                    searchable
+                    aria-label="Switch active table"
+                    data={(schema?.tables ?? []).map((t) => ({
+                      value: formatTableId(t.id),
+                      label: formatSqlTableName(t.id),
+                    }))}
+                    value={selectedTable}
+                    onChange={(v) => {
+                      if (v) navigateTo('rules', { table: v, focusSection: null, pushHistory: false });
+                    }}
+                  />
+                ) : (
+                  <Text size="xs" fw={600}>
+                    {describeView(section, selectedTable)}
+                  </Text>
+                )}
+              </Breadcrumbs>
+            </Group>
+            {section === 'rules' && (
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                color="gray"
+                leftSection={<ShieldCheck size={12} />}
+                onClick={() => navigateTo('business-rules')}
+              >
+                All Business Rules
+              </Button>
+            )}
+          </Group>
+        )}
+
         {schema && schema.validationIssues.length > 0 && (
           <Alert
             color="orange"
@@ -1553,10 +1520,10 @@ export function App() {
                   onRefresh={refreshActiveProject}
                   onOpenUploadDdl={openUploadDdl}
                   onOpenLiveDb={openLiveDb}
-                  onSelectTable={(fq) => {
-                    setSelectedTable(fq);
-                    setSection('rules');
-                  }}
+                  onOpenScopeModal={openProjectScopeModal}
+                  onSelectTable={(fq, focusSec) =>
+                    navigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })
+                  }
                 />
               </Stack>
             )}
@@ -1568,12 +1535,25 @@ export function App() {
                 config={config}
                 selectedTable={selectedTable}
                 canEdit={canEditActive}
-                onSelectTable={(fq) => {
-                  setSelectedTable(fq);
-                  setSection('rules');
-                }}
+                onSelectTable={(fq) => navigateTo('rules', { table: fq, pushHistory: true })}
                 onMappingCreated={refreshActiveProject}
                 onOpenScopeModal={openProjectScopeModal}
+              />
+            )}
+
+            {section === 'business-rules' && (
+              <BusinessRulesOverview
+                workspace={activeWs}
+                schema={schema}
+                config={config}
+                isDirty={isConfigDirty}
+                canEdit={canEditActive}
+                onConfigChange={setConfig}
+                onSaveConfig={handleSaveConfig}
+                onRevertConfig={handleRevertConfig}
+                onJumpToTable={(fq, focusSec) =>
+                  navigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })
+                }
               />
             )}
 
@@ -1586,6 +1566,7 @@ export function App() {
                 onConfigChange={setConfig}
                 onSaveConfig={handleSaveConfig}
                 onRevertConfig={handleRevertConfig}
+                onOpenBusinessRules={() => navigateTo('business-rules', { pushHistory: true })}
               />
             )}
 
@@ -1599,9 +1580,13 @@ export function App() {
                   config={config}
                   isDirty={isConfigDirty}
                   canEdit={canEditActive}
+                  focusRuleSection={focusRuleSection}
                   onConfigChange={setConfig}
                   onSaveConfig={handleSaveConfig}
                   onRevertConfig={handleRevertConfig}
+                  onJumpToTable={(fq, focusSec) =>
+                    navigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })
+                  }
                 />
               ) : (
                 <Text c="dimmed">Select a table from the left sidebar or upload a DDL under Data Sources.</Text>
@@ -1614,9 +1599,16 @@ export function App() {
                 yamlText={yamlText}
                 isYamlDirty={isYamlDirty}
                 canEdit={canEditActive}
+                currentVersion={projectVersion}
+                storageMode={storageMode}
+                storageEngine={storageEngine}
+                initialTab={yamlInitialTab}
                 onYamlChange={setYamlText}
                 onRevertYaml={handleRevertYaml}
                 onSaveYaml={handleSaveYaml}
+                onRestored={async () => {
+                  await refreshActiveProject();
+                }}
               />
             )}
 
@@ -1630,7 +1622,6 @@ export function App() {
                 projectTables={config.projectTables}
                 canRun={canRunActive}
                 onRunCountChange={setProjectRunCount}
-                onOpenCopyMask={() => setSection('copy-mask')}
               />
             )}
 
@@ -1656,17 +1647,25 @@ export function App() {
             {section === 'settings' && (
               <ProjectSettingsView
                 workspace={activeWs}
+                config={config}
+                isDirty={isConfigDirty}
+                canEdit={canEditActive}
                 myRole={activeUserRole}
                 canManage={canManageActive}
                 canCreateProject={canCreateProjects}
-                allowProjectDelete={allowProjectDelete}
+                allowProjectDelete={canDeleteActive}
+                initialTab={settingsInitialTab}
+                onConfigChange={setConfig}
+                onSaveConfig={handleSaveConfig}
+                onRevertConfig={handleRevertConfig}
                 onRenamed={async (newName) => {
                   await loadWorkspaces(newName);
                 }}
                 onCloned={async (clonedName) => {
                   await loadWorkspaces(clonedName);
-                  setSection('sources');
+                  navigateTo('sources');
                 }}
+                onImportZip={handleImportZip}
                 onRequestDelete={() => setDeleteWsOpen(true)}
               />
             )}
@@ -1691,6 +1690,62 @@ export function App() {
           </Stack>
         )}
         </ErrorBoundary>
+
+        {/* Sticky Unsaved Changes Bar — never scrolls out of sight; supports Cmd+S / Ctrl+S */}
+        {hasUnsaved && activeWs && section !== 'admin' && (
+          <Paper
+            withBorder
+            shadow="md"
+            radius="md"
+            px="md"
+            py="xs"
+            mt="md"
+            style={{
+              position: 'sticky',
+              bottom: 12,
+              zIndex: 150,
+              borderColor: 'var(--mantine-color-indigo-5)',
+              background: 'var(--mantine-color-body)',
+            }}
+          >
+            <Group justify="space-between" wrap="wrap" gap="xs">
+              <Group gap="xs">
+                <Badge color="orange" variant="filled" size="sm">
+                  Unsaved Changes
+                </Badge>
+                <Text size="xs" c="dimmed">
+                  {section === 'yaml' && isYamlDirty
+                    ? `You have unsaved edits in sdg-project.yaml for ${activeWs}.`
+                    : `You have unsaved rule changes in ${activeWs}.`}
+                </Text>
+              </Group>
+              <Group gap="xs">
+                <Button
+                  size="xs"
+                  variant="light"
+                  color="red"
+                  leftSection={<RotateCcw size={13} />}
+                  onClick={() => {
+                    if (section === 'yaml' && isYamlDirty) handleRevertYaml();
+                    else handleRevertConfig();
+                  }}
+                >
+                  Discard Changes
+                </Button>
+                <Button
+                  size="xs"
+                  color="indigo"
+                  leftSection={<Save size={13} />}
+                  rightSection={<Kbd size="xs">⌘S</Kbd>}
+                  loading={globalSaving}
+                  onClick={() => void handleGlobalSave()}
+                >
+                  Save Changes
+                </Button>
+              </Group>
+            </Group>
+          </Paper>
+        )}
       </AppShell.Main>
 
       {/* Manage Project Table Scope Modal (for large 100-1000+ table schemas) */}
@@ -1942,14 +1997,6 @@ export function App() {
         onApply={handleApplySmartRules}
       />
 
-      <DriversModal
-        opened={driversOpen}
-        driversInfo={driversInfo}
-        uploading={driverUploading}
-        onClose={() => setDriversOpen(false)}
-        onUploadJar={handleUploadDriverJar}
-      />
-
       <CommandPaletteModal
         opened={cmdOpen}
         query={cmdQuery}
@@ -1957,43 +2004,28 @@ export function App() {
         tables={schema?.tables ?? []}
         workspaces={workspaces}
         actions={[
-          { label: 'Data Sources & Mappings', group: 'Navigate', run: () => setSection('sources') },
-          { label: 'Schema Map (ER Graph)', group: 'Navigate', run: () => setSection('diagram') },
-          { label: 'Templates, Locale & Quality Gates', group: 'Navigate', run: () => setSection('templates') },
-          { label: 'YAML & CI/CD Snippets', group: 'Navigate', run: () => setSection('yaml') },
-          { label: 'Generate & Runs', group: 'Navigate', run: () => setSection('runs') },
-          { label: 'Copy & Mask (Migrate)', group: 'Navigate', run: () => setSection('copy-mask') },
-          { label: 'Version History & Audit Log', group: 'Action', run: () => setHistoryOpen(true) },
+          { label: 'Data Sources & Tables', group: 'Navigate', run: () => navigateTo('sources') },
+          { label: 'Schema Map (ER Graph)', group: 'Navigate', run: () => navigateTo('diagram') },
+          { label: 'Business Rules & Lifecycles', group: 'Navigate', run: () => navigateTo('business-rules') },
+          { label: 'Templates & Quality Gates', group: 'Navigate', run: () => navigateTo('templates') },
+          { label: 'YAML, CI/CD & Version History', group: 'Navigate', run: () => { setYamlInitialTab('yaml'); navigateTo('yaml'); } },
+          { label: 'Generate & Runs', group: 'Navigate', run: () => navigateTo('runs') },
+          { label: 'Copy & Mask (Migrate)', group: 'Navigate', run: () => navigateTo('copy-mask') },
+          { label: 'Settings, Defaults & Access', group: 'Navigate', run: () => { setSettingsInitialTab('general'); navigateTo('settings'); } },
+          { label: 'YAML Version History & Restore', group: 'Action', run: () => { setYamlInitialTab('history'); navigateTo('yaml', { pushHistory: true }); } },
+          { label: 'JDBC Drivers Manager', group: 'Action', run: () => { setSettingsInitialTab('drivers'); navigateTo('settings', { pushHistory: true }); } },
           { label: 'Access Control & API Tokens', group: 'Action', run: () => setAccessOpen(true) },
           { label: 'Manage Project Table Scope', group: 'Action', run: () => openProjectScopeModal() },
           { label: 'Auto-Configure Smart Rules', group: 'Action', run: () => handleOpenSmartRules() },
-          { label: 'Open JDBC Drivers Manager', group: 'Action', run: () => handleOpenDrivers() },
           { label: 'Create New Project', group: 'Action', run: () => setNewWsOpen(true) },
         ]}
         onQueryChange={setCmdQuery}
         onClose={() => setCmdOpen(false)}
-        onSelectTable={(fq) => {
-          setSelectedTable(fq);
-          setSection('rules');
-        }}
+        onSelectTable={(fq) => navigateTo('rules', { table: fq, pushHistory: true })}
         onSwitchProject={switchProject}
       />
 
       <SchemaDriftModal driftDiff={driftDiff} onClose={() => setDriftDiff(null)} />
-
-      <RevisionHistoryModal
-        opened={historyOpen}
-        workspace={activeWs}
-        currentVersion={projectVersion}
-        storageMode={storageMode}
-        storageEngine={storageEngine}
-        canRestore={canEditActive}
-        canViewAudit={canManageActive}
-        onClose={() => setHistoryOpen(false)}
-        onRestored={async () => {
-          await refreshActiveProject();
-        }}
-      />
 
       <AccessControlModal
         opened={accessOpen}

@@ -41,7 +41,10 @@ public interface RowSink {
 
         @Override
         public void onDeferredUpdate(TableId tableId, Map<String, Object> pkValues, Map<String, Object> fkUpdates) {
-            deferredUpdates.add(new DeferredUpdateRecord(tableId, Map.copyOf(pkValues), Map.copyOf(fkUpdates)));
+            deferredUpdates.add(new DeferredUpdateRecord(
+                    tableId,
+                    Collections.unmodifiableMap(new LinkedHashMap<>(pkValues)),
+                    Collections.unmodifiableMap(new LinkedHashMap<>(fkUpdates))));
         }
 
         public List<GeneratedRow> rowsFor(TableId tableId) {

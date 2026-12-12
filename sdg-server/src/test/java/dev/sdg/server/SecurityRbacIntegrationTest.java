@@ -376,8 +376,8 @@ class SecurityRbacIntegrationTest {
         mvc.perform(get("/api/admin/summary").header(DevPersonaFilter.HEADER_NAME, "lead@sdg.local"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.isAppAdmin").value(false))
-                .andExpect(jsonPath("$.projectCount").value(2))
-                .andExpect(jsonPath("$.accessibleProjectCount").value(3));
+                .andExpect(jsonPath("$.projectCount").value(3))
+                .andExpect(jsonPath("$.accessibleProjectCount").value(4));
 
         mvc.perform(get("/api/admin/projects").param("page", "0").param("size", "2")
                         .header(DevPersonaFilter.HEADER_NAME, "admin@sdg.local"))

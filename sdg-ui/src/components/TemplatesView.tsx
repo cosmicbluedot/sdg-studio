@@ -8,14 +8,13 @@ import {
   Group,
   NumberInput,
   Select,
-  SimpleGrid,
   Stack,
   Table,
   Text,
   TextInput,
   Title,
 } from '@mantine/core';
-import { Globe, Layers, Plus, RotateCcw, Save, ShieldCheck, Trash2, Wand2 } from 'lucide-react';
+import { Layers, Plus, RotateCcw, Save, ShieldCheck, Trash2, Wand2 } from 'lucide-react';
 import {
   formatTableId,
   type AssertionConfig,
@@ -24,17 +23,7 @@ import {
   type ProjectConfig,
   type SchemaResponse,
 } from '../types';
-
-const LOCALE_OPTIONS = [
-  { value: 'en-US', label: 'English (United States) — en-US' },
-  { value: 'en-GB', label: 'English (United Kingdom) — en-GB' },
-  { value: 'en-IN', label: 'English (India) — en-IN' },
-  { value: 'de-DE', label: 'German (Germany) — de-DE' },
-  { value: 'fr-FR', label: 'French (France) — fr-FR' },
-  { value: 'es-MX', label: 'Spanish (Mexico) — es-MX' },
-  { value: 'pt-BR', label: 'Portuguese (Brazil) — pt-BR' },
-  { value: 'ja-JP', label: 'Japanese (Japan) — ja-JP' },
-];
+import { formatSpelToPlainEnglish } from './VisualConditionBuilder';
 
 const TEMPLATE_TYPES: { value: GeneratorType; label: string }[] = [
   { value: 'PATTERN', label: 'Pattern Mask (e.g. CUST-#####)' },
@@ -48,7 +37,12 @@ const TEMPLATE_TYPES: { value: GeneratorType; label: string }[] = [
 const ENTERPRISE_FAKER_PRESETS = [
   'finance.luhnCard',
   'finance.routingNumber',
-  'finance.iban',
+  'finance.validIban',
+  'finance.cusip',
+  'finance.isin',
+  'healthcare.npi',
+  'auto.vin',
+  'id.validSsn',
   'id.testSsn',
   'id.testEin',
   'name.fullName',
@@ -66,6 +60,7 @@ interface TemplatesViewProps {
   onConfigChange: (updated: ProjectConfig) => void;
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
   onRevertConfig: () => void;
+  onOpenBusinessRules?: () => void;
 }
 
 export function TemplatesView({
@@ -76,6 +71,7 @@ export function TemplatesView({
   onConfigChange,
   onSaveConfig,
   onRevertConfig,
+  onOpenBusinessRules,
 }: TemplatesViewProps) {
   const [saving, setSaving] = useState(false);
 
@@ -106,6 +102,7 @@ export function TemplatesView({
   const templates = config.templates ?? {};
   const patterns = config.templateColumnPatterns ?? {};
   const assertions = config.assertions ?? [];
+  const invariants = config.invariants ?? [];
   const tableOptions = schema.tables.map((t) => formatTableId(t.id));
   const selectedAsTableDef = schema.tables.find((t) => formatTableId(t.id) === asTable);
 
@@ -206,86 +203,35 @@ export function TemplatesView({
   return (
     <fieldset disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
     <Stack gap="lg">
-      {/* Global Project Settings: Locale, Seed, Default Rows, Edge-Case Rate */}
+      {/* Reusable Rule Templates */}
       <Card withBorder padding="md">
-        <Stack gap="sm">
-          <Group justify="space-between" wrap="wrap">
-            <Group gap="xs">
-              <Globe size={17} color="var(--mantine-color-indigo-6)" />
-              <Title order={5}>Project Defaults &amp; Datafaker Locale</Title>
-              {isDirty && (
-                <Badge size="xs" color="orange" variant="light">
-                  Unsaved changes
-                </Badge>
-              )}
-            </Group>
+        <Stack gap="md">
+          <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
+            <div>
+              <Group gap="xs">
+                <Layers size={17} color="var(--mantine-color-violet-6)" />
+                <Title order={5}>Reusable Column Templates ({Object.keys(templates).length})</Title>
+                {isDirty && (
+                  <Badge size="xs" color="orange" variant="light">
+                    Unsaved changes
+                  </Badge>
+                )}
+              </Group>
+              <Text size="xs" c="dimmed">
+                Define reusable rules once (e.g., 9-digit member IDs, Luhn-valid test cards, ABA routing numbers) and apply them across tables or auto-match by column name pattern.
+              </Text>
+            </div>
             {canEdit && (
               <Group gap="xs">
                 <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} disabled={!isDirty} onClick={onRevertConfig}>
                   Revert
                 </Button>
                 <Button size="xs" leftSection={<Save size={13} />} loading={saving} disabled={!isDirty} onClick={handleSave}>
-                  Save Project Settings
+                  Save Changes
                 </Button>
               </Group>
             )}
           </Group>
-
-          <SimpleGrid cols={{ base: 1, sm: 2, md: 5 }} spacing="sm">
-            <Select
-              size="xs"
-              label="Datafaker Locale"
-              data={LOCALE_OPTIONS}
-              value={config.locale ?? 'en-US'}
-              onChange={(v) => onConfigChange({ ...config, locale: v ?? 'en-US' })}
-            />
-            <TextInput
-              size="xs"
-              label="Reference Date (for TODAY)"
-              placeholder="Live today (or YYYY-MM-DD)"
-              value={config.referenceDate ?? ''}
-              onChange={(e) => {
-                const v = e.currentTarget.value.trim();
-                onConfigChange({ ...config, referenceDate: v || undefined });
-              }}
-            />
-            <NumberInput
-              size="xs"
-              label="Default Seed"
-              value={config.seed}
-              onChange={(v) => onConfigChange({ ...config, seed: Number(v) || 42 })}
-            />
-            <NumberInput
-              size="xs"
-              label="Default Rows / Table"
-              min={1}
-              value={config.defaultRows}
-              onChange={(v) => onConfigChange({ ...config, defaultRows: Number(v) || 100 })}
-            />
-            <NumberInput
-              size="xs"
-              label="Edge-Case Injection (%)"
-              min={0}
-              max={50}
-              value={Math.round((config.edgeCaseRate ?? 0) * 100)}
-              onChange={(v) => onConfigChange({ ...config, edgeCaseRate: (Number(v) || 0) / 100 })}
-            />
-          </SimpleGrid>
-        </Stack>
-      </Card>
-
-      {/* Reusable Rule Templates */}
-      <Card withBorder padding="md">
-        <Stack gap="md">
-          <div>
-            <Group gap="xs">
-              <Layers size={17} color="var(--mantine-color-violet-6)" />
-              <Title order={5}>Reusable Column Templates ({Object.keys(templates).length})</Title>
-            </Group>
-            <Text size="xs" c="dimmed">
-              Define reusable rules once (e.g., 9-digit member IDs, Luhn-valid test cards, ABA routing numbers) and apply them across tables or auto-match by column name pattern.
-            </Text>
-          </div>
 
           {Object.keys(templates).length > 0 && (
             <Table striped withTableBorder fz="xs">
@@ -516,6 +462,79 @@ export function TemplatesView({
               Add Assertion
             </Button>
           </Group>
+        </Stack>
+      </Card>
+
+      {/* Active Business-Rule Verification Checks (managed from Business Rules & Lifecycles) */}
+      <Card withBorder padding="md">
+        <Stack gap="md">
+          <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
+            <div>
+              <Group gap="xs">
+                <ShieldCheck size={17} color="var(--mantine-color-indigo-6)" />
+                <Title order={5}>Active Business-Rule Verification Checks ({invariants.length})</Title>
+              </Group>
+              <Text size="xs" c="dimmed">
+                Automatically verified after every generation run in the Quality Report &amp; CI pipeline. Create or edit rules in{' '}
+                <strong>Business Rules &amp; Lifecycles</strong> — checks are attached automatically.
+              </Text>
+            </div>
+            {onOpenBusinessRules && (
+              <Button size="xs" variant="light" color="indigo" onClick={onOpenBusinessRules}>
+                Manage in Business Rules →
+              </Button>
+            )}
+          </Group>
+
+          {invariants.length === 0 ? (
+            <Text size="xs" c="dimmed" fs="italic">
+              No business-rule verification checks attached yet. Add a rule in Business Rules &amp; Lifecycles with Auto-Verify enabled.
+            </Text>
+          ) : (
+            <Table striped withTableBorder fz="xs">
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Verification Check</Table.Th>
+                  <Table.Th>Type</Table.Th>
+                  <Table.Th>Target</Table.Th>
+                  <Table.Th>Condition</Table.Th>
+                  <Table.Th w={48} />
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {invariants.map((inv, idx) => (
+                  <Table.Tr key={idx}>
+                    <Table.Td fw={600}>{inv.name || `Check ${idx + 1}`}</Table.Td>
+                    <Table.Td><Badge size="xs" color="indigo" variant="light">{inv.type}</Badge></Table.Td>
+                    <Table.Td ff="monospace">
+                      {inv.table}{inv.childTable ? ` → ${inv.childTable}` : ''}
+                    </Table.Td>
+                    <Table.Td c="dimmed">
+                      {[
+                        inv.when ? `when ${formatSpelToPlainEnglish(inv.when)}` : null,
+                        inv.minCount != null ? `min ${inv.minCount}` : null,
+                        inv.maxCount != null ? `max ${inv.maxCount}` : null,
+                        inv.expression ? formatSpelToPlainEnglish(inv.expression) : null,
+                        inv.firstMatchExpression ? `starts with ${formatSpelToPlainEnglish(inv.firstMatchExpression)}` : null,
+                        inv.sumColumn ? `SUM(${inv.sumColumn}) = ${inv.expectedTotalExpression ? formatSpelToPlainEnglish(inv.expectedTotalExpression) : inv.expectedTotal}` : null,
+                        inv.columns?.length ? `columns: [${inv.columns.join(', ')}]` : null,
+                      ].filter(Boolean).join(' · ')}
+                    </Table.Td>
+                    <Table.Td>
+                      <ActionIcon
+                        size="sm"
+                        variant="subtle"
+                        color="red"
+                        onClick={() => onConfigChange({ ...config, invariants: invariants.filter((_, i) => i !== idx) })}
+                      >
+                        <Trash2 size={14} />
+                      </ActionIcon>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          )}
         </Stack>
       </Card>
     </Stack>

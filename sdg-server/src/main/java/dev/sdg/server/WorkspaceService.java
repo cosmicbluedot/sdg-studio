@@ -51,7 +51,7 @@ public class WorkspaceService {
     private static final Logger log = LoggerFactory.getLogger(WorkspaceService.class);
     private static final Set<String> BUILTIN_SAMPLES = Set.of(
             "banking-db2-zos", "ecommerce-postgres", "orders-sqlserver",
-            "enterprise-multi-db", "live-pg-mysql-multi-db"
+            "enterprise-multi-db", "live-pg-mysql-multi-db", "enterprise-invariants"
     );
 
     private final WorkspaceStore store;

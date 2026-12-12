@@ -1,0 +1,239 @@
+name: enterprise-invariants
+dialect: POSTGRESQL
+locale: en-US
+referenceDate: "2026-06-15"
+seed: 2026
+defaultRows: 50
+edgeCaseRate: 0.0
+chunkCommitSize: 2000
+ddlFiles:
+  - schema.sql
+
+tables:
+  public.service_plans:
+    rows: 12
+    columns:
+      plan_id: { type: SEQUENCE, start: 1 }
+      plan_code: { type: PATTERN, mask: "SKU-####" }
+      plan_category:
+        type: CODE_SET
+        values:
+          - { value: "CORE_API", weight: 40 }
+          - { value: "ANALYTICS", weight: 30 }
+          - { value: "ENTERPRISE_SSO", weight: 30 }
+      eff_date: { type: RANGE, startDate: "2024-01-01", endDate: "2024-06-30" }
+      exp_date: { type: RELATIVE_DATE, afterColumn: eff_date, minDays: 365, maxDays: 730 }
+
+  public.organizations:
+    rows: 100
+    selfRefHierarchy:
+      maxDepth: 4
+      rootRate: 0.10
+    rollups:
+      - targetColumn: closed_date
+        childTable: public.subscription_events
+        childColumn: event_date
+        function: LAST
+        where: "#row['event_type'] == 'CLOSED'"
+        orderByColumn: event_seq
+    columns:
+      org_id: { type: SEQUENCE, start: 10001 }
+      org_code: { type: PATTERN, mask: "ORG-#####" }
+      org_name: { type: FAKER, provider: "company.name" }
+      plan_tier:
+        type: CODE_SET
+        values:
+          - { value: "ENTERPRISE", weight: 40 }
+          - { value: "TEAM", weight: 25 }
+          - { value: "SOLO", weight: 35 }
+      account_status:
+        type: CODE_SET
+        values:
+          - { value: "ACTIVE", weight: 75 }
+          - { value: "CHURNED", weight: 25 }
+      currency:
+        type: CODE_SET
+        values:
+          - { value: "USD", weight: 70 }
+          - { value: "EUR", weight: 30 }
+      created_date: { type: RANGE, startDate: "2021-01-01", endDate: "2025-06-01" }
+      closed_date: { type: CONSTANT, constantValue: null }
+
+  public.workspace_seats:
+    parentTable: public.organizations
+    parentCardinalityRules:
+      - name: "Enterprise plan requires 3-6 seats"
+        when: "#parent['plan_tier'] == 'ENTERPRISE'"
+        minPerParent: 3
+        maxPerParent: 6
+      - name: "Team plan requires exactly 2 seats"
+        when: "#parent['plan_tier'] == 'TEAM'"
+        minPerParent: 2
+        maxPerParent: 2
+        columnOverrides:
+          seat_role: { type: CONSTANT, constantValue: "COLLABORATOR" }
+      - name: "Solo plan has 0 additional team seats"
+        when: "#parent['plan_tier'] == 'SOLO'"
+        minPerParent: 0
+        maxPerParent: 0
+    columns:
+      seat_id: { type: SEQUENCE, start: 50001 }
+      seat_role:
+        type: CODE_SET
+        values:
+          - { value: "ADMIN", weight: 20 }
+          - { value: "COLLABORATOR", weight: 60 }
+          - { value: "VIEWER", weight: 20 }
+      member_name: { type: FAKER, provider: "name.fullName" }
+      provisioned_date:
+        type: RELATIVE_DATE
+        afterColumn: "parent.created_date"
+        minDays: 0
+        maxDays: 60
+
+  public.subscription_events:
+    parentTable: public.organizations
+    lifecycleChain:
+      sequenceColumn: event_seq
+      dateColumn: event_date
+      anchorDateExpression: "#parent['created_date']"
+      businessDaysOnly: true
+      steps:
+        - name: "Account Created"
+          minCount: 1
+          maxCount: 1
+          dayGapMin: 0
+          dayGapMax: 0
+          columnOverrides:
+            event_type: { type: CONSTANT, constantValue: "CREATED" }
+            notes: { type: CONSTANT, constantValue: "Initial subscription provisioned" }
+        - name: "Plan Upgrades & Renewals"
+          minCount: 0
+          maxCount: 3
+          dayGapMin: 15
+          dayGapMax: 120
+          columnOverrides:
+            event_type: { type: CONSTANT, constantValue: "UPGRADED" }
+            notes: { type: CONSTANT, constantValue: "Tier expansion or annual renewal" }
+        - name: "Account Closed"
+          when: "#parent['account_status'] == 'CHURNED'"
+          minCount: 1
+          maxCount: 1
+          dayGapMin: 30
+          dayGapMax: 180
+          columnOverrides:
+            event_type: { type: CONSTANT, constantValue: "CLOSED" }
+            notes: { type: CONSTANT, constantValue: "Subscription cancelled" }
+    columns:
+      event_id: { type: SEQUENCE, start: 100001 }
+
+  public.cost_allocations:
+    parentTable: public.organizations
+    minPerParent: 1
+    maxPerParent: 4
+    siblingSplits:
+      - name: "Cost-center allocations sum to exact 100.00%"
+        column: allocation_pct
+        mode: PARTITION
+        targetTotal: 100.00
+        scale: 2
+        minShare: 5.00
+    columns:
+      alloc_id: { type: SEQUENCE, start: 200001 }
+      cost_center: { type: PATTERN, mask: "CC-????-##" }
+
+  public.entitlements:
+    parentTable: public.organizations
+    minPerParent: 1
+    maxPerParent: 4
+    logicalUniqueKeys:
+      - name: "At most 1 ACTIVE entitlement per org + feature_module"
+        columns: [org_id, feature_module]
+        where: "#row['status'] == 'ACTIVE'"
+    columns:
+      ent_id: { type: SEQUENCE, start: 300001 }
+      feature_module:
+        type: CODE_SET
+        values:
+          - { value: "API", weight: 40 }
+          - { value: "ANALYTICS", weight: 30 }
+          - { value: "SSO", weight: 30 }
+      status:
+        type: CODE_SET
+        values:
+          - { value: "ACTIVE", weight: 60 }
+          - { value: "EXPIRED", weight: 40 }
+      currency:
+        type: COMPUTED
+        expression: "#parent['currency']"
+      activated_on:
+        type: RANGE
+        startDate: "#fk['plan_id']['eff_date']"
+        endDate: "#fk['plan_id']['exp_date']"
+
+  public.bank_accounts:
+    rows: 25
+    columns:
+      acct_id: { type: SEQUENCE, start: 1 }
+      routing_num: { type: FAKER, provider: "finance.routingNumber" }
+      iban: { type: FAKER, provider: "finance.validIban" }
+
+  public.payment_cards:
+    rows: 25
+    columns:
+      card_id: { type: SEQUENCE, start: 1 }
+      card_num: { type: FAKER, provider: "finance.luhnCard" }
+
+  public.settlements:
+    parentTable: public.organizations
+    minPerParent: 1
+    maxPerParent: 2
+    exclusiveGroups:
+      - name: "Settlement rail XOR (ACH bank account OR card)"
+        columns: [bank_account_id, card_id]
+        required: true
+        weights: [65, 35]
+    rowInvariants:
+      - name: "Settlement amount strictly positive"
+        expression: "#row['amount'] > 0"
+    columns:
+      settlement_id: { type: SEQUENCE, start: 400001 }
+      amount: { type: RANGE, min: 25.00, max: 5000.00, scale: 2 }
+
+invariants:
+  - name: "ENTERPRISE orgs always have 3-6 seats"
+    type: PARENT_CHILD_CARDINALITY
+    table: public.organizations
+    childTable: public.workspace_seats
+    when: "#row['plan_tier'] == 'ENTERPRISE'"
+    minCount: 3
+    maxCount: 6
+  - name: "SOLO orgs always have 0 additional seats"
+    type: PARENT_CHILD_CARDINALITY
+    table: public.organizations
+    childTable: public.workspace_seats
+    when: "#row['plan_tier'] == 'SOLO'"
+    minCount: 0
+    maxCount: 0
+  - name: "Subscription lifecycle starts with CREATED and advances monotonically"
+    type: LIFECYCLE_ORDER
+    table: public.subscription_events
+    orderByColumn: event_seq
+    monotonicDateColumn: event_date
+    firstMatchExpression: "#row['event_type'] == 'CREATED'"
+  - name: "Cost-center allocations sum to exact 100.00%"
+    type: SIBLING_SUM
+    table: public.cost_allocations
+    sumColumn: allocation_pct
+    expectedTotal: 100.00
+    tolerance: 0.00
+  - name: "At most 1 ACTIVE entitlement per org + feature_module"
+    type: LOGICAL_UNIQUE
+    table: public.entitlements
+    columns: [org_id, feature_module]
+    when: "#row['status'] == 'ACTIVE'"
+  - name: "Settlements use exactly one rail (bank_account_id XOR card_id)"
+    type: EXCLUSIVE_GROUP
+    table: public.settlements
+    columns: [bank_account_id, card_id]
+    required: true

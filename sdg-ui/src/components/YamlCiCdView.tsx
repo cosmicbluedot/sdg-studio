@@ -1,17 +1,28 @@
+import { useEffect, useState } from 'react';
 import {
   Badge,
   Button,
   Card,
   Code,
   CopyButton,
+  Grid,
   Group,
+  Loader,
+  Paper,
+  ScrollArea,
   Stack,
   Tabs,
   Text,
   Textarea,
   Title,
+  UnstyledButton,
 } from '@mantine/core';
-import { Check, Copy, Download, RotateCcw } from 'lucide-react';
+import { notifications } from '@mantine/notifications';
+import { Check, Copy, Database, Download, FileCode2, History, RotateCcw, Terminal } from 'lucide-react';
+import { api } from '../api';
+import type { ProjectRevision } from '../types';
+
+export type YamlViewTab = 'yaml' | 'cicd' | 'history';
 
 interface YamlCiCdViewProps {
   workspace: string;
@@ -19,9 +30,14 @@ interface YamlCiCdViewProps {
   yamlText: string;
   isYamlDirty: boolean;
   canEdit?: boolean;
+  currentVersion: number | null;
+  storageMode: string;
+  storageEngine: string;
+  initialTab?: YamlViewTab;
   onYamlChange: (val: string) => void;
   onRevertYaml: () => void;
   onSaveYaml: () => void;
+  onRestored: (newVersion: number | null) => Promise<void>;
 }
 
 export function YamlCiCdView({
@@ -30,10 +46,78 @@ export function YamlCiCdView({
   yamlText,
   isYamlDirty,
   canEdit = true,
+  currentVersion,
+  storageMode,
+  storageEngine,
+  initialTab = 'yaml',
   onYamlChange,
   onRevertYaml,
   onSaveYaml,
+  onRestored,
 }: YamlCiCdViewProps) {
+  const [activeTab, setActiveTab] = useState<string>(initialTab);
+  const [revisions, setRevisions] = useState<ProjectRevision[]>([]);
+  const [loadingRevs, setLoadingRevs] = useState(false);
+  const [selectedRevNo, setSelectedRevNo] = useState<number | null>(null);
+  const [selectedYaml, setSelectedYaml] = useState<string | null>(null);
+  const [loadingRevYaml, setLoadingRevYaml] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'history') return;
+    setLoadingRevs(true);
+    api
+      .listRevisions(workspace)
+      .then((revs) => {
+        setRevisions(revs);
+        if (revs.length > 0) {
+          void loadRevisionYaml(workspace, revs[0].revNo);
+        } else {
+          setSelectedRevNo(null);
+          setSelectedYaml(null);
+        }
+      })
+      .catch((e) =>
+        notifications.show({ title: 'Could not load version history', message: String(e), color: 'red' })
+      )
+      .finally(() => setLoadingRevs(false));
+  }, [activeTab, workspace, currentVersion]);
+
+  async function loadRevisionYaml(ws: string, revNo: number) {
+    setSelectedRevNo(revNo);
+    setLoadingRevYaml(true);
+    try {
+      const full = await api.getRevision(ws, revNo);
+      setSelectedYaml(full.configYaml ?? '');
+    } catch (e) {
+      setSelectedYaml(`# Could not load YAML for v${revNo}: ${String(e)}`);
+    } finally {
+      setLoadingRevYaml(false);
+    }
+  }
+
+  async function handleRestore(revNo: number) {
+    setRestoring(true);
+    try {
+      const { version } = await api.restoreRevision(workspace, revNo);
+      notifications.show({
+        title: `Restored revision v${revNo}`,
+        message: `Created new version v${version ?? (currentVersion ?? 0) + 1} non-destructively.`,
+        color: 'teal',
+      });
+      await onRestored(version);
+      setActiveTab('yaml');
+    } catch (e) {
+      notifications.show({ title: 'Restore failed', message: String(e), color: 'red' });
+    } finally {
+      setRestoring(false);
+    }
+  }
+
   const cliSnippet = `# 1. Validate rules against schema in CI:\npodman run --rm -v ./workspaces:/app/workspaces sdg-cli validate \\\n  -p /app/workspaces/${workspace}/sdg-project.yaml\n\n# 2. Generate deterministic synthetic data:\npodman run --rm -v ./workspaces:/app/workspaces -v ./output:/app/output sdg-cli generate \\\n  -p /app/workspaces/${workspace}/sdg-project.yaml \\\n  -f SQL,CSV,PARQUET -o /app/output --seed ${seed}`;
 
   const ghaSnippet = `name: Seed Synthetic Test Data (${workspace})\non: [pull_request]\njobs:\n  seed-and-test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: Validate SDG rules\n        run: |\n          docker run --rm -v "$PWD/workspaces:/app/workspaces" sdg-cli:local \\\n            validate -p /app/workspaces/${workspace}/sdg-project.yaml\n      - name: Generate deterministic SQL scripts\n        run: |\n          docker run --rm -v "$PWD/workspaces:/app/workspaces" -v "$PWD/output:/app/output" sdg-cli:local \\\n            generate -p /app/workspaces/${workspace}/sdg-project.yaml -f SQL -o /app/output --seed ${seed}`;
@@ -65,93 +149,236 @@ export function YamlCiCdView({
     </Stack>
   );
 
+  const selectedRev = revisions.find((r) => r.revNo === selectedRevNo) ?? null;
+
   return (
-    <Stack gap="md">
-      <Card withBorder shadow="xs" padding="md">
-        <Group justify="space-between" align="flex-start" mb="sm" wrap="nowrap" gap="md">
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <Group gap="xs">
-              <Title order={5}>Project Specification (sdg-project.yaml)</Title>
-              {isYamlDirty && (
-                <Badge color="orange" variant="light" size="xs">
-                  Unsaved changes
-                </Badge>
-              )}
-            </Group>
-            <Text size="xs" c="dimmed">
-              Version-control this file in Git so your Web UI, CLI, Spring Boot tests, and CI/CD pipelines stay 100% in sync.
-            </Text>
-          </div>
-          <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
-            <CopyButton value={yamlText}>
-              {({ copied, copy }) => (
+    <Card withBorder shadow="xs" padding="md">
+      <Tabs value={activeTab} onChange={(v) => setActiveTab(v ?? 'yaml')}>
+        <Group justify="space-between" align="center" mb="md" wrap="wrap" gap="xs">
+          <Tabs.List>
+            <Tabs.Tab value="yaml" leftSection={<FileCode2 size={14} />}>
+              sdg-project.yaml
+            </Tabs.Tab>
+            <Tabs.Tab value="cicd" leftSection={<Terminal size={14} />}>
+              CI/CD &amp; Spring Boot
+            </Tabs.Tab>
+            <Tabs.Tab value="history" leftSection={<History size={14} />}>
+              Version History {currentVersion != null ? `(v${currentVersion})` : ''}
+            </Tabs.Tab>
+          </Tabs.List>
+          <Badge size="xs" variant="light" color={storageMode === 'database' ? 'teal' : 'gray'} leftSection={<Database size={10} />}>
+            {storageEngine}
+          </Badge>
+        </Group>
+
+        {/* Tab 1: Specification YAML */}
+        <Tabs.Panel value="yaml">
+          <Stack gap="sm">
+            <Group justify="space-between" align="flex-start" wrap="wrap" gap="md">
+              <div style={{ flex: 1, minWidth: 220 }}>
+                <Group gap="xs">
+                  <Title order={5}>Project Specification (sdg-project.yaml)</Title>
+                  {isYamlDirty && (
+                    <Badge color="orange" variant="light" size="xs">
+                      Unsaved changes
+                    </Badge>
+                  )}
+                </Group>
+                <Text size="xs" c="dimmed">
+                  Version-control this file in Git so your Web UI, CLI, Spring Boot tests, and CI/CD pipelines stay 100% in sync.
+                </Text>
+              </div>
+              <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
+                <CopyButton value={yamlText}>
+                  {({ copied, copy }) => (
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      color={copied ? 'teal' : 'gray'}
+                      leftSection={copied ? <Check size={13} /> : <Copy size={13} />}
+                      onClick={copy}
+                    >
+                      {copied ? 'Copied' : 'Copy YAML'}
+                    </Button>
+                  )}
+                </CopyButton>
                 <Button
                   size="xs"
                   variant="subtle"
-                  color={copied ? 'teal' : 'gray'}
-                  leftSection={copied ? <Check size={13} /> : <Copy size={13} />}
-                  onClick={copy}
+                  leftSection={<Download size={13} />}
+                  onClick={() => {
+                    const blob = new Blob([yamlText], { type: 'text/yaml;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${workspace}-sdg-project.yaml`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
                 >
-                  {copied ? 'Copied' : 'Copy YAML'}
+                  Download
                 </Button>
-              )}
-            </CopyButton>
-            <Button
-              size="xs"
-              variant="subtle"
-              leftSection={<Download size={13} />}
-              onClick={() => {
-                const blob = new Blob([yamlText], { type: 'text/yaml;charset=utf-8' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `${workspace}-sdg-project.yaml`;
-                a.click();
-                URL.revokeObjectURL(url);
-              }}
-            >
-              Download
-            </Button>
-            {canEdit && (
-              <>
-                <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} disabled={!isYamlDirty} onClick={onRevertYaml}>
-                  Revert
-                </Button>
-                <Button size="xs" disabled={!isYamlDirty} onClick={onSaveYaml}>
-                  Save YAML
-                </Button>
-              </>
-            )}
-          </Group>
-        </Group>
-        <Textarea
-          autosize
-          minRows={16}
-          maxRows={28}
-          readOnly={!canEdit}
-          className="sdg-code-editor"
-          value={yamlText}
-          onChange={(e) => canEdit && onYamlChange(e.currentTarget.value)}
-        />
-      </Card>
+                {canEdit && (
+                  <>
+                    <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} disabled={!isYamlDirty} onClick={onRevertYaml}>
+                      Revert
+                    </Button>
+                    <Button size="xs" disabled={!isYamlDirty} onClick={onSaveYaml}>
+                      Save YAML
+                    </Button>
+                  </>
+                )}
+              </Group>
+            </Group>
+            <Textarea
+              autosize
+              minRows={18}
+              maxRows={30}
+              readOnly={!canEdit}
+              className="sdg-code-editor"
+              value={yamlText}
+              onChange={(e) => canEdit && onYamlChange(e.currentTarget.value)}
+            />
+          </Stack>
+        </Tabs.Panel>
 
-      <Card withBorder shadow="xs" padding="md">
-        <Title order={5} mb="xs">
-          Ready-to-Copy CLI, CI/CD &amp; Spring Boot 4 Snippets
-        </Title>
-        <Tabs defaultValue="cli">
-          <Tabs.List mb="sm">
-            <Tabs.Tab value="cli">CLI / Podman</Tabs.Tab>
-            <Tabs.Tab value="gha">GitHub Actions</Tabs.Tab>
-            <Tabs.Tab value="gitlab">GitLab CI</Tabs.Tab>
-            <Tabs.Tab value="spring">Spring Boot 4 (@SdgSeed)</Tabs.Tab>
-          </Tabs.List>
-          <Tabs.Panel value="cli">{renderSnippet(cliSnippet)}</Tabs.Panel>
-          <Tabs.Panel value="gha">{renderSnippet(ghaSnippet)}</Tabs.Panel>
-          <Tabs.Panel value="gitlab">{renderSnippet(gitlabSnippet)}</Tabs.Panel>
-          <Tabs.Panel value="spring">{renderSnippet(springSnippet)}</Tabs.Panel>
-        </Tabs>
-      </Card>
-    </Stack>
+        {/* Tab 2: CI/CD & Spring Boot Snippets */}
+        <Tabs.Panel value="cicd">
+          <Stack gap="sm">
+            <Text size="xs" c="dimmed">
+              Copy-paste ready commands for running deterministic validation and generation in local CLI, CI pipelines, and Spring Boot 4 tests.
+            </Text>
+            <Tabs defaultValue="cli" variant="pills">
+              <Tabs.List mb="sm">
+                <Tabs.Tab value="cli">CLI / Podman</Tabs.Tab>
+                <Tabs.Tab value="gha">GitHub Actions</Tabs.Tab>
+                <Tabs.Tab value="gitlab">GitLab CI</Tabs.Tab>
+                <Tabs.Tab value="spring">Spring Boot 4 (@SdgSeed)</Tabs.Tab>
+              </Tabs.List>
+              <Tabs.Panel value="cli">{renderSnippet(cliSnippet)}</Tabs.Panel>
+              <Tabs.Panel value="gha">{renderSnippet(ghaSnippet)}</Tabs.Panel>
+              <Tabs.Panel value="gitlab">{renderSnippet(gitlabSnippet)}</Tabs.Panel>
+              <Tabs.Panel value="spring">{renderSnippet(springSnippet)}</Tabs.Panel>
+            </Tabs>
+          </Stack>
+        </Tabs.Panel>
+
+        {/* Tab 3: Config Version History & Non-Destructive Restore */}
+        <Tabs.Panel value="history">
+          <Stack gap="sm">
+            <Text size="xs" c="dimmed">
+              Every saved change to <strong>sdg-project.yaml</strong> creates an immutable snapshot. Inspect any version or restore it non-destructively.
+              Security &amp; access audit events live in <strong>Settings &amp; Access → Audit Log</strong>.
+            </Text>
+            {loadingRevs ? (
+              <Group justify="center" py="xl">
+                <Loader size="sm" />
+              </Group>
+            ) : revisions.length === 0 ? (
+              <Text size="sm" c="dimmed" ta="center" py="xl">
+                No saved revisions recorded yet. Save any project rule or YAML change to create a snapshot.
+              </Text>
+            ) : (
+              <Grid gutter="md">
+                <Grid.Col span={{ base: 12, md: 4 }}>
+                  <ScrollArea h={440} offsetScrollbars>
+                    <Stack gap={6}>
+                      {revisions.map((rev, idx) => {
+                        const isCurrent = rev.revNo === currentVersion || idx === 0;
+                        const isSelected = rev.revNo === selectedRevNo;
+                        return (
+                          <UnstyledButton
+                            key={rev.revisionId}
+                            onClick={() => loadRevisionYaml(workspace, rev.revNo)}
+                            style={{ width: '100%' }}
+                          >
+                            <Paper
+                              withBorder
+                              p="xs"
+                              radius="md"
+                              style={{
+                                borderColor: isSelected ? 'var(--mantine-color-indigo-5)' : undefined,
+                                background: isSelected ? 'var(--mantine-color-indigo-light)' : undefined,
+                              }}
+                            >
+                              <Group justify="space-between" wrap="nowrap" gap={6} mb={2}>
+                                <Group gap={6} wrap="nowrap">
+                                  <Badge size="xs" variant={isCurrent ? 'filled' : 'light'} color={isCurrent ? 'indigo' : 'gray'}>
+                                    v{rev.revNo}
+                                  </Badge>
+                                  {isCurrent && (
+                                    <Badge size="xs" variant="dot" color="teal">
+                                      Current
+                                    </Badge>
+                                  )}
+                                </Group>
+                                <Text size="10px" ff="monospace" c="dimmed">
+                                  {rev.contentHash.slice(0, 8)}
+                                </Text>
+                              </Group>
+                              <Text size="xs" fw={500} lineClamp={1}>
+                                {rev.changeSummary || 'Updated configuration'}
+                              </Text>
+                              <Group justify="space-between" mt={4}>
+                                <Text size="10px" c="dimmed">
+                                  {rev.createdBy || 'local-user'}
+                                </Text>
+                                <Text size="10px" c="dimmed">
+                                  {new Date(rev.createdAt).toLocaleString()}
+                                </Text>
+                              </Group>
+                            </Paper>
+                          </UnstyledButton>
+                        );
+                      })}
+                    </Stack>
+                  </ScrollArea>
+                </Grid.Col>
+
+                <Grid.Col span={{ base: 12, md: 8 }}>
+                  <Paper withBorder p="sm" radius="md" h={440} style={{ display: 'flex', flexDirection: 'column' }}>
+                    <Group justify="space-between" mb="xs" wrap="nowrap">
+                      <Group gap="xs" wrap="nowrap">
+                        <Text size="xs" fw={700}>
+                          {selectedRev ? `sdg-project.yaml — v${selectedRev.revNo}` : 'Select a revision'}
+                        </Text>
+                        {selectedRev && (
+                          <Text size="10px" ff="monospace" c="dimmed">
+                            sha256:{selectedRev.contentHash.slice(0, 12)}
+                          </Text>
+                        )}
+                      </Group>
+                      {canEdit && selectedRev && selectedRev.revNo !== currentVersion && (
+                        <Button
+                          size="compact-xs"
+                          color="teal"
+                          variant="light"
+                          leftSection={<RotateCcw size={12} />}
+                          loading={restoring}
+                          onClick={() => handleRestore(selectedRev.revNo)}
+                        >
+                          Restore v{selectedRev.revNo}
+                        </Button>
+                      )}
+                    </Group>
+                    {loadingRevYaml ? (
+                      <Group justify="center" py="xl" style={{ flex: 1 }}>
+                        <Loader size="xs" />
+                      </Group>
+                    ) : (
+                      <ScrollArea style={{ flex: 1 }} offsetScrollbars>
+                        <Code block style={{ fontSize: 11, whiteSpace: 'pre' }}>
+                          {selectedYaml ?? ''}
+                        </Code>
+                      </ScrollArea>
+                    )}
+                  </Paper>
+                </Grid.Col>
+              </Grid>
+            )}
+          </Stack>
+        </Tabs.Panel>
+      </Tabs>
+    </Card>
   );
 }

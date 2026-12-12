@@ -1,6 +1,7 @@
 package dev.sdg.core.config;
 
 import dev.sdg.core.generator.DynamicDateParser;
+import dev.sdg.core.generator.SpelExpressionEvaluator;
 import dev.sdg.core.parser.DatabaseProfiler;
 import dev.sdg.core.schema.*;
 import tools.jackson.dataformat.yaml.YAMLMapper;
@@ -98,16 +99,30 @@ public final class ProjectConfigLoader {
                             + ") on " + table.id() + "." + col.name());
                 }
                 if (rule.getType() == GeneratorType.RANGE || rule.getType() == GeneratorType.LEGACY_DATE) {
-                    if (rule.getStartDate() != null && !rule.getStartDate().isBlank()
-                            && !DynamicDateParser.isValid(rule.getStartDate())) {
-                        issues.add("Invalid startDate '" + rule.getStartDate() + "' on " + table.id() + "." + col.name()
-                                + " (expected YYYY-MM-DD or expression like TODAY-5m, TODAY-1d)");
+                    if (rule.getStartDate() != null && !rule.getStartDate().isBlank()) {
+                        if (SpelExpressionEvaluator.looksLikeSpel(rule.getStartDate())) {
+                            validateSpel(rule.getStartDate(), "startDate on " + table.id() + "." + col.name(), issues);
+                        } else if (!DynamicDateParser.isValid(rule.getStartDate())) {
+                            issues.add("Invalid startDate '" + rule.getStartDate() + "' on " + table.id() + "." + col.name()
+                                    + " (expected YYYY-MM-DD, expression like TODAY-5m, or #parent['col'])");
+                        }
                     }
-                    if (rule.getEndDate() != null && !rule.getEndDate().isBlank()
-                            && !DynamicDateParser.isValid(rule.getEndDate())) {
-                        issues.add("Invalid endDate '" + rule.getEndDate() + "' on " + table.id() + "." + col.name()
-                                + " (expected YYYY-MM-DD or expression like TODAY, TODAY+30d)");
+                    if (rule.getEndDate() != null && !rule.getEndDate().isBlank()) {
+                        if (SpelExpressionEvaluator.looksLikeSpel(rule.getEndDate())) {
+                            validateSpel(rule.getEndDate(), "endDate on " + table.id() + "." + col.name(), issues);
+                        } else if (!DynamicDateParser.isValid(rule.getEndDate())) {
+                            issues.add("Invalid endDate '" + rule.getEndDate() + "' on " + table.id() + "." + col.name()
+                                    + " (expected YYYY-MM-DD, expression like TODAY+30d, or #parent['col'])");
+                        }
                     }
+                }
+                if (rule.getType() == GeneratorType.COMPUTED && rule.getExpression() != null) {
+                    SpelExpressionEvaluator.SHARED.validateParseOnly(rule.getExpression())
+                            .ifPresent(err -> issues.add("COMPUTED expression on " + table.id() + "." + col.name() + ": " + err));
+                }
+                if (rule.getType() == GeneratorType.CONDITIONAL && rule.getWhen() != null) {
+                    SpelExpressionEvaluator.SHARED.validateParseOnly(rule.getWhen())
+                            .ifPresent(err -> issues.add("CONDITIONAL when on " + table.id() + "." + col.name() + ": " + err));
                 }
                 if (rule.getType() == GeneratorType.CONSTANT
                         && (col.logicalType() == LogicalType.DATE || col.logicalType() == LogicalType.TIMESTAMP)
@@ -130,17 +145,265 @@ public final class ProjectConfigLoader {
                     issues.add("Rollup childTable not found: " + rollup.getChildTable() + " (on " + table.id() + ")");
                 } else {
                     String fn = rollup.getFunction().trim().toUpperCase(Locale.ROOT);
-                    if (!Set.of("SUM", "COUNT", "MIN", "MAX", "AVG").contains(fn)) {
+                    if (!Set.of("SUM", "COUNT", "MIN", "MAX", "AVG", "FIRST", "LAST").contains(fn)) {
                         issues.add("Unsupported rollup function '" + rollup.getFunction() + "' on " + table.id());
                     }
                     if (!"COUNT".equals(fn) && (rollup.getChildColumn() == null
                             || child.get().findColumn(rollup.getChildColumn()).isEmpty())) {
                         issues.add("Rollup childColumn not found: " + child.get().id() + "." + rollup.getChildColumn());
                     }
+                    if (rollup.getOrderByColumn() != null && !rollup.getOrderByColumn().isBlank()
+                            && child.get().findColumn(rollup.getOrderByColumn()).isEmpty()) {
+                        issues.add("Rollup orderByColumn not found: " + child.get().id() + "." + rollup.getOrderByColumn());
+                    }
+                    if (rollup.getWhere() != null && !rollup.getWhere().isBlank()) {
+                        validateSpel(rollup.getWhere(), "Rollup where on " + table.id() + "." + rollup.getTargetColumn(), issues);
+                    }
+                }
+            }
+
+            validateTableBusinessRules(schema, table, tc, issues);
+        }
+
+        validateProjectInvariants(schema, config, issues);
+        return issues;
+    }
+
+    private void validateTableBusinessRules(
+            SchemaModel schema,
+            TableDef table,
+            TableConfig tc,
+            List<String> issues
+    ) {
+        // 1. Parent-conditioned child cardinality rules
+        for (int i = 0; i < tc.getParentCardinalityRules().size(); i++) {
+            ParentCardinalityRuleConfig r = tc.getParentCardinalityRules().get(i);
+            String label = r.getName() != null && !r.getName().isBlank() ? r.getName() : "rule #" + (i + 1);
+            if (r.getMinPerParent() < 0) {
+                issues.add("parentCardinalityRules '" + label + "' on " + table.id() + ": minPerParent must be >= 0");
+            }
+            if (r.getMaxPerParent() < r.getMinPerParent()) {
+                issues.add("parentCardinalityRules '" + label + "' on " + table.id()
+                        + ": maxPerParent (" + r.getMaxPerParent() + ") < minPerParent (" + r.getMinPerParent() + ")");
+            }
+            if (r.getWhen() != null && !r.getWhen().isBlank()) {
+                validateSpel(r.getWhen(), "parentCardinalityRules '" + label + "' on " + table.id(), issues);
+            }
+            for (String ovCol : r.getColumnOverrides().keySet()) {
+                if (table.findColumn(ovCol).isEmpty()) {
+                    issues.add("parentCardinalityRules '" + label + "' override column not found: " + table.id() + "." + ovCol);
                 }
             }
         }
-        return issues;
+
+        // 2. Ordered lifecycle / event chains & per-parent slots
+        LifecycleChainConfig lc = tc.getLifecycleChain();
+        if (lc != null) {
+            if (lc.getParentTable() != null && !lc.getParentTable().isBlank()
+                    && schema.findTable(lc.getParentTable()).isEmpty()) {
+                issues.add("lifecycleChain parentTable not found: " + lc.getParentTable() + " (on " + table.id() + ")");
+            }
+            if (lc.getSequenceColumn() != null && !lc.getSequenceColumn().isBlank()
+                    && table.findColumn(lc.getSequenceColumn()).isEmpty()) {
+                issues.add("lifecycleChain sequenceColumn not found: " + table.id() + "." + lc.getSequenceColumn());
+            }
+            if (lc.getDateColumn() != null && !lc.getDateColumn().isBlank()
+                    && table.findColumn(lc.getDateColumn()).isEmpty()) {
+                issues.add("lifecycleChain dateColumn not found: " + table.id() + "." + lc.getDateColumn());
+            }
+            if (lc.getAnchorDateExpression() != null && !lc.getAnchorDateExpression().isBlank()) {
+                if (SpelExpressionEvaluator.looksLikeSpel(lc.getAnchorDateExpression())) {
+                    validateSpel(lc.getAnchorDateExpression(), "lifecycleChain anchorDateExpression on " + table.id(), issues);
+                } else if (!DynamicDateParser.isValid(lc.getAnchorDateExpression())) {
+                    issues.add("Invalid lifecycleChain anchorDateExpression '" + lc.getAnchorDateExpression() + "' on " + table.id());
+                }
+            }
+            if (lc.getSteps().isEmpty()) {
+                issues.add("lifecycleChain on " + table.id() + " must define at least one step");
+            }
+            for (int i = 0; i < lc.getSteps().size(); i++) {
+                LifecycleChainConfig.LifecycleStepConfig step = lc.getSteps().get(i);
+                String label = step.getName() != null && !step.getName().isBlank() ? step.getName() : "step #" + (i + 1);
+                if (step.getMinCount() < 0 || step.getMaxCount() < step.getMinCount()) {
+                    issues.add("lifecycleChain step '" + label + "' on " + table.id()
+                            + ": invalid count bounds [" + step.getMinCount() + ", " + step.getMaxCount() + "]");
+                }
+                if (step.getProbability() != null && (step.getProbability() < 0.0 || step.getProbability() > 1.0)) {
+                    issues.add("lifecycleChain step '" + label + "' on " + table.id() + ": probability must be in [0.0, 1.0]");
+                }
+                if (step.getDayGapMax() < step.getDayGapMin()) {
+                    issues.add("lifecycleChain step '" + label + "' on " + table.id()
+                            + ": dayGapMax (" + step.getDayGapMax() + ") < dayGapMin (" + step.getDayGapMin() + ")");
+                }
+                if (step.getWhen() != null && !step.getWhen().isBlank()) {
+                    validateSpel(step.getWhen(), "lifecycleChain step '" + label + "' when on " + table.id(), issues);
+                }
+                for (String ovCol : step.getColumnOverrides().keySet()) {
+                    if (table.findColumn(ovCol).isEmpty()) {
+                        issues.add("lifecycleChain step '" + label + "' override column not found: " + table.id() + "." + ovCol);
+                    }
+                }
+            }
+        }
+
+        // 3. Sibling splits (exact allocation sums & double-entry balanced pairs)
+        for (int i = 0; i < tc.getSiblingSplits().size(); i++) {
+            SiblingSplitConfig split = tc.getSiblingSplits().get(i);
+            String label = split.getName() != null && !split.getName().isBlank() ? split.getName() : "split #" + (i + 1);
+            if (split.getColumn() == null || table.findColumn(split.getColumn()).isEmpty()) {
+                issues.add("siblingSplits '" + label + "' column not found: " + table.id() + "." + split.getColumn());
+            }
+            String mode = split.getMode().trim().toUpperCase(Locale.ROOT);
+            if (!Set.of("PARTITION", "BALANCED_PAIRS").contains(mode)) {
+                issues.add("siblingSplits '" + label + "' unsupported mode '" + split.getMode() + "' (use PARTITION or BALANCED_PAIRS)");
+            }
+            if ("PARTITION".equals(mode) && split.getTargetTotal() == null
+                    && (split.getTargetTotalExpression() == null || split.getTargetTotalExpression().isBlank())) {
+                issues.add("siblingSplits '" + label + "' on " + table.id()
+                        + " requires targetTotal or targetTotalExpression");
+            }
+            if (split.getTargetTotalExpression() != null && !split.getTargetTotalExpression().isBlank()) {
+                validateSpel(split.getTargetTotalExpression(), "siblingSplits '" + label + "' targetTotalExpression on " + table.id(), issues);
+            }
+            if (split.getDebitCreditColumn() != null && !split.getDebitCreditColumn().isBlank()
+                    && table.findColumn(split.getDebitCreditColumn()).isEmpty()) {
+                issues.add("siblingSplits '" + label + "' debitCreditColumn not found: " + table.id() + "." + split.getDebitCreditColumn());
+            }
+        }
+
+        // 4. Exclusive groups (XOR / exclusive-arc FKs)
+        for (int i = 0; i < tc.getExclusiveGroups().size(); i++) {
+            ExclusiveGroupConfig eg = tc.getExclusiveGroups().get(i);
+            String label = eg.getName() != null && !eg.getName().isBlank() ? eg.getName() : "exclusiveGroup #" + (i + 1);
+            if (eg.getColumns().size() < 2) {
+                issues.add("exclusiveGroups '" + label + "' on " + table.id() + " must list at least 2 columns");
+            }
+            for (String colName : eg.getColumns()) {
+                Optional<ColumnDef> col = table.findColumn(colName);
+                if (col.isEmpty()) {
+                    issues.add("exclusiveGroups '" + label + "' column not found: " + table.id() + "." + colName);
+                } else if (!col.get().nullable()) {
+                    issues.add("exclusiveGroups '" + label + "' column " + table.id() + "." + colName
+                            + " must be nullable so unselected branches can be NULL");
+                }
+            }
+            if (!eg.getWeights().isEmpty() && eg.getWeights().size() != eg.getColumns().size()) {
+                issues.add("exclusiveGroups '" + label + "' on " + table.id()
+                        + ": weights count must match columns count");
+            }
+        }
+
+        // 5. Logical & filtered unique keys
+        for (int i = 0; i < tc.getLogicalUniqueKeys().size(); i++) {
+            LogicalUniqueKeyConfig luk = tc.getLogicalUniqueKeys().get(i);
+            String label = luk.getName() != null && !luk.getName().isBlank() ? luk.getName() : "logicalUniqueKey #" + (i + 1);
+            if (luk.getColumns().isEmpty()) {
+                issues.add("logicalUniqueKeys '" + label + "' on " + table.id() + " must list at least 1 column");
+            }
+            for (String colName : luk.getColumns()) {
+                if (table.findColumn(colName).isEmpty()) {
+                    issues.add("logicalUniqueKeys '" + label + "' column not found: " + table.id() + "." + colName);
+                }
+            }
+            if (luk.getWhere() != null && !luk.getWhere().isBlank()) {
+                validateSpel(luk.getWhere(), "logicalUniqueKeys '" + label + "' where on " + table.id(), issues);
+            }
+        }
+
+        // 6. Generation-time row invariants
+        for (int i = 0; i < tc.getRowInvariants().size(); i++) {
+            RowInvariantConfig ri = tc.getRowInvariants().get(i);
+            String label = ri.getName() != null && !ri.getName().isBlank() ? ri.getName() : "rowInvariant #" + (i + 1);
+            if (ri.getExpression() == null || ri.getExpression().isBlank()) {
+                issues.add("rowInvariants '" + label + "' on " + table.id() + " requires a non-blank SpEL expression");
+            } else {
+                validateSpel(ri.getExpression(), "rowInvariants '" + label + "' on " + table.id(), issues);
+            }
+        }
+
+        // 7. Self-referencing hierarchy depth
+        if (tc.getSelfRefHierarchy() != null) {
+            SelfRefHierarchyConfig sh = tc.getSelfRefHierarchy();
+            if (sh.getMaxDepth() != null && sh.getMaxDepth() < 1) {
+                issues.add("selfRefHierarchy maxDepth on " + table.id() + " must be >= 1");
+            }
+            if (sh.getRootRate() != null && (sh.getRootRate() < 0.0 || sh.getRootRate() > 1.0)) {
+                issues.add("selfRefHierarchy rootRate on " + table.id() + " must be in [0.0, 1.0]");
+            }
+        }
+    }
+
+    private void validateProjectInvariants(SchemaModel schema, ProjectConfig config, List<String> issues) {
+        for (int i = 0; i < config.getInvariants().size(); i++) {
+            BusinessInvariantConfig inv = config.getInvariants().get(i);
+            String label = inv.getName() != null && !inv.getName().isBlank() ? inv.getName() : "invariant #" + (i + 1);
+            if (inv.getTable() == null || inv.getTable().isBlank()) {
+                issues.add("Invariant '" + label + "' must specify a table");
+                continue;
+            }
+            Optional<TableDef> tableOpt = schema.findTable(inv.getTable());
+            if (tableOpt.isEmpty()) {
+                issues.add("Invariant '" + label + "' table not found: " + inv.getTable());
+                continue;
+            }
+            TableDef table = tableOpt.get();
+            if (inv.getWhen() != null && !inv.getWhen().isBlank()) {
+                validateSpel(inv.getWhen(), "Invariant '" + label + "' when", issues);
+            }
+            switch (inv.getType()) {
+                case ROW_PREDICATE -> {
+                    if (inv.getExpression() == null || inv.getExpression().isBlank()) {
+                        issues.add("Invariant '" + label + "' (ROW_PREDICATE) requires expression");
+                    } else {
+                        validateSpel(inv.getExpression(), "Invariant '" + label + "' expression", issues);
+                    }
+                }
+                case PARENT_CHILD_CARDINALITY -> {
+                    if (inv.getChildTable() == null || schema.findTable(inv.getChildTable()).isEmpty()) {
+                        issues.add("Invariant '" + label + "' (PARENT_CHILD_CARDINALITY) childTable not found: " + inv.getChildTable());
+                    }
+                }
+                case LIFECYCLE_ORDER -> {
+                    if (inv.getOrderByColumn() != null && !inv.getOrderByColumn().isBlank()
+                            && table.findColumn(inv.getOrderByColumn()).isEmpty()) {
+                        issues.add("Invariant '" + label + "' orderByColumn not found: " + table.id() + "." + inv.getOrderByColumn());
+                    }
+                    if (inv.getMonotonicDateColumn() != null && !inv.getMonotonicDateColumn().isBlank()
+                            && table.findColumn(inv.getMonotonicDateColumn()).isEmpty()) {
+                        issues.add("Invariant '" + label + "' monotonicDateColumn not found: " + table.id() + "." + inv.getMonotonicDateColumn());
+                    }
+                    if (inv.getFirstMatchExpression() != null && !inv.getFirstMatchExpression().isBlank()) {
+                        validateSpel(inv.getFirstMatchExpression(), "Invariant '" + label + "' firstMatchExpression", issues);
+                    }
+                    if (inv.getLastMatchExpression() != null && !inv.getLastMatchExpression().isBlank()) {
+                        validateSpel(inv.getLastMatchExpression(), "Invariant '" + label + "' lastMatchExpression", issues);
+                    }
+                }
+                case SIBLING_SUM -> {
+                    if (inv.getSumColumn() == null || table.findColumn(inv.getSumColumn()).isEmpty()) {
+                        issues.add("Invariant '" + label + "' sumColumn not found: " + table.id() + "." + inv.getSumColumn());
+                    }
+                    if (inv.getExpectedTotalExpression() != null && !inv.getExpectedTotalExpression().isBlank()) {
+                        validateSpel(inv.getExpectedTotalExpression(), "Invariant '" + label + "' expectedTotalExpression", issues);
+                    }
+                }
+                case LOGICAL_UNIQUE, EXCLUSIVE_GROUP -> {
+                    if (inv.getColumns().isEmpty()) {
+                        issues.add("Invariant '" + label + "' (" + inv.getType() + ") requires columns");
+                    }
+                    for (String c : inv.getColumns()) {
+                        if (table.findColumn(c).isEmpty()) {
+                            issues.add("Invariant '" + label + "' column not found: " + table.id() + "." + c);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static void validateSpel(String expression, String contextLabel, List<String> issues) {
+        SpelExpressionEvaluator.SHARED.validateSyntax(expression)
+                .ifPresent(err -> issues.add(contextLabel + ": " + err));
     }
 
     /**

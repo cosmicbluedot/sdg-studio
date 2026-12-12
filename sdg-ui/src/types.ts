@@ -445,8 +445,106 @@ export interface RollupRuleConfig {
   targetColumn: string;
   childTable: string;
   childColumn?: string;
-  function: 'SUM' | 'COUNT' | 'MIN' | 'MAX' | 'AVG';
+  function: 'SUM' | 'COUNT' | 'MIN' | 'MAX' | 'AVG' | 'FIRST' | 'LAST';
+  where?: string;
+  orderByColumn?: string;
   childFkColumns?: string[];
+}
+
+export interface ParentCardinalityRuleConfig {
+  name?: string;
+  when?: string;
+  minPerParent: number;
+  maxPerParent: number;
+  columnOverrides?: Record<string, ColumnRuleConfig>;
+}
+
+export interface LifecycleStepConfig {
+  name?: string;
+  when?: string;
+  minCount: number;
+  maxCount: number;
+  probability?: number;
+  dayGapMin?: number;
+  dayGapMax?: number;
+  columnOverrides?: Record<string, ColumnRuleConfig>;
+}
+
+export interface LifecycleChainConfig {
+  parentTable?: string;
+  sequenceColumn?: string;
+  dateColumn?: string;
+  anchorDateExpression?: string;
+  businessDaysOnly?: boolean;
+  steps: LifecycleStepConfig[];
+}
+
+export interface SiblingSplitConfig {
+  name?: string;
+  parentTable?: string;
+  column: string;
+  targetTotal?: number;
+  targetTotalExpression?: string;
+  scale?: number;
+  minShare?: number;
+  mode?: 'PARTITION' | 'BALANCED_PAIRS';
+  debitCreditColumn?: string;
+  debitValue?: string;
+  creditValue?: string;
+}
+
+export interface ExclusiveGroupConfig {
+  name?: string;
+  columns: string[];
+  required?: boolean;
+  weights?: number[];
+}
+
+export interface LogicalUniqueKeyConfig {
+  name?: string;
+  columns: string[];
+  where?: string;
+}
+
+export interface RowInvariantConfig {
+  name?: string;
+  expression: string;
+  maxRetries?: number;
+}
+
+export interface SelfRefHierarchyConfig {
+  maxDepth?: number;
+  rootRate?: number;
+}
+
+export type BusinessInvariantType =
+  | 'ROW_PREDICATE'
+  | 'PARENT_CHILD_CARDINALITY'
+  | 'LIFECYCLE_ORDER'
+  | 'SIBLING_SUM'
+  | 'LOGICAL_UNIQUE'
+  | 'EXCLUSIVE_GROUP';
+
+export interface BusinessInvariantConfig {
+  name?: string;
+  type: BusinessInvariantType;
+  table: string;
+  childTable?: string;
+  fkColumns?: string[];
+  when?: string;
+  expression?: string;
+  minCount?: number;
+  maxCount?: number;
+  orderByColumn?: string;
+  firstMatchExpression?: string;
+  lastMatchExpression?: string;
+  monotonicDateColumn?: string;
+  sumColumn?: string;
+  expectedTotal?: number;
+  expectedTotalExpression?: string;
+  tolerance?: number;
+  columns?: string[];
+  required?: boolean;
 }
 
 export interface RuleSuggestion {
@@ -484,6 +582,13 @@ export interface TableConfig {
   rollups?: RollupRuleConfig[];
   lookupGroups?: LookupGroupConfig[];
   scd2?: Scd2Config;
+  parentCardinalityRules?: ParentCardinalityRuleConfig[];
+  lifecycleChain?: LifecycleChainConfig;
+  siblingSplits?: SiblingSplitConfig[];
+  exclusiveGroups?: ExclusiveGroupConfig[];
+  logicalUniqueKeys?: LogicalUniqueKeyConfig[];
+  rowInvariants?: RowInvariantConfig[];
+  selfRefHierarchy?: SelfRefHierarchyConfig;
   columns?: Record<string, ColumnRuleConfig>;
 }
 
@@ -505,6 +610,7 @@ export interface ProjectConfig {
   templates?: Record<string, ColumnRuleConfig>;
   templateColumnPatterns?: Record<string, string>;
   assertions?: AssertionConfig[];
+  invariants?: BusinessInvariantConfig[];
   masking?: MaskingConfig;
   tables: Record<string, TableConfig>;
 }

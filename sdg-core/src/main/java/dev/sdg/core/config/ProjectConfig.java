@@ -35,6 +35,7 @@ public class ProjectConfig {
     private Map<String, String> templateColumnPatterns = new LinkedHashMap<>();
     private List<LogicalForeignKeyConfig> logicalForeignKeys = new ArrayList<>();
     private List<AssertionConfig> assertions = new ArrayList<>();
+    private List<BusinessInvariantConfig> invariants = new ArrayList<>();
     private MaskingConfig masking;
     private Map<String, TableConfig> tables = new LinkedHashMap<>();
 
@@ -186,8 +187,14 @@ public class ProjectConfig {
     public void setTemplateColumnPatterns(Map<String, String> templateColumnPatterns) { this.templateColumnPatterns = templateColumnPatterns; }
     public List<LogicalForeignKeyConfig> getLogicalForeignKeys() { return logicalForeignKeys; }
     public void setLogicalForeignKeys(List<LogicalForeignKeyConfig> logicalForeignKeys) { this.logicalForeignKeys = logicalForeignKeys; }
-    public List<AssertionConfig> getAssertions() { return assertions; }
-    public void setAssertions(List<AssertionConfig> assertions) { this.assertions = assertions; }
+    public List<AssertionConfig> getAssertions() { return assertions == null ? List.of() : assertions; }
+    public void setAssertions(List<AssertionConfig> assertions) {
+        this.assertions = assertions == null ? new ArrayList<>() : assertions;
+    }
+    public List<BusinessInvariantConfig> getInvariants() { return invariants == null ? List.of() : invariants; }
+    public void setInvariants(List<BusinessInvariantConfig> invariants) {
+        this.invariants = invariants == null ? new ArrayList<>() : invariants;
+    }
     public MaskingConfig getMasking() { return masking; }
     public void setMasking(MaskingConfig masking) { this.masking = masking; }
     public Map<String, TableConfig> getTables() { return tables; }

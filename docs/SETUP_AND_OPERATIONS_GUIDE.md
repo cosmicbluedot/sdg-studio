@@ -297,7 +297,7 @@ Many corporate Entra ID app registrations only control site access and return mi
    SERVER_SERVLET_SESSION_COOKIE_SECURE=true
    ```
 3. **Manage Teams & Roles Inside SDG Studio (Zero IT Tickets):**
-   * Sign in as your bootstrapped `APP_ADMIN` email → open **`Admin` → `Teams & Groups`** → create reusable teams (`payments-devs`, `qa-runners`, `auditors`) and add corporate emails.
+   * Sign in as your bootstrapped `APP_ADMIN` email → open **User Menu → `Platform Admin Portal` → `Teams & Groups`** → create reusable teams (`payments-devs`, `qa-runners`, `auditors`) and add corporate emails.
    * Bind each team (or individual user) to projects with their exact role (`PROJECT_ADMIN`, `EDITOR`, `RUNNER`, `VIEWER`).
    * *(Optional)* If your org **does** emit Entra Security Groups or App Roles (`groups` / `roles` claims), SDG automatically unions them with DB teams!
 
@@ -312,11 +312,11 @@ SDG_AUTH_MODE=oidc podman compose --profile auth up -d
 
 | Email | Display Name | Default Role / Groups | Visible Sample Projects |
 |---|---|---|---|
-| `admin@sdg.local` | Alex Admin | `APP_ADMIN` (`sdg-admins`) | All projects + full Platform Admin Portal |
-| `lead@sdg.local` | Priya Lead | `PROJECT_ADMIN` / `EDITOR` (`sdg-project-leads`) | 3 projects (`ecommerce-postgres` & `live-pg-mysql-multi-db` as `PROJECT_ADMIN`; `orders-sqlserver` as `EDITOR`) + Scoped Project Admin Portal |
-| `dev@sdg.local` | Sam Developer | `EDITOR` (`sdg-editors`) | 3 projects (`ecommerce-postgres`, `live-pg-mysql-multi-db`, `orders-sqlserver`) |
-| `qa@sdg.local` | Jordan QA | `RUNNER` (`sdg-qa-runners`) | 3 projects (`ecommerce-postgres`, `enterprise-multi-db`, `live-pg-mysql-multi-db`) — PII masks locked |
-| `auditor@sdg.local` | Morgan Auditor | `VIEWER` (`sdg-auditors`) | 2 projects (`banking-db2-zos`, `live-pg-mysql-multi-db`) — strictly read-only |
+| `admin@sdg.local` | Alex Admin | `APP_ADMIN` (`sdg-admins`) | All 6 projects + full Platform Admin Portal |
+| `lead@sdg.local` | Priya Lead | `PROJECT_ADMIN` / `EDITOR` (`sdg-project-leads`) | 4 projects (`enterprise-invariants`, `ecommerce-postgres`, `live-pg-mysql-multi-db` as `PROJECT_ADMIN`; `orders-sqlserver` as `EDITOR`) + Scoped Project Admin Portal |
+| `dev@sdg.local` | Sam Developer | `EDITOR` (`sdg-editors`) | 4 projects (`enterprise-invariants`, `ecommerce-postgres`, `live-pg-mysql-multi-db`, `orders-sqlserver`) |
+| `qa@sdg.local` | Jordan QA | `RUNNER` (`sdg-qa-runners`) | 4 projects (`enterprise-invariants`, `ecommerce-postgres`, `enterprise-multi-db`, `live-pg-mysql-multi-db`) — PII masks locked |
+| `auditor@sdg.local` | Morgan Auditor | `VIEWER` (`sdg-auditors`) | 3 projects (`enterprise-invariants`, `banking-db2-zos`, `live-pg-mysql-multi-db`) — strictly read-only |
 
 > **Why `SDG_OIDC_BACKCHANNEL_URI` exists:** Inside Docker/Podman, the browser reaches Keycloak at `http://localhost:8180/realms/sdg-dev` (`SDG_OIDC_ISSUER_URI`), whereas `sdg-server` inside the container network reaches it at `http://sdg-keycloak:8080/realms/sdg-dev` (`SDG_OIDC_BACKCHANNEL_URI`). In cloud/Entra deployments where both use the same public HTTPS URL, omit `SDG_OIDC_BACKCHANNEL_URI`.
 
@@ -362,7 +362,7 @@ PostgreSQL (`postgresql-42.7.15`) and MySQL (`mysql-connector-j`) drivers are bu
    * `sdg-server` packages with Spring Boot's `PropertiesLauncher` (`<layout>ZIP</layout>`) and boots with `-Dloader.path=/app/ext-drivers`.
    * Drop proprietary JARs into `./ext-drivers/` (mounted read-only at `/app/ext-drivers:ro` in `compose.yaml`) and set `SDG_ALLOW_DRIVER_UPLOAD=false` in locked-down production.
 2. **Runtime Hot-Upload (`/app/drivers` — Convenient for Target/Source DBs in Dev/QA):**
-   * `APP_ADMIN` users click **`Drivers` → `Upload JDBC Driver (.jar)`** in the top bar. SDG stores the JAR in `SDG_DRIVERS_DIR` and hot-registers the driver with zero restart.
+   * `APP_ADMIN` users open **`Settings & Access` → `JDBC Drivers` → `Upload JDBC Driver (.jar)`** (or press `⌘K` → **JDBC Drivers Manager**). SDG stores the JAR in `SDG_DRIVERS_DIR` and hot-registers the driver with zero restart.
 
 ---
 
