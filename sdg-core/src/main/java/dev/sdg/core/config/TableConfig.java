@@ -35,6 +35,9 @@ public class TableConfig {
     private List<LogicalUniqueKeyConfig> logicalUniqueKeys = new ArrayList<>();
     private List<RowInvariantConfig> rowInvariants = new ArrayList<>();
     private SelfRefHierarchyConfig selfRefHierarchy;
+    private List<ScopedForeignKeyConfig> scopedForeignKeys = new ArrayList<>();
+    private StateMachineConfig stateMachine;
+    private List<NonOverlappingRangeConfig> nonOverlappingRanges = new ArrayList<>();
     private Map<String, ColumnRuleConfig> columns = new LinkedHashMap<>();
 
     /**
@@ -264,6 +267,20 @@ public class TableConfig {
     }
     public SelfRefHierarchyConfig getSelfRefHierarchy() { return selfRefHierarchy; }
     public void setSelfRefHierarchy(SelfRefHierarchyConfig selfRefHierarchy) { this.selfRefHierarchy = selfRefHierarchy; }
+    public List<ScopedForeignKeyConfig> getScopedForeignKeys() {
+        return scopedForeignKeys == null ? List.of() : scopedForeignKeys;
+    }
+    public void setScopedForeignKeys(List<ScopedForeignKeyConfig> scopedForeignKeys) {
+        this.scopedForeignKeys = scopedForeignKeys == null ? new ArrayList<>() : new ArrayList<>(scopedForeignKeys);
+    }
+    public StateMachineConfig getStateMachine() { return stateMachine; }
+    public void setStateMachine(StateMachineConfig stateMachine) { this.stateMachine = stateMachine; }
+    public List<NonOverlappingRangeConfig> getNonOverlappingRanges() {
+        return nonOverlappingRanges == null ? List.of() : nonOverlappingRanges;
+    }
+    public void setNonOverlappingRanges(List<NonOverlappingRangeConfig> nonOverlappingRanges) {
+        this.nonOverlappingRanges = nonOverlappingRanges == null ? new ArrayList<>() : new ArrayList<>(nonOverlappingRanges);
+    }
     public Map<String, ColumnRuleConfig> getColumns() { return columns; }
     public void setColumns(Map<String, ColumnRuleConfig> columns) { this.columns = columns; }
 }

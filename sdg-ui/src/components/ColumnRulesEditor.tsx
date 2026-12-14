@@ -48,11 +48,13 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { BusinessRulesPanel, type BusinessRuleSectionId } from './BusinessRulesPanel';
+import { formatSpelToPlainEnglish, VisualConditionBuilder } from './VisualConditionBuilder';
 import {
   formatSqlTableName,
   formatTableId,
   type ColumnDef,
   type ColumnRuleConfig,
+  type ConditionalBranchConfig,
   type GeneratorType,
   type PreviewResponse,
   type ProjectConfig,
@@ -61,6 +63,7 @@ import {
   type TableDef,
   type TableMode,
   type WeightedValue,
+  type WeightedVariantConfig,
 } from '../types';
 
 const GENERATOR_OPTIONS: { value: GeneratorType; label: string }[] = [
@@ -75,7 +78,8 @@ const GENERATOR_OPTIONS: { value: GeneratorType; label: string }[] = [
   { value: 'LEGACY_DATE', label: 'Legacy Date (YYYYMMDD Number/Text)' },
   { value: 'PAYLOAD', label: 'JSON / XML Payload Template' },
   { value: 'FAKER', label: 'Realistic Faker Preset' },
-  { value: 'CONDITIONAL', label: 'Conditional (If / Then / Else)' },
+  { value: 'CONDITIONAL', label: 'Conditional (If / Else If / Else)' },
+  { value: 'WEIGHTED_MIX', label: 'Weighted Mix (e.g. 80% Normal / 20% Outliers)' },
   { value: 'COMPUTED', label: 'Formula (SpEL Expression)' },
   { value: 'CONSTANT', label: 'Fixed Value' },
 ];
@@ -228,6 +232,8 @@ export function ColumnRulesEditor({
   const [colSearch, setColSearch] = useState('');
   const [colFilter, setColFilter] = useState<ColFilter>('all');
   const [editingColName, setEditingColName] = useState<string | null>(null);
+  const [colCheckExpr, setColCheckExpr] = useState('');
+  const [colCheckName, setColCheckName] = useState('');
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -263,11 +269,6 @@ export function ColumnRulesEditor({
   const [scenCount, setScenCount] = useState<number>(10);
   const [scenCol, setScenCol] = useState<string | null>(null);
   const [scenVal, setScenVal] = useState('');
-
-  // Conditional quick builder helper state
-  const [condCol, setCondCol] = useState<string | null>(null);
-  const [condOp, setCondOp] = useState<string>('==');
-  const [condVal, setCondVal] = useState<string>('');
 
   // Correlated Custom Lookup CSV builder state
   const [lookupFile, setLookupFile] = useState('');
@@ -450,12 +451,32 @@ export function ColumnRulesEditor({
         return { badge: 'Faker', color: 'teal', detail: rule.provider ?? 'name.fullName' };
       case 'COMPUTED':
         return { badge: 'Formula', color: 'orange', detail: rule.expression ?? '' };
-      case 'CONDITIONAL':
+      case 'CONDITIONAL': {
+        const branchCount = rule.cases?.length ?? (rule.when ? 1 : 0);
         return {
-          badge: 'If / Else',
+          badge: branchCount > 1 ? `If / Else (${branchCount})` : 'If / Else',
           color: 'violet',
-          detail: rule.when ? `if ${rule.when}` : 'Conditional rule',
+          detail:
+            rule.cases?.length
+              ? `if ${formatSpelToPlainEnglish(rule.cases[0].when)}${rule.cases.length > 1 ? ` (+${rule.cases.length - 1} more)` : ''}`
+              : rule.when
+                ? `if ${formatSpelToPlainEnglish(rule.when)}`
+                : 'Conditional rule',
         };
+      }
+      case 'WEIGHTED_MIX': {
+        const variants = rule.variants ?? [];
+        const totalW = variants.reduce((acc, v) => acc + Math.max(1, v.weight ?? 1), 0) || 1;
+        return {
+          badge: 'Weighted Mix',
+          color: 'grape',
+          detail: variants.length
+            ? variants
+                .map((v, i) => `${Math.round((Math.max(1, v.weight ?? 1) / totalW) * 100)}% ${v.label || v.rule?.type || `Mix ${i + 1}`}`)
+                .join(' · ')
+            : 'No variants configured',
+        };
+      }
       case 'PAYLOAD':
         return { badge: rule.payloadFormat ?? 'JSON', color: 'orange', detail: rule.payloadTemplate ?? 'Template' };
       case 'CONSTANT':
@@ -832,6 +853,9 @@ export function ColumnRulesEditor({
       case 'LEGACY_DATE': {
         const legStartPrev = previewDynamicDate(rule.startDate ?? '2020-01-01');
         const legEndPrev = previewDynamicDate(rule.endDate ?? 'TODAY');
+        const isNumericCol = ['INTEGER', 'BIGINT', 'DECIMAL'].includes(col.logicalType);
+        const fmt = (rule.format ?? 'yyyyMMdd').trim();
+        const dropsLeadingZero = isNumericCol && /^[Md]/.test(fmt);
         return (
           <Stack gap="xs">
             <TextInput
@@ -841,6 +865,15 @@ export function ColumnRulesEditor({
               value={rule.format ?? 'yyyyMMdd'}
               onChange={(e) => updateColumnRule(col.name, { format: e.currentTarget.value })}
             />
+            {dropsLeadingZero && (
+              <Alert variant="light" color="yellow" py={6} px="xs">
+                <Text size="xs">
+                  <strong>Leading zero note:</strong> <code>{col.name}</code> is numeric (<code>{col.rawSqlType}</code>),
+                  so values like <code>07252021</code> become <code>7252021</code>. Use <code>yyyyMMdd</code> for numeric
+                  dates, or a <code>CHAR(8)</code>/<code>VARCHAR</code> column if leading zeros must be preserved.
+                </Text>
+              </Alert>
+            )}
             <SimpleGrid cols={2}>
               <TextInput
                 label="Start Date (ISO or TODAY-5m)"
@@ -897,182 +930,349 @@ export function ColumnRulesEditor({
           />
         );
       case 'CONDITIONAL': {
-        const otherCols = table.columns.filter((c) => c.name !== col.name).map((c) => c.name);
-        const thenMode = rule.thenRule ? rule.thenRule.type ?? 'CONSTANT' : 'NULL';
+        const otherCols = table.columns.filter((c) => c.name !== col.name && !c.systemManaged).map((c) => c.name);
         const elseMode = rule.elseRule ? rule.elseRule.type ?? 'CONSTANT' : 'NULL';
+        // Normalize legacy single (when + thenRule) seamlessly into multi-branch cases[]
+        const branches: ConditionalBranchConfig[] =
+          rule.cases && rule.cases.length > 0
+            ? rule.cases
+            : [{ when: rule.when ?? '', thenRule: rule.thenRule }];
 
-        const applyQuickCondition = () => {
-          if (!condCol) return;
-          const v = condVal.trim();
-          const isNumeric = /^-?\d+(\.\d+)?$/.test(v);
-          const expr =
-            condOp === 'IN'
-              ? `{${v
-                  .split(',')
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-                  .map((s) => `'${s}'`)
-                  .join(',')}}.contains(#row['${condCol}'])`
-              : `#row['${condCol}'] ${condOp} ${isNumeric ? v : `'${v}'`}`;
-          updateColumnRule(col.name, { when: expr });
+        const saveBranches = (nextBranches: ConditionalBranchConfig[]) => {
+          updateColumnRule(col.name, {
+            cases: nextBranches,
+            when: undefined,
+            thenRule: undefined,
+          });
         };
 
-        const renderBranch = (
+        const renderSubRule = (
           label: string,
           color: string,
-          branchMode: string,
           branchRule: ColumnRuleConfig | undefined,
           onUpdateBranch: (next: ColumnRuleConfig | undefined) => void
-        ) => (
-          <Stack gap={6} p="xs" style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}>
-            <Group justify="space-between">
-              <Badge size="xs" color={color} variant="light">
-                {label}
-              </Badge>
-              <Select
-                size="xs"
-                w={190}
-                data={[
-                  { value: 'NULL', label: 'Leave NULL' },
-                  { value: 'CONSTANT', label: 'Fixed / Dynamic Value' },
-                  { value: 'RANGE', label: 'Number / Date Range' },
-                  { value: 'RELATIVE_DATE', label: 'Relative Date' },
-                  { value: 'AUTO', label: 'Auto (Smart Default)' },
-                ]}
-                value={branchMode}
-                onChange={(v) => {
-                  if (!v || v === 'NULL') onUpdateBranch(undefined);
-                  else if (v === 'CONSTANT') onUpdateBranch({ type: 'CONSTANT', constantValue: '' });
-                  else if (v === 'RANGE')
-                    onUpdateBranch(
-                      col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP'
-                        ? { type: 'RANGE', startDate: 'TODAY-30d', endDate: 'TODAY' }
-                        : { type: 'RANGE', min: 0, max: 100 }
-                    );
-                  else if (v === 'RELATIVE_DATE')
-                    onUpdateBranch({ type: 'RELATIVE_DATE', afterColumn: otherCols[0], minDays: 1, maxDays: 30 });
-                  else onUpdateBranch({ type: 'AUTO' });
-                }}
-              />
-            </Group>
-            {branchRule?.type === 'CONSTANT' && (
-              <TextInput
-                size="xs"
-                placeholder={col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP' ? 'TODAY-1d or 2026-01-01' : 'Fixed value'}
-                ff="monospace"
-                value={String(branchRule.constantValue ?? '')}
-                onChange={(e) => onUpdateBranch({ ...branchRule, constantValue: e.currentTarget.value })}
-              />
-            )}
-            {branchRule?.type === 'RANGE' &&
-              (col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP' ? (
-                <SimpleGrid cols={2}>
-                  <TextInput
-                    size="xs"
-                    label="Start"
-                    ff="monospace"
-                    value={branchRule.startDate ?? 'TODAY-30d'}
-                    onChange={(e) => onUpdateBranch({ ...branchRule, startDate: e.currentTarget.value })}
-                  />
-                  <TextInput
-                    size="xs"
-                    label="End"
-                    ff="monospace"
-                    value={branchRule.endDate ?? 'TODAY'}
-                    onChange={(e) => onUpdateBranch({ ...branchRule, endDate: e.currentTarget.value })}
-                  />
-                </SimpleGrid>
-              ) : (
-                <SimpleGrid cols={2}>
-                  <NumberInput
-                    size="xs"
-                    label="Min"
-                    value={branchRule.min ?? 0}
-                    onChange={(v) => onUpdateBranch({ ...branchRule, min: Number(v) })}
-                  />
-                  <NumberInput
-                    size="xs"
-                    label="Max"
-                    value={branchRule.max ?? 100}
-                    onChange={(v) => onUpdateBranch({ ...branchRule, max: Number(v) })}
-                  />
-                </SimpleGrid>
-              ))}
-            {branchRule?.type === 'RELATIVE_DATE' && (
-              <Group grow>
+        ) => {
+          const branchMode = branchRule ? branchRule.type ?? 'CONSTANT' : 'NULL';
+          return (
+            <Stack gap={6} p="xs" style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}>
+              <Group justify="space-between">
+                <Badge size="xs" color={color} variant="light">
+                  {label}
+                </Badge>
                 <Select
                   size="xs"
-                  label="After"
-                  data={otherCols}
-                  value={branchRule.afterColumn ?? null}
-                  onChange={(v) => onUpdateBranch({ ...branchRule, afterColumn: v ?? undefined })}
-                />
-                <NumberInput
-                  size="xs"
-                  label="Min Days"
-                  value={branchRule.minDays ?? 1}
-                  onChange={(v) => onUpdateBranch({ ...branchRule, minDays: Number(v) || 0 })}
-                />
-                <NumberInput
-                  size="xs"
-                  label="Max Days"
-                  value={branchRule.maxDays ?? 30}
-                  onChange={(v) => onUpdateBranch({ ...branchRule, maxDays: Number(v) || 1 })}
+                  w={190}
+                  data={[
+                    { value: 'NULL', label: 'Leave NULL' },
+                    { value: 'CONSTANT', label: 'Fixed / Dynamic Value' },
+                    { value: 'RANGE', label: 'Number / Date Range' },
+                    { value: 'PATTERN', label: 'Pattern Mask' },
+                    { value: 'RELATIVE_DATE', label: 'Relative Date' },
+                    { value: 'AUTO', label: 'Auto (Smart Default)' },
+                  ]}
+                  value={branchMode}
+                  onChange={(v) => {
+                    if (!v || v === 'NULL') onUpdateBranch(undefined);
+                    else if (v === 'CONSTANT') onUpdateBranch({ type: 'CONSTANT', constantValue: '' });
+                    else if (v === 'PATTERN') onUpdateBranch({ type: 'PATTERN', mask: 'REF-####' });
+                    else if (v === 'RANGE')
+                      onUpdateBranch(
+                        col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP'
+                          ? { type: 'RANGE', startDate: 'TODAY-30d', endDate: 'TODAY' }
+                          : { type: 'RANGE', min: 0, max: 100 }
+                      );
+                    else if (v === 'RELATIVE_DATE')
+                      onUpdateBranch({ type: 'RELATIVE_DATE', afterColumn: otherCols[0], minDays: 1, maxDays: 30 });
+                    else onUpdateBranch({ type: 'AUTO' });
+                  }}
                 />
               </Group>
-            )}
-          </Stack>
-        );
+              {branchRule?.type === 'CONSTANT' && (
+                <TextInput
+                  size="xs"
+                  placeholder={col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP' ? 'TODAY-1d or 2026-01-01' : 'Fixed value'}
+                  ff="monospace"
+                  value={String(branchRule.constantValue ?? '')}
+                  onChange={(e) => onUpdateBranch({ ...branchRule, constantValue: e.currentTarget.value })}
+                />
+              )}
+              {branchRule?.type === 'PATTERN' && (
+                <TextInput
+                  size="xs"
+                  placeholder="CUST-#####"
+                  ff="monospace"
+                  value={branchRule.mask ?? ''}
+                  onChange={(e) => onUpdateBranch({ ...branchRule, mask: e.currentTarget.value })}
+                />
+              )}
+              {branchRule?.type === 'RANGE' &&
+                (col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP' ? (
+                  <SimpleGrid cols={2}>
+                    <TextInput
+                      size="xs"
+                      label="Start"
+                      ff="monospace"
+                      value={branchRule.startDate ?? 'TODAY-30d'}
+                      onChange={(e) => onUpdateBranch({ ...branchRule, startDate: e.currentTarget.value })}
+                    />
+                    <TextInput
+                      size="xs"
+                      label="End"
+                      ff="monospace"
+                      value={branchRule.endDate ?? 'TODAY'}
+                      onChange={(e) => onUpdateBranch({ ...branchRule, endDate: e.currentTarget.value })}
+                    />
+                  </SimpleGrid>
+                ) : (
+                  <SimpleGrid cols={2}>
+                    <NumberInput
+                      size="xs"
+                      label="Min"
+                      value={branchRule.min ?? 0}
+                      onChange={(v) => onUpdateBranch({ ...branchRule, min: Number(v) })}
+                    />
+                    <NumberInput
+                      size="xs"
+                      label="Max"
+                      value={branchRule.max ?? 100}
+                      onChange={(v) => onUpdateBranch({ ...branchRule, max: Number(v) })}
+                    />
+                  </SimpleGrid>
+                ))}
+              {branchRule?.type === 'RELATIVE_DATE' && (
+                <Group grow>
+                  <Select
+                    size="xs"
+                    label="After"
+                    data={otherCols}
+                    value={branchRule.afterColumn ?? null}
+                    onChange={(v) => onUpdateBranch({ ...branchRule, afterColumn: v ?? undefined })}
+                  />
+                  <NumberInput
+                    size="xs"
+                    label="Min Days"
+                    value={branchRule.minDays ?? 1}
+                    onChange={(v) => onUpdateBranch({ ...branchRule, minDays: Number(v) || 0 })}
+                  />
+                  <NumberInput
+                    size="xs"
+                    label="Max Days"
+                    value={branchRule.maxDays ?? 30}
+                    onChange={(v) => onUpdateBranch({ ...branchRule, maxDays: Number(v) || 1 })}
+                  />
+                </Group>
+              )}
+            </Stack>
+          );
+        };
 
         return (
           <Stack gap="xs">
-            <Text size="xs" fw={600}>
-              Quick Condition Builder
-            </Text>
-            <Group gap="xs" align="flex-end" wrap="wrap">
-              <Select
-                size="xs"
-                label="If Column"
-                placeholder="status"
-                w={140}
-                data={otherCols}
-                value={condCol}
-                onChange={setCondCol}
-              />
-              <Select
-                size="xs"
-                label="Op"
-                w={75}
-                data={['==', '!=', '>', '>=', '<', '<=', 'IN']}
-                value={condOp}
-                onChange={(v) => setCondOp(v ?? '==')}
-              />
-              <TextInput
-                size="xs"
-                label="Value"
-                placeholder={condOp === 'IN' ? 'CLOSED, CANCELLED' : 'CLOSED'}
-                style={{ flex: 1, minWidth: 110 }}
-                value={condVal}
-                onChange={(e) => setCondVal(e.currentTarget.value)}
-              />
-              <Button size="xs" variant="light" disabled={!condCol} onClick={applyQuickCondition}>
-                Set IF
-              </Button>
-            </Group>
-            <TextInput
+            {branches.map((br, bi) => (
+              <Card key={bi} withBorder p="xs" radius="sm">
+                <Stack gap="xs">
+                  <Group justify="space-between">
+                    <Badge size="xs" color="violet" variant="filled">
+                      {bi === 0 ? 'IF (Branch 1)' : `ELSE IF (Branch ${bi + 1})`}
+                    </Badge>
+                    {branches.length > 1 && (
+                      <ActionIcon
+                        size="xs"
+                        variant="subtle"
+                        color="red"
+                        aria-label="Remove branch"
+                        onClick={() => saveBranches(branches.filter((_, idx) => idx !== bi))}
+                      >
+                        <Trash2 size={12} />
+                      </ActionIcon>
+                    )}
+                  </Group>
+                  <VisualConditionBuilder
+                    variable="row"
+                    columns={otherCols}
+                    compareColumns={otherCols}
+                    value={br.when}
+                    onChange={(nextWhen) =>
+                      saveBranches(branches.map((item, idx) => (idx === bi ? { ...item, when: nextWhen } : item)))
+                    }
+                    label="Condition"
+                    placeholderValue="e.g. 750 or ACTIVE"
+                  />
+                  {renderSubRule('THEN generate', 'teal', br.thenRule, (nextRule) =>
+                    saveBranches(branches.map((item, idx) => (idx === bi ? { ...item, thenRule: nextRule } : item)))
+                  )}
+                </Stack>
+              </Card>
+            ))}
+
+            <Button
               size="xs"
-              label="Condition Expression (SpEL)"
-              placeholder="#row['status'] == 'CLOSED'"
-              ff="monospace"
-              value={rule.when ?? ''}
-              onChange={(e) => updateColumnRule(col.name, { when: e.currentTarget.value })}
-            />
-            {renderBranch('THEN (when condition is true)', 'teal', thenMode, rule.thenRule, (next) =>
-              updateColumnRule(col.name, { thenRule: next })
+              variant="light"
+              color="violet"
+              leftSection={<Plus size={12} />}
+              onClick={() => saveBranches([...branches, { when: '', thenRule: { type: 'RANGE', min: 0, max: 100 } }])}
+            >
+              Add Else If Branch
+            </Button>
+
+            {renderSubRule(
+              elseMode === 'NULL' ? 'ELSE (Default — Leave NULL)' : 'ELSE (Default when no branch matches)',
+              'gray',
+              rule.elseRule,
+              (next) => updateColumnRule(col.name, { elseRule: next })
             )}
-            {renderBranch('ELSE (when condition is false)', 'gray', elseMode, rule.elseRule, (next) =>
-              updateColumnRule(col.name, { elseRule: next })
-            )}
+          </Stack>
+        );
+      }
+      case 'WEIGHTED_MIX': {
+        const otherCols = table.columns.filter((c) => c.name !== col.name && !c.systemManaged).map((c) => c.name);
+        const variants: WeightedVariantConfig[] =
+          rule.variants && rule.variants.length > 0
+            ? rule.variants
+            : [
+                {
+                  label: 'Normal',
+                  weight: 80,
+                  rule:
+                    col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP'
+                      ? { type: 'RANGE', startDate: 'TODAY-90d', endDate: 'TODAY' }
+                      : { type: 'RANGE', min: 10, max: 500 },
+                },
+                {
+                  label: 'Outlier',
+                  weight: 20,
+                  rule:
+                    col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP'
+                      ? { type: 'RANGE', startDate: 'TODAY-2y', endDate: 'TODAY-91d' }
+                      : { type: 'RANGE', min: 5000, max: 50000 },
+                },
+              ];
+        const totalWeight = variants.reduce((acc, v) => acc + Math.max(1, v.weight ?? 1), 0) || 1;
+        const saveVariants = (next: WeightedVariantConfig[]) => updateColumnRule(col.name, { variants: next });
+
+        return (
+          <Stack gap="xs">
+            <Text size="xs" c="dimmed">
+              Combine 2+ generators on the same column by percentage weight (e.g., 80% normal retail amounts + 20% wholesale outliers).
+            </Text>
+            {variants.map((v, vi) => {
+              const pct = Math.round((Math.max(1, v.weight ?? 1) / totalWeight) * 100);
+              const subType = v.rule?.type ?? 'RANGE';
+              const updateSub = (nextRule: ColumnRuleConfig) =>
+                saveVariants(variants.map((item, idx) => (idx === vi ? { ...item, rule: nextRule } : item)));
+              return (
+                <Card key={vi} withBorder p="xs" radius="sm">
+                  <Stack gap="xs">
+                    <Group justify="space-between" wrap="nowrap">
+                      <Group gap="xs" wrap="nowrap" style={{ flex: 1 }}>
+                        <Badge size="xs" color="grape" variant="filled">
+                          {pct}%
+                        </Badge>
+                        <TextInput
+                          size="xs"
+                          placeholder={`Mix ${vi + 1}`}
+                          value={v.label ?? ''}
+                          onChange={(e) =>
+                            saveVariants(variants.map((item, idx) => (idx === vi ? { ...item, label: e.currentTarget.value } : item)))
+                          }
+                          style={{ flex: 1 }}
+                        />
+                        <NumberInput
+                          size="xs"
+                          w={76}
+                          min={1}
+                          value={v.weight ?? 1}
+                          onChange={(val) =>
+                            saveVariants(variants.map((item, idx) => (idx === vi ? { ...item, weight: Math.max(1, Number(val) || 1) } : item)))
+                          }
+                        />
+                      </Group>
+                      {variants.length > 1 && (
+                        <ActionIcon
+                          size="xs"
+                          variant="subtle"
+                          color="red"
+                          aria-label="Remove variant"
+                          onClick={() => saveVariants(variants.filter((_, idx) => idx !== vi))}
+                        >
+                          <Trash2 size={12} />
+                        </ActionIcon>
+                      )}
+                    </Group>
+
+                    <Select
+                      size="xs"
+                      label="Generator for this slice"
+                      data={[
+                        { value: 'RANGE', label: 'Number / Date Range' },
+                        { value: 'CONSTANT', label: 'Fixed / Dynamic Value' },
+                        { value: 'PATTERN', label: 'Pattern Mask' },
+                        { value: 'FAKER', label: 'Faker Preset' },
+                        { value: 'RELATIVE_DATE', label: 'Relative Date' },
+                        { value: 'AUTO', label: 'Auto (Smart Default)' },
+                      ]}
+                      value={subType}
+                      onChange={(nextType) => {
+                        if (nextType === 'CONSTANT') updateSub({ type: 'CONSTANT', constantValue: '' });
+                        else if (nextType === 'PATTERN') updateSub({ type: 'PATTERN', mask: 'ACC-####' });
+                        else if (nextType === 'FAKER') updateSub({ type: 'FAKER', provider: 'internet.emailAddress' });
+                        else if (nextType === 'RELATIVE_DATE') updateSub({ type: 'RELATIVE_DATE', afterColumn: otherCols[0], minDays: 1, maxDays: 30 });
+                        else if (nextType === 'RANGE')
+                          updateSub(
+                            col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP'
+                              ? { type: 'RANGE', startDate: 'TODAY-30d', endDate: 'TODAY' }
+                              : { type: 'RANGE', min: 0, max: 100 }
+                          );
+                        else updateSub({ type: 'AUTO' });
+                      }}
+                    />
+
+                    {v.rule?.type === 'RANGE' &&
+                      (col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP' ? (
+                        <SimpleGrid cols={2}>
+                          <TextInput size="xs" label="Start" ff="monospace" value={v.rule.startDate ?? 'TODAY-30d'} onChange={(e) => updateSub({ ...v.rule!, startDate: e.currentTarget.value })} />
+                          <TextInput size="xs" label="End" ff="monospace" value={v.rule.endDate ?? 'TODAY'} onChange={(e) => updateSub({ ...v.rule!, endDate: e.currentTarget.value })} />
+                        </SimpleGrid>
+                      ) : (
+                        <SimpleGrid cols={2}>
+                          <NumberInput size="xs" label="Min" value={v.rule.min ?? 0} onChange={(val) => updateSub({ ...v.rule!, min: Number(val) })} />
+                          <NumberInput size="xs" label="Max" value={v.rule.max ?? 100} onChange={(val) => updateSub({ ...v.rule!, max: Number(val) })} />
+                        </SimpleGrid>
+                      ))}
+                    {v.rule?.type === 'CONSTANT' && (
+                      <TextInput size="xs" placeholder="Fixed value" ff="monospace" value={String(v.rule.constantValue ?? '')} onChange={(e) => updateSub({ ...v.rule!, constantValue: e.currentTarget.value })} />
+                    )}
+                    {v.rule?.type === 'PATTERN' && (
+                      <TextInput size="xs" placeholder="CUST-#####" ff="monospace" value={v.rule.mask ?? ''} onChange={(e) => updateSub({ ...v.rule!, mask: e.currentTarget.value })} />
+                    )}
+                    {v.rule?.type === 'FAKER' && (
+                      <Select size="xs" searchable data={FAKER_PRESETS} value={v.rule.provider ?? 'internet.emailAddress'} onChange={(val) => updateSub({ ...v.rule!, provider: val ?? 'internet.emailAddress' })} />
+                    )}
+                    {v.rule?.type === 'RELATIVE_DATE' && (
+                      <Group grow>
+                        <Select size="xs" label="After" data={otherCols} value={v.rule.afterColumn ?? null} onChange={(val) => updateSub({ ...v.rule!, afterColumn: val ?? undefined })} />
+                        <NumberInput size="xs" label="Min d" value={v.rule.minDays ?? 1} onChange={(val) => updateSub({ ...v.rule!, minDays: Number(val) || 0 })} />
+                        <NumberInput size="xs" label="Max d" value={v.rule.maxDays ?? 30} onChange={(val) => updateSub({ ...v.rule!, maxDays: Number(val) || 1 })} />
+                      </Group>
+                    )}
+                  </Stack>
+                </Card>
+              );
+            })}
+            <Button
+              size="xs"
+              variant="light"
+              color="grape"
+              leftSection={<Plus size={12} />}
+              onClick={() =>
+                saveVariants([
+                  ...variants,
+                  { label: `Slice ${variants.length + 1}`, weight: 10, rule: { type: 'RANGE', min: 0, max: 100 } },
+                ])
+              }
+            >
+              Add Weighted Slice
+            </Button>
           </Stack>
         );
       }
@@ -1286,8 +1486,11 @@ export function ColumnRulesEditor({
 
           {/* Active Business Rules & Lifecycles summary strip (immediately visible above columns) */}
           {((tableCfg.lifecycleChain?.steps?.length ?? 0) > 0 ||
+            (tableCfg.stateMachine?.states?.length ?? 0) > 0 ||
             (tableCfg.parentCardinalityRules?.length ?? 0) > 0 ||
             (tableCfg.siblingSplits?.length ?? 0) > 0 ||
+            (tableCfg.scopedForeignKeys?.length ?? 0) > 0 ||
+            (tableCfg.nonOverlappingRanges?.length ?? 0) > 0 ||
             (tableCfg.exclusiveGroups?.length ?? 0) > 0 ||
             (tableCfg.logicalUniqueKeys?.length ?? 0) > 0 ||
             (tableCfg.rowInvariants?.length ?? 0) > 0 ||
@@ -1311,32 +1514,47 @@ export function ColumnRulesEditor({
                 </Group>
                 {(tableCfg.lifecycleChain?.steps?.length ?? 0) > 0 && (
                   <Badge size="xs" color="teal" variant="filled">
-                    Lifecycle Chain ({tableCfg.lifecycleChain!.steps.length} steps)
+                    Step History ({tableCfg.lifecycleChain!.steps.length} steps)
+                  </Badge>
+                )}
+                {(tableCfg.stateMachine?.states?.length ?? 0) > 0 && (
+                  <Badge size="xs" color="lime" variant="filled">
+                    Branching Flow ({tableCfg.stateMachine!.states.length} statuses)
                   </Badge>
                 )}
                 {(tableCfg.parentCardinalityRules?.length ?? 0) > 0 && (
                   <Badge size="xs" color="indigo" variant="filled">
-                    Conditional Cardinality ({tableCfg.parentCardinalityRules!.length} rules)
+                    Child Count ({tableCfg.parentCardinalityRules!.length} rules)
                   </Badge>
                 )}
                 {(tableCfg.siblingSplits?.length ?? 0) > 0 && (
                   <Badge size="xs" color="violet" variant="filled">
-                    Sibling Split ({tableCfg.siblingSplits!.length})
+                    Exact Total ({tableCfg.siblingSplits!.length})
+                  </Badge>
+                )}
+                {(tableCfg.scopedForeignKeys?.length ?? 0) > 0 && (
+                  <Badge size="xs" color="grape" variant="filled">
+                    Same Owner ({tableCfg.scopedForeignKeys!.length})
+                  </Badge>
+                )}
+                {(tableCfg.nonOverlappingRanges?.length ?? 0) > 0 && (
+                  <Badge size="xs" color="yellow" variant="filled">
+                    No Overlap ({tableCfg.nonOverlappingRanges!.length})
                   </Badge>
                 )}
                 {(tableCfg.exclusiveGroups?.length ?? 0) > 0 && (
                   <Badge size="xs" color="orange" variant="filled">
-                    XOR Arc Group ({tableCfg.exclusiveGroups!.length})
+                    Either / Or ({tableCfg.exclusiveGroups!.length})
                   </Badge>
                 )}
                 {(tableCfg.logicalUniqueKeys?.length ?? 0) > 0 && (
                   <Badge size="xs" color="cyan" variant="filled">
-                    Logical Unique ({tableCfg.logicalUniqueKeys!.length})
+                    No Duplicates ({tableCfg.logicalUniqueKeys!.length})
                   </Badge>
                 )}
                 {(tableCfg.rowInvariants?.length ?? 0) > 0 && (
                   <Badge size="xs" color="pink" variant="filled">
-                    Row Invariant ({tableCfg.rowInvariants!.length})
+                    Row Check ({tableCfg.rowInvariants!.length})
                   </Badge>
                 )}
                 {tableCfg.selfRefHierarchy != null && (
@@ -1374,6 +1592,14 @@ export function ColumnRulesEditor({
                     <Text size="xs">
                       Row count driven by <strong>Ordered Lifecycle Chain</strong> ({tableCfg.lifecycleChain!.steps.length} steps per parent in{' '}
                       <code>{tableCfg.lifecycleChain!.parentTable || tableCfg.parentTable || parentOptions[0]}</code>).
+                    </Text>
+                  </Alert>
+                ) : (tableCfg.stateMachine?.states?.length ?? 0) > 0 ? (
+                  <Alert variant="light" color="lime" py={6} px="sm" style={{ flex: 1, minWidth: 260 }}>
+                    <Text size="xs">
+                      Row count driven by <strong>Branching State Machine</strong> ({tableCfg.stateMachine!.states.length} states starting at{' '}
+                      <code>{tableCfg.stateMachine!.initialState}</code> per parent in{' '}
+                      <code>{tableCfg.stateMachine!.parentTable || tableCfg.parentTable || parentOptions[0]}</code>).
                     </Text>
                   </Alert>
                 ) : (tableCfg.parentCardinalityRules?.length ?? 0) > 0 ? (
@@ -1515,7 +1741,10 @@ export function ColumnRulesEditor({
               Business Rules &amp; Lifecycles (
               {(tableCfg.parentCardinalityRules ?? []).length +
                 (tableCfg.lifecycleChain?.steps?.length ? 1 : 0) +
+                (tableCfg.stateMachine?.states?.length ? 1 : 0) +
                 (tableCfg.siblingSplits ?? []).length +
+                (tableCfg.scopedForeignKeys ?? []).length +
+                (tableCfg.nonOverlappingRanges ?? []).length +
                 (tableCfg.exclusiveGroups ?? []).length +
                 (tableCfg.logicalUniqueKeys ?? []).length +
                 (tableCfg.rowInvariants ?? []).length +
@@ -2443,9 +2672,13 @@ export function ColumnRulesEditor({
       {/* Spacious Slide-Out Column Rule Editor Drawer */}
       <Drawer
         opened={editingCol != null}
-        onClose={() => setEditingColName(null)}
+        onClose={() => {
+          setEditingColName(null);
+          setColCheckExpr('');
+          setColCheckName('');
+        }}
         position="right"
-        size="md"
+        size="lg"
         title={
           editingCol ? (
             <Group gap="xs">
@@ -2478,7 +2711,33 @@ export function ColumnRulesEditor({
               label="Value Generator"
               data={GENERATOR_OPTIONS}
               value={editingRule.type ?? 'AUTO'}
-              onChange={(v) => updateColumnRule(editingCol.name, { type: (v as GeneratorType) ?? 'AUTO' })}
+              onChange={(v) => {
+                const nextType = (v as GeneratorType) ?? 'AUTO';
+                if (nextType === 'WEIGHTED_MIX' && (!editingRule.variants || editingRule.variants.length === 0)) {
+                  const isDate = editingCol.logicalType === 'DATE' || editingCol.logicalType === 'TIMESTAMP';
+                  updateColumnRule(editingCol.name, {
+                    type: nextType,
+                    variants: [
+                      {
+                        label: 'Normal',
+                        weight: 80,
+                        rule: isDate
+                          ? { type: 'RANGE', startDate: 'TODAY-90d', endDate: 'TODAY' }
+                          : { type: 'RANGE', min: 10, max: 500 },
+                      },
+                      {
+                        label: 'Outlier',
+                        weight: 20,
+                        rule: isDate
+                          ? { type: 'RANGE', startDate: 'TODAY-2y', endDate: 'TODAY-91d' }
+                          : { type: 'RANGE', min: 5000, max: 50000 },
+                      },
+                    ],
+                  });
+                } else {
+                  updateColumnRule(editingCol.name, { type: nextType });
+                }
+              }}
             />
 
             <Divider label="Generator Settings" labelPosition="left" />
@@ -2506,6 +2765,141 @@ export function ColumnRulesEditor({
                 </Stack>
               </>
             )}
+
+            {/* Non-conflicting Column Checks & Linked Business Rules (100% synced with Business Rules & Lifecycles!) */}
+            {(() => {
+              const colLower = editingCol.name.toLowerCase();
+              const matchingRowChecks = (tableCfg.rowInvariants ?? [])
+                .map((ri, idx) => ({ ri, idx }))
+                .filter(({ ri }) => ri.expression?.toLowerCase().includes(colLower));
+              const linkedBadges: { label: string; color: string }[] = [];
+              if ((tableCfg.siblingSplits ?? []).some((s) => s.column.toLowerCase() === colLower)) {
+                linkedBadges.push({ label: 'Exact Total Split', color: 'violet' });
+              }
+              if ((tableCfg.nonOverlappingRanges ?? []).some((n) => n.startColumn.toLowerCase() === colLower || n.endColumn.toLowerCase() === colLower)) {
+                linkedBadges.push({ label: 'No Double-Booking', color: 'yellow' });
+              }
+              if ((tableCfg.exclusiveGroups ?? []).some((g) => g.columns.some((c) => c.toLowerCase() === colLower))) {
+                linkedBadges.push({ label: 'Either / Or', color: 'orange' });
+              }
+              if ((tableCfg.logicalUniqueKeys ?? []).some((u) => u.columns.some((c) => c.toLowerCase() === colLower))) {
+                linkedBadges.push({ label: 'No Duplicates', color: 'cyan' });
+              }
+              const generatedCols = table.columns.filter((c) => !c.systemManaged).map((c) => c.name);
+              const hasDbManagedCols = table.columns.some((c) => c.systemManaged);
+
+              return (
+                <>
+                  <Divider label={`Extra Checks & Business Rules on ${editingCol.name}`} labelPosition="left" />
+                  <Stack gap="xs">
+                    {linkedBadges.length > 0 && (
+                      <Group gap={6} wrap="wrap">
+                        <Text size="xs" c="dimmed">Also governed by:</Text>
+                        {linkedBadges.map((b, bi) => (
+                          <Badge key={bi} size="xs" color={b.color} variant="light">{b.label}</Badge>
+                        ))}
+                      </Group>
+                    )}
+
+                    {matchingRowChecks.map(({ ri, idx }) => (
+                      <Group
+                        key={idx}
+                        justify="space-between"
+                        px="xs"
+                        py={6}
+                        style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
+                      >
+                        <div>
+                          <Text size="xs" fw={600}>{ri.name || `Check #${idx + 1}`}</Text>
+                          <Text size="11px" c="dimmed" ff="monospace">
+                            {formatSpelToPlainEnglish(ri.expression)}
+                          </Text>
+                        </div>
+                        {canEdit && (
+                          <ActionIcon
+                            size="xs"
+                            variant="subtle"
+                            color="red"
+                            aria-label="Remove check"
+                            onClick={() =>
+                              updateTableConfig({
+                                rowInvariants: (tableCfg.rowInvariants ?? []).filter((_, i) => i !== idx),
+                              })
+                            }
+                          >
+                            <Trash2 size={12} />
+                          </ActionIcon>
+                        )}
+                      </Group>
+                    ))}
+
+                    {canEdit && (
+                      <Card withBorder p="xs" radius="sm">
+                        <Stack gap="xs">
+                          <Text size="xs" fw={600} c="dimmed">
+                            + Add Check on {editingCol.name} (synced with Business Rules &amp; Quality Report)
+                          </Text>
+                          <TextInput
+                            size="xs"
+                            label="Check Name (optional)"
+                            placeholder={`e.g. ${editingCol.name} valid range`}
+                            value={colCheckName}
+                            onChange={(e) => setColCheckName(e.currentTarget.value)}
+                          />
+                          <VisualConditionBuilder
+                            variable="row"
+                            columns={generatedCols}
+                            compareColumns={generatedCols}
+                            lockedColumn={editingCol.name}
+                            value={colCheckExpr}
+                            onChange={setColCheckExpr}
+                            label={`${editingCol.name} must be...`}
+                            placeholderValue="e.g. 0 or 20200101"
+                          />
+                          {hasDbManagedCols && (
+                            <Text size="11px" c="dimmed">
+                              Tip: DB-managed columns (like <code>SYS_START</code>) are populated by the database at insert time, so use <code>End Date = TODAY-1d</code> instead of comparing against them here.
+                            </Text>
+                          )}
+                          <Group justify="flex-end">
+                            <Button
+                              size="xs"
+                              variant="light"
+                              color="pink"
+                              leftSection={<Plus size={12} />}
+                              disabled={!colCheckExpr.trim()}
+                              onClick={() => {
+                                const name = colCheckName.trim() || `${editingCol.name} check`;
+                                const expr = colCheckExpr.trim();
+                                const nextTables = { ...config.tables };
+                                delete nextTables[formatSqlTableName(table.id)];
+                                delete nextTables[table.id.name];
+                                nextTables[tableKey] = {
+                                  ...tableCfg,
+                                  rowInvariants: [...(tableCfg.rowInvariants ?? []), { name, expression: expr }],
+                                };
+                                onConfigChange({
+                                  ...config,
+                                  tables: nextTables,
+                                  invariants: [
+                                    ...(config.invariants ?? []),
+                                    { name: `Verify: ${name}`, type: 'ROW_PREDICATE', table: tableKey, expression: expr },
+                                  ],
+                                });
+                                setColCheckName('');
+                                setColCheckExpr('');
+                              }}
+                            >
+                              Add Check
+                            </Button>
+                          </Group>
+                        </Stack>
+                      </Card>
+                    )}
+                  </Stack>
+                </>
+              );
+            })()}
 
             <Divider mt="md" />
             <Group justify="space-between">

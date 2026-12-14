@@ -56,6 +56,11 @@ public final class ParentContext {
 
     public CaseInsensitiveRowView stepMetadata() { return stepMetadata; }
 
+    public Map<String, Object> fkParentRow(String fkColOrTable) {
+        if (fkColOrTable == null || fkColOrTable.isBlank()) return null;
+        return fkParentsByKey.get(fkColOrTable.toLowerCase(Locale.ROOT));
+    }
+
     public boolean isEmpty() {
         return drivingParent.isEmpty() && fkParentsByKey.isEmpty() && stepMetadata.isEmpty();
     }

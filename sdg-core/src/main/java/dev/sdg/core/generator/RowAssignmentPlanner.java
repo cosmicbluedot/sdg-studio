@@ -54,6 +54,11 @@ final class RowAssignmentPlanner {
             return planLifecycleChain(tp, tc, tc.getLifecycleChain(), splits, parentPools, runReferenceTime, rng);
         }
 
+        // 1b. Branching State Machine (Weighted Markov Lifecycle)
+        if (tc.getStateMachine() != null && !tc.getStateMachine().getStates().isEmpty()) {
+            return StateMachinePlanner.plan(tp, tc, tc.getStateMachine(), splits, parentPools, runReferenceTime, rng);
+        }
+
         // 2. Conditional Parent Cardinality Rules
         if (!tc.getParentCardinalityRules().isEmpty()) {
             return planConditionalCardinality(tp, tc, splits, parentPools, rng);
@@ -323,7 +328,7 @@ final class RowAssignmentPlanner {
         return all;
     }
 
-    private static void applySiblingSplitsToGroup(
+    static void applySiblingSplitsToGroup(
             TableDef table,
             Map<String, Object> parentRow,
             List<MutableRowAssignment> group,
@@ -390,7 +395,7 @@ final class RowAssignmentPlanner {
         return (min == max) ? min : rng.nextInt(min, max + 1);
     }
 
-    private static LocalDate resolveAnchorDate(String expr, ParentContext parentCtx, LocalDate fallback) {
+    static LocalDate resolveAnchorDate(String expr, ParentContext parentCtx, LocalDate fallback) {
         if (expr == null || expr.isBlank()) return fallback;
         if (SpelExpressionEvaluator.looksLikeSpel(expr)) {
             Object raw = SpelExpressionEvaluator.SHARED.evaluate(expr, Map.of(), parentCtx);
@@ -415,14 +420,14 @@ final class RowAssignmentPlanner {
         return null;
     }
 
-    private static LocalDate snapForwardToBusinessDay(LocalDate d) {
+    static LocalDate snapForwardToBusinessDay(LocalDate d) {
         while (d.getDayOfWeek() == DayOfWeek.SATURDAY || d.getDayOfWeek() == DayOfWeek.SUNDAY) {
             d = d.plusDays(1);
         }
         return d;
     }
 
-    private static Object coerceSequence(int seq, ColumnDef col) {
+    static Object coerceSequence(int seq, ColumnDef col) {
         return switch (col.logicalType()) {
             case INTEGER -> seq;
             case BIGINT -> (long) seq;
@@ -431,7 +436,7 @@ final class RowAssignmentPlanner {
         };
     }
 
-    private static Object coerceDateOrTimestamp(LocalDate date, ColumnDef col, RandomGenerator rng) {
+    static Object coerceDateOrTimestamp(LocalDate date, ColumnDef col, RandomGenerator rng) {
         if (col.logicalType() == LogicalType.TIMESTAMP) {
             return LocalDateTime.of(date, LocalTime.of(rng.nextInt(8, 18), rng.nextInt(60), rng.nextInt(60)));
         }
@@ -466,7 +471,7 @@ final class RowAssignmentPlanner {
         return true;
     }
 
-    private static final class MutableRowAssignment {
+    static final class MutableRowAssignment {
         final ForeignKeyDef drivingFk;
         final Map<String, Object> drivingParentRow;
         final Map<String, Object> prePopulatedValues;

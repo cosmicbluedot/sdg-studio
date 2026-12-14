@@ -1,0 +1,169 @@
+package dev.sdg.core.generator;
+
+import dev.sdg.core.config.ColumnRuleConfig;
+import dev.sdg.core.config.SiblingSplitConfig;
+import dev.sdg.core.config.StateMachineConfig;
+import dev.sdg.core.config.TableConfig;
+import dev.sdg.core.planner.TablePlan;
+import dev.sdg.core.schema.ColumnDef;
+import dev.sdg.core.schema.ForeignKeyDef;
+import dev.sdg.core.schema.TableDef;
+import dev.sdg.core.schema.TableId;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.random.RandomGenerator;
+
+/**
+ * Constructive {@code O(N)} planner for weighted branching Finite State Machines (Markov lifecycles).
+ * <p>
+ * Precompiles states into an {@code O(1)} lookup map and performs deterministic weighted random walks
+ * per parent row, evaluating optional {@code #parent} / {@code #step} transition guards and enforcing
+ * {@code maxVisitsPerState} and {@code maxTransitions} loop bounds so every walk converges cleanly.
+ */
+final class StateMachinePlanner {
+
+    private StateMachinePlanner() {}
+
+    static List<RowAssignmentPlanner.RowAssignment> plan(
+            TablePlan tp,
+            TableConfig tc,
+            StateMachineConfig sm,
+            List<SiblingSplitConfig> splits,
+            Map<TableId, List<Map<String, Object>>> parentPools,
+            LocalDateTime runReferenceTime,
+            RandomGenerator rng
+    ) {
+        TableDef table = tp.table();
+        ForeignKeyDef driverFk = ParentProjectionAnalyzer.resolveDrivingFk(tp, sm.getParentTable(), tc.getParentTable());
+        if (driverFk == null) {
+            return Collections.nCopies(Math.max(0, tp.targetRows()), RowAssignmentPlanner.RowAssignment.UNASSIGNED);
+        }
+
+        List<Map<String, Object>> eligibleParents = RowAssignmentPlanner.filterParentPool(
+                driverFk, tc, parentPools.getOrDefault(driverFk.targetTable(), List.of()));
+        if (eligibleParents.isEmpty()) {
+            return List.of();
+        }
+
+        // Precompile state lookup in O(1)
+        Map<String, StateMachineConfig.StateConfig> stateByName = new LinkedHashMap<>();
+        for (StateMachineConfig.StateConfig st : sm.getStates()) {
+            if (st.getName() != null && !st.getName().isBlank()) {
+                stateByName.put(st.getName(), st);
+            }
+        }
+        StateMachineConfig.StateConfig initial = stateByName.get(sm.getInitialState());
+        if (initial == null) {
+            return List.of();
+        }
+
+        ColumnDef stateCol = table.findColumn(sm.getStateColumn()).orElse(null);
+        ColumnDef seqCol = (sm.getSequenceColumn() != null && !sm.getSequenceColumn().isBlank())
+                ? table.findColumn(sm.getSequenceColumn()).orElse(null) : null;
+        ColumnDef dateCol = (sm.getDateColumn() != null && !sm.getDateColumn().isBlank())
+                ? table.findColumn(sm.getDateColumn()).orElse(null) : null;
+        boolean bizDays = Boolean.TRUE.equals(sm.getBusinessDaysOnly());
+        int maxSteps = sm.getMaxTransitions();
+        int maxVisits = sm.getMaxVisitsPerState();
+
+        List<RowAssignmentPlanner.RowAssignment> all = new ArrayList<>();
+        for (Map<String, Object> parentRow : eligibleParents) {
+            ParentContext parentCtx = ParentContext.ofDrivingParent(parentRow);
+            LocalDate cursorDate = RowAssignmentPlanner.resolveAnchorDate(
+                    sm.getAnchorDateExpression(), parentCtx, runReferenceTime.toLocalDate());
+
+            List<RowAssignmentPlanner.MutableRowAssignment> parentGroup = new ArrayList<>();
+            Map<String, Integer> visitCounts = new HashMap<>();
+            StateMachineConfig.StateConfig current = initial;
+            String previousStateName = "";
+            int seq = 0;
+
+            while (current != null && seq < maxSteps) {
+                seq++;
+                int visits = visitCounts.merge(current.getName(), 1, Integer::sum);
+
+                int gapMin = current.getDayGapMin();
+                int gapMax = current.getDayGapMax();
+                int gap = (gapMin == gapMax) ? gapMin : rng.nextInt(gapMin, gapMax + 1);
+                if (seq > 1 || gap > 0) {
+                    cursorDate = cursorDate.plusDays(gap);
+                }
+                if (bizDays) {
+                    cursorDate = RowAssignmentPlanner.snapForwardToBusinessDay(cursorDate);
+                }
+
+                Map<String, Object> preVals = new LinkedHashMap<>();
+                if (stateCol != null) {
+                    preVals.put(stateCol.name(), current.getName());
+                }
+                if (seqCol != null) {
+                    preVals.put(seqCol.name(), RowAssignmentPlanner.coerceSequence(seq, seqCol));
+                }
+                if (dateCol != null) {
+                    preVals.put(dateCol.name(), RowAssignmentPlanner.coerceDateOrTimestamp(cursorDate, dateCol, rng));
+                }
+
+                Map<String, Object> stepMeta = new LinkedHashMap<>();
+                stepMeta.put("state", current.getName());
+                stepMeta.put("previousState", previousStateName);
+                stepMeta.put("sequence", seq);
+                stepMeta.put("visitCount", visits);
+                stepMeta.put("anchorDate", cursorDate);
+
+                parentGroup.add(new RowAssignmentPlanner.MutableRowAssignment(
+                        driverFk, parentRow, preVals, current.getColumnOverrides(), stepMeta));
+
+                if (current.isTerminal() || current.getTransitions().isEmpty() || seq >= maxSteps) {
+                    break;
+                }
+
+                // Filter eligible transitions (respecting SpEL guards and maxVisitsPerState loop safety)
+                ParentContext guardCtx = ParentContext.builder()
+                        .drivingParent(parentRow)
+                        .stepMetadata(stepMeta)
+                        .build();
+
+                List<StateMachineConfig.TransitionConfig> eligible = new ArrayList<>();
+                int totalWeight = 0;
+                for (StateMachineConfig.TransitionConfig tr : current.getTransitions()) {
+                    StateMachineConfig.StateConfig target = stateByName.get(tr.getTo());
+                    if (target == null) continue;
+                    if (visitCounts.getOrDefault(target.getName(), 0) >= maxVisits) continue;
+                    if (tr.getWhen() != null && !tr.getWhen().isBlank()
+                            && !SpelExpressionEvaluator.SHARED.evaluateBoolean(tr.getWhen(), preVals, guardCtx)) {
+                        continue;
+                    }
+                    eligible.add(tr);
+                    totalWeight += tr.getWeight();
+                }
+
+                if (eligible.isEmpty() || totalWeight <= 0) {
+                    break;
+                }
+
+                // Weighted selection in O(k)
+                int pick = rng.nextInt(totalWeight);
+                int running = 0;
+                StateMachineConfig.StateConfig nextState = null;
+                for (StateMachineConfig.TransitionConfig tr : eligible) {
+                    running += tr.getWeight();
+                    if (pick < running) {
+                        nextState = stateByName.get(tr.getTo());
+                        break;
+                    }
+                }
+
+                previousStateName = current.getName();
+                current = nextState;
+            }
+
+            RowAssignmentPlanner.applySiblingSplitsToGroup(table, parentRow, parentGroup, splits, rng);
+            for (RowAssignmentPlanner.MutableRowAssignment m : parentGroup) {
+                all.add(m.toImmutable());
+            }
+        }
+        return all;
+    }
+}

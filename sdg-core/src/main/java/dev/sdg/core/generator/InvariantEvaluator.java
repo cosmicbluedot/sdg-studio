@@ -2,6 +2,8 @@ package dev.sdg.core.generator;
 
 import dev.sdg.core.config.BusinessInvariantConfig;
 import dev.sdg.core.config.ProjectConfig;
+import dev.sdg.core.config.StateMachineConfig;
+import dev.sdg.core.config.TableConfig;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.planner.TablePlan;
 import dev.sdg.core.schema.ForeignKeyDef;
@@ -70,6 +72,21 @@ final class InvariantEvaluator {
                 }
                 case LOGICAL_UNIQUE -> monitors.add(new LogicalUniqueMonitor(inv, primaryTp.table()));
                 case EXCLUSIVE_GROUP -> monitors.add(new ExclusiveGroupMonitor(inv, primaryTp.table()));
+                case SCOPED_FK -> {
+                    ForeignKeyDef fk = resolveChildDrivingFk(primaryTp, inv.getFkColumns());
+                    monitors.add(new ScopedFkMonitor(inv, primaryTp.table(), fk));
+                }
+                case STATE_MACHINE -> {
+                    ForeignKeyDef fk = resolveChildDrivingFk(primaryTp, inv.getFkColumns());
+                    StateMachineConfig sm = config.findTableConfig(primaryTp.table().id())
+                            .map(TableConfig::getStateMachine)
+                            .orElse(null);
+                    monitors.add(new StateMachineMonitor(inv, primaryTp.table(), fk, sm));
+                }
+                case NON_OVERLAPPING_RANGE -> {
+                    ForeignKeyDef fk = resolveChildDrivingFk(primaryTp, inv.getFkColumns());
+                    monitors.add(new NonOverlappingRangeMonitor(inv, primaryTp.table(), fk));
+                }
             }
         }
     }
@@ -457,6 +474,296 @@ final class InvariantEvaluator {
                     ? "0 XOR violations across " + checked + " rows (100% legal)"
                     : violations + " row(s) out of " + checked + " violated XOR group " + inv.getColumns();
             return new QualityReport.AssertionResult(labelOf(inv), targetId.qualifiedName(), pass, details);
+        }
+    }
+
+    private static final class ScopedFkMonitor implements Monitor {
+        private final BusinessInvariantConfig inv;
+        private final TableDef childDef;
+        private final ForeignKeyDef fk;
+        private long checked = 0;
+        private long violations = 0;
+        private final List<String> samples = new ArrayList<>();
+
+        ScopedFkMonitor(BusinessInvariantConfig inv, TableDef childDef, ForeignKeyDef fk) {
+            this.inv = inv;
+            this.childDef = childDef;
+            this.fk = fk;
+        }
+
+        @Override
+        public void onRow(TableDef table, Map<String, Object> row, ParentContext parentCtx) {
+            if (!table.id().equals(childDef.id()) || fk == null) return;
+            if (inv.getWhen() != null && !inv.getWhen().isBlank()
+                    && !SpelExpressionEvaluator.SHARED.evaluateBoolean(inv.getWhen(), row, parentCtx)) {
+                return;
+            }
+            boolean fkPopulated = false;
+            for (String srcCol : fk.sourceColumns()) {
+                if (CaseInsensitiveRowView.getCI(row, srcCol) != null) {
+                    fkPopulated = true;
+                    break;
+                }
+            }
+            if (!fkPopulated) return;
+
+            checked++;
+            Object localVal = CaseInsensitiveRowView.getCI(row, inv.getLocalColumn());
+            Map<String, Object> targetParent = parentCtx.fkParentRow(fk.sourceColumns().getFirst());
+            Object parentMatchVal = targetParent != null
+                    ? CaseInsensitiveRowView.getCI(targetParent, inv.getMatchColumn())
+                    : null;
+
+            boolean matches = localVal != null && parentMatchVal != null
+                    && ScopedForeignKeyIndex.normalizeKey(localVal)
+                            .equals(ScopedForeignKeyIndex.normalizeKey(parentMatchVal));
+            if (!matches) {
+                violations++;
+                if (samples.size() < MAX_SAMPLE_VIOLATIONS) {
+                    samples.add(inv.getLocalColumn() + "=" + localVal + " != "
+                            + fk.targetTable().name() + "." + inv.getMatchColumn() + "=" + parentMatchVal);
+                }
+            }
+        }
+
+        @Override
+        public QualityReport.AssertionResult finish() {
+            if (fk == null) {
+                return new QualityReport.AssertionResult(labelOf(inv), childDef.id().qualifiedName(), false,
+                        "No matching foreign key found on " + childDef.id() + " for columns " + inv.getFkColumns());
+            }
+            boolean pass = violations == 0;
+            String details = pass
+                    ? "0 cross-owner leaks across " + checked + " rows (100% tenant-isolated)"
+                    : violations + " cross-owner leak(s) out of " + checked + " rows (" + String.join("; ", samples) + ")";
+            return new QualityReport.AssertionResult(labelOf(inv), childDef.id().qualifiedName(), pass, details);
+        }
+    }
+
+    private static final class StateMachineMonitor implements Monitor {
+        private record StateEvent(Object orderKey, long arrival, String state, Object dateVal) {}
+
+        private final BusinessInvariantConfig inv;
+        private final TableDef childDef;
+        private final ForeignKeyDef fk;
+        private final String stateCol;
+        private final String orderCol;
+        private final String dateCol;
+        private final String initialState;
+        private final Set<String> explicitTerminalStates;
+        private final Map<String, Set<String>> allowedUpper;
+        private final Map<List<Object>, List<StateEvent>> eventsByParent = new LinkedHashMap<>();
+        private long arrivalSeq = 0;
+
+        StateMachineMonitor(
+                BusinessInvariantConfig inv,
+                TableDef childDef,
+                ForeignKeyDef fk,
+                StateMachineConfig fallbackSm
+        ) {
+            this.inv = inv;
+            this.childDef = childDef;
+            this.fk = fk;
+            this.stateCol = firstNonBlank(inv.getStateColumn(), fallbackSm != null ? fallbackSm.getStateColumn() : null);
+            this.orderCol = firstNonBlank(inv.getOrderByColumn(), fallbackSm != null ? fallbackSm.getSequenceColumn() : null);
+            this.dateCol = firstNonBlank(inv.getMonotonicDateColumn(), fallbackSm != null ? fallbackSm.getDateColumn() : null);
+            this.initialState = firstNonBlank(inv.getInitialState(), fallbackSm != null ? fallbackSm.getInitialState() : null);
+
+            Set<String> terms = new HashSet<>();
+            for (String t : inv.getTerminalStates()) {
+                if (t != null && !t.isBlank()) terms.add(t.trim().toUpperCase(Locale.ROOT));
+            }
+            this.explicitTerminalStates = terms;
+
+            Map<String, Set<String>> allowed = new HashMap<>();
+            if (!inv.getAllowedTransitions().isEmpty()) {
+                for (Map.Entry<String, List<String>> e : inv.getAllowedTransitions().entrySet()) {
+                    Set<String> targets = new HashSet<>();
+                    if (e.getValue() != null) {
+                        for (String to : e.getValue()) {
+                            if (to != null && !to.isBlank()) targets.add(to.trim().toUpperCase(Locale.ROOT));
+                        }
+                    }
+                    allowed.put(e.getKey().trim().toUpperCase(Locale.ROOT), targets);
+                }
+            } else if (fallbackSm != null) {
+                for (StateMachineConfig.StateConfig st : fallbackSm.getStates()) {
+                    if (st.getName() == null || st.getName().isBlank()) continue;
+                    Set<String> targets = new HashSet<>();
+                    for (StateMachineConfig.TransitionConfig tr : st.getTransitions()) {
+                        if (tr.getTo() != null && !tr.getTo().isBlank()) {
+                            targets.add(tr.getTo().trim().toUpperCase(Locale.ROOT));
+                        }
+                    }
+                    allowed.put(st.getName().trim().toUpperCase(Locale.ROOT), targets);
+                }
+            }
+            this.allowedUpper = allowed;
+        }
+
+        @Override
+        public void onRow(TableDef table, Map<String, Object> row, ParentContext parentCtx) {
+            if (!table.id().equals(childDef.id()) || fk == null || stateCol == null) return;
+            List<Object> key = extractTuple(row, fk.sourceColumns());
+            Object rawState = CaseInsensitiveRowView.getCI(row, stateCol);
+            String state = rawState != null ? rawState.toString().trim() : "";
+            Object orderKey = orderCol != null ? CaseInsensitiveRowView.getCI(row, orderCol) : null;
+            Object dateVal = dateCol != null ? CaseInsensitiveRowView.getCI(row, dateCol) : null;
+            eventsByParent.computeIfAbsent(key, _ -> new ArrayList<>())
+                    .add(new StateEvent(orderKey, arrivalSeq++, state, dateVal));
+        }
+
+        @Override
+        public QualityReport.AssertionResult finish() {
+            if (fk == null || stateCol == null) {
+                return new QualityReport.AssertionResult(labelOf(inv), childDef.id().qualifiedName(), false,
+                        "StateMachine invariant requires a foreign key and stateColumn on " + childDef.id());
+            }
+            long violations = 0;
+            List<String> samples = new ArrayList<>();
+            for (Map.Entry<List<Object>, List<StateEvent>> e : eventsByParent.entrySet()) {
+                List<StateEvent> events = e.getValue();
+                if (events.isEmpty()) continue;
+                events.sort((a, b) -> {
+                    if (a.orderKey() != null && b.orderKey() != null) {
+                        int cmp = compareFlexible(a.orderKey(), b.orderKey());
+                        if (cmp != 0) return cmp;
+                    }
+                    return Long.compare(a.arrival(), b.arrival());
+                });
+
+                String reason = null;
+                if (initialState != null && !events.getFirst().state().equalsIgnoreCase(initialState)) {
+                    reason = "started in '" + events.getFirst().state() + "' instead of '" + initialState + "'";
+                }
+                if (reason == null && !allowedUpper.isEmpty()) {
+                    for (int i = 1; i < events.size(); i++) {
+                        String from = events.get(i - 1).state().toUpperCase(Locale.ROOT);
+                        String to = events.get(i).state().toUpperCase(Locale.ROOT);
+                        Set<String> validTargets = allowedUpper.getOrDefault(from, Set.of());
+                        if (!validTargets.contains(to)) {
+                            reason = "illegal transition " + events.get(i - 1).state() + " -> " + events.get(i).state();
+                            break;
+                        }
+                    }
+                }
+                if (reason == null && dateCol != null) {
+                    Object prevDate = null;
+                    for (StateEvent ev : events) {
+                        if (prevDate != null && ev.dateVal() != null && compareFlexible(ev.dateVal(), prevDate) < 0) {
+                            reason = "non-monotonic " + dateCol + " (" + ev.dateVal() + " < " + prevDate + ")";
+                            break;
+                        }
+                        if (ev.dateVal() != null) prevDate = ev.dateVal();
+                    }
+                }
+                if (reason == null && !explicitTerminalStates.isEmpty()
+                        && !explicitTerminalStates.contains(events.getLast().state().toUpperCase(Locale.ROOT))) {
+                    reason = "ended in non-terminal state '" + events.getLast().state() + "'";
+                }
+                if (reason != null) {
+                    violations++;
+                    if (samples.size() < MAX_SAMPLE_VIOLATIONS) {
+                        samples.add("parent=" + e.getKey() + ": " + reason);
+                    }
+                }
+            }
+            boolean pass = violations == 0;
+            String details = pass
+                    ? "0 illegal transitions across " + eventsByParent.size() + " state-machine walks (100% valid)"
+                    : violations + " invalid walk(s) out of " + eventsByParent.size()
+                            + " (" + String.join("; ", samples) + ")";
+            return new QualityReport.AssertionResult(labelOf(inv), childDef.id().qualifiedName(), pass, details);
+        }
+
+        private static String firstNonBlank(String a, String b) {
+            if (a != null && !a.isBlank()) return a;
+            if (b != null && !b.isBlank()) return b;
+            return null;
+        }
+    }
+
+    private static final class NonOverlappingRangeMonitor implements Monitor {
+        private record Interval(LocalDate start, LocalDate end) {}
+
+        private final BusinessInvariantConfig inv;
+        private final TableDef targetDef;
+        private final List<String> partitionCols;
+        private final int maxConcurrent;
+        private final Map<List<Object>, List<Interval>> intervalsByPartition = new LinkedHashMap<>();
+        private long totalIntervals = 0;
+        private long invalidOrderCount = 0;
+
+        NonOverlappingRangeMonitor(BusinessInvariantConfig inv, TableDef targetDef, ForeignKeyDef fallbackFk) {
+            this.inv = inv;
+            this.targetDef = targetDef;
+            if (!inv.getColumns().isEmpty()) {
+                this.partitionCols = inv.getColumns();
+            } else if (!inv.getFkColumns().isEmpty()) {
+                this.partitionCols = inv.getFkColumns();
+            } else if (fallbackFk != null) {
+                this.partitionCols = fallbackFk.sourceColumns();
+            } else {
+                this.partitionCols = List.of();
+            }
+            this.maxConcurrent = inv.getMaxConcurrent() != null ? Math.max(1, inv.getMaxConcurrent()) : 1;
+        }
+
+        @Override
+        public void onRow(TableDef table, Map<String, Object> row, ParentContext parentCtx) {
+            if (!table.id().equals(targetDef.id())) return;
+            if (inv.getWhen() != null && !inv.getWhen().isBlank()
+                    && !SpelExpressionEvaluator.SHARED.evaluateBoolean(inv.getWhen(), row, parentCtx)) {
+                return;
+            }
+            LocalDate start = RowAssignmentPlanner.toLocalDate(CaseInsensitiveRowView.getCI(row, inv.getStartColumn()));
+            LocalDate end = RowAssignmentPlanner.toLocalDate(CaseInsensitiveRowView.getCI(row, inv.getEndColumn()));
+            if (start == null || end == null) return;
+            totalIntervals++;
+            if (end.isBefore(start)) {
+                invalidOrderCount++;
+                return;
+            }
+            List<Object> partKey = partitionCols.isEmpty()
+                    ? List.of("__GLOBAL__")
+                    : extractTuple(row, partitionCols);
+            intervalsByPartition.computeIfAbsent(partKey, _ -> new ArrayList<>()).add(new Interval(start, end));
+        }
+
+        @Override
+        public QualityReport.AssertionResult finish() {
+            long overlaps = invalidOrderCount;
+            List<String> samples = new ArrayList<>();
+            if (invalidOrderCount > 0) {
+                samples.add(invalidOrderCount + " row(s) had " + inv.getEndColumn() + " < " + inv.getStartColumn());
+            }
+
+            for (Map.Entry<List<Object>, List<Interval>> e : intervalsByPartition.entrySet()) {
+                List<Interval> list = e.getValue();
+                list.sort(Comparator.comparing(Interval::start).thenComparing(Interval::end));
+                PriorityQueue<LocalDate> activeEnds = new PriorityQueue<>();
+                for (Interval iv : list) {
+                    while (!activeEnds.isEmpty() && activeEnds.peek().isBefore(iv.start())) {
+                        activeEnds.poll();
+                    }
+                    activeEnds.offer(iv.end());
+                    if (activeEnds.size() > maxConcurrent) {
+                        overlaps++;
+                        if (samples.size() < MAX_SAMPLE_VIOLATIONS) {
+                            samples.add("partition=" + e.getKey() + " conflict at ["
+                                    + iv.start() + ".." + iv.end() + "] (" + activeEnds.size()
+                                    + " active > max " + maxConcurrent + ")");
+                        }
+                    }
+                }
+            }
+            boolean pass = overlaps == 0;
+            String details = pass
+                    ? "0 overlaps across " + totalIntervals + " intervals in "
+                            + intervalsByPartition.size() + " partition(s) (100% conflict-free)"
+                    : overlaps + " overlap violation(s) across " + totalIntervals
+                            + " intervals (" + String.join("; ", samples) + ")";
+            return new QualityReport.AssertionResult(labelOf(inv), targetDef.id().qualifiedName(), pass, details);
         }
     }
 

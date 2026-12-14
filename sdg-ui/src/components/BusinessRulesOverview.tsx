@@ -27,9 +27,12 @@ import {
 import { notifications } from '@mantine/notifications';
 import {
   ArrowRight,
+  Calendar,
   ExternalLink,
   GitBranch,
+  GitFork,
   KeyRound,
+  Link2,
   Pencil,
   Percent,
   Plus,
@@ -46,6 +49,7 @@ import {
   formatTableId,
   type BusinessInvariantConfig,
   type ProjectConfig,
+  type ScopedFkFallbackPolicy,
   type SchemaResponse,
   type TableConfig,
   type TableDef,
@@ -56,6 +60,7 @@ import {
   type ParentColumnSource,
 } from './VisualConditionBuilder';
 import { BusinessRulesPanel, type BusinessRuleSectionId } from './BusinessRulesPanel';
+import { BUSINESS_RULE_GUIDES, RuleExamplePopover, type RuleGuideId } from './RuleExamplePopover';
 
 interface BusinessRulesOverviewProps {
   workspace: string;
@@ -69,7 +74,15 @@ interface BusinessRulesOverviewProps {
   onJumpToTable: (tableKey: string, focusSection?: BusinessRuleSectionId) => void;
 }
 
-type WizardRuleKind = 'cardinality' | 'lifecycle' | 'split' | 'xor' | 'unique';
+type WizardRuleKind =
+  | 'cardinality'
+  | 'lifecycle'
+  | 'state-machine'
+  | 'split'
+  | 'scoped-fk'
+  | 'intervals'
+  | 'xor'
+  | 'unique';
 
 interface RuleRowSummary {
   id: string;
@@ -93,7 +106,10 @@ export function countProjectBusinessRules(config: ProjectConfig | null): number 
   for (const tc of Object.values(config.tables)) {
     total += (tc.parentCardinalityRules ?? []).length;
     if (tc.lifecycleChain?.steps?.length) total += 1;
+    if (tc.stateMachine?.states?.length) total += 1;
     total += (tc.siblingSplits ?? []).length;
+    total += (tc.scopedForeignKeys ?? []).length;
+    total += (tc.nonOverlappingRanges ?? []).length;
     total += (tc.exclusiveGroups ?? []).length;
     total += (tc.logicalUniqueKeys ?? []).length;
     total += (tc.rowInvariants ?? []).length;
@@ -140,6 +156,21 @@ export function BusinessRulesOverview({
   const [splitMode, setSplitMode] = useState<'PARTITION' | 'BALANCED_PAIRS'>('PARTITION');
   const [multiCols, setMultiCols] = useState<string[]>([]);
   const [xorRequired, setXorRequired] = useState(true);
+  // New Tier-1 wizard inputs (Same-Owner FK, State Machine, Non-Overlapping Intervals)
+  const [wizSfkFkCol, setWizSfkFkCol] = useState<string | null>(null);
+  const [wizSfkMatchCol, setWizSfkMatchCol] = useState<string | null>(null);
+  const [wizSfkLocalCol, setWizSfkLocalCol] = useState<string | null>(null);
+  const [wizSfkFallback, setWizSfkFallback] = useState<ScopedFkFallbackPolicy>('NULL_IF_NULLABLE');
+  const [wizSmInit, setWizSmInit] = useState('SUBMITTED');
+  const [wizSmMid, setWizSmMid] = useState('IN_REVIEW');
+  const [wizSmAccept, setWizSmAccept] = useState('APPROVED');
+  const [wizSmReject, setWizSmReject] = useState('REJECTED');
+  const [wizNrStartCol, setWizNrStartCol] = useState<string | null>(null);
+  const [wizNrEndCol, setWizNrEndCol] = useState<string | null>(null);
+  const [wizNrDurMin, setWizNrDurMin] = useState<number | string>(2);
+  const [wizNrDurMax, setWizNrDurMax] = useState<number | string>(7);
+  const [wizNrContiguous, setWizNrContiguous] = useState(false);
+  const [wizNrMaxConc, setWizNrMaxConc] = useState<number | string>(1);
 
   const tableByKey = useMemo(() => {
     const map = new Map<string, TableDef>();
@@ -152,13 +183,33 @@ export function BusinessRulesOverview({
     [schema.tables]
   );
 
+  const multiParentTables = useMemo(
+    () =>
+      schema.tables.filter(
+        (t) => t.foreignKeys.filter((fk) => formatTableId(fk.targetTable) !== formatTableId(t.id)).length >= 2
+      ),
+    [schema.tables]
+  );
+
+  const multiDateTables = useMemo(
+    () =>
+      schema.tables.filter(
+        (t) => t.columns.filter((c) => ['DATE', 'TIMESTAMP'].includes(c.logicalType)).length >= 2
+      ),
+    [schema.tables]
+  );
+
   const wizardTableOptions = useMemo(() => {
     const list =
-      wizardKind === 'cardinality' || wizardKind === 'lifecycle' || wizardKind === 'split'
+      wizardKind === 'cardinality' || wizardKind === 'lifecycle' || wizardKind === 'state-machine' || wizardKind === 'split'
         ? childTables
-        : schema.tables;
+        : wizardKind === 'scoped-fk'
+          ? (multiParentTables.length > 0 ? multiParentTables : childTables)
+          : wizardKind === 'intervals'
+            ? (multiDateTables.length > 0 ? multiDateTables : schema.tables)
+            : schema.tables;
     return list.map((t) => ({ value: formatTableId(t.id), label: formatSqlTableName(t.id) }));
-  }, [wizardKind, childTables, schema.tables]);
+  }, [wizardKind, childTables, multiParentTables, multiDateTables, schema.tables]);
 
   const activeTableDef = selectedTableKey ? tableByKey.get(selectedTableKey) ?? null : null;
   const externalParentFks = useMemo(
@@ -204,6 +255,12 @@ export function BusinessRulesOverview({
     activeTableDef?.columns.filter((c) => ['DATE', 'TIMESTAMP'].includes(c.logicalType)).map((c) => c.name) ?? [];
   const parentDateColOptions =
     drivingParentDef?.columns.filter((c) => ['DATE', 'TIMESTAMP'].includes(c.logicalType)).map((c) => c.name) ?? [];
+  const wizScopedTargetCols = useMemo(() => {
+    if (!wizSfkFkCol) return [];
+    const fk = externalParentFks.find((f) => f.sourceColumns[0] === wizSfkFkCol);
+    if (!fk) return [];
+    return tableByKey.get(formatTableId(fk.targetTable))?.columns.map((c) => c.name) ?? [];
+  }, [wizSfkFkCol, externalParentFks, tableByKey]);
 
   // Flatten all configured rules across all tables into plain-English rows with direct Delete (+ Undo), Verify Toggle & Slide-Over Edit
   const summaries = useMemo<RuleRowSummary[]>(() => {
@@ -293,7 +350,7 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'cardinality',
-          category: 'Conditional Child Count',
+          category: BUSINESS_RULE_GUIDES.cardinality.shortBadge,
           badgeColor: 'indigo',
           summary: r.name || 'Conditional child count',
           detail: `When ${formatSpelToPlainEnglish(r.when)} → generate ${r.minPerParent}–${r.maxPerParent} row(s)`,
@@ -336,9 +393,9 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'lifecycle',
-          category: 'Ordered Lifecycle',
+          category: BUSINESS_RULE_GUIDES.lifecycle.shortBadge,
           badgeColor: 'teal',
-          summary: `Ordered sequence (${tc.lifecycleChain.steps.length} steps)`,
+          summary: `Ordered timeline (${tc.lifecycleChain.steps.length} steps)`,
           detail: flow,
           confirmDeleteLabel: `Remove all ${tc.lifecycleChain.steps.length} lifecycle steps on ${label}?`,
           verified: matchIdx >= 0,
@@ -375,7 +432,7 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'splits',
-          category: s.mode === 'BALANCED_PAIRS' ? 'Double-Entry Balance' : 'Exact Total Split',
+          category: s.mode === 'BALANCED_PAIRS' ? 'Debits = Credits' : BUSINESS_RULE_GUIDES.splits.shortBadge,
           badgeColor: 'violet',
           summary: s.name || `Split on ${s.column}`,
           detail:
@@ -416,7 +473,7 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'xor',
-          category: 'Either / Or (XOR)',
+          category: BUSINESS_RULE_GUIDES.xor.shortBadge,
           badgeColor: 'orange',
           summary: eg.name || 'Mutually exclusive columns',
           detail: `${eg.required !== false ? 'Exactly 1' : 'At most 1'} of [${eg.columns.join(' OR ')}] populated`,
@@ -449,7 +506,7 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'unique',
-          category: 'Conditional Unique',
+          category: BUSINESS_RULE_GUIDES.unique.shortBadge,
           badgeColor: 'cyan',
           summary: luk.name || `Unique (${luk.columns.join(', ')})`,
           detail: `Unique (${luk.columns.join(', ')})${luk.where ? ` when ${formatSpelToPlainEnglish(luk.where)}` : ''}`,
@@ -485,7 +542,7 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'row-rules',
-          category: 'Row Check',
+          category: BUSINESS_RULE_GUIDES['row-rules'].shortBadge,
           badgeColor: 'pink',
           summary: ri.name || 'Row condition',
           detail: formatSpelToPlainEnglish(ri.expression),
@@ -507,6 +564,117 @@ export function BusinessRulesOverview({
         });
       });
 
+      if (tc.stateMachine?.states?.length) {
+        const sm = tc.stateMachine;
+        const matchIdx = invariants.findIndex(
+          (inv) => inv.type === 'STATE_MACHINE' && sameTbl(inv.table, fq, label, t.id.name)
+        );
+        const statePreview = sm.states.slice(0, 4).map((s) => s.name).join(' → ') + (sm.states.length > 4 ? ' …' : '');
+        out.push({
+          id: `${fq}::sm`,
+          tableKey: fq,
+          configKey,
+          tableLabel: label,
+          sectionId: 'state-machine',
+          category: BUSINESS_RULE_GUIDES['state-machine'].shortBadge,
+          badgeColor: 'lime',
+          summary: sm.name || `Branching workflow (${sm.states.length} states)`,
+          detail: `Starts at ${sm.initialState} · ${statePreview}`,
+          confirmDeleteLabel: `Remove State Machine (${sm.states.length} states) on ${label}?`,
+          verified: matchIdx >= 0,
+          onToggleVerify: () =>
+            toggleInvariant(matchIdx, () => ({
+              name: `Verify state machine on ${t.id.name}`,
+              type: 'STATE_MACHINE',
+              table: fq,
+              stateColumn: sm.stateColumn,
+              orderByColumn: sm.sequenceColumn,
+              monotonicDateColumn: sm.dateColumn,
+              initialState: sm.initialState,
+            })),
+          onDelete: () =>
+            deleteWithUndo(
+              `Removed State Machine (${sm.states.length} states) on ${label}`,
+              makeUpdatedConfig({ stateMachine: undefined })
+            ),
+        });
+      }
+
+      (tc.scopedForeignKeys ?? []).forEach((sfk, idx) => {
+        const matchIdx = invariants.findIndex(
+          (inv) =>
+            inv.type === 'SCOPED_FK' &&
+            sameTbl(inv.table, fq, label, t.id.name) &&
+            inv.localColumn?.toLowerCase() === sfk.localColumn.toLowerCase()
+        );
+        out.push({
+          id: `${fq}::sfk::${idx}`,
+          tableKey: fq,
+          configKey,
+          tableLabel: label,
+          sectionId: 'scoped-fk',
+          category: BUSINESS_RULE_GUIDES['scoped-fk'].shortBadge,
+          badgeColor: 'grape',
+          summary: sfk.name || `${sfk.fkColumns.join(', ')} matches ${sfk.localColumn}`,
+          detail: `FK [${sfk.fkColumns.join(', ')}] requires parent.${sfk.matchColumn} = ${sfk.localColumn}`,
+          verified: matchIdx >= 0,
+          onToggleVerify: () =>
+            toggleInvariant(matchIdx, () => ({
+              name: `Verify: ${sfk.name || `${sfk.fkColumns.join(', ')} tenant scope`}`,
+              type: 'SCOPED_FK',
+              table: fq,
+              fkColumns: sfk.fkColumns,
+              matchColumn: sfk.matchColumn,
+              localColumn: sfk.localColumn,
+            })),
+          onDelete: () =>
+            deleteWithUndo(
+              `Removed "${sfk.name || 'Same-Owner FK'}" on ${label}`,
+              makeUpdatedConfig({
+                scopedForeignKeys: (tc.scopedForeignKeys ?? []).filter((_, i) => i !== idx),
+              })
+            ),
+        });
+      });
+
+      (tc.nonOverlappingRanges ?? []).forEach((nr, idx) => {
+        const matchIdx = invariants.findIndex(
+          (inv) =>
+            inv.type === 'NON_OVERLAPPING_RANGE' &&
+            sameTbl(inv.table, fq, label, t.id.name) &&
+            inv.startColumn?.toLowerCase() === nr.startColumn.toLowerCase()
+        );
+        out.push({
+          id: `${fq}::nr::${idx}`,
+          tableKey: fq,
+          configKey,
+          tableLabel: label,
+          sectionId: 'intervals',
+          category: BUSINESS_RULE_GUIDES.intervals.shortBadge,
+          badgeColor: 'yellow',
+          summary: nr.name || `No overlap on ${nr.startColumn}..${nr.endColumn}`,
+          detail: `[${nr.startColumn} .. ${nr.endColumn}] · ${nr.contiguous ? 'contiguous (zero gap)' : `max ${nr.maxConcurrent ?? 1} concurrent`}${nr.partitionColumns?.length ? ` per (${nr.partitionColumns.join(', ')})` : ''}`,
+          verified: matchIdx >= 0,
+          onToggleVerify: () =>
+            toggleInvariant(matchIdx, () => ({
+              name: `Verify: ${nr.name || `${nr.startColumn}..${nr.endColumn} no overlap`}`,
+              type: 'NON_OVERLAPPING_RANGE',
+              table: fq,
+              columns: nr.partitionColumns,
+              startColumn: nr.startColumn,
+              endColumn: nr.endColumn,
+              maxConcurrent: nr.maxConcurrent ?? 1,
+            })),
+          onDelete: () =>
+            deleteWithUndo(
+              `Removed "${nr.name || 'Non-Overlapping Dates'}" on ${label}`,
+              makeUpdatedConfig({
+                nonOverlappingRanges: (tc.nonOverlappingRanges ?? []).filter((_, i) => i !== idx),
+              })
+            ),
+        });
+      });
+
       if (tc.selfRefHierarchy) {
         out.push({
           id: `${fq}::tree`,
@@ -514,7 +682,7 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'hierarchy',
-          category: 'Tree Hierarchy',
+          category: BUSINESS_RULE_GUIDES.hierarchy.shortBadge,
           badgeColor: 'blue',
           summary: `Max depth ≤ ${tc.selfRefHierarchy.maxDepth ?? 5}`,
           detail: `Acyclic self-referencing tree (root chance ${Math.round((tc.selfRefHierarchy.rootRate ?? 0.1) * 100)}%)`,
@@ -533,13 +701,25 @@ export function BusinessRulesOverview({
   function openWizard(kind: WizardRuleKind) {
     setWizardKind(kind);
     const defaultTable =
-      kind === 'cardinality' || kind === 'lifecycle' || kind === 'split'
+      kind === 'cardinality' || kind === 'lifecycle' || kind === 'state-machine' || kind === 'split'
         ? childTables[0] ? formatTableId(childTables[0].id) : null
-        : schema.tables[0] ? formatTableId(schema.tables[0].id) : null;
+        : kind === 'scoped-fk'
+          ? (multiParentTables[0] ?? childTables[0]) ? formatTableId((multiParentTables[0] ?? childTables[0]).id) : null
+          : kind === 'intervals'
+            ? (multiDateTables[0] ?? schema.tables[0]) ? formatTableId((multiDateTables[0] ?? schema.tables[0]).id) : null
+            : schema.tables[0] ? formatTableId(schema.tables[0].id) : null;
     setSelectedTableKey(defaultTable);
     setRuleName('');
     setCondWhen('');
     setMultiCols([]);
+    setWizSfkFkCol(null);
+    setWizSfkMatchCol(null);
+    setWizSfkLocalCol(null);
+    setWizSfkFallback('NULL_IF_NULLABLE');
+    setWizNrStartCol(null);
+    setWizNrEndCol(null);
+    setWizNrContiguous(false);
+    setWizNrMaxConc(1);
     setAutoVerify(true);
     setWizardOpen(true);
   }
@@ -713,6 +893,119 @@ export function BusinessRulesOverview({
         }),
         inv
       );
+    } else if (wizardKind === 'state-machine' && typeCol) {
+      const sInit = wizSmInit.trim() || 'SUBMITTED';
+      const sMid = wizSmMid.trim() || 'IN_REVIEW';
+      const sAcc = wizSmAccept.trim() || 'APPROVED';
+      const sRej = wizSmReject.trim() || 'REJECTED';
+      const inv: BusinessInvariantConfig | undefined = autoVerify
+        ? {
+            name: `Verify state machine on ${activeTableDef.id.name}`,
+            type: 'STATE_MACHINE',
+            table: selectedTableKey,
+            stateColumn: typeCol,
+            orderByColumn: seqCol || undefined,
+            monotonicDateColumn: dateCol || undefined,
+            initialState: sInit,
+          }
+        : undefined;
+      patchTable(
+        selectedTableKey,
+        (prev) => ({
+          ...prev,
+          parentTable: prev.parentTable || parentKey,
+          stateMachine: {
+            name: ruleName.trim() || `${activeTableDef.id.name} State Machine`,
+            parentTable: parentKey,
+            stateColumn: typeCol,
+            sequenceColumn: seqCol || undefined,
+            dateColumn: dateCol || undefined,
+            anchorDateExpression: anchorCol ? `#parent['${anchorCol}']` : undefined,
+            businessDaysOnly: true,
+            initialState: sInit,
+            maxTransitions: 12,
+            maxVisitsPerState: 2,
+            states: [
+              { name: sInit, dayGapMin: 0, dayGapMax: 0, transitions: [{ to: sMid, weight: 100 }] },
+              { name: sMid, dayGapMin: 1, dayGapMax: 5, transitions: [{ to: sAcc, weight: 70 }, { to: sRej, weight: 30 }] },
+              { name: sAcc, terminal: true, dayGapMin: 1, dayGapMax: 3, transitions: [] },
+              { name: sRej, terminal: true, dayGapMin: 1, dayGapMax: 3, transitions: [] },
+            ],
+          },
+        }),
+        inv
+      );
+    } else if (wizardKind === 'scoped-fk' && wizSfkFkCol && wizSfkMatchCol && wizSfkLocalCol) {
+      const matchedFk = externalParentFks.find((fk) => fk.sourceColumns[0] === wizSfkFkCol);
+      const fkCols = matchedFk ? matchedFk.sourceColumns : [wizSfkFkCol];
+      const name = ruleName.trim() || `${wizSfkFkCol} matches ${wizSfkLocalCol}`;
+      const inv: BusinessInvariantConfig | undefined = autoVerify
+        ? {
+            name: `Verify: ${name}`,
+            type: 'SCOPED_FK',
+            table: selectedTableKey,
+            fkColumns: fkCols,
+            matchColumn: wizSfkMatchCol,
+            localColumn: wizSfkLocalCol,
+          }
+        : undefined;
+      patchTable(
+        selectedTableKey,
+        (prev) => ({
+          ...prev,
+          scopedForeignKeys: [
+            ...(prev.scopedForeignKeys ?? []),
+            {
+              name,
+              fkColumns: fkCols,
+              matchColumn: wizSfkMatchCol,
+              localColumn: wizSfkLocalCol,
+              fallbackPolicy: wizSfkFallback,
+            },
+          ],
+        }),
+        inv
+      );
+    } else if (wizardKind === 'intervals' && wizNrStartCol && wizNrEndCol && wizNrStartCol !== wizNrEndCol) {
+      const dMin = Math.max(0, Number(wizNrDurMin) || 0);
+      const dMax = Math.max(dMin, Number(wizNrDurMax) || dMin);
+      const maxConc = Math.max(1, Number(wizNrMaxConc) || 1);
+      const name = ruleName.trim() || `No overlap on ${wizNrStartCol}..${wizNrEndCol}`;
+      const inv: BusinessInvariantConfig | undefined = autoVerify
+        ? {
+            name: `Verify: ${name}`,
+            type: 'NON_OVERLAPPING_RANGE',
+            table: selectedTableKey,
+            columns: multiCols.length > 0 ? multiCols : undefined,
+            startColumn: wizNrStartCol,
+            endColumn: wizNrEndCol,
+            maxConcurrent: maxConc,
+          }
+        : undefined;
+      patchTable(
+        selectedTableKey,
+        (prev) => ({
+          ...prev,
+          nonOverlappingRanges: [
+            ...(prev.nonOverlappingRanges ?? []),
+            {
+              name,
+              parentTable: parentKey,
+              partitionColumns: multiCols.length > 0 ? multiCols : undefined,
+              startColumn: wizNrStartCol,
+              endColumn: wizNrEndCol,
+              anchorDateExpression: anchorCol ? `#parent['${anchorCol}']` : undefined,
+              minDurationDays: dMin,
+              maxDurationDays: dMax,
+              minGapDays: wizNrContiguous ? 0 : 1,
+              maxGapDays: wizNrContiguous ? 0 : 14,
+              contiguous: wizNrContiguous || undefined,
+              maxConcurrent: maxConc,
+            },
+          ],
+        }),
+        inv
+      );
     }
     setWizardOpen(false);
   }
@@ -767,50 +1060,101 @@ export function BusinessRulesOverview({
           <Text size="xs" fw={700} c="dimmed" tt="uppercase" mb="xs">
             Add a New Business Rule — Choose a Pattern
           </Text>
-          <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} spacing="xs">
+          <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="xs">
             <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('cardinality')}>
-              <Group gap="xs" mb={4}>
-                <ThemeIcon size="sm" variant="light" color="indigo"><GitBranch size={13} /></ThemeIcon>
-                <Text size="xs" fw={700}>Conditional Count</Text>
+              <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
+                <Group gap="xs" wrap="nowrap">
+                  <ThemeIcon size="sm" variant="light" color="indigo"><GitBranch size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES.cardinality.title}</Text>
+                </Group>
+                <RuleExamplePopover ruleId="cardinality" />
               </Group>
               <Text size="11px" c="dimmed">
                 Vary child rows by parent value (e.g., Enterprise → 3–6 seats, Solo → 0).
               </Text>
             </Card>
             <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('lifecycle')}>
-              <Group gap="xs" mb={4}>
-                <ThemeIcon size="sm" variant="light" color="teal"><Workflow size={13} /></ThemeIcon>
-                <Text size="xs" fw={700}>Ordered Lifecycle</Text>
+              <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
+                <Group gap="xs" wrap="nowrap">
+                  <ThemeIcon size="sm" variant="light" color="teal"><Workflow size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES.lifecycle.title}</Text>
+                </Group>
+                <RuleExamplePopover ruleId="lifecycle" />
               </Group>
               <Text size="11px" c="dimmed">
-                Step-by-step events with increasing dates (e.g., Created → Upgraded → Closed).
+                Linear step-by-step events with increasing dates (e.g., Created → Upgraded → Closed).
+              </Text>
+            </Card>
+            <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('state-machine')}>
+              <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
+                <Group gap="xs" wrap="nowrap">
+                  <ThemeIcon size="sm" variant="light" color="lime"><GitFork size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES['state-machine'].title}</Text>
+                </Group>
+                <RuleExamplePopover ruleId="state-machine" />
+              </Group>
+              <Text size="11px" c="dimmed">
+                Statuses that fork or loop back (e.g., Submitted → Review → Approved / Rejected → Appealed).
               </Text>
             </Card>
             <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('split')}>
-              <Group gap="xs" mb={4}>
-                <ThemeIcon size="sm" variant="light" color="violet"><Percent size={13} /></ThemeIcon>
-                <Text size="xs" fw={700}>Exact 100% Split</Text>
+              <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
+                <Group gap="xs" wrap="nowrap">
+                  <ThemeIcon size="sm" variant="light" color="violet"><Percent size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES.splits.title}</Text>
+                </Group>
+                <RuleExamplePopover ruleId="splits" />
               </Group>
               <Text size="11px" c="dimmed">
-                Make sibling rows sum to 100.00% or balance Debits == Credits.
+                Make sibling rows sum to 100.00%, match a parent total, or keep Debits == Credits.
+              </Text>
+            </Card>
+            <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('scoped-fk')}>
+              <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
+                <Group gap="xs" wrap="nowrap">
+                  <ThemeIcon size="sm" variant="light" color="grape"><Link2 size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES['scoped-fk'].title}</Text>
+                </Group>
+                <RuleExamplePopover ruleId="scoped-fk" />
+              </Group>
+              <Text size="11px" c="dimmed">
+                Don&apos;t mix customers — restrict a FK so it only picks records with the same owner (e.g. same org_id).
+              </Text>
+            </Card>
+            <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('intervals')}>
+              <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
+                <Group gap="xs" wrap="nowrap">
+                  <ThemeIcon size="sm" variant="light" color="yellow"><Calendar size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES.intervals.title}</Text>
+                </Group>
+                <RuleExamplePopover ruleId="intervals" />
+              </Group>
+              <Text size="11px" c="dimmed">
+                Conflict-free room bookings, shifts, or back-to-back effective-date windows with capacity limits.
               </Text>
             </Card>
             <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('xor')}>
-              <Group gap="xs" mb={4}>
-                <ThemeIcon size="sm" variant="light" color="orange"><Split size={13} /></ThemeIcon>
-                <Text size="xs" fw={700}>Either / Or (XOR)</Text>
+              <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
+                <Group gap="xs" wrap="nowrap">
+                  <ThemeIcon size="sm" variant="light" color="orange"><Split size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES.xor.title}</Text>
+                </Group>
+                <RuleExamplePopover ruleId="xor" />
               </Group>
               <Text size="11px" c="dimmed">
-                Populate exactly 1 column and NULL the rest (e.g., Bank Account OR Card).
+                Fill only 1 column per row and leave the rest NULL (e.g., Bank Account OR Card).
               </Text>
             </Card>
             <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('unique')}>
-              <Group gap="xs" mb={4}>
-                <ThemeIcon size="sm" variant="light" color="cyan"><KeyRound size={13} /></ThemeIcon>
-                <Text size="xs" fw={700}>Conditional Unique</Text>
+              <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
+                <Group gap="xs" wrap="nowrap">
+                  <ThemeIcon size="sm" variant="light" color="cyan"><KeyRound size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES.unique.title}</Text>
+                </Group>
+                <RuleExamplePopover ruleId="unique" />
               </Group>
               <Text size="11px" c="dimmed">
-                Prevent duplicates under a filter (e.g., at most 1 ACTIVE row per key).
+                Prevent duplicate combinations — across all rows or only under a filter (e.g., 1 ACTIVE per org).
               </Text>
             </Card>
           </SimpleGrid>
@@ -832,7 +1176,7 @@ export function BusinessRulesOverview({
         {summaries.length === 0 ? (
           <Alert variant="light" color="gray">
             <Text size="xs">
-              No cross-table business rules configured yet. Click any of the 5 pattern cards above to create one in seconds.
+              No cross-table business rules configured yet. Click any of the 8 pattern cards above to create one in seconds.
             </Text>
           </Alert>
         ) : (
@@ -958,12 +1302,9 @@ export function BusinessRulesOverview({
           <Group gap="xs">
             <Plus size={16} />
             <Text fw={700} size="sm">
-              {wizardKind === 'cardinality' && 'New Conditional Child Count Rule'}
-              {wizardKind === 'lifecycle' && 'New Ordered Lifecycle Chain'}
-              {wizardKind === 'split' && 'New Exact Sibling Split Rule'}
-              {wizardKind === 'xor' && 'New Either / Or (XOR) Rule'}
-              {wizardKind === 'unique' && 'New Conditional Unique Key'}
+              New Rule: {BUSINESS_RULE_GUIDES[(wizardKind === 'split' ? 'splits' : wizardKind) as RuleGuideId].title}
             </Text>
+            <RuleExamplePopover ruleId={(wizardKind === 'split' ? 'splits' : wizardKind) as RuleGuideId} size="sm" />
           </Group>
         }
         size="lg"
@@ -972,7 +1313,7 @@ export function BusinessRulesOverview({
           <Select
             size="xs"
             label={
-              wizardKind === 'cardinality' || wizardKind === 'lifecycle' || wizardKind === 'split'
+              wizardKind === 'cardinality' || wizardKind === 'lifecycle' || wizardKind === 'state-machine' || wizardKind === 'split'
                 ? '1. Which child table should this rule apply to?'
                 : '1. Which table should this rule apply to?'
             }
@@ -989,7 +1330,7 @@ export function BusinessRulesOverview({
             }}
           />
 
-          {drivingParentDef && (wizardKind === 'cardinality' || wizardKind === 'lifecycle' || wizardKind === 'split') && (
+          {drivingParentDef && (wizardKind === 'cardinality' || wizardKind === 'lifecycle' || wizardKind === 'state-machine' || wizardKind === 'split') && (
             <Text size="xs" c="dimmed">
               Linked parent table: <Code>{formatSqlTableName(drivingParentDef.id)}</Code>
             </Text>
@@ -1038,10 +1379,10 @@ export function BusinessRulesOverview({
 
           {wizardKind === 'split' && (
             <SimpleGrid cols={3}>
-              <Select size="xs" label="Numeric Column" data={numericColOptions} value={splitCol} onChange={setSplitCol} />
+              <Select size="xs" label="Number Column to Split" data={numericColOptions} value={splitCol} onChange={setSplitCol} />
               <Select
                 size="xs"
-                label="Split Behavior"
+                label="How Should Numbers Add Up?"
                 data={[
                   { value: 'PARTITION', label: 'Split to Exact Total (e.g. 100%)' },
                   { value: 'BALANCED_PAIRS', label: 'Double-Entry Balance (Debits = Credits)' },
@@ -1049,28 +1390,103 @@ export function BusinessRulesOverview({
                 value={splitMode}
                 onChange={(v) => setSplitMode((v as 'PARTITION' | 'BALANCED_PAIRS') || 'PARTITION')}
               />
-              <NumberInput size="xs" label="Target Total per Parent" value={splitTotal} onChange={setSplitTotal} disabled={splitMode === 'BALANCED_PAIRS'} />
+              <NumberInput size="xs" label="Exact Total per Parent" value={splitTotal} onChange={setSplitTotal} disabled={splitMode === 'BALANCED_PAIRS'} />
             </SimpleGrid>
           )}
 
           {wizardKind === 'xor' && (
             <>
-              <MultiSelect size="xs" label="Nullable Columns (pick 2 or more)" data={nullableColOptions} value={multiCols} onChange={setMultiCols} />
-              <Switch size="xs" label="Required (exactly 1 column must be non-NULL on every row)" checked={xorRequired} onChange={(e) => setXorRequired(e.currentTarget.checked)} />
+              <MultiSelect size="xs" label="Nullable Columns to Choose Between (pick 2+)" data={nullableColOptions} value={multiCols} onChange={setMultiCols} />
+              <Switch size="xs" label="Must Fill Exactly One (Required — leave Off to allow all NULL sometimes)" checked={xorRequired} onChange={(e) => setXorRequired(e.currentTarget.checked)} />
             </>
           )}
 
           {wizardKind === 'unique' && (
             <>
-              <MultiSelect size="xs" label="Columns that must be unique together" data={tableColOptions} value={multiCols} onChange={setMultiCols} />
+              <MultiSelect size="xs" label="Columns That Cannot Repeat Together" data={tableColOptions} value={multiCols} onChange={setMultiCols} />
               <VisualConditionBuilder
                 variable="row"
                 columns={tableColOptions}
                 value={condWhen}
                 onChange={setCondWhen}
-                label="Optional filter (only enforce uniqueness when...)"
+                label="Only Apply When Row Matches (leave blank for all rows)"
                 placeholderValue="e.g. ACTIVE"
               />
+            </>
+          )}
+
+          {wizardKind === 'state-machine' && (
+            <>
+              <SimpleGrid cols={2}>
+                <Select size="xs" label="Status Column" data={tableColOptions} value={typeCol} onChange={setTypeCol} />
+                <Select size="xs" label="Sequence # Column (opt)" clearable data={tableColOptions} value={seqCol} onChange={setSeqCol} />
+                <Select size="xs" label="Event Date Column (opt)" clearable data={dateColOptions} value={dateCol} onChange={setDateCol} />
+                <Select size="xs" label="Start Dates From Parent (opt)" clearable data={parentDateColOptions} value={anchorCol} onChange={setAnchorCol} />
+              </SimpleGrid>
+              <SimpleGrid cols={4}>
+                <TextInput size="xs" label="Starting Status" value={wizSmInit} onChange={(e) => setWizSmInit(e.currentTarget.value)} />
+                <TextInput size="xs" label="Middle / Review Status" value={wizSmMid} onChange={(e) => setWizSmMid(e.currentTarget.value)} />
+                <TextInput size="xs" label="Outcome A (70%, End)" value={wizSmAccept} onChange={(e) => setWizSmAccept(e.currentTarget.value)} />
+                <TextInput size="xs" label="Outcome B (30%, End)" value={wizSmReject} onChange={(e) => setWizSmReject(e.currentTarget.value)} />
+              </SimpleGrid>
+              <Text size="11px" c="dimmed">
+                Creates a starter 4-status branching flow you can customize with appeal loops, weights, and parent guards via <strong>Edit Rule</strong>.
+              </Text>
+            </>
+          )}
+
+          {wizardKind === 'scoped-fk' && (
+            <SimpleGrid cols={2}>
+              <Select
+                size="xs"
+                label="Foreign Key Column to Restrict"
+                data={externalParentFks.map((fk) => ({
+                  value: fk.sourceColumns[0],
+                  label: `${fk.sourceColumns.join(', ')} → ${fk.targetTable.name}`,
+                }))}
+                value={wizSfkFkCol}
+                onChange={(v) => {
+                  setWizSfkFkCol(v);
+                  setWizSfkMatchCol(null);
+                }}
+              />
+              <Select
+                size="xs"
+                label="Owner Column on Target Table"
+                data={wizScopedTargetCols}
+                value={wizSfkMatchCol}
+                onChange={setWizSfkMatchCol}
+                disabled={!wizSfkFkCol}
+              />
+              <Select size="xs" label="Matching Owner Column on This Table" data={tableColOptions} value={wizSfkLocalCol} onChange={setWizSfkLocalCol} />
+              <Select
+                size="xs"
+                label="If Owner Has No Matching Record"
+                data={[
+                  { value: 'NULL_IF_NULLABLE', label: 'Leave NULL (if nullable)' },
+                  { value: 'ANY_PARENT', label: 'Fallback to any parent' },
+                  { value: 'ERROR', label: 'Fail run strictly' },
+                ]}
+                value={wizSfkFallback}
+                onChange={(v) => setWizSfkFallback((v as ScopedFkFallbackPolicy) || 'NULL_IF_NULLABLE')}
+              />
+            </SimpleGrid>
+          )}
+
+          {wizardKind === 'intervals' && (
+            <>
+              <SimpleGrid cols={2}>
+                <Select size="xs" label="Start Date Column" data={dateColOptions} value={wizNrStartCol} onChange={setWizNrStartCol} />
+                <Select size="xs" label="End Date Column" data={dateColOptions} value={wizNrEndCol} onChange={setWizNrEndCol} />
+                <MultiSelect size="xs" label="No Overlap Per (opt — blank = per parent)" data={tableColOptions} value={multiCols} onChange={setMultiCols} />
+                <Select size="xs" label="Earliest Start Date on Parent (opt)" clearable data={parentDateColOptions} value={anchorCol} onChange={setAnchorCol} />
+              </SimpleGrid>
+              <SimpleGrid cols={3}>
+                <NumberInput size="xs" label="Min Duration (days)" min={0} value={wizNrDurMin} onChange={setWizNrDurMin} />
+                <NumberInput size="xs" label="Max Duration (days)" min={0} value={wizNrDurMax} onChange={setWizNrDurMax} />
+                <NumberInput size="xs" label="Max Allowed at Same Time" min={1} max={100} value={wizNrMaxConc} onChange={setWizNrMaxConc} />
+              </SimpleGrid>
+              <Switch size="xs" label="Back-to-back (no gap days — next starts right after previous ends)" checked={wizNrContiguous} onChange={(e) => setWizNrContiguous(e.currentTarget.checked)} />
             </>
           )}
 

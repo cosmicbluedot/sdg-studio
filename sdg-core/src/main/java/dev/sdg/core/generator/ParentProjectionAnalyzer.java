@@ -86,6 +86,17 @@ final class ParentProjectionAnalyzer {
                         });
             }
 
+            // 2b. Tenant-scoped / diamond-consistent ("same-owner") foreign keys
+            for (ScopedForeignKeyConfig sfk : tc.getScopedForeignKeys()) {
+                tp.activeForeignKeys().stream()
+                        .filter(fk -> matchesColumns(fk.sourceColumns(), sfk.getFkColumns()))
+                        .findFirst()
+                        .ifPresent(fk -> {
+                            addRetained(retained, fk.targetTable(), List.of(sfk.getMatchColumn()));
+                            markConsumer(lastConsumer, fk.targetTable(), stepIdx);
+                        });
+            }
+
             // 3. Polymorphic foreign keys
             for (TableConfig.PolymorphicForeignKeyConfig pfk : tc.getPolymorphicForeignKeys()) {
                 for (TableConfig.PolymorphicTarget pt : pfk.getTargets().values()) {
@@ -114,6 +125,27 @@ final class ParentProjectionAnalyzer {
                         scanColumnRule(ov, tp, lcFk, retained, lastConsumer, stepIdx);
                     }
                 }
+            }
+
+            // 5b. Branching State Machine (#parent['col'], anchorDateExpression, transitions & state overrides)
+            StateMachineConfig sm = tc.getStateMachine();
+            if (sm != null) {
+                ForeignKeyDef smFk = resolveDrivingFk(tp, sm.getParentTable(), tc.getParentTable());
+                scanExpression(sm.getAnchorDateExpression(), tp, smFk, retained, lastConsumer, stepIdx);
+                for (StateMachineConfig.StateConfig state : sm.getStates()) {
+                    for (ColumnRuleConfig ov : state.getColumnOverrides().values()) {
+                        scanColumnRule(ov, tp, smFk, retained, lastConsumer, stepIdx);
+                    }
+                    for (StateMachineConfig.TransitionConfig tr : state.getTransitions()) {
+                        scanExpression(tr.getWhen(), tp, smFk, retained, lastConsumer, stepIdx);
+                    }
+                }
+            }
+
+            // 5c. Non-Overlapping Date Intervals (anchorDateExpression)
+            for (NonOverlappingRangeConfig nr : tc.getNonOverlappingRanges()) {
+                ForeignKeyDef nrFk = resolveDrivingFk(tp, nr.getParentTable(), tc.getParentTable());
+                scanExpression(nr.getAnchorDateExpression(), tp, nrFk, retained, lastConsumer, stepIdx);
             }
 
             // 6. Sibling splits (targetTotalExpression)
@@ -156,6 +188,22 @@ final class ParentProjectionAnalyzer {
                     extractBracketRefs(inv.getExpectedTotalExpression()).forEach(c ->
                             addRetained(retained, parentTp.table().id(), List.of(c)));
                 }
+            } else if (inv.getType() == BusinessInvariantConfig.InvariantType.SCOPED_FK
+                    && inv.getMatchColumn() != null && !inv.getMatchColumn().isBlank()) {
+                TablePlan childTp = findTablePlan(order, inv.getTable());
+                if (childTp != null) {
+                    int childIdx = order.indexOf(childTp);
+                    childTp.activeForeignKeys().stream()
+                            .filter(fk -> inv.getFkColumns().isEmpty()
+                                    || matchesColumns(fk.sourceColumns(), inv.getFkColumns()))
+                            .findFirst()
+                            .ifPresent(fk -> {
+                                addRetained(retained, fk.targetTable(), List.of(inv.getMatchColumn()));
+                                if (childIdx >= 0) {
+                                    markConsumer(lastConsumer, fk.targetTable(), childIdx);
+                                }
+                            });
+                }
             }
         }
 
@@ -164,8 +212,15 @@ final class ParentProjectionAnalyzer {
 
     static ForeignKeyDef resolveDrivingFk(TablePlan tp, TableConfig tc) {
         String preferred = tc != null ? tc.getParentTable() : null;
-        String lcParent = (tc != null && tc.getLifecycleChain() != null) ? tc.getLifecycleChain().getParentTable() : null;
-        return resolveDrivingFk(tp, preferred, lcParent);
+        String fallback = null;
+        if (tc != null) {
+            if (tc.getLifecycleChain() != null && tc.getLifecycleChain().getParentTable() != null) {
+                fallback = tc.getLifecycleChain().getParentTable();
+            } else if (tc.getStateMachine() != null && tc.getStateMachine().getParentTable() != null) {
+                fallback = tc.getStateMachine().getParentTable();
+            }
+        }
+        return resolveDrivingFk(tp, preferred, fallback);
     }
 
     static ForeignKeyDef resolveDrivingFk(TablePlan tp, String preferredParent, String fallbackParent) {
@@ -200,7 +255,21 @@ final class ParentProjectionAnalyzer {
         scanExpression(rule.getEndDate(), tp, drivingFk, retained, lastConsumer, consumerIdx);
         scanPathRef(rule.getAfterColumn(), tp, drivingFk, retained, lastConsumer, consumerIdx);
         scanColumnRule(rule.getThenRule(), tp, drivingFk, retained, lastConsumer, consumerIdx);
+        if (rule.getCases() != null) {
+            for (ColumnRuleConfig.ConditionalBranch br : rule.getCases()) {
+                if (br == null) continue;
+                scanExpression(br.getWhen(), tp, drivingFk, retained, lastConsumer, consumerIdx);
+                scanColumnRule(br.getThenRule(), tp, drivingFk, retained, lastConsumer, consumerIdx);
+            }
+        }
         scanColumnRule(rule.getElseRule(), tp, drivingFk, retained, lastConsumer, consumerIdx);
+        if (rule.getVariants() != null) {
+            for (ColumnRuleConfig.WeightedVariant v : rule.getVariants()) {
+                if (v != null) {
+                    scanColumnRule(v.getRule(), tp, drivingFk, retained, lastConsumer, consumerIdx);
+                }
+            }
+        }
     }
 
     private static void scanExpression(

@@ -24,6 +24,7 @@ import {
   type SchemaResponse,
 } from '../types';
 import { formatSpelToPlainEnglish } from './VisualConditionBuilder';
+import { INVARIANT_TYPE_LABELS } from './RuleExamplePopover';
 
 const TEMPLATE_TYPES: { value: GeneratorType; label: string }[] = [
   { value: 'PATTERN', label: 'Pattern Mask (e.g. CUST-#####)' },
@@ -505,7 +506,11 @@ export function TemplatesView({
                 {invariants.map((inv, idx) => (
                   <Table.Tr key={idx}>
                     <Table.Td fw={600}>{inv.name || `Check ${idx + 1}`}</Table.Td>
-                    <Table.Td><Badge size="xs" color="indigo" variant="light">{inv.type}</Badge></Table.Td>
+                    <Table.Td>
+                      <Badge size="xs" color={INVARIANT_TYPE_LABELS[inv.type]?.color ?? 'indigo'} variant="light">
+                        {INVARIANT_TYPE_LABELS[inv.type]?.label ?? inv.type}
+                      </Badge>
+                    </Table.Td>
                     <Table.Td ff="monospace">
                       {inv.table}{inv.childTable ? ` → ${inv.childTable}` : ''}
                     </Table.Td>
@@ -517,7 +522,16 @@ export function TemplatesView({
                         inv.expression ? formatSpelToPlainEnglish(inv.expression) : null,
                         inv.firstMatchExpression ? `starts with ${formatSpelToPlainEnglish(inv.firstMatchExpression)}` : null,
                         inv.sumColumn ? `SUM(${inv.sumColumn}) = ${inv.expectedTotalExpression ? formatSpelToPlainEnglish(inv.expectedTotalExpression) : inv.expectedTotal}` : null,
-                        inv.columns?.length ? `columns: [${inv.columns.join(', ')}]` : null,
+                        inv.type === 'SCOPED_FK' && inv.localColumn && inv.matchColumn
+                          ? `FK [${(inv.fkColumns ?? []).join(', ')}] matches ${inv.localColumn} = parent.${inv.matchColumn}`
+                          : null,
+                        inv.type === 'STATE_MACHINE'
+                          ? `state col ${inv.stateColumn || 'status'}${inv.initialState ? ` starts at ${inv.initialState}` : ''}`
+                          : null,
+                        inv.type === 'NON_OVERLAPPING_RANGE' && inv.startColumn && inv.endColumn
+                          ? `[${inv.startColumn} .. ${inv.endColumn}] max ${inv.maxConcurrent ?? 1} concurrent${inv.columns?.length ? ` per (${inv.columns.join(', ')})` : ''}`
+                          : null,
+                        inv.type !== 'NON_OVERLAPPING_RANGE' && inv.columns?.length ? `columns: [${inv.columns.join(', ')}]` : null,
                       ].filter(Boolean).join(' · ')}
                     </Table.Td>
                     <Table.Td>

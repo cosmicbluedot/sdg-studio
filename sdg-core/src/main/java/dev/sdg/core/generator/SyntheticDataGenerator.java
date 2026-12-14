@@ -211,6 +211,9 @@ public final class SyntheticDataGenerator {
         List<TableConfig.ScenarioConfig> scenarioByRow = buildScenarioSchedule(tc.getScenarios(), totalTargetRows);
         UniqueConstraintGuard uniqueGuard = new UniqueConstraintGuard(table, tc.getLogicalUniqueKeys());
         SelfReferenceHierarchyTracker hierarchyTracker = new SelfReferenceHierarchyTracker(tc.getSelfRefHierarchy());
+        ScopedForeignKeyIndex scopedFkIndex = ScopedForeignKeyIndex.build(tp, tc, parentPools);
+        IntervalSchedulePlanner intervalPlanner = IntervalSchedulePlanner.create(table, tc.getNonOverlappingRanges());
+        Set<String> intervalPartitionColsUpper = intervalPlanner.requiredPartitionColumnsUpper();
 
         Set<String> retained = retainedColumnsByTable.getOrDefault(table.id(), Set.of());
         boolean keepOwnPool = !retained.isEmpty() || !tp.selfReferencingForeignKeys().isEmpty();
@@ -237,12 +240,14 @@ public final class SyntheticDataGenerator {
             Map<String, Object> rowValues = new LinkedHashMap<>();
             Set<String> edgeCols = new HashSet<>();
             ParentContext finalParentCtx = ParentContext.EMPTY;
+            IntervalSchedulePlanner.PendingSlots finalPendingIntervals = IntervalSchedulePlanner.PendingSlots.EMPTY;
             int chosenSelfParentIdx = -1;
 
             for (int attempt = 0; attempt <= maxRetries; attempt++) {
                 rowValues.clear();
                 edgeCols.clear();
                 chosenSelfParentIdx = -1;
+                finalPendingIntervals = IntervalSchedulePlanner.PendingSlots.EMPTY;
                 RandomGenerator attemptRng = (attempt == 0)
                         ? rowRng
                         : new SplittableRandom(deriveSeed(rowSeed, attempt * 31L + 7));
@@ -277,17 +282,65 @@ public final class SyntheticDataGenerator {
                 }
 
                 if (scd2Slot == null || !scd2Manager.applySharedEntityFksIfSubsequent(scd2Slot, rowValues)) {
+                    // Pass 1: driving & unscoped FKs so local owner columns (e.g. org_id) are populated first
                     for (ForeignKeyDef fk : tp.activeForeignKeys()) {
+                        if (scopedFkIndex.isScoped(fk)) continue;
                         if (isFkSuppressedByXor(table, fk, xorSelection)) {
                             for (String col : fk.sourceColumns()) {
-                                String canonical = table.findColumn(col).map(ColumnDef::name).orElse(col);
-                                rowValues.put(canonical, null);
+                                rowValues.put(canonicalName(table, col), null);
                             }
                             continue;
                         }
                         Map<String, Object> chosenParent = populateForeignKey(
                                 table, fk, tc, assignment, parentPools, attemptRng, rowValues);
                         if (chosenParent != null) {
+                            parentCtxBuilder.registerFkParent(fk, chosenParent);
+                        }
+                    }
+
+                    // If any scoped FK matches on a non-FK local column not yet populated, generate it now
+                    if (!tc.getScopedForeignKeys().isEmpty()) {
+                        ParentContext interimCtx = parentCtxBuilder.build();
+                        for (ScopedForeignKeyConfig sfk : tc.getScopedForeignKeys()) {
+                            String localCol = sfk.getLocalColumn();
+                            if (localCol == null || localCol.isBlank()) continue;
+                            String canon = canonicalName(table, localCol);
+                            if (!rowValues.containsKey(canon) && !fkBoundCols.contains(canon.toUpperCase(Locale.ROOT))) {
+                                ColumnDef localColDef = table.findColumn(canon).orElse(null);
+                                if (localColDef != null) {
+                                    ColumnRuleConfig rule = resolveEffectiveRule(table, localColDef, config, assignment, activeScenario);
+                                    ColumnValueGenerator.GeneratedValue gv = valueGenerator.generate(
+                                            table, localColDef, rule, r + (long) attempt * Math.max(1, totalTargetRows),
+                                            attemptRng, tableFaker, rowValues, config.getEdgeCaseRate(),
+                                            runReferenceTime, interimCtx, xorSelection.isRequiredNonNull(localColDef.name())
+                                    );
+                                    rowValues.put(localColDef.name(), gv.value());
+                                    if (gv.edgeCase()) edgeCols.add(localColDef.name());
+                                }
+                            }
+                        }
+                    }
+
+                    // Pass 2: tenant-scoped / diamond-consistent ("same-owner") FKs resolved in O(1)
+                    for (ForeignKeyDef fk : tp.activeForeignKeys()) {
+                        if (!scopedFkIndex.isScoped(fk)) continue;
+                        if (isFkSuppressedByXor(table, fk, xorSelection)) {
+                            for (String col : fk.sourceColumns()) {
+                                rowValues.put(canonicalName(table, col), null);
+                            }
+                            continue;
+                        }
+                        Map<String, Object> chosenParent = scopedFkIndex.resolveScopedParent(
+                                table, fk, tc, rowValues, attemptRng);
+                        if (chosenParent == null) {
+                            for (String col : fk.sourceColumns()) {
+                                rowValues.put(canonicalName(table, col), null);
+                            }
+                        } else {
+                            for (int i = 0; i < fk.sourceColumns().size(); i++) {
+                                String srcCol = canonicalName(table, fk.sourceColumns().get(i));
+                                rowValues.put(srcCol, CaseInsensitiveRowView.getCI(chosenParent, fk.targetColumns().get(i)));
+                            }
                             parentCtxBuilder.registerFkParent(fk, chosenParent);
                         }
                     }
@@ -321,6 +374,25 @@ public final class SyntheticDataGenerator {
 
                 ParentContext parentCtx = parentCtxBuilder.build();
                 finalParentCtx = parentCtx;
+
+                // 4b. Pre-generate any non-FK partition columns needed for Non-Overlapping Date Intervals, then schedule
+                if (!intervalPlanner.isEmpty()) {
+                    for (ColumnDef col : orderedCols) {
+                        if (intervalPartitionColsUpper.contains(col.name().toUpperCase(Locale.ROOT))
+                                && !rowValues.containsKey(col.name())
+                                && !fkBoundCols.contains(col.name().toUpperCase(Locale.ROOT))) {
+                            ColumnRuleConfig rule = resolveEffectiveRule(table, col, config, assignment, activeScenario);
+                            ColumnValueGenerator.GeneratedValue gv = valueGenerator.generate(
+                                    table, col, rule, r + (long) attempt * Math.max(1, totalTargetRows),
+                                    attemptRng, tableFaker, rowValues, config.getEdgeCaseRate(),
+                                    runReferenceTime, parentCtx, xorSelection.isRequiredNonNull(col.name())
+                            );
+                            rowValues.put(col.name(), gv.value());
+                            if (gv.edgeCase()) edgeCols.add(col.name());
+                        }
+                    }
+                    finalPendingIntervals = intervalPlanner.previewForRow(rowValues, parentCtx, runReferenceTime, attemptRng);
+                }
 
                 // 5. Generate remaining columns in dependency order with ParentContext
                 for (ColumnDef col : orderedCols) {
@@ -357,6 +429,9 @@ public final class SyntheticDataGenerator {
                 }
             }
 
+            if (!intervalPlanner.isEmpty()) {
+                intervalPlanner.commit(finalPendingIntervals);
+            }
             if (scd2Slot != null) {
                 scd2Manager.recordFirstVersionState(tp, scd2Slot, rowValues);
             }
@@ -472,6 +547,9 @@ public final class SyntheticDataGenerator {
                 for (LifecycleChainConfig.LifecycleStepConfig step : tc.getLifecycleChain().getSteps()) {
                     step.setMaxCount(Math.min(step.getMaxCount(), Math.max(step.getMinCount(), 3)));
                 }
+            }
+            if (tc.getStateMachine() != null) {
+                tc.getStateMachine().setMaxTransitions(Math.min(tc.getStateMachine().getMaxTransitions(), 6));
             }
             for (TableConfig.ScenarioConfig sc : tc.getScenarios()) {
                 sc.setCount(Math.min(sc.getCount(), Math.max(1, sampleSize / 4)));
@@ -616,7 +694,8 @@ public final class SyntheticDataGenerator {
 
     private static boolean isDependentType(GeneratorType type) {
         return type == GeneratorType.RELATIVE_DATE || type == GeneratorType.COMPUTED
-                || type == GeneratorType.CONDITIONAL || type == GeneratorType.PAYLOAD;
+                || type == GeneratorType.CONDITIONAL || type == GeneratorType.WEIGHTED_MIX
+                || type == GeneratorType.PAYLOAD;
     }
 
     private static boolean hasDependentOverride(TableConfig tc, String colName) {
@@ -627,6 +706,11 @@ public final class SyntheticDataGenerator {
         if (tc.getLifecycleChain() != null) {
             for (LifecycleChainConfig.LifecycleStepConfig step : tc.getLifecycleChain().getSteps()) {
                 if (hasDependentInMap(step.getColumnOverrides(), colName)) return true;
+            }
+        }
+        if (tc.getStateMachine() != null) {
+            for (StateMachineConfig.StateConfig st : tc.getStateMachine().getStates()) {
+                if (hasDependentInMap(st.getColumnOverrides(), colName)) return true;
             }
         }
         return false;

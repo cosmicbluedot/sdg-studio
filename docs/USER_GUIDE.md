@@ -11,7 +11,7 @@ Welcome to **SDG Studio**, an open-source (**Apache License 2.0**) enterprise sy
 This guide is a **complete, action-by-action walkthrough** covering **100% of SDG Studio's screens, controls, and rules** using two bundled sample projects:
 
 * **Part I — End-to-End Business Rules Scenario (`enterprise-invariants`):** Follow a realistic B2B SaaS Subscriptions, Cost-Center Billing & Payment Fulfillment team from raw SQL DDL to **100%-legal generated data**. For **every single business rule type**, you will learn **why** naive random data breaks real applications, **why** we choose that specific SDG rule pattern, **exact UI steps** to build and live-preview it, and **how** SDG proves **0 violations** in every Quality Report.
-* **Part II — Multi-Database Federation & Advanced Data Modeling (`live-pg-mysql-multi-db`):** Walk through generating consistent data across **3 live heterogeneous databases** (`pg-core` PostgreSQL DB 1 + `pg-billing` PostgreSQL DB 2 + `mysql-analytics` MySQL 8.4) using Cross-DB Logical Key Mappings, the Interactive ER Schema Map (Light & Dark), all 13 Column Generators, Dynamic Dates & Distributions, Custom Lookup CSVs with mismatched column names, Parent Rollups, SCD Type 2, QA Scenarios, Connected Preview, and Surgical Rollback.
+* **Part II — Multi-Database Federation & Advanced Data Modeling (`live-pg-mysql-multi-db`):** Walk through generating consistent data across **3 live heterogeneous databases** (`pg-core` PostgreSQL DB 1 + `pg-billing` PostgreSQL DB 2 + `mysql-analytics` MySQL 8.4) using Cross-DB Logical Key Mappings, the Interactive ER Schema Map (Light & Dark), all 15 Column Generators (including Multi-Branch `If / Else If / Else` and `Weighted Mix`), Column-Level Extra Checks, Dynamic Dates & Distributions, Custom Lookup CSVs with mismatched column names, Parent Rollups, SCD Type 2, QA Scenarios, Connected Preview, and Surgical Rollback.
 * **Part III — Enterprise Governance, PII Masking & Operations:** Complete walkthrough of **Templates & Quality Gates**, **YAML & CI/CD + Version History**, **Copy & Mask (4-Step PII Anonymization)**, **Settings & Access** (Defaults, Rename/Duplicate/Import/Export, RBAC, JDBC Drivers, Audit Log), **SSO & Read-Only `VIEWER`**, **Enterprise Admin Portal**, and **Standalone CLI**.
 
 ---
@@ -22,20 +22,21 @@ This guide is a **complete, action-by-action walkthrough** covering **100% of SD
 2. [PART I — Real-World Scenario: Building 100%-Legal Business Data (`enterprise-invariants`)](#2-part-i--real-world-scenario-building-100-legal-business-data-enterprise-invariants)
    * [2.1 The Scenario & Why Naive Random Data Fails](#21-the-scenario--why-naive-random-data-fails)
    * [2.2 Starting in Data Sources & Tables Hub](#22-starting-in-data-sources--tables-hub)
-   * [2.3 Managing All Rules in the Business Rules & Lifecycles Hub](#23-managing-all-rules-in-the-business-rules--lifecycles-hub)
-   * [2.4 Rule 1 — Self-Referencing Tree Depth Limit (`organizations`)](#24-rule-1--self-referencing-tree-depth-limit-organizations)
-   * [2.5 Rule 2 — Conditional Child Counts (`workspace_seats`)](#25-rule-2--conditional-child-counts-workspace_seats)
-   * [2.6 Rule 3 — Ordered Lifecycle Chains & Live Rule Preview (`subscription_events`)](#26-rule-3--ordered-lifecycle-chains--live-rule-preview-subscription_events)
-   * [2.7 Rule 4 — Exact 100.00% Sibling Splits & Double-Entry Balance (`cost_allocations`)](#27-rule-4--exact-10000-sibling-splits--double-entry-balance-cost_allocations)
-   * [2.8 Rule 5 — Multi-Parent Junction Tables & Conditional Unique Keys (`entitlements`)](#28-rule-5--multi-parent-junction-tables--conditional-unique-keys-entitlements)
-   * [2.9 Rules 6 & 7 — Either / Or (XOR) Arc FKs, Row-Level Rules & Regulatory Checksums (`settlements`)](#29-rules-6--7--either--or-xor-arc-fks-row-level-rules--regulatory-checksums-settlements)
-   * [2.10 Running the Generator & Proving 0 Violations (6/6 Business Invariants PASS)](#210-running-the-generator--proving-0-violations-66-business-invariants-pass)
-   * [2.11 Playbook: Designing Business Rules for Your Own Project & Industry Cookbook](#211-playbook-designing-business-rules-for-your-own-project--industry-cookbook)
+   * [2.3 Managing All Rules in the Business Rules & Lifecycles Hub (and Blue `(i)` Scenario Popovers)](#23-managing-all-rules-in-the-business-rules--lifecycles-hub-and-blue-i-scenario-popovers)
+   * [2.4 Rule 1 — Org Chart / Tree Depth Limit (`organizations`)](#24-rule-1--org-chart--tree-depth-limit-organizations)
+   * [2.5 Rule 2 — Child Row Count (By Parent) (`workspace_seats`)](#25-rule-2--child-row-count-by-parent-workspace_seats)
+   * [2.6 Rule 3 — Step-by-Step History & Live Rule Preview (`subscription_events`)](#26-rule-3--step-by-step-history--live-rule-preview-subscription_events)
+   * [2.7 Rule 4 — Add Up to an Exact Total & Double-Entry Balance (`cost_allocations`)](#27-rule-4--add-up-to-an-exact-total--double-entry-balance-cost_allocations)
+   * [2.8 Rule 5 — Multi-Parent Junction Tables & No Duplicate Values (`entitlements`)](#28-rule-5--multi-parent-junction-tables--no-duplicate-values-entitlements)
+   * [2.9 Rules 6 & 7 — Fill Only One Column (Either / Or), Row Must Pass a Check & Regulatory Checksums (`settlements`)](#29-rules-6--7--fill-only-one-column-either--or-row-must-pass-a-check--regulatory-checksums-settlements)
+   * [2.10 Advanced Tier-1 Rules — Same-Owner Tenant Scope, Branching Workflows & No Double-Booking Dates](#210-advanced-tier-1-rules--same-owner-tenant-scope-branching-workflows--no-double-booking-dates)
+   * [2.11 Running the Generator & Proving 0 Violations (6/6 Business Invariants PASS)](#211-running-the-generator--proving-0-violations-66-business-invariants-pass)
+   * [2.12 Playbook: Designing Business Rules for Your Own Project & Industry Cookbook](#212-playbook-designing-business-rules-for-your-own-project--industry-cookbook)
 3. [PART II — Multi-Database Federation & Advanced Modeling (`live-pg-mysql-multi-db`)](#3-part-ii--multi-database-federation--advanced-modeling-live-pg-mysql-multi-db)
    * [3.1 Data Sources, Scope & Cross-Database Logical Key Mappings](#31-data-sources-scope--cross-database-logical-key-mappings)
    * [3.2 Interactive Schema Map (ER Graph — Light & Dark Mode)](#32-interactive-schema-map-er-graph--light--dark-mode)
-   * [3.3 Table Editor, Top-Level Tabs & All 13 Column Generators](#33-table-editor-top-level-tabs--all-13-column-generators)
-   * [3.4 Dynamic Dates, Statistical Distributions, Business Days & Conditional Rules](#34-dynamic-dates-statistical-distributions-business-days--conditional-rules)
+   * [3.3 Table Editor, Top-Level Tabs & All 15 Column Generators](#33-table-editor-top-level-tabs--all-15-column-generators)
+   * [3.4 Column Rule Drawer: Dynamic Dates, Multi-Branch `If / Else If`, Weighted Mix & Extra Column Checks](#34-column-rule-drawer-dynamic-dates-multi-branch-if--else-if-weighted-mix--extra-column-checks)
    * [3.5 Built-in Presets vs. Custom Lookup CSVs (Mismatched Column Names)](#35-built-in-presets-vs-custom-lookup-csvs-mismatched-column-names)
    * [3.6 Parent Rollups (Financial Totals, Filtered `FIRST`/`LAST` & Multi-Level Cascades)](#36-parent-rollups-financial-totals-filtered-firstlast--multi-level-cascades)
    * [3.7 SCD Type 2 (Effective-Dated History Chains)](#37-scd-type-2-effective-dated-history-chains)
@@ -91,7 +92,7 @@ Drag the vertical right edge of the sidebar (`210px`–`420px`, persisted in `lo
 * **Breadcrumb + `← Back` + Instant Table Switcher:** Opening any table renders a persistent breadcrumb bar (`← Back to Data Sources & Tables  |  project / Tables / [table switcher ▾]`) so you always know where you came from and can switch between sibling tables in one click.
 * **URL Hash Routing (`#/p/<project>/tables/<table>`):** Browser Back/Forward, Page Refresh, and shared deep links always land on the exact project, screen, and table.
 * **Sticky Unsaved-Changes Bar + `⌘S` / `Ctrl+S`:** Any rule or YAML edit reveals a sticky bottom bar (`Unsaved Changes` · **`Discard Changes`** · **`Save Changes ⌘S`**) that never scrolls out of sight, backed by a browser close/refresh guard.
-* **1-Click `Undo` Toasts & `Esc` Key:** Deleting any business rule pops a 6-second **`Undo`** notification; deleting a multi-step Ordered Lifecycle requires confirmation first; pressing **`Esc`** exits any inline rule edit immediately.
+* **1-Click `Undo` Toasts & `Esc` Key:** Deleting any business rule pops a 6-second **`Undo`** notification; deleting a multi-step **Step-by-Step History** or **Workflow with Branches & Loops** requires confirmation first; pressing **`Esc`** exits any inline rule edit immediately.
 
 ---
 
@@ -149,44 +150,56 @@ Select **`enterprise-invariants (Sample)`** in the top Project Switcher and open
 
 ---
 
-### 2.3 Managing All Rules in the Business Rules & Lifecycles Hub
+### 2.3 Managing All Rules in the Business Rules & Lifecycles Hub (and Blue `(i)` Scenario Popovers)
 
-Click **`Business Rules & Lifecycles`** in the left sidebar to see all 9 active rules across the entire project in plain English:
+Click **`Business Rules & Lifecycles`** in the left sidebar to see all active rules across the entire project in plain English:
 
-![Business Rules and Lifecycles Hub showing all 9 rules and Quality Check toggles](images/22-business-rules-overview.png)
+![Business Rules and Lifecycles Hub showing all 8 plain-English patterns and blue info popovers](images/22-business-rules-overview.png)
 
 From this single command center you can:
-* **Create any new rule** via the 5 pattern cards at the top (**Conditional Count**, **Ordered Lifecycle**, **Exact 100% Split**, **Either / Or (XOR)**, **Conditional Unique**).
+* **Create any new rule** via the **8 plain-English pattern cards** at the top:
+  1. **Child Row Count (By Parent)** (`parentCardinalityRules`)
+  2. **Step-by-Step History** (`lifecycleChain`)
+  3. **Workflow with Branches & Loops** (`stateMachine`)
+  4. **Add Up to an Exact Total** (`siblingSplits`)
+  5. **Keep Within Same Owner / Tenant** (`scopedForeignKeys`)
+  6. **No Double-Booking (Date Ranges)** (`nonOverlappingRanges`)
+  7. **Fill Only One Column (Either / Or)** (`exclusiveGroups`)
+  8. **No Duplicate Values** (`logicalUniqueKeys`)
+* **Click the blue `(i)` button** on **any** pattern card, Add-Rule wizard header, or Table Editor accordion header to open a self-contained **Scenario & Field-by-Field Example Popover** showing the tables involved, the problem without the rule, exact example values for every input box, and what SDG generates:
+
+![Blue Info Icon Scenario Popover for Keep Within Same Owner Tenant](images/30-business-rules-info-popover.png)
+
 * **Toggle `Quality Check` (`Verified` / `Off`)** inline on every rule to attach or detach automated Quality-Report verification—zero double entry.
 * Click **`Edit Rule`** to open the **Slide-Over Rule Editor Drawer** right on top of this screen (never losing your overview!), or click the external-link icon to open the full table editor.
-* Click the **Trash** icon to delete any rule (with a 6-second **`Undo`** toast, and confirmation on multi-step lifecycles).
+* Click the **Trash** icon to delete any rule (with a 6-second **`Undo`** toast, and confirmation on multi-step histories/workflows).
 
 ---
 
-### 2.4 Rule 1 — Self-Referencing Tree Depth Limit (`organizations`)
+### 2.4 Rule 1 — Org Chart / Tree Depth Limit (`organizations`)
 
 * **The Business Problem:** `organizations.parent_org_id` references `organizations.org_id`. Naive FK sampling creates cycles (`A → B → A`) and unbounded nesting depth.
-* **Why We Choose `Self-Referencing Tree Depth Limit`:** SDG's `SelfReferenceHierarchyTracker` builds a guaranteed **acyclic forest** in `O(1)` per row where every root has depth 1 and no node ever exceeds `Max Tree Depth`.
+* **Why We Choose `Org Chart / Tree Depth Limit` (`selfRefHierarchy`):** SDG's `SelfReferenceHierarchyTracker` builds a guaranteed **acyclic forest** in `O(1)` per row where every root has depth 1 and no node ever exceeds `Max Tree Depth`.
 * **How to Configure:**
   1. Open `public.organizations` → **`Business Rules & Lifecycles`** tab.
   2. Notice the helpful **parent / root table banner** with 1-click links to all 5 child tables (`cost_allocations →`, `entitlements →`, `settlements →`, `subscription_events →`, `workspace_seats →`).
-  3. Expand **`Self-Referencing Tree Depth Limit`**: set **`Max Tree Depth = 4`** and **`Top-Level Root Chance (%) = 10%`**.
+  3. Expand **`Org Chart / Tree Depth Limit`**: set **`Max Tree Depth = 4`** and **`Top-Level Root Chance (%) = 10%`**.
   4. On the **`Parent Rollups (1)`** tab of `organizations`, we also attach `closed_date = LAST(subscription_events.event_date WHERE event_type == 'CLOSED' ORDER BY event_seq)` so every churned organization's `closed_date` matches its exact closing event date!
 
-![Organizations Root Table and Self-Referencing Tree Depth Limit](images/29-business-rules-tree-rollup.png)
+![Organizations Root Table and Org Chart Tree Depth Limit](images/29-business-rules-tree-rollup.png)
 
 ---
 
-### 2.5 Rule 2 — Conditional Child Counts (`workspace_seats`)
+### 2.5 Rule 2 — Child Row Count (By Parent) (`workspace_seats`)
 
 * **The Business Problem:** In our SaaS billing rules, seat counts strictly depend on the parent organization's `plan_tier`:
   * `ENTERPRISE` → **3 to 6** seats
   * `TEAM` → **exactly 2** collaborator seats
   * `SOLO` → **0** additional seats
-* **Why We Choose `Conditional Child Counts` (`parentCardinalityRules`):** Instead of one flat `min..max` range across all parents, SDG evaluates rules top-to-bottom per parent row (first match wins; unmatched parents automatically get `0` rows—making it equally ideal for subtype tables like `auto_claims` / `home_claims`).
+* **Why We Choose `Child Row Count (By Parent)` (`parentCardinalityRules`):** Instead of one flat `min..max` range across all parents, SDG evaluates rules top-to-bottom per parent row (first match wins; unmatched parents automatically get `0` rows—making it equally ideal for subtype tables like `auto_claims` / `home_claims`).
 * **How to Configure (Guided Wizard):**
-  1. On **Business Rules & Lifecycles**, click the **`Conditional Count`** card to open the Guided Wizard:
-     ![Guided Rule Creation Wizard — Conditional Child Count](images/24-business-rules-wizard.png)
+  1. On **Business Rules & Lifecycles**, click the **`Child Row Count (By Parent)`** card to open the Guided Wizard (notice the blue **`(i)`** button right beside the modal title for instant field help):
+     ![Guided Rule Creation Wizard showing plain-English title and blue info icon](images/24-business-rules-wizard.png)
   2. Pick **`public.workspace_seats`** (SDG automatically detects its linked parent `public.organizations`).
   3. Under **`2. When parent row matches`**, use the plain-English dropdowns: `plan_tier` · `equals (=)` · `ENTERPRISE`.
   4. Set **`Minimum = 3`**, **`Maximum = 6`**, keep **`Automatically verify 0 violations in Quality Report`** ON, and click **`Create Business Rule`**.
@@ -194,77 +207,150 @@ From this single command center you can:
 
 ---
 
-### 2.6 Rule 3 — Ordered Lifecycle Chains & Live Rule Preview (`subscription_events`)
+### 2.6 Rule 3 — Step-by-Step History & Live Rule Preview (`subscription_events`)
 
 * **The Business Problem:** Every organization's subscription history must:
   1. Start with **1× `CREATED`** on the org's `created_date`,
   2. Optionally have **0–3× `UPGRADED`** events **15–120 days apart** on business days (`Mon–Fri`), and
   3. End with **1× `CLOSED`** **30–180 days later** *only when* `organizations.account_status = CHURNED`.
-* **Why We Choose `Ordered Lifecycle / Event Steps` (`lifecycleChain`):** Constructively emits per-parent sequences (`event_seq = 1, 2, 3…`) with strictly monotonic dates anchored to a parent column—eliminating illegal state orders like `CLOSED` before `CREATED`. *(Tip: Ordered Lifecycle Steps also solve **Per-Parent Role Slot Caps**, such as `1 OWNER + 0..1 BILLING_ADMIN + 1..4 MEMBER`!)*
+* **Why We Choose `Step-by-Step History` (`lifecycleChain`):** Constructively emits per-parent sequences (`event_seq = 1, 2, 3…`) with strictly monotonic dates anchored to a parent column—eliminating illegal state orders like `CLOSED` before `CREATED`. *(Tip: Step-by-Step History also solves **Per-Parent Role Slot Caps**, such as `1 OWNER + 0..1 BILLING_ADMIN + 1..4 MEMBER`!)*
 * **How to Configure & Live-Preview Inside the Slide-Over Drawer:**
   1. In **Business Rules & Lifecycles**, click **`Edit Rule`** on `public.subscription_events` (opens the right-hand Drawer without leaving the overview).
   2. In **1. Lifecycle Timeline Settings**, set `Parent Table = public.organizations`, `Sequence # Column = event_seq`, `Increasing Event Date Column = event_date`, **`Start Event Dates From = Start from organizations.created_date`**, and toggle **`Snap lifecycle dates to business days (Mon–Fri)`**.
   3. In **2. Ordered Steps** & **3. Add / Edit Step**, add the 3 steps (reorder anytime with **`↑` / `↓`**, edit inline with **Pencil**, or remove with **Trash**).
   4. Click **`Test & Preview Rows`** at the top of the drawer to verify generated rows live against your draft before saving:
 
-![Slide-Over Rule Editor Drawer with Live Rule Preview on public.subscription_events](images/23-business-rules-drawer.png)
+![Slide-Over Rule Editor Drawer with Step-by-Step History and Live Rule Preview](images/23-business-rules-drawer.png)
 
 Look at the **Live Rule Preview (8 rows)** in the screenshot above:
 * `org_id 10001`: `seq 1 CREATED (2021-04-13)` → `seq 2 UPGRADED (2021-08-02)` → `seq 3 UPGRADED (2021-09-21)` → `seq 4 UPGRADED (2021-11-08)` — strictly increasing weekdays!
 
 ---
 
-### 2.7 Rule 4 — Exact 100.00% Sibling Splits & Double-Entry Balance (`cost_allocations`)
+### 2.7 Rule 4 — Add Up to an Exact Total & Double-Entry Balance (`cost_allocations`)
 
 * **The Business Problem:** Each organization splits its monthly SaaS invoice across 1–4 department cost centers in `cost_allocations.allocation_pct`. Accounting rejects any organization whose shares sum to `99.99%` or `100.01%`.
-* **Why We Choose `Exact Total Splits` (`siblingSplits`):** SDG partitions the target total in **exact integer minor units** (cents/basis points) across all sibling rows of a parent, guaranteeing **exact `100.00%` with zero floating-point rounding drift**.
+* **Why We Choose `Add Up to an Exact Total` (`siblingSplits`):** SDG partitions the target total in **exact integer minor units** (cents/basis points) across all sibling rows of a parent, guaranteeing **exact `100.00%` with zero floating-point rounding drift**.
 * **How to Configure & Edit Inline:**
-  1. Open `public.cost_allocations` → **`Business Rules & Lifecycles`** → expand **`Exact Total Splits (100% / Double-Entry Balance)`**.
-  2. Choose **`Split Behavior`**:
-     * **`Split to Exact Total (e.g. 100%)`** (`PARTITION`): Enter **`Fixed Total = 100`** (or pick a parent numeric column under **`Match Parent Column Total (optional)`**, e.g. `Match invoices.total_amount`), **`Numeric Column = allocation_pct`**, and **`Min Share per Row = 5`**.
+  1. Open `public.cost_allocations` → **`Business Rules & Lifecycles`** → expand **`Add Up to an Exact Total`**.
+  2. Choose **`How Should Numbers Add Up?`**:
+     * **`Split to Exact Total (e.g. 100%)`** (`PARTITION`): Enter **`Exact Total per Parent = 100`** (or pick a parent numeric column under **`Match Parent Column Total (optional)`**, e.g. `Match invoices.total_amount`), **`Number Column to Split = allocation_pct`**, and **`Min Share per Row = 5`**.
      * **`Double-Entry Balance (Debits = Credits)`** (`BALANCED_PAIRS`): Balances ledger lines so `SUM(DEBIT) == SUM(CREDIT)` per parent (with an optional Debit/Credit indicator column or signed `+/-` amounts summing to `0.00`).
   3. Click the **Pencil** icon anytime to edit inline—click **`Update Split`** or red **`Cancel Edit`** (or press **`Esc`**):
 
-![Inline Editing Exact Total Split Rule on public.cost_allocations](images/27-business-rules-split-edit.png)
+![Inline Editing Add Up to an Exact Total Rule on public.cost_allocations](images/27-business-rules-split-edit.png)
 
 ---
 
-### 2.8 Rule 5 — Multi-Parent Junction Tables & Conditional Unique Keys (`entitlements`)
+### 2.8 Rule 5 — Multi-Parent Junction Tables & No Duplicate Values (`entitlements`)
 
 * **The Business Problem:** `public.entitlements` is a **multi-parent junction table** linking **`organizations`** (`org_id`) AND **`service_plans`** (`plan_id`). Two business rules apply:
   1. An organization can have **at most one `ACTIVE`** entitlement per `feature_module` (e.g., `SSO`, `AUDIT_API`, `BI_CONNECTOR`), while historical `EXPIRED` / `REVOKED` rows may repeat—a partial unique constraint often missing in SQL DDL.
   2. Each entitlement's `activated_on` date must fall inside its linked service plan's active window `[service_plans.eff_date, service_plans.exp_date]`.
-* **Why We Choose `Multi-Parent Context` + `Conditional / Logical Unique Keys`:**
+* **Why We Choose `Multi-Parent Context` + `No Duplicate Values` (`logicalUniqueKeys`):**
   * SDG detects all parent FKs and displays the **`MULTI-PARENT TABLE (2 PARENTS)`** banner with a **`Primary driver`** dropdown (`public.organizations`) while automatically exposing columns from **every linked parent table** in visual condition dropdowns (`#parent[...]` for primary, `#fk['plan_id'][...]` for secondary parents!).
-  * **`Conditional / Logical Unique Keys`** (`logicalUniqueKeys`) enforces filtered uniqueness in memory during streaming generation without requiring a physical SQL partial index.
+  * **`No Duplicate Values`** (`logicalUniqueKeys`) enforces filtered uniqueness in memory during streaming generation without requiring a physical SQL partial index.
 * **How to Configure:**
   1. Open `public.entitlements` → **`Business Rules & Lifecycles`** tab.
-  2. Expand **`Conditional / Logical Unique Keys`**: set `Unique Columns = [org_id, feature_module]` and `Optional filter = status equals (=) ACTIVE`.
+  2. Expand **`No Duplicate Values`**: set `Columns That Cannot Repeat Together = [org_id, feature_module]` and `Only Apply When Row Matches = status equals (=) ACTIVE`.
   3. On the **`Columns`** tab, `activated_on` uses `RANGE` with `startDate: "#fk['plan_id']['eff_date']"` and `endDate: "#fk['plan_id']['exp_date']"` so every activation date is strictly valid for that plan!
 
-![Multi-Parent Table and Conditional Unique Key on public.entitlements](images/26-business-rules-multiparent.png)
+![Multi-Parent Table and No Duplicate Values on public.entitlements](images/26-business-rules-multiparent.png)
 
 ---
 
-### 2.9 Rules 6 & 7 — Either / Or (XOR) Arc FKs, Row-Level Rules & Regulatory Checksums (`settlements`)
+### 2.9 Rules 6 & 7 — Fill Only One Column (Either / Or), Row Must Pass a Check & Regulatory Checksums (`settlements`)
 
 * **The Business Problem:** `public.settlements` links to **3 parents** (`organizations`, `bank_accounts`, `payment_cards`). Every settlement must:
   1. Populate **either** `bank_account_id` **OR** `card_id` — **never both and never neither**,
   2. Always have a strictly positive **`amount > 0`**, and
   3. Reference bank accounts and cards whose `routing_num`, `iban`, and `card_number` pass real regulatory check-digit validation (`finance.routingNumber`, `finance.validIban`, `finance.luhnCard`).
-* **Why We Choose `Either / Or Columns (XOR)` + `Row-Level Validation Rules`:**
-  * **`exclusiveGroups`** guarantees **EXACTLY 1** (`Required = ON`) or **AT MOST 1** (`Required = OFF`) nullable branch is populated while forcing sibling branches to `NULL`.
-  * **`rowInvariants`** verifies any custom row predicate during generation with automatic deterministic retries.
+* **Why We Choose `Fill Only One Column (Either / Or)` + `Row Must Pass a Check`:**
+  * **`exclusiveGroups`** guarantees **EXACTLY 1** (`Must Fill Exactly One = ON`) or **AT MOST 1** (`OFF`) nullable branch is populated while forcing sibling branches to `NULL`.
+  * **`rowInvariants`** verifies any custom row predicate (including **Column-vs-Column** comparisons via the **`Value | Another Column`** toggle!) during generation with automatic deterministic retries.
 * **How to Configure:**
   1. Open `public.settlements` → **`Business Rules & Lifecycles`** tab.
-  2. Expand **`Either / Or Columns (Mutually Exclusive / Arc FKs)`**: pick `Nullable Columns = [bank_account_id, card_id]`, toggle **`Required = ON`**, click **`+ Add XOR`**.
-  3. Expand **`Row-Level Validation Rules`**: set `Every generated row must satisfy: amount greater than (>) 0`, click **`+ Add Row Rule`**, and press **`⌘S`**.
+  2. Expand **`Fill Only One Column (Either / Or)`**: pick `Nullable Columns = [bank_account_id, card_id]`, toggle **`Required = ON`**, click **`+ Add XOR`**.
+  3. Expand **`Row Must Pass a Check`**: set `Every generated row must satisfy: amount greater than (>) 0`, click **`+ Add Row Rule`**, and press **`⌘S`**.
 
-![Either Or XOR Arc FKs and Row-Level Validation Rules on public.settlements](images/28-business-rules-xor-row.png)
+![Fill Only One Column Either Or and Row Must Pass a Check on public.settlements](images/28-business-rules-xor-row.png)
 
 ---
 
-### 2.10 Running the Generator & Proving 0 Violations (6/6 Business Invariants PASS)
+### 2.10 Advanced Tier-1 Rules — Same-Owner Tenant Scope, Branching Workflows & No Double-Booking Dates
+
+Beyond the core 7 patterns above, SDG Studio includes **three enterprise constructive engines** built right into **Business Rules & Lifecycles** and every table's Business Rules tab (click the blue **`(i)`** icon on each accordion for a full scenario walkthrough):
+
+![Workflow with Branches and Loops and Keep Within Same Owner Tenant panels](images/31-business-rules-state-machine-intervals.png)
+
+#### A. Keep Within Same Owner / Tenant (`scopedForeignKeys` + `SCOPED_FK`)
+* **When to use it:** Multi-tenant diamond joins where a child row references both an owner (`org_id`) and a second resource (`bank_account_id`), and SQL FKs alone would let SDG mix Org #12's settlement with Org #99's bank account!
+* **How it works:** `ScopedForeignKeyIndex` partitions the target parent pool by `Owner Column on Target Table` (`matchColumn`) into an **`O(1)` lookup map** (zero cost when unused) and populates scoped FKs in Pass 2 after `Matching Owner Column on This Table` (`localColumn`) is set. Supports 3 fallback policies (`NULL_IF_NULLABLE`, `ANY_PARENT`, `ERROR`) and verifies **`0 cross-owner leaks (100% tenant-isolated)`** via `SCOPED_FK`.
+```yaml
+scopedForeignKeys:
+  - name: Settlement bank account belongs to same org
+    fkColumns: [bank_account_id]
+    matchColumn: org_id
+    localColumn: org_id
+    fallbackPolicy: NULL_IF_NULLABLE
+```
+
+#### B. Workflow with Branches & Loops (`stateMachine` + `STATE_MACHINE`)
+* **When to use it:** Real workflows that don't follow a straight line — e.g., insurance claims or loan approvals that branch (`IN_REVIEW → APPROVED (70%) | REJECTED (30%)`), conditionally route high-value items (`when: "#parent['claim_amount'] > 10000" → MANUAL_AUDIT`), or loop back (`REJECTED → APPEALED → IN_REVIEW`).
+* **How it works:** `StateMachinePlanner` runs deterministic weighted random walks per parent row with `Max Events per Parent` (`maxTransitions`), `Max Repeats per Status` (`maxVisitsPerState`) loop caps, optional Mon–Fri snapping, and `#parent`/`#step` guards. Verified automatically via `STATE_MACHINE` (`0 illegal transitions`).
+```yaml
+stateMachine:
+  name: Claim Adjudication Workflow
+  parentTable: claims
+  stateColumn: status
+  sequenceColumn: event_seq
+  dateColumn: event_date
+  anchorDateExpression: "#parent['filed_date']"
+  businessDaysOnly: true
+  initialState: SUBMITTED
+  maxTransitions: 10
+  maxVisitsPerState: 2
+  states:
+    - name: SUBMITTED
+      dayGapMin: 0
+      dayGapMax: 0
+      transitions:
+        - { to: MANUAL_AUDIT, weight: 60, when: "#parent['claim_amount'] > 10000" }
+        - { to: IN_REVIEW, weight: 40 }
+    - name: IN_REVIEW
+      dayGapMin: 1
+      dayGapMax: 5
+      transitions:
+        - { to: APPROVED, weight: 70 }
+        - { to: REJECTED, weight: 30 }
+    - name: APPROVED
+      terminal: true
+    - name: REJECTED
+      terminal: true
+```
+
+#### C. No Double-Booking (Date Ranges) (`nonOverlappingRanges` + `NON_OVERLAPPING_RANGE`)
+* **When to use it:** Room reservations, physician shifts, equipment loans, shared desk capacity (`maxConcurrent: 2`), or contiguous seasonal rate windows (`contiguous: true` so `next.start == prev.end + 1 day`).
+* **How it works:** `IntervalSchedulePlanner` schedules conflict-free `[startColumn, endColumn]` intervals per partition (`No Overlap Per`) in **`O(N log k)`** using a retry-safe min-heap (`O(1)` when `maxConcurrent == 1`), honoring `Min/Max Duration`, `Min/Max Gap`, Mon–Fri business-day snapping, and `Blackout Dates` (`YYYY-MM-DD`). Verified via `NON_OVERLAPPING_RANGE` (`0 overlaps, 100% conflict-free`).
+```yaml
+nonOverlappingRanges:
+  - name: Exclusive room booking schedule
+    partitionColumns: [room_id]
+    startColumn: check_in_date
+    endColumn: check_out_date
+    anchorDateExpression: "#parent['open_date']"
+    minDurationDays: 2
+    maxDurationDays: 5
+    minGapDays: 1
+    maxGapDays: 4
+    maxConcurrent: 1
+    businessDaysOnly: true
+    blackoutDates: ["2026-07-04", "2026-12-25"]
+```
+
+---
+
+### 2.11 Running the Generator & Proving 0 Violations (6/6 Business Invariants PASS)
 
 Now click **`Generate & Runs`** in the left sidebar and click **`Run Generator`**. Within **0.80 seconds**, SDG generates all **1,338 rows** across all 9 tables in topological order, executes the `organizations.closed_date` rollup cascade, streams every invariant check, and produces a provable **Quality Report**:
 
@@ -280,26 +366,28 @@ Every single business invariant passes with **0 violations (100% legal)**:
 
 ---
 
-### 2.11 Playbook: Designing Business Rules for Your Own Project & Industry Cookbook
+### 2.12 Playbook: Designing Business Rules for Your Own Project & Industry Cookbook
 
-Whenever you create a new project (**`+ New Project`** → upload DDL or connect Live DB → click **`Auto-Configure`**), walk through these **5 questions** to map your business requirements directly onto SDG rules:
+Whenever you create a new project (**`+ New Project`** → upload DDL or connect Live DB → click **`Auto-Configure`**), walk through these **7 questions** to map your business requirements directly onto SDG rules:
 
 | # | Question About Your Business Domain | Choose This SDG Rule |
 |---|---|---|
-| 1 | *"Does the number of child rows vary by a parent attribute (tier, type, region, status) — or is this a subtype table?"* | **Conditional Child Counts** (`parentCardinalityRules`) |
-| 2 | *"Must child rows follow an ordered sequence with increasing dates (`A → B* → C?`), OR fixed per-parent role slots (`1 OWNER + 0..1 ADMIN`)?"* | **Ordered Lifecycle / Event Steps** (`lifecycleChain`) |
-| 3 | *"Must sibling rows add up to `100.00%`, match a parent total column, or balance `SUM(DEBIT) == SUM(CREDIT)`?"* | **Exact Total Splits** (`siblingSplits`) |
-| 4 | *"Must a row fill either Column A OR Column B (never both)? Or allow at most one `ACTIVE` row per composite key?"* | **Either / Or (XOR)** (`exclusiveGroups`) / **Conditional Unique** (`logicalUniqueKeys`) |
-| 5 | *"Must a parent total/date stay synced with child rows, a row obey `end >= start`, or a self-referencing FK stay acyclic within depth N?"* | **Parent Rollups** / **Row-Level Rules** / **Self-Ref Tree Depth Limit** |
+| 1 | *"Does the number of child rows vary by a parent attribute (tier, type, region, status) — or is this a subtype table?"* | **Child Row Count (By Parent)** (`parentCardinalityRules`) |
+| 2 | *"Must child rows follow a linear ordered timeline (`A → B* → C?`), OR fixed per-parent role slots (`1 OWNER + 0..1 ADMIN`)?"* | **Step-by-Step History** (`lifecycleChain`) |
+| 3 | *"Can a workflow fork into mutually exclusive branches (`APPROVED` vs `REJECTED`) or loop back (`APPEALED → IN_REVIEW`)?"* | **Workflow with Branches & Loops** (`stateMachine`) |
+| 4 | *"Must sibling rows add up to `100.00%`, match a parent total column, or balance `SUM(DEBIT) == SUM(CREDIT)`?"* | **Add Up to an Exact Total** (`siblingSplits`) |
+| 5 | *"Must a foreign key stay strictly inside the same tenant/org/customer (prevent cross-owner diamond joins)?"* | **Keep Within Same Owner / Tenant** (`scopedForeignKeys`) |
+| 6 | *"Must start/end date ranges never overlap per room/resource (or run back-to-back with zero gap / max concurrency)?"* | **No Double-Booking (Date Ranges)** (`nonOverlappingRanges`) |
+| 7 | *"Must a row fill either Column A OR Column B, prevent filtered duplicates, obey a row check (`colA < colB`), or cap tree depth?"* | **Fill Only One Column (Either / Or)** / **No Duplicate Values** / **Row Must Pass a Check** / **Org Chart / Tree Depth Limit** |
 
 #### Multi-Industry Reference Cookbook
 
 | Industry | Plain-English Business Rules | SDG Studio Setup |
 |---|---|---|
-| **Banking & Ledgers** | Checking accounts start with `OPENED`, post 1–10 weekday transactions, balance `SUM(DEBIT) == SUM(CREDIT)`, and use valid ABA routing + IBAN check digits. | `account_events`: Ordered Lifecycle (`OPENED → TXN* → CLOSED?`, Mon–Fri, anchored to `accounts.opened_date`) · `journal_lines`: Split Mode `Double-Entry Balance (Debits = Credits)` · `bank_accounts`: Faker `finance.routingNumber` & `finance.validIban` |
-| **E-Commerce & Retail** | Orders progress `CREATED → PAID → SHIPPED → DELIVERED`; split payments equal `orders.total_amount`; 1 `DEFAULT` shipping address per customer; `orders.total_amount = SUM(order_items.line_total)`. | `order_events`: Ordered Lifecycle · `order_payments`: Exact Total Split matching parent column `orders.total_amount` · `addresses`: Conditional Unique `(customer_id)` when `is_default = Y` · `orders`: Parent Rollup `SUM(order_items.line_total)` |
-| **Insurance Claims** | `AUTO` policies generate 1–3 rows in `auto_claims` and `0` in `home_claims`; `loss_date` falls within `[policy.eff_date, policy.exp_date]`; co-insurance shares sum to `100.00%`; valid ISO 3779 VINs. | `auto_claims`: Conditional Count `when parent.line_of_business = AUTO → 1–3` (unmatched get `0`) · `loss_date`: `RANGE` `#parent['eff_date']`..`#parent['exp_date']` · `coinsurance`: Exact 100.00% Split · `vehicles.vin`: Faker `auto.vin` |
-| **Logistics & ERP** | Freight shipments generate 1–4 container rows while Parcel generates 0; each region/SKU has at most 1 `PRIMARY` warehouse; shipment milestones progress `BOOKED → DISPATCHED → DELIVERED`. | `containers`: Conditional Count `when parent.mode = FREIGHT → 1–4` · `warehouses`: Conditional Unique `(region_code, sku_id)` when `role = PRIMARY` · `shipment_events`: Ordered Lifecycle anchored to `shipments.booked_date` |
+| **Multi-Tenant SaaS & FinTech** | Settlements reference a bank account belonging to the **same `org_id`**, never mix ACH + card, balance `SUM(DEBIT) == SUM(CREDIT)`, and use valid ABA routing + IBAN check digits. | `settlements`: **Keep Within Same Owner / Tenant** (`bank_account_id` → `org_id`) + **Fill Only One Column (Either / Or)** · `journal_lines`: **Add Up to an Exact Total** (`Debits = Credits`) · `bank_accounts`: Faker `finance.routingNumber` & `finance.validIban` |
+| **Insurance Claims** | `AUTO` policies generate 1–3 `auto_claims`; claim adjudication forks `SUBMITTED → IN_REVIEW → APPROVED / REJECTED → APPEALED → IN_REVIEW`; high-value claims route to `MANUAL_AUDIT`; co-insurance sums to `100.00%`; valid ISO 3779 VINs. | `auto_claims`: **Child Row Count (By Parent)** · `claim_events`: **Workflow with Branches & Loops** (`when: "#parent['claim_amount'] > 10000"`) · `coinsurance`: **Add Up to an Exact Total** (`100.00%`) · `vehicles.vin`: Faker `auto.vin` |
+| **Hospitality & Healthcare Scheduling** | Rooms/clinics never double-book (`maxConcurrent: 1`), skip holidays, and seasonal rate windows run back-to-back with zero gap; shared coworking pods allow up to 2 simultaneous bookings. | `bookings`: **No Double-Booking (Date Ranges)** (`No Overlap Per = room_id`, `Blackout Dates`) · `rate_windows`: **No Double-Booking** (`Back-to-back = ON`) · `pods`: `Max Allowed at Same Time = 2` |
+| **E-Commerce & Logistics** | Orders progress `CREATED → PAID → SHIPPED → DELIVERED`; split payments equal `orders.total_amount`; 1 `DEFAULT` shipping address per customer; `orders.total_amount = SUM(order_items.line_total)`. | `order_events`: **Step-by-Step History** · `order_payments`: **Add Up to an Exact Total** (`Match orders.total_amount`) · `addresses`: **No Duplicate Values** `(customer_id)` when `is_default = Y` · `orders`: Parent Rollup `SUM(order_items.line_total)` |
 
 > **Built for 50 to 1,000+ Tables:** `ParentProjectionAnalyzer` statically scans all `#parent` and `#fk` references upfront, caches *only* the specific parent columns referenced, and automatically **evicts each parent table from RAM** the moment its final child table finishes streaming.
 
@@ -340,18 +428,18 @@ Toggle the Moon icon in the top-right header for native Dark Mode across the ent
 
 ---
 
-### 3.3 Table Editor, Top-Level Tabs & All 13 Column Generators
+### 3.3 Table Editor, Top-Level Tabs & All 15 Column Generators
 
 Click **`Columns`** on the `members` card in **Data Sources & Tables** (or pick any table from the Breadcrumb Table Switcher or `⌘K`):
 
 ![Table Editor with Breadcrumb Table Switcher and Top-Level Tabs](images/03-table-rules-editor.png)
 
 * **Table Population Modes:** `Generate synthetic rows` (`GENERATE`), `Skip table` (`SKIP`), `Use existing rows from live DB` (`EXISTING_DB`), or `Load static rows from CSV file` (`SEED_FILE` with inline CSV upload).
-* **Row Count Strategy:** **Fixed row count**, **Per parent record** (`Uniform` or `80/20 Skew (Zipf)`), or **Automatic Business-Rule Driven** (Lifecycle / Conditional Counts).
+* **Row Count Strategy:** **Fixed row count**, **Per parent record** (`Uniform` or `80/20 Skew (Zipf)`), or **Automatic Business-Rule Driven** (Step-by-Step History / Branching Flow / Child Row Count).
 * **Unified Top-Level Tabs (Zero Scrolling):** Switch directly between **`Columns`**, **`Business Rules & Lifecycles`**, **`Built-in Presets`**, **`Custom Lookup CSVs`**, **`SCD Type 2`**, **`Parent Rollups`**, and **`QA Scenarios`** right below the table header.
 * **`Preview Sample Rows`:** Populates a live `Sample Value` column right inside the Columns grid using your current draft rules.
 
-#### All 13 Built-In Column Generators
+#### All 15 Built-In Column Generators
 
 | Generator Type | Best Used For | Example Config | Example Output |
 |---|---|---|---|
@@ -363,24 +451,29 @@ Click **`Columns`** on the `members` card in **Data Sources & Tables** (or pick 
 | **Weighted Code Set (`CODE_SET`)** | Business codes with realistic probability weights | `ACTIVE (75)`, `PENDING (15)`, `SUSPENDED (10)` | 75% `ACTIVE` |
 | **Number / Date Range (`RANGE`)** | Distributions (`UNIFORM`, `NORMAL`, `LOG_NORMAL`, `RECENT_WEIGHTED`) + Mon–Fri filter | `25..4500` (`LOG_NORMAL`), `TODAY-6m..TODAY` | `148.50`, `2026-08-14` |
 | **Relative Date (`RELATIVE_DATE`)** | Anchored after another column (`afterColumn` or `parent.col`) | `+15..45d` after `invoice_date` | `due_date ≥ invoice_date` |
-| **Legacy Date (`LEGACY_DATE`)** | Mainframe / DB2 `yyyyMMdd` integer or text dates | `yyyyMMdd` as number | `20260415` |
+| **Legacy Date (`LEGACY_DATE`)** | Mainframe / DB2 `yyyyMMdd` integer or text dates *(auto-warns if `MM...`/`dd...` drops leading zeros on numeric columns)* | `yyyyMMdd` as `DECIMAL(8,0)` | `20260415` |
 | **Faker (`FAKER`)** | Realistic names/companies + mathematical regulatory checksums | `finance.luhnCard`, `finance.validIban`, `auto.vin` | Valid check-digit values |
-| **Conditional (`CONDITIONAL`)** | Visual `If / Then / Else` rules referencing `#row` or `#parent` | If `status == 'OVERDUE'` → `25..150` else `0` | Context-aware values |
+| **Conditional (`CONDITIONAL`)** | Multi-branch `If / Else If / Else` (`cases[]`) referencing `#row` or `#parent` | If `risk >= 750` → `25k..100k`; Else if `>= 600` → `5k..25k`; Else `500..5k` | Tiered values |
+| **Weighted Mix (`WEIGHTED_MIX`)** | Blend 2+ generators on one column by percentage weight (`variants[]`) | `80%` Normal (`10..500`) + `20%` Outlier (`5000..50000`) | Realistic bimodal data |
 | **Formula (`COMPUTED`)** | Sandboxed SpEL across `#row`, `#parent`, or `#fk` | `#row['quantity'] * #row['unit_price']` | Exact line total |
 | **Payload (`PAYLOAD`)** | Valid JSON/XML templates with `{{row.col}}`, `{{uuid}}`, `{{enum:...}}` | `{"status":"{{row.status}}","ref":"{{uuid}}"}` | Valid JSON payload |
 | **Fixed Value (`CONSTANT`)** | Static literal or dynamic date | `USD` or `TODAY-1d` | `USD` |
 
 ---
 
-### 3.4 Dynamic Dates, Statistical Distributions, Business Days & Conditional Rules
+### 3.4 Column Rule Drawer: Dynamic Dates, Multi-Branch `If / Else If`, Weighted Mix & Extra Column Checks
 
-Click **`Edit Rule`** on any column (for example `invoice_date` on `billing.invoices`) to open the right-hand **Column Rule Editor Drawer**:
+Click **`Edit Rule`** on any column to open the spacious right-hand **Column Rule Editor Drawer**:
 
-![Column Rule Editor Drawer with Dynamic Dates, Distributions, and Business Days](images/10-rule-drawer.png)
+![Column Rule Editor Drawer with Legacy Date and Extra Column Checks](images/10-rule-drawer.png)
 
-* **Dynamic Date Anchors & Offsets:** Never write brittle hardcoded dates—use `TODAY`, `CURRENT_DATE`, `NOW`, `START_OF_MONTH`, `END_OF_MONTH`, `START_OF_YEAR`, `END_OF_YEAR` plus offsets (`d`, `w`, `m`, `y`, `h`, `min`), or click the 1-click preset pills (`TODAY-6m`, `TODAY-30d`, `TODAY`). Pin a **Reference Date** in **Settings & Access → General & Defaults** for 100% deterministic CI runs.
-* **Distributions & Business Days:** Choose `UNIFORM`, `NORMAL` (bell curve), `LOG_NORMAL` (right-skewed financial amounts), or `RECENT_WEIGHTED` dates, and toggle **Business days only (Mon–Fri)**.
-* **Null Rate %, Unique & Edge-Case Rate %:** Configure per-column null rates, uniqueness enforcement, and boundary-value injection right in the drawer.
+* **Dynamic Date Anchors & Offsets:** Never write brittle hardcoded dates—use `TODAY`, `CURRENT_DATE`, `NOW`, `START_OF_MONTH`, `END_OF_MONTH`, `START_OF_YEAR`, `END_OF_YEAR` plus offsets (`d`, `w`, `m`, `y`, `h`, `min`), or click the 1-click preset pills (`TODAY-6m`, `TODAY-30d`, `TODAY`). Pin a **Reference Date** in **Settings & Access → General & Defaults** for 100% deterministic CI runs. *(Tip: for DB2 Temporal tables where `SYS_START` is `DB MANAGED` at insert time, set `ENROLL_DATE_NUM`'s End Date to `TODAY-1d` to guarantee `ENROLL_DATE_NUM < SYS_START`.)*
+* **Multi-Branch `If / Else If / Else` (`CONDITIONAL`):** Click **`+ Add Else If Branch`** to build an ordered condition ladder with visual dropdowns (supporting both **Value** and **Another Column** comparisons) plus a fallback **ELSE** generator.
+* **Weighted Mix (`WEIGHTED_MIX`) & Extra Checks on the Same Column:** Pick **`Weighted Mix`** to combine multiple sub-generators by weight (live `%` badges), and scroll to **`Extra Checks & Business Rules on <column>`** right inside the same drawer to see any Business Rules touching that column or click **`+ Add Check`** (comparing against a **Value** or **Another Column**, automatically synced to **Business Rules & Lifecycles** and the **Quality Report**):
+
+![Column Rule Editor Drawer showing Weighted Mix and Extra Checks with Value vs Another Column](images/32-column-drawer-weighted-checks.png)
+
+* **Distributions, Business Days & Null Rate %:** Choose `UNIFORM`, `NORMAL`, `LOG_NORMAL`, or `RECENT_WEIGHTED`, toggle **Business days only (Mon–Fri)**, and configure per-column Null Rate %, uniqueness, and boundary-value injection right in the drawer.
 
 ---
 

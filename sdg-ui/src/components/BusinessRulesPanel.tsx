@@ -26,11 +26,14 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
+  Calendar,
   Check,
   Eye,
   GitBranch,
+  GitFork,
   KeyRound,
   Layers,
+  Link2,
   Pencil,
   Percent,
   Plus,
@@ -52,11 +55,17 @@ import {
   type LifecycleChainConfig,
   type LifecycleStepConfig,
   type LogicalUniqueKeyConfig,
+  type NonOverlappingRangeConfig,
   type ParentCardinalityRuleConfig,
   type PreviewResponse,
   type ProjectConfig,
   type RowInvariantConfig,
+  type ScopedFkFallbackPolicy,
+  type ScopedForeignKeyConfig,
   type SiblingSplitConfig,
+  type StateMachineConfig,
+  type StateMachineStateConfig,
+  type StateMachineTransitionConfig,
   type TableConfig,
   type TableDef,
 } from '../types';
@@ -65,11 +74,15 @@ import {
   VisualConditionBuilder,
   type ParentColumnSource,
 } from './VisualConditionBuilder';
+import { BUSINESS_RULE_GUIDES, RuleExamplePopover } from './RuleExamplePopover';
 
 export type BusinessRuleSectionId =
   | 'cardinality'
   | 'lifecycle'
+  | 'state-machine'
   | 'splits'
+  | 'scoped-fk'
+  | 'intervals'
   | 'xor'
   | 'unique'
   | 'row-rules'
@@ -135,6 +148,7 @@ export function BusinessRulesPanel({
   // Resolve primary driving parent table & ALL linked parent tables (multi-parent / junction table support!)
   const drivingParentKey =
     tableConfig.lifecycleChain?.parentTable ||
+    tableConfig.stateMachine?.parentTable ||
     tableConfig.parentTable ||
     parentTableOptions[0] ||
     null;
@@ -203,7 +217,10 @@ export function BusinessRulesPanel({
   // Rule lists
   const pcrRules = tableConfig.parentCardinalityRules ?? [];
   const lifecycle = tableConfig.lifecycleChain;
+  const stateMachine = tableConfig.stateMachine;
   const siblingSplits = tableConfig.siblingSplits ?? [];
+  const scopedFks = tableConfig.scopedForeignKeys ?? [];
+  const nonOverlappingRanges = tableConfig.nonOverlappingRanges ?? [];
   const exclusiveGroups = tableConfig.exclusiveGroups ?? [];
   const logicalUniques = tableConfig.logicalUniqueKeys ?? [];
   const rowInvariants = tableConfig.rowInvariants ?? [];
@@ -215,7 +232,10 @@ export function BusinessRulesPanel({
     const open: string[] = [];
     if (pcrRules.length > 0) open.push('cardinality');
     if ((lifecycle?.steps?.length ?? 0) > 0) open.push('lifecycle');
+    if ((stateMachine?.states?.length ?? 0) > 0) open.push('state-machine');
     if (siblingSplits.length > 0) open.push('splits');
+    if (scopedFks.length > 0) open.push('scoped-fk');
+    if (nonOverlappingRanges.length > 0) open.push('intervals');
     if (exclusiveGroups.length > 0) open.push('xor');
     if (logicalUniques.length > 0) open.push('unique');
     if (rowInvariants.length > 0) open.push('row-rules');
@@ -233,6 +253,7 @@ export function BusinessRulesPanel({
   // Shared toggle & live rule preview
   const [autoVerify, setAutoVerify] = useState(true);
   const [confirmRemoveLifecycle, setConfirmRemoveLifecycle] = useState(false);
+  const [confirmRemoveStateMachine, setConfirmRemoveStateMachine] = useState(false);
   const [rulePreview, setRulePreview] = useState<PreviewResponse | null>(null);
   const [rulePreviewLoading, setRulePreviewLoading] = useState(false);
   const [rulePreviewError, setRulePreviewError] = useState<string | null>(null);
@@ -326,6 +347,41 @@ export function BusinessRulesPanel({
   const [riName, setRiName] = useState('');
   const [riExpr, setRiExpr] = useState('');
 
+  // Same-Owner (Scoped) Foreign Key form + edit index
+  const [editingSfkIdx, setEditingSfkIdx] = useState<number | null>(null);
+  const [sfkName, setSfkName] = useState('');
+  const [sfkFkCol, setSfkFkCol] = useState<string | null>(null);
+  const [sfkMatchCol, setSfkMatchCol] = useState<string | null>(null);
+  const [sfkLocalCol, setSfkLocalCol] = useState<string | null>(null);
+  const [sfkFallback, setSfkFallback] = useState<ScopedFkFallbackPolicy>('NULL_IF_NULLABLE');
+
+  // Branching State Machine state form + edit index
+  const [editingSmStateIdx, setEditingSmStateIdx] = useState<number | null>(null);
+  const [smStateName, setSmStateName] = useState('');
+  const [smTerminal, setSmTerminal] = useState(false);
+  const [smGapMin, setSmGapMin] = useState<number | string>(1);
+  const [smGapMax, setSmGapMax] = useState<number | string>(5);
+  const [smTransitions, setSmTransitions] = useState<StateMachineTransitionConfig[]>([]);
+  const [smTrTo, setSmTrTo] = useState('');
+  const [smTrWeight, setSmTrWeight] = useState<number | string>(50);
+  const [smTrWhen, setSmTrWhen] = useState('');
+
+  // Non-Overlapping Date Intervals form + edit index
+  const [editingNrIdx, setEditingNrIdx] = useState<number | null>(null);
+  const [nrName, setNrName] = useState('');
+  const [nrStartCol, setNrStartCol] = useState<string | null>(dateColumnOptions[0] ?? null);
+  const [nrEndCol, setNrEndCol] = useState<string | null>(dateColumnOptions[1] ?? null);
+  const [nrPartitionCols, setNrPartitionCols] = useState<string[]>([]);
+  const [nrAnchorExpr, setNrAnchorExpr] = useState('');
+  const [nrDurMin, setNrDurMin] = useState<number | string>(2);
+  const [nrDurMax, setNrDurMax] = useState<number | string>(7);
+  const [nrGapMin, setNrGapMin] = useState<number | string>(1);
+  const [nrGapMax, setNrGapMax] = useState<number | string>(14);
+  const [nrContiguous, setNrContiguous] = useState(false);
+  const [nrBizDays, setNrBizDays] = useState(false);
+  const [nrMaxConcurrent, setNrMaxConcurrent] = useState<number | string>(1);
+  const [nrBlackouts, setNrBlackouts] = useState('');
+
   // Esc cancels any active inline rule edit
   const isEditingAny =
     editingPcrIdx != null ||
@@ -333,7 +389,10 @@ export function BusinessRulesPanel({
     editingSplitIdx != null ||
     editingXorIdx != null ||
     editingLukIdx != null ||
-    editingRiIdx != null;
+    editingRiIdx != null ||
+    editingSfkIdx != null ||
+    editingSmStateIdx != null ||
+    editingNrIdx != null;
 
   useEffect(() => {
     if (!isEditingAny) return;
@@ -345,6 +404,9 @@ export function BusinessRulesPanel({
         resetXorForm();
         resetLukForm();
         resetRiForm();
+        resetSfkForm();
+        resetSmStateForm();
+        resetNrForm();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -667,6 +729,250 @@ export function BusinessRulesPanel({
     resetRiForm();
   }
 
+  // ---- Handlers: Same-Owner (Scoped) Foreign Keys ----
+  const scopedFkTargetCols = useMemo(() => {
+    if (!sfkFkCol) return [];
+    const matchedFk = externalParentFks.find((fk) => fk.sourceColumns[0] === sfkFkCol);
+    if (!matchedFk) return [];
+    const targetFq = formatTableId(matchedFk.targetTable);
+    const targetDef = allTables.find(
+      (t) => formatTableId(t.id) === targetFq || formatSqlTableName(t.id) === targetFq
+    );
+    return targetDef?.columns.map((c) => c.name) ?? [];
+  }, [sfkFkCol, externalParentFks, allTables]);
+
+  function resetSfkForm() {
+    setEditingSfkIdx(null);
+    setSfkName('');
+    setSfkFkCol(null);
+    setSfkMatchCol(null);
+    setSfkLocalCol(null);
+    setSfkFallback('NULL_IF_NULLABLE');
+  }
+
+  function startEditSfk(idx: number) {
+    const sfk = scopedFks[idx];
+    setEditingSfkIdx(idx);
+    setSfkName(sfk.name ?? '');
+    setSfkFkCol(sfk.fkColumns[0] ?? null);
+    setSfkMatchCol(sfk.matchColumn ?? null);
+    setSfkLocalCol(sfk.localColumn ?? null);
+    setSfkFallback(sfk.fallbackPolicy ?? 'NULL_IF_NULLABLE');
+  }
+
+  function saveScopedFk() {
+    if (!canEdit || !sfkFkCol || !sfkMatchCol || !sfkLocalCol) return;
+    const matchedFk = externalParentFks.find((fk) => fk.sourceColumns[0] === sfkFkCol);
+    const fkCols = matchedFk ? matchedFk.sourceColumns : [sfkFkCol];
+    const name = sfkName.trim() || `${sfkFkCol} matches ${sfkLocalCol}`;
+    const next: ScopedForeignKeyConfig = {
+      name,
+      fkColumns: fkCols,
+      matchColumn: sfkMatchCol,
+      localColumn: sfkLocalCol,
+      fallbackPolicy: sfkFallback,
+    };
+    const updated =
+      editingSfkIdx != null
+        ? scopedFks.map((item, i) => (i === editingSfkIdx ? next : item))
+        : [...scopedFks, next];
+    onUpdateTableConfig({ scopedForeignKeys: updated });
+    if (editingSfkIdx == null && autoVerify && onAddInvariant) {
+      onAddInvariant({
+        name: `Verify: ${name}`,
+        type: 'SCOPED_FK',
+        table: tableKey,
+        fkColumns: fkCols,
+        matchColumn: sfkMatchCol,
+        localColumn: sfkLocalCol,
+      });
+    }
+    resetSfkForm();
+  }
+
+  // ---- Handlers: Branching State Machine ----
+  function updateStateMachine(patch: Partial<StateMachineConfig>) {
+    const base: StateMachineConfig = stateMachine ?? {
+      stateColumn: columnOptions.find((c) => /status|state|stage|event/i.test(c)) ?? columnOptions[0] ?? 'status',
+      initialState: '',
+      maxTransitions: 12,
+      maxVisitsPerState: 2,
+      states: [],
+    };
+    onUpdateTableConfig({ stateMachine: { ...base, ...patch } });
+  }
+
+  function resetSmStateForm() {
+    setEditingSmStateIdx(null);
+    setSmStateName('');
+    setSmTerminal(false);
+    setSmGapMin(1);
+    setSmGapMax(5);
+    setSmTransitions([]);
+    setSmTrTo('');
+    setSmTrWeight(50);
+    setSmTrWhen('');
+  }
+
+  function startEditSmState(idx: number) {
+    const st = (stateMachine?.states ?? [])[idx];
+    if (!st) return;
+    setEditingSmStateIdx(idx);
+    setSmStateName(st.name);
+    setSmTerminal(Boolean(st.terminal));
+    setSmGapMin(st.dayGapMin ?? 1);
+    setSmGapMax(st.dayGapMax ?? 5);
+    setSmTransitions(st.transitions ? [...st.transitions] : []);
+    setSmTrTo('');
+    setSmTrWeight(50);
+    setSmTrWhen('');
+  }
+
+  function addDraftTransition() {
+    if (!smTrTo.trim()) return;
+    setSmTransitions((prev) => [
+      ...prev,
+      { to: smTrTo.trim(), weight: Math.max(1, Number(smTrWeight) || 1), when: smTrWhen.trim() || undefined },
+    ]);
+    setSmTrTo('');
+    setSmTrWeight(50);
+    setSmTrWhen('');
+  }
+
+  function saveSmState() {
+    if (!canEdit || !smStateName.trim()) return;
+    const gMin = Math.max(0, Number(smGapMin) || 0);
+    const gMax = Math.max(gMin, Number(smGapMax) || gMin);
+    const nextState: StateMachineStateConfig = {
+      name: smStateName.trim(),
+      terminal: smTerminal || undefined,
+      dayGapMin: gMin,
+      dayGapMax: gMax,
+      transitions: smTerminal ? [] : smTransitions,
+    };
+    const currentStates = stateMachine?.states ?? [];
+    const nextStates =
+      editingSmStateIdx != null
+        ? currentStates.map((s, i) => (i === editingSmStateIdx ? nextState : s))
+        : [...currentStates, nextState];
+    const nextInitial = stateMachine?.initialState || nextStates[0]?.name || nextState.name;
+    const effectiveStateCol =
+      stateMachine?.stateColumn || columnOptions.find((c) => /status|state|stage|event/i.test(c)) || columnOptions[0] || 'status';
+    const isFirstState = currentStates.length === 0 && editingSmStateIdx == null;
+    updateStateMachine({
+      parentTable: stateMachine?.parentTable || drivingParentKey || undefined,
+      stateColumn: effectiveStateCol,
+      initialState: nextInitial,
+      states: nextStates,
+    });
+    if (isFirstState && autoVerify && onAddInvariant) {
+      onAddInvariant({
+        name: `Verify state machine on ${table.id.name}`,
+        type: 'STATE_MACHINE',
+        table: tableKey,
+        stateColumn: effectiveStateCol,
+        orderByColumn: stateMachine?.sequenceColumn || undefined,
+        monotonicDateColumn: stateMachine?.dateColumn || undefined,
+        initialState: nextInitial,
+      });
+    }
+    resetSmStateForm();
+  }
+
+  function removeSmState(idx: number) {
+    const prev = stateMachine;
+    if (!prev) return;
+    const nextStates = prev.states.filter((_, i) => i !== idx);
+    onUpdateTableConfig({
+      stateMachine: nextStates.length > 0 ? { ...prev, states: nextStates } : undefined,
+    });
+    if (editingSmStateIdx === idx) resetSmStateForm();
+    showUndoDeleteNotification(`Removed state "${prev.states[idx]?.name}"`, { stateMachine: prev });
+  }
+
+  // ---- Handlers: Non-Overlapping Date Intervals ----
+  function resetNrForm() {
+    setEditingNrIdx(null);
+    setNrName('');
+    setNrStartCol(dateColumnOptions[0] ?? null);
+    setNrEndCol(dateColumnOptions[1] ?? null);
+    setNrPartitionCols([]);
+    setNrAnchorExpr('');
+    setNrDurMin(2);
+    setNrDurMax(7);
+    setNrGapMin(1);
+    setNrGapMax(14);
+    setNrContiguous(false);
+    setNrBizDays(false);
+    setNrMaxConcurrent(1);
+    setNrBlackouts('');
+  }
+
+  function startEditNr(idx: number) {
+    const nr = nonOverlappingRanges[idx];
+    setEditingNrIdx(idx);
+    setNrName(nr.name ?? '');
+    setNrStartCol(nr.startColumn ?? null);
+    setNrEndCol(nr.endColumn ?? null);
+    setNrPartitionCols(nr.partitionColumns ?? []);
+    setNrAnchorExpr(nr.anchorDateExpression ?? '');
+    setNrDurMin(nr.minDurationDays ?? 2);
+    setNrDurMax(nr.maxDurationDays ?? 7);
+    setNrGapMin(nr.minGapDays ?? 1);
+    setNrGapMax(nr.maxGapDays ?? 14);
+    setNrContiguous(Boolean(nr.contiguous));
+    setNrBizDays(Boolean(nr.businessDaysOnly));
+    setNrMaxConcurrent(nr.maxConcurrent ?? 1);
+    setNrBlackouts((nr.blackoutDates ?? []).join(', '));
+  }
+
+  function saveNonOverlappingRange() {
+    if (!canEdit || !nrStartCol || !nrEndCol || nrStartCol === nrEndCol) return;
+    const dMin = Math.max(0, Number(nrDurMin) || 0);
+    const dMax = Math.max(dMin, Number(nrDurMax) || dMin);
+    const gMin = Math.max(0, Number(nrGapMin) || 0);
+    const gMax = Math.max(gMin, Number(nrGapMax) || gMin);
+    const maxConc = Math.max(1, Number(nrMaxConcurrent) || 1);
+    const blackouts = nrBlackouts
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const name = nrName.trim() || `No overlap on ${nrStartCol}..${nrEndCol}`;
+    const next: NonOverlappingRangeConfig = {
+      name,
+      parentTable: drivingParentKey || undefined,
+      partitionColumns: nrPartitionCols.length > 0 ? nrPartitionCols : undefined,
+      startColumn: nrStartCol,
+      endColumn: nrEndCol,
+      anchorDateExpression: nrAnchorExpr.trim() || undefined,
+      minDurationDays: dMin,
+      maxDurationDays: dMax,
+      minGapDays: nrContiguous ? 0 : gMin,
+      maxGapDays: nrContiguous ? 0 : gMax,
+      contiguous: nrContiguous || undefined,
+      businessDaysOnly: nrBizDays || undefined,
+      maxConcurrent: maxConc,
+      blackoutDates: blackouts.length > 0 ? blackouts : undefined,
+    };
+    const updated =
+      editingNrIdx != null
+        ? nonOverlappingRanges.map((item, i) => (i === editingNrIdx ? next : item))
+        : [...nonOverlappingRanges, next];
+    onUpdateTableConfig({ nonOverlappingRanges: updated });
+    if (editingNrIdx == null && autoVerify && onAddInvariant) {
+      onAddInvariant({
+        name: `Verify: ${name}`,
+        type: 'NON_OVERLAPPING_RANGE',
+        table: tableKey,
+        columns: nrPartitionCols.length > 0 ? nrPartitionCols : undefined,
+        startColumn: nrStartCol,
+        endColumn: nrEndCol,
+        maxConcurrent: maxConc,
+      });
+    }
+    resetNrForm();
+  }
+
   // Friendly Start Anchor Date dropdown options for Lifecycle Chains
   const anchorParentCol = parseAnchorParentCol(lifecycle?.anchorDateExpression);
   const anchorDropdownData = [
@@ -870,7 +1176,8 @@ export function BusinessRulesPanel({
             <Accordion.Item value="cardinality">
               <Accordion.Control icon={<GitBranch size={16} />}>
                 <Group gap="xs">
-                  <Text fw={600} size="sm">Conditional Child Counts (Based on Parent Value)</Text>
+                  <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.cardinality.title}</Text>
+                  <RuleExamplePopover ruleId="cardinality" />
                   {pcrRules.length > 0 && <Badge size="xs" color="indigo">{pcrRules.length}</Badge>}
                 </Group>
               </Accordion.Control>
@@ -974,7 +1281,8 @@ export function BusinessRulesPanel({
             <Accordion.Item value="lifecycle">
               <Accordion.Control icon={<Workflow size={16} />}>
                 <Group gap="xs">
-                  <Text fw={600} size="sm">Ordered Lifecycle / Event Steps</Text>
+                  <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.lifecycle.title}</Text>
+                  <RuleExamplePopover ruleId="lifecycle" />
                   {(lifecycle?.steps?.length ?? 0) > 0 && (
                     <Badge size="xs" color="teal">{lifecycle!.steps.length} steps</Badge>
                   )}
@@ -1207,11 +1515,324 @@ export function BusinessRulesPanel({
               </Accordion.Panel>
             </Accordion.Item>
 
+            {/* 2b. Branching State Machine (Weighted Markov Lifecycle) */}
+            <Accordion.Item value="state-machine">
+              <Accordion.Control icon={<GitFork size={16} />}>
+                <Group gap="xs">
+                  <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['state-machine'].title}</Text>
+                  <RuleExamplePopover ruleId="state-machine" />
+                  {(stateMachine?.states?.length ?? 0) > 0 && (
+                    <Badge size="xs" color="lime">{stateMachine!.states.length} statuses</Badge>
+                  )}
+                </Group>
+              </Accordion.Control>
+              <Accordion.Panel>
+                <Stack gap="sm">
+                  <Text size="xs" c="dimmed">
+                    Generate realistic branching workflows per parent with weighted transitions, optional parent guards, and safe retry loops
+                    (e.g. <code>SUBMITTED → IN_REVIEW → APPROVED / REJECTED → APPEALED → IN_REVIEW</code>).
+                  </Text>
+
+                  <Card withBorder p="xs" radius="sm">
+                    <Stack gap="xs">
+                      <Group justify="space-between">
+                        <Text size="xs" fw={600} c="dimmed">1. State Machine Settings</Text>
+                        {canEdit && (stateMachine?.states?.length ?? 0) > 0 && (
+                          <Popover
+                            opened={confirmRemoveStateMachine}
+                            onChange={setConfirmRemoveStateMachine}
+                            position="bottom-end"
+                            withArrow
+                            shadow="md"
+                          >
+                            <Popover.Target>
+                              <Button
+                                size="compact-xs"
+                                variant="light"
+                                color="red"
+                                leftSection={<Trash2 size={11} />}
+                                onClick={() => setConfirmRemoveStateMachine(true)}
+                              >
+                                Remove State Machine
+                              </Button>
+                            </Popover.Target>
+                            <Popover.Dropdown p="xs">
+                              <Stack gap={6}>
+                                <Text size="xs" fw={600}>
+                                  Remove all {stateMachine!.states.length} states from {table.id.name}?
+                                </Text>
+                                <Group justify="flex-end" gap={6}>
+                                  <Button size="compact-xs" variant="default" onClick={() => setConfirmRemoveStateMachine(false)}>
+                                    Cancel
+                                  </Button>
+                                  <Button
+                                    size="compact-xs"
+                                    color="red"
+                                    onClick={() => {
+                                      const prev = stateMachine;
+                                      setConfirmRemoveStateMachine(false);
+                                      onUpdateTableConfig({ stateMachine: undefined });
+                                      resetSmStateForm();
+                                      showUndoDeleteNotification(
+                                        `Removed State Machine (${prev?.states.length ?? 0} states)`,
+                                        { stateMachine: prev }
+                                      );
+                                    }}
+                                  >
+                                    Remove
+                                  </Button>
+                                </Group>
+                              </Stack>
+                            </Popover.Dropdown>
+                          </Popover>
+                        )}
+                      </Group>
+                      <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
+                        <Select
+                          size="xs"
+                          label="Parent Table"
+                          disabled={!canEdit}
+                          data={parentTableOptions}
+                          value={stateMachine?.parentTable ?? drivingParentKey}
+                          onChange={(v) => updateStateMachine({ parentTable: v || undefined })}
+                        />
+                        <Select
+                          size="xs"
+                          label="State / Status Column"
+                          disabled={!canEdit}
+                          data={columnOptions}
+                          value={stateMachine?.stateColumn ?? null}
+                          onChange={(v) => updateStateMachine({ stateColumn: v || '' })}
+                        />
+                        <Select
+                          size="xs"
+                          label="Sequence # Column (opt)"
+                          clearable
+                          disabled={!canEdit}
+                          data={columnOptions}
+                          value={stateMachine?.sequenceColumn ?? null}
+                          onChange={(v) => updateStateMachine({ sequenceColumn: v || undefined })}
+                        />
+                        <Select
+                          size="xs"
+                          label="Event Date Column (opt)"
+                          clearable
+                          disabled={!canEdit}
+                          data={dateColumnOptions}
+                          value={stateMachine?.dateColumn ?? null}
+                          onChange={(v) => updateStateMachine({ dateColumn: v || undefined })}
+                        />
+                      </SimpleGrid>
+                      <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
+                        <Select
+                          size="xs"
+                          label="Starting Status"
+                          disabled={!canEdit}
+                          data={(stateMachine?.states ?? []).map((s) => s.name)}
+                          placeholder="Add statuses below first"
+                          value={stateMachine?.initialState || null}
+                          onChange={(v) => updateStateMachine({ initialState: v || '' })}
+                        />
+                        <Select
+                          size="xs"
+                          label="Start Dates From"
+                          disabled={!canEdit}
+                          data={anchorDropdownData}
+                          value={
+                            parseAnchorParentCol(stateMachine?.anchorDateExpression)
+                              ? `col::${parseAnchorParentCol(stateMachine?.anchorDateExpression)}`
+                              : !stateMachine?.anchorDateExpression
+                                ? '__NONE__'
+                                : null
+                          }
+                          onChange={(v) => {
+                            if (!v || v === '__NONE__') updateStateMachine({ anchorDateExpression: undefined });
+                            else if (v.startsWith('col::')) updateStateMachine({ anchorDateExpression: `#parent['${v.slice(5)}']` });
+                          }}
+                        />
+                        <NumberInput
+                          size="xs"
+                          label="Max Events per Parent"
+                          min={1}
+                          max={100}
+                          disabled={!canEdit}
+                          value={stateMachine?.maxTransitions ?? 12}
+                          onChange={(v) => updateStateMachine({ maxTransitions: Math.max(1, Number(v) || 12) })}
+                        />
+                        <NumberInput
+                          size="xs"
+                          label="Max Repeats per Status"
+                          min={1}
+                          max={20}
+                          disabled={!canEdit}
+                          value={stateMachine?.maxVisitsPerState ?? 2}
+                          onChange={(v) => updateStateMachine({ maxVisitsPerState: Math.max(1, Number(v) || 2) })}
+                        />
+                      </SimpleGrid>
+                      <Switch
+                        size="xs"
+                        label="Snap event dates to business days (Mon–Fri)"
+                        disabled={!canEdit}
+                        checked={Boolean(stateMachine?.businessDaysOnly)}
+                        onChange={(e) => updateStateMachine({ businessDaysOnly: e.currentTarget.checked })}
+                      />
+                    </Stack>
+                  </Card>
+
+                  <div>
+                    <Text size="xs" fw={600} c="dimmed" mb={6}>
+                      2. States &amp; Weighted Transitions
+                    </Text>
+                    {(stateMachine?.states?.length ?? 0) === 0 ? (
+                      <Text size="xs" c="dimmed" fs="italic">
+                        No states defined yet. Add your initial state below (e.g. SUBMITTED).
+                      </Text>
+                    ) : (
+                      <Table withTableBorder fz="xs">
+                        <Table.Thead>
+                          <Table.Tr>
+                            <Table.Th>State</Table.Th>
+                            <Table.Th>Day Gap</Table.Th>
+                            <Table.Th>Next Transitions (Weighted)</Table.Th>
+                            {canEdit && <Table.Th w={72} />}
+                          </Table.Tr>
+                        </Table.Thead>
+                        <Table.Tbody>
+                          {stateMachine!.states.map((st, idx) => (
+                            <Table.Tr key={idx} bg={editingSmStateIdx === idx ? 'var(--mantine-color-lime-light)' : undefined}>
+                              <Table.Td fw={600}>
+                                <Group gap={6}>
+                                  <Text size="xs" fw={600}>{st.name}</Text>
+                                  {st.name === stateMachine!.initialState && (
+                                    <Badge size="xs" color="indigo" variant="light">Start</Badge>
+                                  )}
+                                  {st.terminal && (
+                                    <Badge size="xs" color="gray" variant="light">Terminal</Badge>
+                                  )}
+                                </Group>
+                              </Table.Td>
+                              <Table.Td>+{st.dayGapMin ?? 0}..{st.dayGapMax ?? 0}d</Table.Td>
+                              <Table.Td>
+                                {st.terminal || !(st.transitions?.length) ? (
+                                  <Text size="xs" c="dimmed" fs="italic">Ends walk</Text>
+                                ) : (
+                                  <Group gap={4} wrap="wrap">
+                                    {st.transitions.map((tr, ti) => (
+                                      <Badge key={ti} size="xs" variant="light" color="lime">
+                                        → {tr.to} ({tr.weight ?? 1}){tr.when ? ` if ${formatSpelToPlainEnglish(tr.when)}` : ''}
+                                      </Badge>
+                                    ))}
+                                  </Group>
+                                )}
+                              </Table.Td>
+                              {canEdit && (
+                                <Table.Td>
+                                  <Group gap={2} wrap="nowrap">
+                                    <Tooltip label="Edit state">
+                                      <ActionIcon size="xs" variant="subtle" color="lime" onClick={() => startEditSmState(idx)}>
+                                        <Pencil size={11} />
+                                      </ActionIcon>
+                                    </Tooltip>
+                                    <Tooltip label="Delete state">
+                                      <ActionIcon size="xs" variant="subtle" color="red" onClick={() => removeSmState(idx)}>
+                                        <Trash2 size={11} />
+                                      </ActionIcon>
+                                    </Tooltip>
+                                  </Group>
+                                </Table.Td>
+                              )}
+                            </Table.Tr>
+                          ))}
+                        </Table.Tbody>
+                      </Table>
+                    )}
+                  </div>
+
+                  {canEdit && (
+                    <Card withBorder p="xs" radius="sm">
+                      <Stack gap="xs">
+                        <Group justify="space-between">
+                          <Text size="xs" fw={600} c={editingSmStateIdx != null ? 'lime.8' : 'dimmed'}>
+                            {editingSmStateIdx != null ? `Editing State "${smStateName}"` : '3. Add a State & Outgoing Transitions'}
+                          </Text>
+                          {editingSmStateIdx != null && (
+                            <Button size="compact-xs" variant="light" color="red" leftSection={<X size={11} />} onClick={resetSmStateForm}>
+                              Cancel Edit
+                            </Button>
+                          )}
+                        </Group>
+                        <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
+                          <TextInput size="xs" label="State Name" placeholder="IN_REVIEW" value={smStateName} onChange={(e) => setSmStateName(e.currentTarget.value)} />
+                          <NumberInput size="xs" label="Min Days After Prev" min={0} value={smGapMin} onChange={setSmGapMin} />
+                          <NumberInput size="xs" label="Max Days After Prev" min={0} value={smGapMax} onChange={setSmGapMax} />
+                          <Switch size="xs" label="Terminal (End State)" mt={22} checked={smTerminal} onChange={(e) => setSmTerminal(e.currentTarget.checked)} />
+                        </SimpleGrid>
+
+                        {!smTerminal && (
+                          <Stack gap={6} p="xs" style={{ border: '1px dashed var(--mantine-color-default-border)', borderRadius: 6 }}>
+                            <Text size="xs" fw={600} c="dimmed">Outgoing Transitions from {smStateName || 'this state'}</Text>
+                            {smTransitions.length > 0 && (
+                              <Group gap={6} wrap="wrap">
+                                {smTransitions.map((tr, ti) => (
+                                  <Badge
+                                    key={ti}
+                                    size="sm"
+                                    variant="light"
+                                    color="lime"
+                                    rightSection={
+                                      <ActionIcon size={14} variant="transparent" color="red" onClick={() => setSmTransitions((prev) => prev.filter((_, i) => i !== ti))}>
+                                        <X size={10} />
+                                      </ActionIcon>
+                                    }
+                                  >
+                                    → {tr.to} (wt {tr.weight ?? 1}){tr.when ? ` when ${formatSpelToPlainEnglish(tr.when)}` : ''}
+                                  </Badge>
+                                ))}
+                              </Group>
+                            )}
+                            <Group align="flex-end" gap="xs" wrap="wrap">
+                              <TextInput size="xs" label="Target State" placeholder="APPROVED" w={160} value={smTrTo} onChange={(e) => setSmTrTo(e.currentTarget.value)} />
+                              <NumberInput size="xs" label="Weight" min={1} w={90} value={smTrWeight} onChange={setSmTrWeight} />
+                              <Button size="xs" variant="light" color="lime" leftSection={<Plus size={12} />} disabled={!smTrTo.trim()} onClick={addDraftTransition}>
+                                Add Branch
+                              </Button>
+                            </Group>
+                            <VisualConditionBuilder
+                              variable="parent"
+                              columns={parentColumnOptions}
+                              parentSources={parentSources}
+                              value={smTrWhen}
+                              onChange={setSmTrWhen}
+                              label="Optional guard condition for this branch (leave blank for always eligible)"
+                              placeholderValue="e.g. 10000"
+                            />
+                          </Stack>
+                        )}
+
+                        <Group justify="flex-end">
+                          <Button
+                            size="xs"
+                            color={editingSmStateIdx != null ? 'lime' : undefined}
+                            leftSection={editingSmStateIdx != null ? <Check size={13} /> : <Plus size={13} />}
+                            disabled={!smStateName.trim()}
+                            onClick={saveSmState}
+                          >
+                            {editingSmStateIdx != null ? 'Update State' : 'Add State'}
+                          </Button>
+                        </Group>
+                      </Stack>
+                    </Card>
+                  )}
+                </Stack>
+              </Accordion.Panel>
+            </Accordion.Item>
+
             {/* 3. Exact Total Splits */}
             <Accordion.Item value="splits">
               <Accordion.Control icon={<Percent size={16} />}>
                 <Group gap="xs">
-                  <Text fw={600} size="sm">Exact Total Splits (100% / Double-Entry Balance)</Text>
+                  <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.splits.title}</Text>
+                  <RuleExamplePopover ruleId="splits" />
                   {siblingSplits.length > 0 && <Badge size="xs" color="violet">{siblingSplits.length}</Badge>}
                 </Group>
               </Accordion.Control>
@@ -1319,11 +1940,273 @@ export function BusinessRulesPanel({
           </>
         )}
 
+        {/* 3b. Same-Owner (Tenant-Scoped) Foreign Keys */}
+        {(externalParentFks.length >= 2 || scopedFks.length > 0) && (
+          <Accordion.Item value="scoped-fk">
+            <Accordion.Control icon={<Link2 size={16} />}>
+              <Group gap="xs">
+                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['scoped-fk'].title}</Text>
+                <RuleExamplePopover ruleId="scoped-fk" />
+                {scopedFks.length > 0 && <Badge size="xs" color="grape">{scopedFks.length}</Badge>}
+              </Group>
+            </Accordion.Control>
+            <Accordion.Panel>
+              <Stack gap="xs">
+                <Text size="xs" c="dimmed">
+                  Prevent cross-tenant data leaks in diamond joins: require a foreign key (e.g. <code>bank_account_id</code>)
+                  to only pick parent rows that share the same owner column (e.g. <code>org_id</code>) as this row.
+                </Text>
+                {scopedFks.map((sfk, i) => (
+                  <Group
+                    key={i}
+                    justify="space-between"
+                    p={8}
+                    bg={editingSfkIdx === i ? 'var(--mantine-color-grape-light)' : undefined}
+                    style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
+                  >
+                    <Group gap="xs" wrap="wrap">
+                      <Badge size="xs" color="grape" variant="light">Same-Owner</Badge>
+                      <Text size="xs" fw={600}>{sfk.name || sfk.fkColumns.join(', ')}</Text>
+                      <Code>{sfk.fkColumns.join(', ')} → parent.{sfk.matchColumn} == {sfk.localColumn}</Code>
+                      <Badge size="xs" color="gray" variant="outline">{sfk.fallbackPolicy ?? 'NULL_IF_NULLABLE'}</Badge>
+                    </Group>
+                    {canEdit && (
+                      <Group gap={4}>
+                        <Tooltip label="Edit rule">
+                          <ActionIcon size="xs" color="grape" variant="subtle" onClick={() => startEditSfk(i)}>
+                            <Pencil size={12} />
+                          </ActionIcon>
+                        </Tooltip>
+                        <Tooltip label="Delete rule">
+                          <ActionIcon
+                            size="xs"
+                            color="red"
+                            variant="subtle"
+                            onClick={() => {
+                              const prev = scopedFks;
+                              onUpdateTableConfig({ scopedForeignKeys: scopedFks.filter((_, idx) => idx !== i) });
+                              if (editingSfkIdx === i) resetSfkForm();
+                              showUndoDeleteNotification(`Removed "${sfk.name || 'Scoped FK'}"`, { scopedForeignKeys: prev });
+                            }}
+                          >
+                            <Trash2 size={12} />
+                          </ActionIcon>
+                        </Tooltip>
+                      </Group>
+                    )}
+                  </Group>
+                ))}
+                {canEdit && (
+                  <Card withBorder p="xs" radius="sm">
+                    <Stack gap="xs">
+                      {editingSfkIdx != null && (
+                        <Group justify="space-between">
+                          <Text size="xs" fw={600} c="grape">Editing Same-Owner FK #{editingSfkIdx + 1}</Text>
+                          <Button size="compact-xs" variant="light" color="red" leftSection={<X size={11} />} onClick={resetSfkForm}>Cancel Edit</Button>
+                        </Group>
+                      )}
+                      <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs">
+                        <TextInput size="xs" label="Rule Name" placeholder="Same-org bank account" value={sfkName} onChange={(e) => setSfkName(e.currentTarget.value)} />
+                        <Select
+                          size="xs"
+                          label="Foreign Key Column to Restrict"
+                          data={externalParentFks.map((fk) => ({
+                            value: fk.sourceColumns[0],
+                            label: `${fk.sourceColumns.join(', ')} → ${fk.targetTable.name}`,
+                          }))}
+                          value={sfkFkCol}
+                          onChange={(v) => {
+                            setSfkFkCol(v);
+                            setSfkMatchCol(null);
+                          }}
+                        />
+                        <Select
+                          size="xs"
+                          label="Owner Column on Target Table"
+                          placeholder={sfkFkCol ? 'Pick parent column' : 'Pick FK first'}
+                          data={scopedFkTargetCols}
+                          value={sfkMatchCol}
+                          onChange={setSfkMatchCol}
+                          disabled={!sfkFkCol}
+                        />
+                        <Select
+                          size="xs"
+                          label="Matching Owner Column on This Table"
+                          data={columnOptions}
+                          value={sfkLocalCol}
+                          onChange={setSfkLocalCol}
+                        />
+                        <Select
+                          size="xs"
+                          label="If Owner Has No Matching Record"
+                          data={[
+                            { value: 'NULL_IF_NULLABLE', label: 'Leave NULL (if nullable)' },
+                            { value: 'ANY_PARENT', label: 'Fallback to any parent' },
+                            { value: 'ERROR', label: 'Fail run strictly' },
+                          ]}
+                          value={sfkFallback}
+                          onChange={(v) => setSfkFallback((v as ScopedFkFallbackPolicy) || 'NULL_IF_NULLABLE')}
+                        />
+                      </SimpleGrid>
+                      <Group justify="flex-end">
+                        <Button
+                          size="xs"
+                          color={editingSfkIdx != null ? 'grape' : undefined}
+                          leftSection={editingSfkIdx != null ? <Check size={13} /> : <Plus size={13} />}
+                          disabled={!sfkFkCol || !sfkMatchCol || !sfkLocalCol}
+                          onClick={saveScopedFk}
+                        >
+                          {editingSfkIdx != null ? 'Update Same-Owner FK' : 'Add Same-Owner FK'}
+                        </Button>
+                      </Group>
+                    </Stack>
+                  </Card>
+                )}
+              </Stack>
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
+
+        {/* 3c. Non-Overlapping Date Intervals (Bookings / Schedules / Effective Windows) */}
+        {(dateColumnOptions.length >= 2 || nonOverlappingRanges.length > 0) && (
+          <Accordion.Item value="intervals">
+            <Accordion.Control icon={<Calendar size={16} />}>
+              <Group gap="xs">
+                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.intervals.title}</Text>
+                <RuleExamplePopover ruleId="intervals" />
+                {nonOverlappingRanges.length > 0 && <Badge size="xs" color="yellow">{nonOverlappingRanges.length}</Badge>}
+              </Group>
+            </Accordion.Control>
+            <Accordion.Panel>
+              <Stack gap="xs">
+                <Text size="xs" c="dimmed">
+                  Schedule conflict-free date ranges per resource or parent (e.g. room bookings, physician shifts, or contiguous rate windows)
+                  with optional capacity limits, Mon–Fri business-day snapping, and blackout dates.
+                </Text>
+                {nonOverlappingRanges.map((nr, i) => (
+                  <Group
+                    key={i}
+                    justify="space-between"
+                    p={8}
+                    bg={editingNrIdx === i ? 'var(--mantine-color-yellow-light)' : undefined}
+                    style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
+                  >
+                    <Group gap="xs" wrap="wrap">
+                      <Badge size="xs" color="yellow" variant="light">
+                        {nr.contiguous ? 'Contiguous' : `Max ${nr.maxConcurrent ?? 1} concurrent`}
+                      </Badge>
+                      <Text size="xs" fw={600}>{nr.name || `${nr.startColumn}..${nr.endColumn}`}</Text>
+                      <Code>
+                        [{nr.startColumn} .. {nr.endColumn}] ({nr.minDurationDays ?? 1}–{nr.maxDurationDays ?? 7}d)
+                        {nr.partitionColumns?.length ? ` per (${nr.partitionColumns.join(', ')})` : ''}
+                      </Code>
+                    </Group>
+                    {canEdit && (
+                      <Group gap={4}>
+                        <Tooltip label="Edit schedule rule">
+                          <ActionIcon size="xs" color="yellow.8" variant="subtle" onClick={() => startEditNr(i)}>
+                            <Pencil size={12} />
+                          </ActionIcon>
+                        </Tooltip>
+                        <Tooltip label="Delete schedule rule">
+                          <ActionIcon
+                            size="xs"
+                            color="red"
+                            variant="subtle"
+                            onClick={() => {
+                              const prev = nonOverlappingRanges;
+                              onUpdateTableConfig({ nonOverlappingRanges: nonOverlappingRanges.filter((_, idx) => idx !== i) });
+                              if (editingNrIdx === i) resetNrForm();
+                              showUndoDeleteNotification(`Removed "${nr.name || 'Non-overlapping schedule'}"`, { nonOverlappingRanges: prev });
+                            }}
+                          >
+                            <Trash2 size={12} />
+                          </ActionIcon>
+                        </Tooltip>
+                      </Group>
+                    )}
+                  </Group>
+                ))}
+                {canEdit && (
+                  <Card withBorder p="xs" radius="sm">
+                    <Stack gap="xs">
+                      {editingNrIdx != null && (
+                        <Group justify="space-between">
+                          <Text size="xs" fw={600} c="yellow.8">Editing Interval Rule #{editingNrIdx + 1}</Text>
+                          <Button size="compact-xs" variant="light" color="red" leftSection={<X size={11} />} onClick={resetNrForm}>Cancel Edit</Button>
+                        </Group>
+                      )}
+                      <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
+                        <TextInput size="xs" label="Rule Name" placeholder="Exclusive room booking" value={nrName} onChange={(e) => setNrName(e.currentTarget.value)} />
+                        <Select size="xs" label="Start Date Column" data={dateColumnOptions} value={nrStartCol} onChange={setNrStartCol} />
+                        <Select size="xs" label="End Date Column" data={dateColumnOptions} value={nrEndCol} onChange={setNrEndCol} />
+                        <Select
+                          size="xs"
+                          label="Earliest Start Date"
+                          data={anchorDropdownData}
+                          value={
+                            parseAnchorParentCol(nrAnchorExpr)
+                              ? `col::${parseAnchorParentCol(nrAnchorExpr)}`
+                              : !nrAnchorExpr
+                                ? '__NONE__'
+                                : null
+                          }
+                          onChange={(v) => {
+                            if (!v || v === '__NONE__') setNrAnchorExpr('');
+                            else if (v.startsWith('col::')) setNrAnchorExpr(`#parent['${v.slice(5)}']`);
+                          }}
+                        />
+                      </SimpleGrid>
+                      <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs">
+                        <MultiSelect
+                          size="xs"
+                          label="No Overlap Per (opt)"
+                          placeholder="Blank = per parent"
+                          data={columnOptions}
+                          value={nrPartitionCols}
+                          onChange={setNrPartitionCols}
+                        />
+                        <NumberInput size="xs" label="Min Duration (d)" min={0} value={nrDurMin} onChange={setNrDurMin} />
+                        <NumberInput size="xs" label="Max Duration (d)" min={0} value={nrDurMax} onChange={setNrDurMax} />
+                        <NumberInput size="xs" label="Min Gap (d)" min={0} value={nrGapMin} onChange={setNrGapMin} disabled={nrContiguous} />
+                        <NumberInput size="xs" label="Max Gap (d)" min={0} value={nrGapMax} onChange={setNrGapMax} disabled={nrContiguous} />
+                      </SimpleGrid>
+                      <Group align="flex-end" gap="sm" wrap="wrap">
+                        <NumberInput size="xs" label="Max Allowed at Same Time" min={1} max={100} w={165} value={nrMaxConcurrent} onChange={setNrMaxConcurrent} />
+                        <TextInput
+                          size="xs"
+                          label="Blackout Dates (YYYY-MM-DD, comma-sep)"
+                          placeholder="2026-07-04, 2026-12-25"
+                          style={{ flex: 1, minWidth: 200 }}
+                          value={nrBlackouts}
+                          onChange={(e) => setNrBlackouts(e.currentTarget.value)}
+                        />
+                        <Switch size="xs" label="Back-to-back (no gap)" pb={6} checked={nrContiguous} onChange={(e) => setNrContiguous(e.currentTarget.checked)} />
+                        <Switch size="xs" label="Business days (Mon–Fri)" pb={6} checked={nrBizDays} onChange={(e) => setNrBizDays(e.currentTarget.checked)} />
+                        <Button
+                          size="xs"
+                          color={editingNrIdx != null ? 'yellow' : undefined}
+                          leftSection={editingNrIdx != null ? <Check size={13} /> : <Plus size={13} />}
+                          disabled={!nrStartCol || !nrEndCol || nrStartCol === nrEndCol}
+                          onClick={saveNonOverlappingRange}
+                        >
+                          {editingNrIdx != null ? 'Update Schedule' : 'Add Schedule'}
+                        </Button>
+                      </Group>
+                    </Stack>
+                  </Card>
+                )}
+              </Stack>
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
+
         {/* 4. Either / Or Columns (XOR) */}
         <Accordion.Item value="xor">
           <Accordion.Control icon={<Split size={16} />}>
             <Group gap="xs">
-              <Text fw={600} size="sm">Either / Or Columns (Mutually Exclusive / Arc FKs)</Text>
+              <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.xor.title}</Text>
+              <RuleExamplePopover ruleId="xor" />
               {exclusiveGroups.length > 0 && <Badge size="xs" color="orange">{exclusiveGroups.length}</Badge>}
             </Group>
           </Accordion.Control>
@@ -1400,7 +2283,8 @@ export function BusinessRulesPanel({
         <Accordion.Item value="unique">
           <Accordion.Control icon={<KeyRound size={16} />}>
             <Group gap="xs">
-              <Text fw={600} size="sm">Conditional / Logical Unique Keys</Text>
+              <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.unique.title}</Text>
+              <RuleExamplePopover ruleId="unique" />
               {logicalUniques.length > 0 && <Badge size="xs" color="cyan">{logicalUniques.length}</Badge>}
             </Group>
           </Accordion.Control>
@@ -1480,7 +2364,8 @@ export function BusinessRulesPanel({
         <Accordion.Item value="row-rules">
           <Accordion.Control icon={<Layers size={16} />}>
             <Group gap="xs">
-              <Text fw={600} size="sm">Row-Level Validation Rules</Text>
+              <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['row-rules'].title}</Text>
+              <RuleExamplePopover ruleId="row-rules" />
               {rowInvariants.length > 0 && <Badge size="xs" color="pink">{rowInvariants.length}</Badge>}
             </Group>
           </Accordion.Control>
@@ -1557,7 +2442,8 @@ export function BusinessRulesPanel({
           <Accordion.Item value="hierarchy">
             <Accordion.Control icon={<GitBranch size={16} />}>
               <Group gap="xs">
-                <Text fw={600} size="sm">Self-Referencing Tree Depth Limit</Text>
+                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.hierarchy.title}</Text>
+                <RuleExamplePopover ruleId="hierarchy" />
                 {selfRef != null && <Badge size="xs" color="blue">Max ≤ {selfRef.maxDepth ?? 5}</Badge>}
               </Group>
             </Accordion.Control>

@@ -61,14 +61,60 @@ public class ColumnRuleConfig {
     // FAKER
     private String provider;
 
-    // COMPUTED / CONDITIONAL
+    // COMPUTED / CONDITIONAL / WEIGHTED_MIX
     private String expression;
     private String when;
     private ColumnRuleConfig thenRule;
+    private List<ConditionalBranch> cases;
     private ColumnRuleConfig elseRule;
+    private List<WeightedVariant> variants;
 
     // CONSTANT
     private Object constantValue;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class ConditionalBranch {
+        private String when;
+        private ColumnRuleConfig thenRule;
+
+        public ConditionalBranch() {}
+
+        public static ConditionalBranch of(String when, ColumnRuleConfig thenRule) {
+            ConditionalBranch b = new ConditionalBranch();
+            b.when = when;
+            b.thenRule = thenRule;
+            return b;
+        }
+
+        public String getWhen() { return when; }
+        public void setWhen(String when) { this.when = when; }
+        public ColumnRuleConfig getThenRule() { return thenRule; }
+        public void setThenRule(ColumnRuleConfig thenRule) { this.thenRule = thenRule; }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class WeightedVariant {
+        private String label;
+        private Integer weight;
+        private ColumnRuleConfig rule;
+
+        public WeightedVariant() {}
+
+        public static WeightedVariant of(String label, int weight, ColumnRuleConfig rule) {
+            WeightedVariant v = new WeightedVariant();
+            v.label = label;
+            v.weight = weight;
+            v.rule = rule;
+            return v;
+        }
+
+        public String getLabel() { return label; }
+        public void setLabel(String label) { this.label = label; }
+        public int getWeight() { return weight != null && weight > 0 ? weight : 1; }
+        public void setWeight(Integer weight) { this.weight = weight; }
+        public ColumnRuleConfig getRule() { return rule; }
+        public void setRule(ColumnRuleConfig rule) { this.rule = rule; }
+    }
 
     public static class WeightedValue {
         private String value;
@@ -125,7 +171,9 @@ public class ColumnRuleConfig {
         merged.expression = this.expression != null ? this.expression : base.expression;
         merged.when = this.when != null ? this.when : base.when;
         merged.thenRule = this.thenRule != null ? this.thenRule : base.thenRule;
+        merged.cases = this.cases != null ? new ArrayList<>(this.cases) : base.cases;
         merged.elseRule = this.elseRule != null ? this.elseRule : base.elseRule;
+        merged.variants = this.variants != null ? new ArrayList<>(this.variants) : base.variants;
         merged.constantValue = this.constantValue != null ? this.constantValue : base.constantValue;
         return merged;
     }
@@ -196,8 +244,12 @@ public class ColumnRuleConfig {
     public void setWhen(String when) { this.when = when; }
     public ColumnRuleConfig getThenRule() { return thenRule; }
     public void setThenRule(ColumnRuleConfig thenRule) { this.thenRule = thenRule; }
+    public List<ConditionalBranch> getCases() { return cases; }
+    public void setCases(List<ConditionalBranch> cases) { this.cases = cases; }
     public ColumnRuleConfig getElseRule() { return elseRule; }
     public void setElseRule(ColumnRuleConfig elseRule) { this.elseRule = elseRule; }
+    public List<WeightedVariant> getVariants() { return variants; }
+    public void setVariants(List<WeightedVariant> variants) { this.variants = variants; }
     public Object getConstantValue() { return constantValue; }
     public void setConstantValue(Object constantValue) { this.constantValue = constantValue; }
 }

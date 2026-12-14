@@ -4,7 +4,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Project-level declarative business invariant verified across generated rows and parent-child
@@ -28,7 +30,13 @@ public class BusinessInvariantConfig {
         /** Verifies unique tuple across {@code columns} (optionally filtered by {@code when}). */
         LOGICAL_UNIQUE,
         /** Verifies XOR mutual exclusivity across {@code columns} (exactly 1 if required, else at most 1). */
-        EXCLUSIVE_GROUP
+        EXCLUSIVE_GROUP,
+        /** Verifies same-owner / diamond-consistent FK join ({@code targetRow[matchColumn] == childRow[localColumn]}). */
+        SCOPED_FK,
+        /** Verifies every parent's emitted state chain starts in {@code initialState} and only follows legal transitions. */
+        STATE_MACHINE,
+        /** Verifies {@code [startColumn, endColumn]} intervals per partition never exceed {@code maxConcurrent} overlaps. */
+        NON_OVERLAPPING_RANGE
     }
 
     private String name;
@@ -50,6 +58,15 @@ public class BusinessInvariantConfig {
     private BigDecimal tolerance;
     private List<String> columns = new ArrayList<>();
     private Boolean required;
+    private String matchColumn;
+    private String localColumn;
+    private String stateColumn;
+    private String initialState;
+    private List<String> terminalStates = new ArrayList<>();
+    private Map<String, List<String>> allowedTransitions = new LinkedHashMap<>();
+    private String startColumn;
+    private String endColumn;
+    private Integer maxConcurrent;
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
@@ -89,4 +106,28 @@ public class BusinessInvariantConfig {
     public void setColumns(List<String> columns) { this.columns = columns == null ? new ArrayList<>() : columns; }
     public Boolean getRequired() { return required; }
     public void setRequired(Boolean required) { this.required = required; }
+    public String getMatchColumn() { return matchColumn; }
+    public void setMatchColumn(String matchColumn) { this.matchColumn = matchColumn; }
+    public String getLocalColumn() { return localColumn; }
+    public void setLocalColumn(String localColumn) { this.localColumn = localColumn; }
+    public String getStateColumn() { return stateColumn; }
+    public void setStateColumn(String stateColumn) { this.stateColumn = stateColumn; }
+    public String getInitialState() { return initialState; }
+    public void setInitialState(String initialState) { this.initialState = initialState; }
+    public List<String> getTerminalStates() { return terminalStates == null ? List.of() : terminalStates; }
+    public void setTerminalStates(List<String> terminalStates) {
+        this.terminalStates = terminalStates == null ? new ArrayList<>() : new ArrayList<>(terminalStates);
+    }
+    public Map<String, List<String>> getAllowedTransitions() {
+        return allowedTransitions == null ? Map.of() : allowedTransitions;
+    }
+    public void setAllowedTransitions(Map<String, List<String>> allowedTransitions) {
+        this.allowedTransitions = allowedTransitions == null ? new LinkedHashMap<>() : new LinkedHashMap<>(allowedTransitions);
+    }
+    public String getStartColumn() { return startColumn; }
+    public void setStartColumn(String startColumn) { this.startColumn = startColumn; }
+    public String getEndColumn() { return endColumn; }
+    public void setEndColumn(String endColumn) { this.endColumn = endColumn; }
+    public Integer getMaxConcurrent() { return maxConcurrent == null ? 1 : Math.max(1, maxConcurrent); }
+    public void setMaxConcurrent(Integer maxConcurrent) { this.maxConcurrent = maxConcurrent; }
 }

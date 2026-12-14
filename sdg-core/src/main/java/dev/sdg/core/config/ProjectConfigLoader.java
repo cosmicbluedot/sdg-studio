@@ -120,9 +120,34 @@ public final class ProjectConfigLoader {
                     SpelExpressionEvaluator.SHARED.validateParseOnly(rule.getExpression())
                             .ifPresent(err -> issues.add("COMPUTED expression on " + table.id() + "." + col.name() + ": " + err));
                 }
-                if (rule.getType() == GeneratorType.CONDITIONAL && rule.getWhen() != null) {
-                    SpelExpressionEvaluator.SHARED.validateParseOnly(rule.getWhen())
-                            .ifPresent(err -> issues.add("CONDITIONAL when on " + table.id() + "." + col.name() + ": " + err));
+                if (rule.getType() == GeneratorType.CONDITIONAL) {
+                    if (rule.getWhen() != null && !rule.getWhen().isBlank()) {
+                        validateSpel(rule.getWhen(), "CONDITIONAL when on " + table.id() + "." + col.name(), issues);
+                    }
+                    if (rule.getCases() != null) {
+                        for (int ci = 0; ci < rule.getCases().size(); ci++) {
+                            ColumnRuleConfig.ConditionalBranch br = rule.getCases().get(ci);
+                            if (br != null && br.getWhen() != null && !br.getWhen().isBlank()) {
+                                validateSpel(br.getWhen(), "CONDITIONAL branch #" + (ci + 1)
+                                        + " on " + table.id() + "." + col.name(), issues);
+                            }
+                        }
+                    }
+                }
+                if (rule.getType() == GeneratorType.WEIGHTED_MIX) {
+                    if (rule.getVariants() == null || rule.getVariants().isEmpty()) {
+                        issues.add("WEIGHTED_MIX on " + table.id() + "." + col.name() + " must define at least one variant");
+                    } else {
+                        for (int vi = 0; vi < rule.getVariants().size(); vi++) {
+                            ColumnRuleConfig.WeightedVariant v = rule.getVariants().get(vi);
+                            if (v != null && v.getRule() != null
+                                    && v.getRule().getType() == GeneratorType.COMPUTED
+                                    && v.getRule().getExpression() != null) {
+                                validateSpel(v.getRule().getExpression(), "WEIGHTED_MIX variant #" + (vi + 1)
+                                        + " on " + table.id() + "." + col.name(), issues);
+                            }
+                        }
+                    }
                 }
                 if (rule.getType() == GeneratorType.CONSTANT
                         && (col.logicalType() == LogicalType.DATE || col.logicalType() == LogicalType.TIMESTAMP)
@@ -331,6 +356,103 @@ public final class ProjectConfigLoader {
                 issues.add("selfRefHierarchy rootRate on " + table.id() + " must be in [0.0, 1.0]");
             }
         }
+
+        // 8. Scoped / diamond-consistent ("same-owner") foreign keys
+        for (int i = 0; i < tc.getScopedForeignKeys().size(); i++) {
+            ScopedForeignKeyConfig sfk = tc.getScopedForeignKeys().get(i);
+            String label = sfk.getName() != null && !sfk.getName().isBlank() ? sfk.getName() : "scopedForeignKey #" + (i + 1);
+            if (sfk.getFkColumns().isEmpty()) {
+                issues.add("scopedForeignKeys '" + label + "' on " + table.id() + " must specify fkColumns");
+                continue;
+            }
+            for (String c : sfk.getFkColumns()) {
+                if (table.findColumn(c).isEmpty()) {
+                    issues.add("scopedForeignKeys '" + label + "' fkColumn not found: " + table.id() + "." + c);
+                }
+            }
+            if (sfk.getLocalColumn() == null || sfk.getLocalColumn().isBlank()
+                    || table.findColumn(sfk.getLocalColumn()).isEmpty()) {
+                issues.add("scopedForeignKeys '" + label + "' localColumn not found: " + table.id() + "." + sfk.getLocalColumn());
+            }
+            if (sfk.getMatchColumn() == null || sfk.getMatchColumn().isBlank()) {
+                issues.add("scopedForeignKeys '" + label + "' on " + table.id() + " must specify matchColumn");
+            }
+        }
+
+        // 9. Branching State Machine (Markov workflow lifecycle)
+        if (tc.getStateMachine() != null) {
+            StateMachineConfig sm = tc.getStateMachine();
+            if (sm.getStateColumn() == null || sm.getStateColumn().isBlank()
+                    || table.findColumn(sm.getStateColumn()).isEmpty()) {
+                issues.add("stateMachine stateColumn not found: " + table.id() + "." + sm.getStateColumn());
+            }
+            if (sm.getSequenceColumn() != null && !sm.getSequenceColumn().isBlank()
+                    && table.findColumn(sm.getSequenceColumn()).isEmpty()) {
+                issues.add("stateMachine sequenceColumn not found: " + table.id() + "." + sm.getSequenceColumn());
+            }
+            if (sm.getDateColumn() != null && !sm.getDateColumn().isBlank()
+                    && table.findColumn(sm.getDateColumn()).isEmpty()) {
+                issues.add("stateMachine dateColumn not found: " + table.id() + "." + sm.getDateColumn());
+            }
+            if (sm.getAnchorDateExpression() != null && !sm.getAnchorDateExpression().isBlank()
+                    && sm.getAnchorDateExpression().contains("#")) {
+                validateSpel(sm.getAnchorDateExpression(), "stateMachine anchorDateExpression on " + table.id(), issues);
+            }
+            if (sm.getStates().isEmpty()) {
+                issues.add("stateMachine on " + table.id() + " must define at least one state");
+            } else {
+                Set<String> declaredStates = new HashSet<>();
+                for (StateMachineConfig.StateConfig st : sm.getStates()) {
+                    if (st.getName() == null || st.getName().isBlank()) {
+                        issues.add("stateMachine on " + table.id() + " has a state with blank name");
+                    } else {
+                        declaredStates.add(st.getName());
+                    }
+                }
+                if (sm.getInitialState() == null || !declaredStates.contains(sm.getInitialState())) {
+                    issues.add("stateMachine initialState '" + sm.getInitialState() + "' on " + table.id() + " is not in states[]");
+                }
+                for (StateMachineConfig.StateConfig st : sm.getStates()) {
+                    for (StateMachineConfig.TransitionConfig tr : st.getTransitions()) {
+                        if (tr.getTo() == null || !declaredStates.contains(tr.getTo())) {
+                            issues.add("stateMachine transition target '" + tr.getTo() + "' from '" + st.getName()
+                                    + "' on " + table.id() + " is not declared in states[]");
+                        }
+                        if (tr.getWhen() != null && !tr.getWhen().isBlank()) {
+                            validateSpel(tr.getWhen(), "stateMachine transition '" + st.getName() + "->" + tr.getTo() + "' when on " + table.id(), issues);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 10. Non-overlapping date/timestamp interval schedules
+        for (int i = 0; i < tc.getNonOverlappingRanges().size(); i++) {
+            NonOverlappingRangeConfig nr = tc.getNonOverlappingRanges().get(i);
+            String label = nr.getName() != null && !nr.getName().isBlank() ? nr.getName() : "nonOverlappingRange #" + (i + 1);
+            if (nr.getStartColumn() == null || table.findColumn(nr.getStartColumn()).isEmpty()) {
+                issues.add("nonOverlappingRanges '" + label + "' startColumn not found: " + table.id() + "." + nr.getStartColumn());
+            }
+            if (nr.getEndColumn() == null || table.findColumn(nr.getEndColumn()).isEmpty()) {
+                issues.add("nonOverlappingRanges '" + label + "' endColumn not found: " + table.id() + "." + nr.getEndColumn());
+            }
+            for (String pc : nr.getPartitionColumns()) {
+                if (table.findColumn(pc).isEmpty()) {
+                    issues.add("nonOverlappingRanges '" + label + "' partitionColumn not found: " + table.id() + "." + pc);
+                }
+            }
+            if (nr.getAnchorDateExpression() != null && !nr.getAnchorDateExpression().isBlank()
+                    && nr.getAnchorDateExpression().contains("#")) {
+                validateSpel(nr.getAnchorDateExpression(), "nonOverlappingRanges '" + label + "' anchorDateExpression on " + table.id(), issues);
+            }
+            for (String bd : nr.getBlackoutDates()) {
+                try {
+                    java.time.LocalDate.parse(bd.trim());
+                } catch (Exception ex) {
+                    issues.add("nonOverlappingRanges '" + label + "' invalid blackoutDate (expected YYYY-MM-DD): " + bd);
+                }
+            }
+        }
     }
 
     private void validateProjectInvariants(SchemaModel schema, ProjectConfig config, List<String> issues) {
@@ -395,6 +517,38 @@ public final class ProjectConfigLoader {
                         if (table.findColumn(c).isEmpty()) {
                             issues.add("Invariant '" + label + "' column not found: " + table.id() + "." + c);
                         }
+                    }
+                }
+                case SCOPED_FK -> {
+                    if (inv.getFkColumns().isEmpty()) {
+                        issues.add("Invariant '" + label + "' (SCOPED_FK) requires fkColumns");
+                    }
+                    if (inv.getLocalColumn() == null || table.findColumn(inv.getLocalColumn()).isEmpty()) {
+                        issues.add("Invariant '" + label + "' localColumn not found: " + table.id() + "." + inv.getLocalColumn());
+                    }
+                    if (inv.getMatchColumn() == null || inv.getMatchColumn().isBlank()) {
+                        issues.add("Invariant '" + label + "' (SCOPED_FK) requires matchColumn");
+                    }
+                }
+                case STATE_MACHINE -> {
+                    if (inv.getStateColumn() == null || table.findColumn(inv.getStateColumn()).isEmpty()) {
+                        issues.add("Invariant '" + label + "' stateColumn not found: " + table.id() + "." + inv.getStateColumn());
+                    }
+                    if (inv.getOrderByColumn() != null && !inv.getOrderByColumn().isBlank()
+                            && table.findColumn(inv.getOrderByColumn()).isEmpty()) {
+                        issues.add("Invariant '" + label + "' orderByColumn not found: " + table.id() + "." + inv.getOrderByColumn());
+                    }
+                    if (inv.getMonotonicDateColumn() != null && !inv.getMonotonicDateColumn().isBlank()
+                            && table.findColumn(inv.getMonotonicDateColumn()).isEmpty()) {
+                        issues.add("Invariant '" + label + "' monotonicDateColumn not found: " + table.id() + "." + inv.getMonotonicDateColumn());
+                    }
+                }
+                case NON_OVERLAPPING_RANGE -> {
+                    if (inv.getStartColumn() == null || table.findColumn(inv.getStartColumn()).isEmpty()) {
+                        issues.add("Invariant '" + label + "' startColumn not found: " + table.id() + "." + inv.getStartColumn());
+                    }
+                    if (inv.getEndColumn() == null || table.findColumn(inv.getEndColumn()).isEmpty()) {
+                        issues.add("Invariant '" + label + "' endColumn not found: " + table.id() + "." + inv.getEndColumn());
                     }
                 }
             }

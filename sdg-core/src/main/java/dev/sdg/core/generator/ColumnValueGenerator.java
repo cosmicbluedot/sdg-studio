@@ -62,6 +62,7 @@ public final class ColumnValueGenerator {
         strategies.put(GeneratorType.PAYLOAD, PayloadTemplateRenderer::render);
         strategies.put(GeneratorType.FAKER, this::generateFaker);
         strategies.put(GeneratorType.CONDITIONAL, this::generateConditional);
+        strategies.put(GeneratorType.WEIGHTED_MIX, this::generateWeightedMix);
         strategies.put(GeneratorType.COMPUTED, this::generateComputed);
         strategies.put(GeneratorType.AUTO, ctx -> AutoValueGenerator.generate(ctx, rangeStrategy));
     }
@@ -377,16 +378,67 @@ public final class ColumnValueGenerator {
 
     private Object generateConditional(ValueGenerationContext ctx) {
         var rule = ctx.rule();
+        ColumnRuleConfig branch = null;
         boolean matched = false;
-        if (rule.getWhen() != null && !rule.getWhen().isBlank()) {
-            matched = spelEvaluator.evaluateBoolean(rule.getWhen(), ctx.currentRow(), ctx.parentContext());
+
+        if (rule.getCases() != null && !rule.getCases().isEmpty()) {
+            for (ColumnRuleConfig.ConditionalBranch c : rule.getCases()) {
+                if (c == null) continue;
+                if (c.getWhen() != null && !c.getWhen().isBlank()
+                        && spelEvaluator.evaluateBoolean(c.getWhen(), ctx.currentRow(), ctx.parentContext())) {
+                    branch = c.getThenRule();
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                branch = rule.getElseRule();
+            }
+        } else {
+            if (rule.getWhen() != null && !rule.getWhen().isBlank()) {
+                matched = spelEvaluator.evaluateBoolean(rule.getWhen(), ctx.currentRow(), ctx.parentContext());
+            }
+            branch = matched ? rule.getThenRule() : rule.getElseRule();
         }
-        ColumnRuleConfig branch = matched ? rule.getThenRule() : rule.getElseRule();
+
         if (branch == null) {
             return ctx.column().nullable() ? null : strategies.get(GeneratorType.AUTO).generate(ctx);
         }
         return generate(
                 ctx.table(), ctx.column(), branch, ctx.rowIndex(),
+                ctx.rng(), ctx.faker(), ctx.currentRow(), ctx.defaultEdgeCaseRate(),
+                ctx.referenceDateTime(), ctx.parentContext(), false
+        ).value();
+    }
+
+    private Object generateWeightedMix(ValueGenerationContext ctx) {
+        List<ColumnRuleConfig.WeightedVariant> variants = ctx.rule().getVariants();
+        if (variants == null || variants.isEmpty()) {
+            return strategies.get(GeneratorType.AUTO).generate(ctx);
+        }
+        int totalWeight = 0;
+        for (ColumnRuleConfig.WeightedVariant v : variants) {
+            if (v != null) totalWeight += v.getWeight();
+        }
+        if (totalWeight <= 0) {
+            return strategies.get(GeneratorType.AUTO).generate(ctx);
+        }
+        int pick = ctx.rng().nextInt(totalWeight);
+        int running = 0;
+        ColumnRuleConfig chosenRule = null;
+        for (ColumnRuleConfig.WeightedVariant v : variants) {
+            if (v == null) continue;
+            running += v.getWeight();
+            if (pick < running) {
+                chosenRule = v.getRule();
+                break;
+            }
+        }
+        if (chosenRule == null) {
+            return ctx.column().nullable() ? null : strategies.get(GeneratorType.AUTO).generate(ctx);
+        }
+        return generate(
+                ctx.table(), ctx.column(), chosenRule, ctx.rowIndex(),
                 ctx.rng(), ctx.faker(), ctx.currentRow(), ctx.defaultEdgeCaseRate(),
                 ctx.referenceDateTime(), ctx.parentContext(), false
         ).value();

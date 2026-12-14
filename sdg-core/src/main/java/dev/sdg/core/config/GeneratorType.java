@@ -26,8 +26,10 @@ public enum GeneratorType {
     PAYLOAD,
     /** Semantic Datafaker provider (e.g. {@code name.firstName}, {@code internet.emailAddress}). */
     FAKER,
-    /** Conditional IF/THEN/ELSE rule evaluated via sandboxed SpEL against already-generated columns. */
+    /** Conditional IF/ELSE-IF/ELSE rule evaluated via sandboxed SpEL against already-generated columns. */
     CONDITIONAL,
+    /** Weighted mixture of 2+ sub-generators (e.g. 85% normal range + 15% high-value outliers). */
+    WEIGHTED_MIX,
     /** Computed formula evaluated via sandboxed SpEL (e.g. {@code #row['quantity'] * #row['unit_price']}). */
     COMPUTED,
     /** Fixed constant value. */

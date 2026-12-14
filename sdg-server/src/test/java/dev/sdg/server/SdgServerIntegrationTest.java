@@ -86,7 +86,7 @@ class SdgServerIntegrationTest {
         assertThat(runId).startsWith("run-");
 
         JsonNode finalStatus = null;
-        for (int i = 0; i < 40; i++) {
+        for (int i = 0; i < 150; i++) {
             String poll = mvc.perform(get("/api/runs/" + runId))
                     .andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();

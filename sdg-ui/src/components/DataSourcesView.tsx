@@ -101,19 +101,28 @@ function getTableRuleBadges(t: TableDef, config: ProjectConfig): TableRuleBadge[
   if (!tc) return [];
   const tags: TableRuleBadge[] = [];
   if (tc.lifecycleChain?.steps?.length) {
-    tags.push({ label: `Lifecycle (${tc.lifecycleChain.steps.length})`, color: 'teal', section: 'lifecycle' });
+    tags.push({ label: `Step History (${tc.lifecycleChain.steps.length})`, color: 'teal', section: 'lifecycle' });
+  }
+  if (tc.stateMachine?.states?.length) {
+    tags.push({ label: `Branching Flow (${tc.stateMachine.states.length})`, color: 'lime', section: 'state-machine' });
   }
   if ((tc.parentCardinalityRules?.length ?? 0) > 0) {
-    tags.push({ label: `Cond. Count (${tc.parentCardinalityRules!.length})`, color: 'indigo', section: 'cardinality' });
+    tags.push({ label: `Child Count (${tc.parentCardinalityRules!.length})`, color: 'indigo', section: 'cardinality' });
   }
   if ((tc.siblingSplits?.length ?? 0) > 0) {
-    tags.push({ label: 'Split 100%', color: 'violet', section: 'splits' });
+    tags.push({ label: 'Exact Total', color: 'violet', section: 'splits' });
+  }
+  if ((tc.scopedForeignKeys?.length ?? 0) > 0) {
+    tags.push({ label: `Same Owner (${tc.scopedForeignKeys!.length})`, color: 'grape', section: 'scoped-fk' });
+  }
+  if ((tc.nonOverlappingRanges?.length ?? 0) > 0) {
+    tags.push({ label: `No Overlap (${tc.nonOverlappingRanges!.length})`, color: 'yellow', section: 'intervals' });
   }
   if ((tc.exclusiveGroups?.length ?? 0) > 0) {
-    tags.push({ label: 'XOR Arc', color: 'orange', section: 'xor' });
+    tags.push({ label: 'Either / Or', color: 'orange', section: 'xor' });
   }
   if ((tc.logicalUniqueKeys?.length ?? 0) > 0) {
-    tags.push({ label: 'Cond. Unique', color: 'cyan', section: 'unique' });
+    tags.push({ label: 'No Duplicates', color: 'cyan', section: 'unique' });
   }
   if ((tc.rowInvariants?.length ?? 0) > 0) {
     tags.push({ label: `Row Check (${tc.rowInvariants!.length})`, color: 'pink', section: 'row-rules' });
@@ -132,6 +141,7 @@ function getTableRowSummary(t: TableDef, config: ProjectConfig): { text: string;
   if (mode === 'SEED_FILE') return { text: `CSV (${tc?.seedFile || 'seed'})` };
   if (mode === 'EXISTING_DB') return { text: 'Live DB lookup' };
   if (tc?.lifecycleChain?.steps?.length) return { text: 'Auto (lifecycle)' };
+  if (tc?.stateMachine?.states?.length) return { text: 'Auto (state machine)' };
   if ((tc?.parentCardinalityRules?.length ?? 0) > 0) return { text: 'Auto (conditional)' };
   if (tc?.minPerParent != null && tc?.maxPerParent != null) {
     return { text: `${tc.minPerParent}–${tc.maxPerParent}× / parent` };

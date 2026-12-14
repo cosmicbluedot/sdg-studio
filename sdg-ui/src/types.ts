@@ -22,6 +22,7 @@ export type GeneratorType =
   | 'PAYLOAD'
   | 'FAKER'
   | 'CONDITIONAL'
+  | 'WEIGHTED_MIX'
   | 'COMPUTED'
   | 'CONSTANT';
 
@@ -418,8 +419,21 @@ export interface ColumnRuleConfig {
   expression?: string;
   when?: string;
   thenRule?: ColumnRuleConfig;
+  cases?: ConditionalBranchConfig[];
   elseRule?: ColumnRuleConfig;
+  variants?: WeightedVariantConfig[];
   constantValue?: string;
+}
+
+export interface ConditionalBranchConfig {
+  when: string;
+  thenRule?: ColumnRuleConfig;
+}
+
+export interface WeightedVariantConfig {
+  label?: string;
+  weight?: number;
+  rule?: ColumnRuleConfig;
 }
 
 export interface LookupGroupConfig {
@@ -517,13 +531,72 @@ export interface SelfRefHierarchyConfig {
   rootRate?: number;
 }
 
+export type ScopedFkFallbackPolicy = 'NULL_IF_NULLABLE' | 'ANY_PARENT' | 'ERROR';
+
+export interface ScopedForeignKeyConfig {
+  name?: string;
+  fkColumns: string[];
+  matchColumn: string;
+  localColumn: string;
+  fallbackPolicy?: ScopedFkFallbackPolicy;
+}
+
+export interface StateMachineTransitionConfig {
+  to: string;
+  weight?: number;
+  when?: string;
+}
+
+export interface StateMachineStateConfig {
+  name: string;
+  terminal?: boolean;
+  dayGapMin?: number;
+  dayGapMax?: number;
+  columnOverrides?: Record<string, ColumnRuleConfig>;
+  transitions?: StateMachineTransitionConfig[];
+}
+
+export interface StateMachineConfig {
+  name?: string;
+  parentTable?: string;
+  stateColumn: string;
+  sequenceColumn?: string;
+  dateColumn?: string;
+  anchorDateExpression?: string;
+  businessDaysOnly?: boolean;
+  initialState: string;
+  maxTransitions?: number;
+  maxVisitsPerState?: number;
+  states: StateMachineStateConfig[];
+}
+
+export interface NonOverlappingRangeConfig {
+  name?: string;
+  parentTable?: string;
+  partitionColumns?: string[];
+  startColumn: string;
+  endColumn: string;
+  anchorDateExpression?: string;
+  minDurationDays?: number;
+  maxDurationDays?: number;
+  minGapDays?: number;
+  maxGapDays?: number;
+  contiguous?: boolean;
+  businessDaysOnly?: boolean;
+  maxConcurrent?: number;
+  blackoutDates?: string[];
+}
+
 export type BusinessInvariantType =
   | 'ROW_PREDICATE'
   | 'PARENT_CHILD_CARDINALITY'
   | 'LIFECYCLE_ORDER'
   | 'SIBLING_SUM'
   | 'LOGICAL_UNIQUE'
-  | 'EXCLUSIVE_GROUP';
+  | 'EXCLUSIVE_GROUP'
+  | 'SCOPED_FK'
+  | 'STATE_MACHINE'
+  | 'NON_OVERLAPPING_RANGE';
 
 export interface BusinessInvariantConfig {
   name?: string;
@@ -545,6 +618,15 @@ export interface BusinessInvariantConfig {
   tolerance?: number;
   columns?: string[];
   required?: boolean;
+  matchColumn?: string;
+  localColumn?: string;
+  stateColumn?: string;
+  initialState?: string;
+  terminalStates?: string[];
+  allowedTransitions?: Record<string, string[]>;
+  startColumn?: string;
+  endColumn?: string;
+  maxConcurrent?: number;
 }
 
 export interface RuleSuggestion {
@@ -589,6 +671,9 @@ export interface TableConfig {
   logicalUniqueKeys?: LogicalUniqueKeyConfig[];
   rowInvariants?: RowInvariantConfig[];
   selfRefHierarchy?: SelfRefHierarchyConfig;
+  scopedForeignKeys?: ScopedForeignKeyConfig[];
+  stateMachine?: StateMachineConfig;
+  nonOverlappingRanges?: NonOverlappingRangeConfig[];
   columns?: Record<string, ColumnRuleConfig>;
 }
 
