@@ -1,0 +1,280 @@
+package dev.sdg.core.profiler;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import dev.sdg.core.config.ColumnRuleConfig;
+import dev.sdg.core.generator.DataMasker;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.Instant;
+import java.util.*;
+
+/**
+ * Versioned, portable, zero-PII statistical summary artifact ({@code profile.json}) produced by
+ * {@link ZeroPiiJdbcProfiler} or {@link CsvProfileExtractor} and consumed by {@link ProfileApplier}.
+ * <p>
+ * Designed for air-gapped enterprise workflows: only aggregate counts, quantiles, distribution fits,
+ * {@code k}-anonymity-filtered low-cardinality histograms (never for suppressed PII columns),
+ * normalized temporal seasonality weights, latent correlation estimates, co-nullability groups,
+ * parent-child cardinality summaries, conditional categorical counts, and lag-1 autocorrelation
+ * estimates are ever serialized. Zero raw rows or unredacted PII values are stored here.
+ */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public record StatisticalProfile(
+        int schemaVersion,
+        String generatedAt,
+        String sourceKind,
+        String dialect,
+        PrivacySettings privacy,
+        List<TableStatProfile> tables,
+        List<PiiFinding> piiFindings,
+        List<String> notes
+) {
+    public static final int CURRENT_SCHEMA_VERSION = 1;
+    public static final String SUPPRESSED_BUCKET = "__OTHER__";
+
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
+
+    public StatisticalProfile {
+        if (schemaVersion <= 0) schemaVersion = CURRENT_SCHEMA_VERSION;
+        generatedAt = (generatedAt == null || generatedAt.isBlank()) ? Instant.now().toString() : generatedAt;
+        sourceKind = (sourceKind == null || sourceKind.isBlank()) ? "UNKNOWN" : sourceKind.trim().toUpperCase(Locale.ROOT);
+        privacy = privacy == null ? PrivacySettings.defaults() : privacy;
+        tables = tables == null ? List.of() : List.copyOf(tables);
+        piiFindings = piiFindings == null ? List.of() : List.copyOf(piiFindings);
+        notes = notes == null ? List.of() : List.copyOf(notes);
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PrivacySettings(
+            boolean differentialPrivacyEnabled,
+            Double epsilon,
+            int kAnonymityThreshold,
+            int maxEnumCardinality,
+            int maxSampleRowsPerTable,
+            boolean suppressPiiHistograms,
+            long seed
+    ) {
+        public PrivacySettings {
+            if (differentialPrivacyEnabled) {
+                double eps = (epsilon == null || !Double.isFinite(epsilon) || epsilon <= 0.0) ? 2.0 : epsilon;
+                epsilon = Math.clamp(eps, 0.1, 100.0);
+            } else if (epsilon != null && (!Double.isFinite(epsilon) || epsilon <= 0.0)) {
+                epsilon = null;
+            }
+            kAnonymityThreshold = Math.clamp(kAnonymityThreshold <= 0 ? 5 : kAnonymityThreshold, 1, 10_000);
+            maxEnumCardinality = Math.clamp(maxEnumCardinality <= 0 ? 25 : maxEnumCardinality, 2, 100);
+            maxSampleRowsPerTable = Math.clamp(maxSampleRowsPerTable <= 0 ? 5_000 : maxSampleRowsPerTable, 50, 25_000);
+        }
+
+        public static PrivacySettings defaults() {
+            return new PrivacySettings(false, null, 5, 25, 5_000, true, 42L);
+        }
+
+        public static PrivacySettings withDifferentialPrivacy(double epsilon, int kThreshold, int maxSampleRows, long seed) {
+            return new PrivacySettings(true, epsilon, kThreshold, 25, maxSampleRows, true, seed);
+        }
+
+        @JsonIgnore
+        public double effectiveEpsilon() {
+            return epsilon != null ? epsilon : 2.0;
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PiiFinding(
+            String table,
+            String column,
+            DataMasker.MaskStrategy strategy,
+            String category,
+            String sensitivity,
+            double confidence,
+            String source,
+            String reason,
+            String suggestedGeneratorType,
+            String suggestedProvider
+    ) {
+        public PiiFinding {
+            Objects.requireNonNull(table, "table must not be null");
+            Objects.requireNonNull(column, "column must not be null");
+            strategy = strategy == null ? DataMasker.MaskStrategy.HASH_PRESERVE_FORMAT : strategy;
+            category = (category == null || category.isBlank()) ? "IDENTITY" : category.toUpperCase(Locale.ROOT);
+            sensitivity = (sensitivity == null || sensitivity.isBlank()) ? "MEDIUM" : sensitivity.toUpperCase(Locale.ROOT);
+            confidence = Math.round(Math.clamp(confidence, 0.0, 1.0) * 100.0) / 100.0;
+            source = (source == null || source.isBlank()) ? "NAME" : source.toUpperCase(Locale.ROOT);
+            reason = reason == null ? "" : reason;
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record TableStatProfile(
+            String table,
+            long rowCount,
+            long profiledRows,
+            List<ColumnStatProfile> columns,
+            List<CorrelationEstimate> correlations,
+            List<NullGroupEstimate> nullGroups,
+            List<CardinalityEstimate> cardinalities,
+            List<CategoricalDepEstimate> categoricalDeps,
+            List<TimeSeriesEstimate> timeSeries
+    ) {
+        public TableStatProfile {
+            Objects.requireNonNull(table, "table must not be null");
+            rowCount = Math.max(0L, rowCount);
+            profiledRows = Math.max(0L, profiledRows);
+            columns = columns == null ? List.of() : List.copyOf(columns);
+            correlations = correlations == null ? List.of() : List.copyOf(correlations);
+            nullGroups = nullGroups == null ? List.of() : List.copyOf(nullGroups);
+            cardinalities = cardinalities == null ? List.of() : List.copyOf(cardinalities);
+            categoricalDeps = categoricalDeps == null ? List.of() : List.copyOf(categoricalDeps);
+            timeSeries = timeSeries == null ? List.of() : List.copyOf(timeSeries);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ColumnStatProfile(
+            String column,
+            String logicalType,
+            long nonNullCount,
+            double nullRate,
+            long distinctCount,
+            Double zeroRate,
+            Double min,
+            Double max,
+            Double mean,
+            Double stdDev,
+            List<ColumnRuleConfig.QuantilePoint> quantiles,
+            String recommendedDistribution,
+            Double fitScorePct,
+            Map<String, Long> categoryCounts,
+            String minDate,
+            String maxDate,
+            List<Double> dayOfWeekWeights,
+            List<Double> monthOfYearWeights,
+            List<Double> hourOfDayWeights,
+            String detectedPiiStrategy,
+            boolean histogramSuppressed
+    ) {
+        public ColumnStatProfile {
+            Objects.requireNonNull(column, "column must not be null");
+            nonNullCount = Math.max(0L, nonNullCount);
+            nullRate = Math.clamp(Double.isFinite(nullRate) ? nullRate : 0.0, 0.0, 1.0);
+            distinctCount = Math.max(0L, distinctCount);
+            if (zeroRate != null) {
+                zeroRate = Math.clamp(Double.isFinite(zeroRate) ? zeroRate : 0.0, 0.0, 1.0);
+            }
+            if (quantiles != null) quantiles = List.copyOf(quantiles);
+            if (histogramSuppressed) {
+                // Hard invariant: never serialize category buckets when suppressed
+                categoryCounts = null;
+            } else if (categoryCounts != null) {
+                categoryCounts = Collections.unmodifiableMap(new LinkedHashMap<>(categoryCounts));
+            }
+            if (dayOfWeekWeights != null) dayOfWeekWeights = List.copyOf(dayOfWeekWeights);
+            if (monthOfYearWeights != null) monthOfYearWeights = List.copyOf(monthOfYearWeights);
+            if (hourOfDayWeights != null) hourOfDayWeights = List.copyOf(hourOfDayWeights);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record CorrelationEstimate(
+            String columnA,
+            String columnB,
+            double r,
+            long pairCount,
+            boolean crossTable
+    ) {
+        public CorrelationEstimate {
+            r = Math.round(Math.clamp(Double.isFinite(r) ? r : 0.0, -0.99, 0.99) * 1000.0) / 1000.0;
+            pairCount = Math.max(0L, pairCount);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record NullGroupEstimate(
+            List<String> columns,
+            double coNullRate,
+            double jaccard,
+            long support
+    ) {
+        public NullGroupEstimate {
+            columns = columns == null ? List.of() : List.copyOf(columns);
+            coNullRate = Math.round(Math.clamp(coNullRate, 0.0, 1.0) * 1000.0) / 1000.0;
+            jaccard = Math.round(Math.clamp(jaccard, 0.0, 1.0) * 1000.0) / 1000.0;
+            support = Math.max(0L, support);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record CardinalityEstimate(
+            String parentTable,
+            List<String> fkColumns,
+            int min,
+            int max,
+            double mean,
+            double variance,
+            String recommendedDistribution,
+            Double dispersion,
+            long parentCount
+    ) {
+        public CardinalityEstimate {
+            fkColumns = fkColumns == null ? List.of() : List.copyOf(fkColumns);
+            min = Math.max(0, min);
+            max = Math.max(min, max);
+            mean = Math.max(0.0, mean);
+            variance = Math.max(0.0, variance);
+            parentCount = Math.max(0L, parentCount);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record CategoricalDepEstimate(
+            List<String> givenColumns,
+            String targetColumn,
+            Map<String, Map<String, Long>> conditionalCounts,
+            double cramersV,
+            long support
+    ) {
+        public CategoricalDepEstimate {
+            givenColumns = givenColumns == null ? List.of() : List.copyOf(givenColumns);
+            Map<String, Map<String, Long>> copy = new LinkedHashMap<>();
+            if (conditionalCounts != null) {
+                for (Map.Entry<String, Map<String, Long>> e : conditionalCounts.entrySet()) {
+                    if (e.getKey() != null && e.getValue() != null) {
+                        copy.put(e.getKey(), Collections.unmodifiableMap(new LinkedHashMap<>(e.getValue())));
+                    }
+                }
+            }
+            conditionalCounts = Collections.unmodifiableMap(copy);
+            cramersV = Math.round(Math.clamp(cramersV, 0.0, 1.0) * 1000.0) / 1000.0;
+            support = Math.max(0L, support);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record TimeSeriesEstimate(
+            String column,
+            String partitionBy,
+            double lag1Autocorrelation,
+            double meanDelta,
+            double shockStdDev,
+            long pairCount
+    ) {
+        public TimeSeriesEstimate {
+            lag1Autocorrelation = Math.round(Math.clamp(lag1Autocorrelation, -0.99, 0.99) * 1000.0) / 1000.0;
+            shockStdDev = Math.max(0.0, shockStdDev);
+            pairCount = Math.max(0L, pairCount);
+        }
+    }
+
+    public String toJson() {
+        return JSON_MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(this);
+    }
+
+    public static StatisticalProfile fromJson(String json) {
+        if (json == null || json.isBlank()) {
+            throw new IllegalArgumentException("Profile JSON must not be blank");
+        }
+        return JSON_MAPPER.readValue(json, StatisticalProfile.class);
+    }
+}

@@ -25,6 +25,7 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
+  Activity,
   ArrowRight,
   Columns3,
   Database,
@@ -33,6 +34,7 @@ import {
   List,
   Plus,
   Search,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -79,6 +81,8 @@ interface DataSourcesViewProps {
   onRefresh: () => Promise<void>;
   onOpenUploadDdl: (dataSourceId?: string) => void;
   onOpenLiveDb: (dataSourceId?: string, dialect?: DialectType) => void;
+  onOpenZeroPiiProfiler?: () => void;
+  onOpenAutoPii?: () => void;
   onOpenScopeModal?: () => void;
   onSelectTable: (tableKey: string, focusSection?: BusinessRuleSectionId) => void;
 }
@@ -169,6 +173,8 @@ export function DataSourcesView({
   onRefresh,
   onOpenUploadDdl,
   onOpenLiveDb,
+  onOpenZeroPiiProfiler,
+  onOpenAutoPii,
   onOpenScopeModal,
   onSelectTable,
 }: DataSourcesViewProps) {
@@ -399,7 +405,21 @@ export function DataSourcesView({
               Connect one or more databases, inspect your schema tables, configure column or business rules, and link cross-DB keys.
             </Text>
           </div>
-          <Group gap="xs">
+          <Group gap="xs" wrap="wrap">
+            {canEdit && onOpenZeroPiiProfiler && (
+              <Tooltip label="Learn curves, categories, correlations, and PII from a live DB, CSV, or air-gapped profile.json without storing raw rows">
+                <Button size="xs" variant="light" color="teal" leftSection={<Activity size={13} />} onClick={onOpenZeroPiiProfiler}>
+                  Zero-PII Profile
+                </Button>
+              </Tooltip>
+            )}
+            {onOpenAutoPii && schema.tables.length > 0 && (
+              <Tooltip label="Scan schema columns for PII and bind safe synthetic Faker rules or masking strategies">
+                <Button size="xs" variant="default" leftSection={<ShieldAlert size={13} />} onClick={onOpenAutoPii}>
+                  Auto-PII Scan
+                </Button>
+              </Tooltip>
+            )}
             {canEdit && onOpenScopeModal && schema.tables.length > 1 && (
               <Tooltip label="Choose which core tables belong to your project scope">
                 <Button size="xs" variant="default" leftSection={<SlidersHorizontal size={13} />} onClick={onOpenScopeModal}>

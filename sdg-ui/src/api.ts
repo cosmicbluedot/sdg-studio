@@ -7,6 +7,7 @@ import type {
   ApiTokenRecord,
   AuditEvent,
   AuthMeResponse,
+  AutoPiiResponse,
   ColumnRuleConfig,
   CopyMaskDryRunPreview,
   CopyMaskResponse,
@@ -14,23 +15,31 @@ import type {
   CreatedApiToken,
   DetectedPiiColumn,
   DialectType,
+  DriftHealResult,
   DriversResponse,
   ExportFormat,
   FkHandlingMode,
   GraphPreviewResponse,
+  ImpactedRule,
   JdbcTargetSpec,
   LogicalForeignKeyConfig,
   MaskStrategy,
   MembershipRecord,
   PageResponse,
+  PiiFinding,
   PreviewResponse,
+  PrivacySettings,
+  ProfileApplyOptions,
+  ProfileResponse,
   ProjectConfig,
   ProjectMembershipsResponse,
   ProjectRevision,
   ProjectRole,
   RunStatusResponse,
+  SchemaDiff,
   SchemaResponse,
   SmartRuleSuggestionResult,
+  StatisticalProfile,
   TeamDetailPageResponse,
   TeamRecord,
   TeamSummaryRecord,
@@ -818,4 +827,110 @@ export const api = {
         body: JSON.stringify({ config, quickFix }),
       }
     ),
+
+  profileJdbcZeroPii: (
+    name: string,
+    payload: {
+      connection: {
+        jdbcUrl: string;
+        username: string;
+        password: string;
+        dialect?: DialectType;
+        schemas?: string[];
+        dataSourceId?: string;
+        includeTables?: string[];
+      };
+      privacy: PrivacySettings;
+      options: ProfileApplyOptions;
+      configOverride?: ProjectConfig | null;
+      save?: boolean;
+    },
+    signal?: AbortSignal
+  ) =>
+    request<ProfileResponse>(`/api/workspaces/${encodeURIComponent(name)}/profile/jdbc`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    }),
+
+  profileCsvZeroPii: (
+    name: string,
+    files: File[],
+    privacy: PrivacySettings,
+    options: ProfileApplyOptions,
+    table?: string | null,
+    configOverride?: ProjectConfig | null,
+    signal?: AbortSignal
+  ) => {
+    const fd = new FormData();
+    for (const f of files) fd.append('files', f);
+    if (table && table.trim()) fd.append('table', table.trim());
+    fd.append('privacy', JSON.stringify(privacy));
+    fd.append('options', JSON.stringify(options));
+    if (configOverride) fd.append('config', JSON.stringify(configOverride));
+    return request<ProfileResponse>(`/api/workspaces/${encodeURIComponent(name)}/profile/csv`, {
+      method: 'POST',
+      body: fd,
+      signal,
+    });
+  },
+
+  importStatisticalProfile: (
+    name: string,
+    payload: {
+      profile: StatisticalProfile;
+      options: ProfileApplyOptions;
+      configOverride?: ProjectConfig | null;
+    },
+    signal?: AbortSignal
+  ) =>
+    request<ProfileResponse>(`/api/workspaces/${encodeURIComponent(name)}/profile/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    }),
+
+  scanPii: (name: string, signal?: AbortSignal) =>
+    request<{ findings: PiiFinding[] }>(`/api/workspaces/${encodeURIComponent(name)}/pii/scan`, {
+      method: 'POST',
+      signal,
+    }),
+
+  applyPii: (
+    name: string,
+    payload: {
+      config?: ProjectConfig | null;
+      findings: PiiFinding[];
+      applyGenerationRules: boolean;
+      applyMaskingPolicy: boolean;
+      overwriteExisting: boolean;
+    }
+  ) =>
+    request<AutoPiiResponse>(`/api/workspaces/${encodeURIComponent(name)}/pii/apply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  analyzeDriftImpact: (
+    name: string,
+    diff: SchemaDiff,
+    config?: ProjectConfig | null,
+    signal?: AbortSignal
+  ) =>
+    request<ImpactedRule[]>(`/api/workspaces/${encodeURIComponent(name)}/schema/drift-impact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ diff, config: config ?? null }),
+      signal,
+    }),
+
+  autoHealDrift: (name: string, config?: ProjectConfig | null) =>
+    request<DriftHealResult>(`/api/workspaces/${encodeURIComponent(name)}/schema/drift-heal`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config: config ?? null }),
+    }),
 };

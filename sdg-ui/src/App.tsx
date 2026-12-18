@@ -78,9 +78,11 @@ import { TemplatesView } from './components/TemplatesView';
 import { ValidationIssuesBanner } from './components/ValidationIssuesBanner';
 import { YamlCiCdView, type YamlViewTab } from './components/YamlCiCdView';
 import { AccessControlModal, roleBadgeColor } from './components/modals/AccessControlModal';
+import { AutoPiiModal } from './components/modals/AutoPiiModal';
 import { CommandPaletteModal } from './components/modals/CommandPaletteModal';
 import { SchemaDriftModal } from './components/modals/SchemaDriftModal';
 import { SmartRulesModal } from './components/modals/SmartRulesModal';
+import { ZeroPiiProfilerModal } from './components/modals/ZeroPiiProfilerModal';
 import {
   formatSqlTableName,
   formatTableId,
@@ -185,6 +187,8 @@ export function App() {
   const [projectRunCount, setProjectRunCount] = useState(0);
   const [liveValidationIssues, setLiveValidationIssues] = useState<ValidationIssue[]>([]);
   const [scopeModalOpen, setScopeModalOpen] = useState(false);
+  const [profilerModalOpen, setProfilerModalOpen] = useState(false);
+  const [piiModalOpen, setPiiModalOpen] = useState(false);
   const [scopeDraft, setScopeDraft] = useState<string[]>([]);
   const [savingScope, setSavingScope] = useState(false);
   const [selectedTable, setSelectedTable] = useState<string | null>(() => parseRouteHash().table ?? null);
@@ -1583,6 +1587,8 @@ export function App() {
                   onRefresh={refreshActiveProject}
                   onOpenUploadDdl={openUploadDdl}
                   onOpenLiveDb={openLiveDb}
+                  onOpenZeroPiiProfiler={() => setProfilerModalOpen(true)}
+                  onOpenAutoPii={() => setPiiModalOpen(true)}
                   onOpenScopeModal={openProjectScopeModal}
                   onSelectTable={(fq, focusSec) =>
                     navigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })
@@ -2087,6 +2093,8 @@ export function App() {
           { label: 'Access Control & API Tokens', group: 'Action', run: () => setAccessOpen(true) },
           { label: 'Manage Project Table Scope', group: 'Action', run: () => openProjectScopeModal() },
           { label: 'Auto-Configure Smart Rules', group: 'Action', run: () => handleOpenSmartRules() },
+          { label: 'Zero-PII Profile (DB / CSV / profile.json)', group: 'Action', run: () => setProfilerModalOpen(true) },
+          { label: 'Auto-PII Scan & Bind Rules', group: 'Action', run: () => setPiiModalOpen(true) },
           { label: 'Create New Project', group: 'Action', run: () => setNewWsOpen(true) },
         ]}
         onQueryChange={setCmdQuery}
@@ -2095,7 +2103,56 @@ export function App() {
         onSwitchProject={switchProject}
       />
 
-      <SchemaDriftModal driftDiff={driftDiff} onClose={() => setDriftDiff(null)} />
+      <SchemaDriftModal
+        workspace={activeWs}
+        config={config}
+        canEdit={canEditActive}
+        driftDiff={driftDiff}
+        onApplyHealed={(nextCfg, issues, actions) => {
+          setConfig(nextCfg);
+          setLiveValidationIssues(issues);
+          notifications.show({
+            color: 'teal',
+            title: 'Schema drift healed',
+            message:
+              actions.length > 0
+                ? `Updated ${actions.length} draft item(s) — click Save to persist.`
+                : 'No orphaned rules needed changes.',
+          });
+        }}
+        onClose={() => setDriftDiff(null)}
+      />
+
+      {activeWs && config && schema && (
+        <>
+          <ZeroPiiProfilerModal
+            opened={profilerModalOpen}
+            workspace={activeWs}
+            dataSources={schema.dataSources}
+            tables={schema.tables}
+            config={config}
+            canEdit={canEditActive}
+            onApplyDraft={(nextCfg, issues, summary) => {
+              setConfig(nextCfg);
+              setLiveValidationIssues(issues);
+              notifications.show({ color: 'teal', title: 'Profile applied to draft', message: summary });
+            }}
+            onClose={() => setProfilerModalOpen(false)}
+          />
+          <AutoPiiModal
+            opened={piiModalOpen}
+            workspace={activeWs}
+            config={config}
+            canEdit={canEditActive}
+            onApplyDraft={(nextCfg, issues, summary) => {
+              setConfig(nextCfg);
+              setLiveValidationIssues(issues);
+              notifications.show({ color: 'teal', title: 'PII rules applied to draft', message: summary });
+            }}
+            onClose={() => setPiiModalOpen(false)}
+          />
+        </>
+      )}
 
       <AccessControlModal
         opened={accessOpen}

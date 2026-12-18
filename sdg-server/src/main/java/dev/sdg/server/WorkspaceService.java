@@ -842,6 +842,31 @@ public class WorkspaceService {
         }
     }
 
+    public record WorkspaceContext(
+            String safeName,
+            ProjectConfig savedConfig,
+            ProjectConfig effectiveConfig,
+            SchemaModel schema
+    ) {}
+
+    public WorkspaceContext loadWorkspaceContext(
+            String name, ProjectConfig draftOverride, Permission permission
+    ) throws IOException {
+        String safe = sanitizeWorkspaceName(name);
+        authz.requirePermission(safe, permission);
+        ProjectConfig saved = configLoader.parseYaml(store.readConfigYaml(safe));
+        ProjectConfig effective = draftOverride != null ? draftOverride : saved;
+        ProjectConfig schemaCfg = (draftOverride != null
+                && draftOverride.getDdlFiles().isEmpty()
+                && draftOverride.getDataSources().isEmpty()) ? saved : effective;
+        SchemaModel schema = resolveSchema(safe, schemaCfg);
+        return new WorkspaceContext(safe, saved, effective, schema);
+    }
+
+    public List<ValidationIssue> validateDetailed(SchemaModel schema, ProjectConfig cfg) {
+        return configLoader.validateDetailed(schema, cfg);
+    }
+
     public List<ValidationIssue> validateConfig(String name, ProjectConfig draftOverride) throws IOException {
         String safe = sanitizeWorkspaceName(name);
         authz.requirePermission(safe, Permission.PROJECT_READ);

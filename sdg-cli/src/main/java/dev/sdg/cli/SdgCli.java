@@ -17,7 +17,12 @@ import dev.sdg.core.parser.JdbcSchemaIntrospector;
 import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.planner.TablePlan;
+import dev.sdg.core.profiler.CsvProfileExtractor;
+import dev.sdg.core.profiler.ProfileApplier;
+import dev.sdg.core.profiler.StatisticalProfile;
+import dev.sdg.core.profiler.ZeroPiiJdbcProfiler;
 import dev.sdg.core.schema.SchemaDiff;
+import dev.sdg.core.schema.SchemaDriftAnalyzer;
 import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
@@ -50,6 +55,7 @@ import java.util.concurrent.Callable;
                 SdgCli.DiffCommand.class,
                 SdgCli.PlanCommand.class,
                 SdgCli.ProfileCommand.class,
+                SdgCli.ApplyProfileCommand.class,
                 SdgCli.GenerateCommand.class,
                 SdgCli.CopyMaskCommand.class,
                 SdgCli.RollbackCommand.class
@@ -181,10 +187,11 @@ public final class SdgCli implements Runnable {
         }
     }
 
-    @Command(name = "diff", description = "Compare baseline DDL against an updated DDL or live DB for schema drift.")
+    @Command(name = "diff", aliases = "drift", description = "Compare baseline DDL against an updated DDL or live DB for schema drift and rule impact.")
     static final class DiffCommand implements Callable<Integer> {
         @Option(names = "--baseline", required = true, description = "Baseline DDL file(s)") List<Path> baselineDdls;
         @Option(names = "--current", description = "Updated DDL file(s)") List<Path> currentDdls;
+        @Option(names = {"-p", "--project"}, description = "Optional sdg-project.yaml to list impacted rules") Path projectFile;
         @Option(names = "--dialect", defaultValue = "GENERIC") DialectType dialect;
         @Option(names = "--jdbc-url", description = "Compare baseline DDL against live DB") String jdbcUrl;
         @Option(names = "--user") String user;
@@ -209,6 +216,20 @@ public final class SdgCli implements Runnable {
             for (SchemaDiff.ColumnChange cc : diff.columnChanges()) {
                 System.out.printf("  [%s%s] %s.%s: %s%n",
                         cc.breaking() ? "BREAKING:" : "", cc.kind(), cc.tableId(), cc.columnName(), cc.details());
+            }
+            for (SchemaDiff.ConstraintChange cc : diff.constraintChanges()) {
+                System.out.printf("  [%s%s] %s (%s): %s%n",
+                        cc.breaking() ? "BREAKING:" : "", cc.kind(), cc.tableId(), cc.name(), cc.details());
+            }
+            if (projectFile != null && Files.exists(projectFile)) {
+                ProjectConfig cfg = new ProjectConfigLoader().load(projectFile);
+                List<SchemaDriftAnalyzer.ImpactedRule> impacts = SchemaDriftAnalyzer.analyzeImpact(cur, diff, cfg);
+                if (!impacts.isEmpty()) {
+                    System.out.println("Impacted project rules (" + impacts.size() + "):");
+                    for (var imp : impacts) {
+                        System.out.printf("  [%s] %s (%s): %s%n", imp.severity(), imp.table(), imp.ruleKind(), imp.reason());
+                    }
+                }
             }
             return (failOnBreaking && diff.hasBreakingChanges()) ? 2 : 0;
         }
@@ -236,31 +257,125 @@ public final class SdgCli implements Runnable {
         }
     }
 
-    @Command(name = "profile", description = "Run privacy-safe aggregate DB profiling to auto-populate sdg-project.yaml.")
+    @Command(name = "profile", description = "Run zero-PII statistical profiling from a live DB or CSVs (for air-gapped profile.json or sdg-project.yaml).")
     static final class ProfileCommand implements Callable<Integer> {
-        @Option(names = "--jdbc-url", required = true) String jdbcUrl;
+        @Option(names = "--jdbc-url", description = "Live JDBC URL to profile (read-only bounded scan)") String jdbcUrl;
         @Option(names = "--user") String user;
         @Option(names = "--password") String password;
         @Option(names = "--dialect") DialectType dialect;
-        @Option(names = "--schema") List<String> schemas;
+        @Option(names = "--schema", description = "Schema filter(s) for JDBC") List<String> schemas;
+        @Option(names = "--table", description = "Optional table filter(s) for JDBC") List<String> tables;
         @Option(names = "--drivers-dir") Path driversDir;
-        @Option(names = {"-o", "--output"}, required = true, description = "Output sdg-project.yaml path") Path outputYaml;
+        @Option(names = "--csv", description = "CSV file(s) to profile: table=path.csv or path.csv (repeatable)") List<String> csvSpecs;
+        @Option(names = {"-d", "--ddl"}, description = "Optional DDL file(s) for CSV column types and constraints") List<Path> ddlFiles;
+        @Option(names = {"-o", "--output"}, description = "Output path (writes profile.json if ending in .json, else updates sdg-project.yaml)") Path outputPath;
+        @Option(names = "--out-profile", description = "Write portable zero-PII profile.json artifact (air-gapped workflow)") Path outProfilePath;
+        @Option(names = "--epsilon", description = "Enable differential privacy with given epsilon budget (e.g. 2.0)") Double epsilon;
+        @Option(names = "--k-anonymity", defaultValue = "5", description = "Suppress category buckets below k rows (default 5)") int kAnonymity;
+        @Option(names = "--max-rows", defaultValue = "5000", description = "Max sampled rows per table (default 5000, max 25000)") int maxRows;
+        @Option(names = "--seed", defaultValue = "42", description = "Deterministic sampling/DP seed") long seed;
+        @Option(names = "--overwrite", description = "Overwrite existing custom column rules when writing YAML") boolean overwrite;
+        @Option(names = "--no-pii", description = "Skip auto-binding Faker/Pattern rules to detected PII columns") boolean noPii;
+        @Option(names = "--apply-masking", description = "Also populate Copy-and-Mask policy for detected PII columns") boolean applyMasking;
 
         @Override
         public Integer call() throws Exception {
-            if (driversDir != null) DriverLoader.loadDriversFromDirectory(driversDir);
-            DialectType effective = dialect != null ? dialect : DialectRegistry.detectFromJdbcUrl(jdbcUrl);
-            ProjectConfigLoader loader = new ProjectConfigLoader();
-            ProjectConfig cfg = Files.exists(outputYaml) ? loader.load(outputYaml) : new ProjectConfig();
-            cfg.setDialect(effective);
-
-            try (Connection conn = DriverManager.getConnection(jdbcUrl, user, password)) {
-                SchemaModel schema = new JdbcSchemaIntrospector().introspect(conn, effective, schemas);
-                var profiles = new DatabaseProfiler().profileSchema(conn, schema);
-                loader.applyProfileSuggestions(cfg, schema, profiles);
+            boolean hasJdbc = jdbcUrl != null && !jdbcUrl.isBlank();
+            boolean hasCsv = csvSpecs != null && !csvSpecs.isEmpty();
+            if (!hasJdbc && !hasCsv) {
+                throw new IllegalArgumentException("Specify either --jdbc-url or one or more --csv inputs.");
             }
-            loader.save(cfg, outputYaml);
-            System.out.println("Saved profiled workspace configuration to: " + outputYaml);
+            if (outputPath == null && outProfilePath == null) {
+                throw new IllegalArgumentException("Specify --out-profile <profile.json> and/or -o <sdg-project.yaml>.");
+            }
+            boolean outputIsJson = outputPath != null && outputPath.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json");
+            Path jsonTarget = outProfilePath != null ? outProfilePath : (outputIsJson ? outputPath : null);
+            Path yamlTarget = (outputPath != null && !outputIsJson) ? outputPath : null;
+
+            StatisticalProfile.PrivacySettings privacy = new StatisticalProfile.PrivacySettings(
+                    epsilon != null && epsilon > 0.0, epsilon, kAnonymity, 25, maxRows, true, seed
+            );
+
+            StatisticalProfile profile;
+            SchemaModel schema = null;
+            DialectType effectiveDialect = dialect;
+            if (hasJdbc) {
+                if (driversDir != null) DriverLoader.loadDriversFromDirectory(driversDir);
+                JdbcSecurityValidator.validateJdbcUrl(jdbcUrl);
+                effectiveDialect = dialect != null ? dialect : DialectRegistry.detectFromJdbcUrl(jdbcUrl);
+                try (Connection conn = DriverManager.getConnection(jdbcUrl, user, password)) {
+                    schema = new JdbcSchemaIntrospector().introspect(conn, effectiveDialect, schemas, tables);
+                    profile = new ZeroPiiJdbcProfiler().profileSchema(conn, schema, privacy);
+                }
+            } else {
+                if (ddlFiles != null && !ddlFiles.isEmpty()) {
+                    schema = new DdlSchemaParser().parseFiles(ddlFiles, effectiveDialect != null ? effectiveDialect : DialectType.GENERIC);
+                }
+                Map<String, Path> csvMap = new LinkedHashMap<>();
+                for (String spec : csvSpecs) {
+                    int eq = spec.indexOf('=');
+                    if (eq > 0 && eq < spec.length() - 1) {
+                        csvMap.put(spec.substring(0, eq).trim(), Path.of(spec.substring(eq + 1).trim()));
+                    } else {
+                        Path p = Path.of(spec.trim());
+                        csvMap.put(CsvProfileExtractor.stripCsvExtension(p.getFileName().toString()), p);
+                    }
+                }
+                profile = new CsvProfileExtractor().profileFiles(csvMap, schema, privacy);
+            }
+
+            if (jsonTarget != null) {
+                if (jsonTarget.getParent() != null) Files.createDirectories(jsonTarget.getParent());
+                Files.writeString(jsonTarget, profile.toJson());
+                System.out.printf("Wrote zero-PII profile (%d table(s), %d PII finding(s)) to: %s%n",
+                        profile.tables().size(), profile.piiFindings().size(), jsonTarget);
+            }
+            if (yamlTarget != null) {
+                ProjectConfigLoader loader = new ProjectConfigLoader();
+                ProjectConfig cfg = Files.exists(yamlTarget) ? loader.load(yamlTarget) : new ProjectConfig();
+                if (effectiveDialect != null) cfg.setDialect(effectiveDialect);
+                ProfileApplier.ApplyOptions opts = new ProfileApplier.ApplyOptions(
+                        true, true, true, true, true, true, true, true, true,
+                        !noPii, applyMasking, overwrite
+                );
+                ProfileApplier.ApplyProfileResult applied = ProfileApplier.apply(cfg, schema, profile, opts);
+                loader.save(applied.updatedConfig(), yamlTarget);
+                System.out.println("Saved profiled workspace configuration to: " + yamlTarget
+                        + " " + applied.countsByKind());
+            }
+            return 0;
+        }
+    }
+
+    @Command(name = "apply-profile", description = "Apply an air-gapped zero-PII profile.json onto sdg-project.yaml.")
+    static final class ApplyProfileCommand implements Callable<Integer> {
+        @Option(names = {"-p", "--project"}, required = true, description = "Path to sdg-project.yaml") Path projectFile;
+        @Option(names = "--profile", required = true, description = "Path to zero-PII profile.json") Path profileFile;
+        @Option(names = {"-d", "--ddl"}, description = "Override DDL file(s)") List<Path> ddlFiles;
+        @Option(names = {"-o", "--output"}, description = "Output YAML path (defaults to updating --project in place)") Path outputYaml;
+        @Option(names = "--overwrite", description = "Overwrite existing custom column rules") boolean overwrite;
+        @Option(names = "--no-pii", description = "Skip auto-binding Faker/Pattern rules to detected PII columns") boolean noPii;
+        @Option(names = "--apply-masking", description = "Also populate Copy-and-Mask policy for detected PII columns") boolean applyMasking;
+
+        @Override
+        public Integer call() throws Exception {
+            ProjectConfigLoader loader = new ProjectConfigLoader();
+            ProjectConfig cfg = loader.load(projectFile);
+            SchemaModel schema = loadSchema(projectFile, ddlFiles, cfg.getDialect(), null, null, null, null, null);
+            StatisticalProfile profile = StatisticalProfile.fromJson(Files.readString(profileFile));
+            ProfileApplier.ApplyOptions opts = new ProfileApplier.ApplyOptions(
+                    true, true, true, true, true, true, true, true, true,
+                    !noPii, applyMasking, overwrite
+            );
+            ProfileApplier.ApplyProfileResult res = ProfileApplier.apply(cfg, schema, profile, opts);
+            Path target = outputYaml != null ? outputYaml : projectFile;
+            loader.save(res.updatedConfig(), target);
+            System.out.println("Applied profile.json to " + target + ": " + res.countsByKind());
+            long errors = res.remainingIssues().stream()
+                    .filter(i -> i.severity() == dev.sdg.core.config.ValidationIssue.Severity.ERROR).count();
+            if (errors > 0) {
+                System.err.println("Note: " + errors + " validation error(s) remain — run `sdg validate` for details.");
+            }
             return 0;
         }
     }
