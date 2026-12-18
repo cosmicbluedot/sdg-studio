@@ -80,6 +80,9 @@ export function CopyMaskView({
   const [maskSecret, setMaskSecret] = useState('');
   const [allowProdOverride, setAllowProdOverride] = useState(false);
   const [allowSameDatabase, setAllowSameDatabase] = useState(false);
+  const [bulkLoadMode, setBulkLoadMode] = useState<'AUTO' | 'NATIVE_ONLY' | 'JDBC_BATCH'>('AUTO');
+  const [allowLocalInfile, setAllowLocalInfile] = useState(false);
+  const [generateBulkScripts, setGenerateBulkScripts] = useState(false);
 
   const [testingSource, setTestingSource] = useState(false);
   const [testingTarget, setTestingTarget] = useState(false);
@@ -435,6 +438,9 @@ export function CopyMaskView({
         masksByTable: masking.tables,
         subset: masking.subset ?? undefined,
         fpeOptions: masking.fpeOptions,
+        bulkLoadMode: formats.includes('JDBC') ? bulkLoadMode : undefined,
+        allowLocalInfile: formats.includes('JDBC') ? allowLocalInfile : undefined,
+        generateBulkScripts: formats.includes('CSV') && generateBulkScripts ? true : undefined,
       });
       setActiveRun(started);
       onRunCreated?.();
@@ -634,6 +640,9 @@ export function CopyMaskView({
             maskSecret={maskSecret}
             allowProdOverride={allowProdOverride}
             allowSameDatabase={allowSameDatabase}
+            bulkLoadMode={bulkLoadMode}
+            allowLocalInfile={allowLocalInfile}
+            generateBulkScripts={generateBulkScripts}
             testingSource={testingSource}
             testingTarget={testingTarget}
             sourceTestMsg={sourceTestMsg}
@@ -648,6 +657,9 @@ export function CopyMaskView({
             onMaskSecretChange={setMaskSecret}
             onAllowProdOverrideChange={setAllowProdOverride}
             onAllowSameDatabaseChange={setAllowSameDatabase}
+            onBulkLoadModeChange={setBulkLoadMode}
+            onAllowLocalInfileChange={setAllowLocalInfile}
+            onGenerateBulkScriptsChange={setGenerateBulkScripts}
             onTableScopeChoiceChange={setTableScopeChoice}
             onTestConnection={handleTestConnection}
             onNext={() => setStep(1)}

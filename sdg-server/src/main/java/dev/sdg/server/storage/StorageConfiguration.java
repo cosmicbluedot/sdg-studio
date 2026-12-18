@@ -7,6 +7,9 @@ import dev.sdg.server.SdgProperties;
 import dev.sdg.server.security.InMemorySecurityRepository;
 import dev.sdg.server.security.JdbcSecurityRepository;
 import dev.sdg.server.security.SecurityRepository;
+import dev.sdg.server.vending.FilesystemVendingStore;
+import dev.sdg.server.vending.JdbcVendingStore;
+import dev.sdg.server.vending.VendingStore;
 import liquibase.integration.spring.SpringLiquibase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,6 +45,7 @@ public class StorageConfiguration {
             RunStore runStore,
             AuditStore auditStore,
             SecurityRepository securityRepository,
+            VendingStore vendingStore,
             HikariDataSource managedDataSource
     ) implements AutoCloseable {
         @Override
@@ -70,6 +74,7 @@ public class StorageConfiguration {
                     new FilesystemRunStore(artifactStore),
                     new LoggingAuditStore(),
                     new InMemorySecurityRepository(),
+                    new FilesystemVendingStore(artifactStore),
                     null
             );
         }
@@ -127,6 +132,7 @@ public class StorageConfiguration {
                     new JdbcRunStore(jdbcClient, artifactStore),
                     new JdbcAuditStore(jdbcClient, useAnsiFetch),
                     new JdbcSecurityRepository(jdbcClient, txTemplate, useAnsiFetch),
+                    new JdbcVendingStore(jdbcClient, txTemplate, engineLabel, useAnsiFetch),
                     dataSource
             );
         } catch (Exception e) {
@@ -153,6 +159,11 @@ public class StorageConfiguration {
     @Bean
     public SecurityRepository securityRepository(StorageBackend backend) {
         return backend.securityRepository();
+    }
+
+    @Bean
+    public VendingStore vendingStore(StorageBackend backend) {
+        return backend.vendingStore();
     }
 
     private static void validateRequiredTablesReadable(DataSource dataSource) {

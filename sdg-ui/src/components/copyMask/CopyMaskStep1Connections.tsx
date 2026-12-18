@@ -29,6 +29,7 @@ import {
   type ProjectConfig,
   type TableDef,
 } from '../../types';
+import { RuleExamplePopover } from '../RuleExamplePopover';
 import { FORMAT_OPTIONS, type SessionCreds } from './copyMaskConstants';
 import { SmartSubsetPanel } from './SmartSubsetPanel';
 
@@ -43,6 +44,9 @@ interface CopyMaskStep1ConnectionsProps {
   maskSecret: string;
   allowProdOverride: boolean;
   allowSameDatabase: boolean;
+  bulkLoadMode: 'AUTO' | 'NATIVE_ONLY' | 'JDBC_BATCH';
+  allowLocalInfile: boolean;
+  generateBulkScripts: boolean;
   testingSource: boolean;
   testingTarget: boolean;
   sourceTestMsg: { ok: boolean; msg: string } | null;
@@ -57,6 +61,9 @@ interface CopyMaskStep1ConnectionsProps {
   onMaskSecretChange: (secret: string) => void;
   onAllowProdOverrideChange: (val: boolean) => void;
   onAllowSameDatabaseChange: (val: boolean) => void;
+  onBulkLoadModeChange: (val: 'AUTO' | 'NATIVE_ONLY' | 'JDBC_BATCH') => void;
+  onAllowLocalInfileChange: (val: boolean) => void;
+  onGenerateBulkScriptsChange: (val: boolean) => void;
   onTableScopeChoiceChange: (choice: 'project' | 'all' | 'custom') => void;
   onTestConnection: (which: 'source' | 'target') => void;
   onNext: () => void;
@@ -73,6 +80,9 @@ export function CopyMaskStep1Connections({
   maskSecret,
   allowProdOverride,
   allowSameDatabase,
+  bulkLoadMode,
+  allowLocalInfile,
+  generateBulkScripts,
   testingSource,
   testingTarget,
   sourceTestMsg,
@@ -87,6 +97,9 @@ export function CopyMaskStep1Connections({
   onMaskSecretChange,
   onAllowProdOverrideChange,
   onAllowSameDatabaseChange,
+  onBulkLoadModeChange,
+  onAllowLocalInfileChange,
+  onGenerateBulkScriptsChange,
   onTableScopeChoiceChange,
   onTestConnection,
   onNext,
@@ -233,17 +246,35 @@ export function CopyMaskStep1Connections({
                     onChange={(e) => onUpdateCreds({ targetPass: e.currentTarget.value })}
                   />
                 </Group>
-                <Select
-                  size="xs"
-                  label="Target Write Mode"
-                  data={[
-                    { value: 'APPEND', label: 'Append safely (keep existing target rows)' },
-                    { value: 'CLEAN_AND_LOAD', label: 'Clean & reload ONLY scoped target tables' },
-                  ]}
-                  value={creds.targetLoadMode}
-                  onChange={(v) => onUpdateCreds({ targetLoadMode: (v as 'APPEND' | 'CLEAN_AND_LOAD') ?? 'APPEND' })}
-                />
-                <Group gap="md">
+                <SimpleGrid cols={2} spacing="xs">
+                  <Select
+                    size="xs"
+                    label="Target Write Mode"
+                    data={[
+                      { value: 'APPEND', label: 'Append safely (keep existing)' },
+                      { value: 'CLEAN_AND_LOAD', label: 'Clean & reload scoped tables' },
+                    ]}
+                    value={creds.targetLoadMode}
+                    onChange={(v) => onUpdateCreds({ targetLoadMode: (v as 'APPEND' | 'CLEAN_AND_LOAD') ?? 'APPEND' })}
+                  />
+                  <Select
+                    size="xs"
+                    label={
+                      <Group gap={4} display="inline-flex" wrap="nowrap">
+                        <span>Load Engine</span>
+                        <RuleExamplePopover ruleId="bulk-loader" />
+                      </Group>
+                    }
+                    data={[
+                      { value: 'AUTO', label: 'Auto (native if eligible)' },
+                      { value: 'NATIVE_ONLY', label: 'Native Bulk Only (strict)' },
+                      { value: 'JDBC_BATCH', label: 'JDBC Batch (standard)' },
+                    ]}
+                    value={bulkLoadMode}
+                    onChange={(v) => onBulkLoadModeChange((v as 'AUTO' | 'NATIVE_ONLY' | 'JDBC_BATCH') ?? 'AUTO')}
+                  />
+                </SimpleGrid>
+                <Group gap="md" wrap="wrap">
                   <Checkbox
                     size="xs"
                     label="Allow protected prod host"
@@ -256,8 +287,27 @@ export function CopyMaskStep1Connections({
                     checked={allowSameDatabase}
                     onChange={(e) => onAllowSameDatabaseChange(e.currentTarget.checked)}
                   />
+                  {creds.targetUrl.toLowerCase().startsWith('jdbc:mysql:') && bulkLoadMode !== 'JDBC_BATCH' && (
+                    <Checkbox
+                      size="xs"
+                      label="Allow MySQL LOCAL INFILE (in-memory)"
+                      checked={allowLocalInfile}
+                      onChange={(e) => onAllowLocalInfileChange(e.currentTarget.checked)}
+                    />
+                  )}
                 </Group>
               </>
+            )}
+            {formats.includes('CSV') && (
+              <Group gap={6}>
+                <Checkbox
+                  size="xs"
+                  label="Include offline native bulk loader scripts"
+                  checked={generateBulkScripts}
+                  onChange={(e) => onGenerateBulkScriptsChange(e.currentTarget.checked)}
+                />
+                <RuleExamplePopover ruleId="bulk-loader" />
+              </Group>
             )}
           </Stack>
         </Paper>

@@ -43,7 +43,10 @@ export type RuleGuideId =
   | 'date-lag-curve'
   | 'date-seasonality'
   | 'parent-skew'
-  | 'statistical-fidelity';
+  | 'statistical-fidelity'
+  | 'bulk-loader'
+  | 'data-vending'
+  | 'vending-pools';
 
 export interface RuleScenarioTable {
   name: string;
@@ -796,6 +799,88 @@ export const BUSINESS_RULE_GUIDES: Record<RuleGuideId, BusinessRuleGuide> = {
     ],
     result: 'Increase row counts if you see gray n=… badges, or inspect orange rows and Diagnostics bullets to see whether a tight Min/Max or constraint clipped a curve.',
     resultLabel: 'How to act on it:',
+  },
+  'bulk-loader': {
+    id: 'bulk-loader',
+    title: 'Native Bulk Loaders & Offline Scripts',
+    shortBadge: 'Bulk Load',
+    color: 'teal',
+    summary:
+      'Streams rows straight into PostgreSQL COPY, MySQL in-memory LOAD DATA, or SQL Server SQLServerBulkCopy (zero temp files) with automatic per-table fallback to tuned JDBC batching and full surgical rollback manifests.',
+    exampleTitle: 'Scenario: Loading 500,000 Rows into QA Postgres / MySQL / DB2',
+    scenario:
+      'You need to load customers (has IDENTITY PK) and orders (explicit PK) into PostgreSQL quickly, while still keeping 1-click surgical rollback and safe FK remapping.',
+    tables: [
+      { name: 'customers', cols: 'id (IDENTITY), email', role: 'Needs DB key capture when preserveSourceIds=false → JDBC fallback' },
+      { name: 'orders', cols: 'order_id (PK), total', role: 'Eligible for native streaming → PG_COPY (~15–30× faster)' },
+    ],
+    problem:
+      'Standard row-by-row INSERTs are slow on large tables, while blindly forcing native COPY breaks DB-assigned IDENTITY FK remapping or fails on unsupported MySQL/DB2 setups.',
+    problemLabel: 'Problem without this:',
+    fields: [
+      { label: 'Load Engine: Auto', sample: 'Default (recommended)', why: 'Uses PG_COPY, MYSQL_LOAD_DATA (if opted in), or MSSQL_BULK_COPY per eligible table; falls back cleanly to tuned JDBC batch otherwise.' },
+      { label: 'Load Engine: Native Only', sample: 'Strict CI benchmark', why: 'Fails fast if any table cannot use a native streaming loader instead of silently falling back.' },
+      { label: 'Allow MySQL LOCAL INFILE', sample: 'OFF (opt-in)', why: 'Streams CSV strictly from memory via setLocalInfileInputStream (never reads local disk files). Leave OFF for trusted multi-row rewriteBatchedStatements.' },
+      { label: 'Include native loader scripts', sample: 'Checked (with CSV)', why: 'Emits psql \\copy, MySQL LOAD DATA, bcp, Oracle sqlldr .ctl (DIRECT=TRUE), or DB2 LOAD OF DEL scripts under bulk-loaders/.' },
+      { label: 'Run Loader Telemetry', sample: 'PG_COPY · 48,200 rows/s', why: 'Shows the exact engine used per table and explains any automatic fallback (e.g., local_infile=OFF or IDENTITY remapping).' },
+    ],
+    result: 'Eligible tables load at native bulk speed, every inserted PK is still captured in the Run Manifest for rollback, and DB2/Oracle DBAs get ready-to-run offline scripts.',
+    resultLabel: 'What happens:',
+  },
+  'data-vending': {
+    id: 'data-vending',
+    title: 'Test Data Vending API (Stateless)',
+    shortBadge: 'Vending API',
+    color: 'indigo',
+    summary:
+      'Fetch a fresh, referentially intact mini-graph (parent + children, honoring every curve, copula, FPE, and business invariant) in one synchronous HTTP call — returning JSON, SQL, or CSV with zero leftover disk artifacts.',
+    exampleTitle: 'Scenario: Playwright E2E Test Needs 1 Fresh Customer + Orders',
+    scenario:
+      'Before each checkout test, Playwright calls POST /api/v1/vend/my-shop with an API token (sdg_pat_...) and gets a brand-new valid customer, address, and order graph with a unique seed.',
+    tables: [
+      { name: 'customers → orders → items', cols: '1 customer + linked children', role: 'Generated in memory in parent-first FK order' },
+    ],
+    problem:
+      'Hardcoded JSON fixtures drift out of date as schemas evolve, and shared test accounts cause flaky parallel CI runs when two tests mutate the same user.',
+    problemLabel: 'Problem without this:',
+    fields: [
+      { label: 'Auth Header', sample: 'X-SDG-API-Key: sdg_pat_…', why: 'Reuses your existing scoped API tokens (Settings & Access), Bearer JWT, or signed-in session (requires RUN_EXECUTE).' },
+      { label: 'Rows / Table', sample: '1 (capped 1–1,000)', why: 'Controls root/table size (total payload capped at 10,000 rows to keep responses fast).' },
+      { label: 'Format', sample: 'JSON, SQL, or CSV', why: 'JSON returns structured tables/columns; SQL returns INSERT script; CSV returns one RFC-4180 string per table.' },
+      { label: 'Seed (optional)', sample: 'Blank = auto-unique', why: 'Leave blank for a unique prime-strided seed per call, or pass a fixed seed to reproduce a bug.' },
+      { label: 'Idempotency-Key (header)', sample: 'test-run-42-attempt-1', why: 'Retries within 5 minutes receive the exact same payload instead of generating a duplicate.' },
+    ],
+    result: 'Returns { vendId, seed, durationMs, rowCounts, tables } (or SQL/CSV) in milliseconds with qualityPassed verification.',
+    resultLabel: 'What happens:',
+  },
+  'vending-pools': {
+    id: 'vending-pools',
+    title: 'Saved Scenarios & TTL-Leased Pools',
+    shortBadge: 'Lease Pool',
+    color: 'teal',
+    summary:
+      'Pre-warm named reusable test-data slices and hand them out exclusively to parallel workers (FOR UPDATE SKIP LOCKED on Postgres/MySQL, CAS/lock elsewhere) with TTL expiration, burn-after-use, and optional surgical DB rollback.',
+    exampleTitle: 'Scenario: 20 Parallel CI Workers Checking Out Exclusive Customers',
+    scenario:
+      'Save a scenario named enterprise-customer (pool target 20, TTL 900s, burn-after-use ON). Each parallel worker calls /checkout, gets a guaranteed-unique slice, runs its test, and calls /release.',
+    tables: [
+      { name: 'AVAILABLE → CHECKED_OUT', cols: 'Atomic single-winner claim', role: 'Two workers can never receive the same slice' },
+      { name: 'RELEASED / CONSUMED', cols: 'Re-queued or burned', role: 'Optional targetJdbc runs surgical rollback on release' },
+    ],
+    tablesLabel: 'Lease lifecycle',
+    problem:
+      'Without exclusive leases, parallel QA workers race on the same synthetic records — and generating large graphs synchronously inside every test slows CI suites down.',
+    problemLabel: 'Problem without this:',
+    fields: [
+      { label: 'Slug & Display Name', sample: 'enterprise-customer', why: 'URL identifier used in POST /api/v1/vend/{ws}/scenarios/{slug}/checkout.' },
+      { label: 'Seed Mode', sample: 'SEQUENTIAL (recommended)', why: 'Advances atomically by a large prime stride (1,000,003) so pre-warmed slices never share identical rows.' },
+      { label: 'Pool Target Size & Auto-Replenish', sample: '20 · ON', why: 'Keeps 20 slices warm in the background on virtual threads; checkout still works on demand if empty.' },
+      { label: 'Default TTL (seconds)', sample: '900 (15 min)', why: 'Overdue leases are automatically reaped every 30s back to AVAILABLE, CONSUMED, or EXPIRED_PENDING_ROLLBACK.' },
+      { label: 'Burn after use', sample: 'ON for mutating tests', why: 'Marks released/expired slices CONSUMED so they are never handed to another test.' },
+      { label: 'Optional DB targetJdbc', sample: 'Per-request only', why: 'Passwords are never saved. Pass targetJdbc on checkout to seed + record a Run Manifest, and again on release to roll back.' },
+    ],
+    result: 'Zero collisions across parallel workers, sub-millisecond pool checkouts, and automatic cleanup (or manifest-backed surgical rollback) when tests finish or time out.',
+    resultLabel: 'What happens:',
   },
 };
 

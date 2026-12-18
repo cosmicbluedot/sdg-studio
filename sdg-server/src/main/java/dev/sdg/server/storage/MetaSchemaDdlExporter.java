@@ -36,7 +36,9 @@ public final class MetaSchemaDdlExporter {
             "sdg_project_memberships",
             "sdg_api_tokens",
             "sdg_teams",
-            "sdg_team_members"
+            "sdg_team_members",
+            "sdg_vend_scenarios",
+            "sdg_vend_leases"
     );
 
     private static final Map<String, String> DIALECT_SHORT_NAMES = Map.ofEntries(

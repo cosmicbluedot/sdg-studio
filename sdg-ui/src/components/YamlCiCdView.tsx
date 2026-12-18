@@ -18,18 +18,21 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { Check, Copy, Database, Download, FileCode2, History, RotateCcw, Terminal } from 'lucide-react';
+import { Check, Copy, Database, Download, FileCode2, History, RotateCcw, Terminal, Zap } from 'lucide-react';
 import { api } from '../api';
-import type { ProjectRevision } from '../types';
+import type { ProjectRevision, TableDef } from '../types';
+import { DataVendingTab } from './DataVendingTab';
 
-export type YamlViewTab = 'yaml' | 'cicd' | 'history';
+export type YamlViewTab = 'yaml' | 'cicd' | 'vending' | 'history';
 
 interface YamlCiCdViewProps {
   workspace: string;
   seed: number;
+  tables?: TableDef[];
   yamlText: string;
   isYamlDirty: boolean;
   canEdit?: boolean;
+  canRun?: boolean;
   currentVersion: number | null;
   storageMode: string;
   storageEngine: string;
@@ -43,9 +46,11 @@ interface YamlCiCdViewProps {
 export function YamlCiCdView({
   workspace,
   seed,
+  tables = [],
   yamlText,
   isYamlDirty,
   canEdit = true,
+  canRun = true,
   currentVersion,
   storageMode,
   storageEngine,
@@ -162,6 +167,9 @@ export function YamlCiCdView({
             <Tabs.Tab value="cicd" leftSection={<Terminal size={14} />}>
               CI/CD &amp; Spring Boot
             </Tabs.Tab>
+            <Tabs.Tab value="vending" leftSection={<Zap size={14} />}>
+              Data Vending API
+            </Tabs.Tab>
             <Tabs.Tab value="history" leftSection={<History size={14} />}>
               Version History {currentVersion != null ? `(v${currentVersion})` : ''}
             </Tabs.Tab>
@@ -263,7 +271,14 @@ export function YamlCiCdView({
           </Stack>
         </Tabs.Panel>
 
-        {/* Tab 3: Config Version History & Non-Destructive Restore */}
+        {/* Tab 3: Test Data Vending API & TTL-Leased Pools */}
+        <Tabs.Panel value="vending">
+          {activeTab === 'vending' && (
+            <DataVendingTab workspace={workspace} tables={tables} canEdit={canEdit} canRun={canRun} />
+          )}
+        </Tabs.Panel>
+
+        {/* Tab 4: Config Version History & Non-Destructive Restore */}
         <Tabs.Panel value="history">
           <Stack gap="sm">
             <Text size="xs" c="dimmed">

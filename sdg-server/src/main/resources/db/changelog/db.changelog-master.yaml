@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/002-internal-teams.yaml
   - include:
       file: db/changelog/003-performance-indexes.yaml
+  - include:
+      file: db/changelog/004-phase4-bulk-and-vending.yaml

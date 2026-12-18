@@ -65,6 +65,7 @@ import {
   formatTableId,
   isCopyMaskRun,
   resolveProjectScope,
+  type BulkLoadMode,
   type DataSourceConfig,
   type ExportFormat,
   type GraphPreviewResponse,
@@ -74,6 +75,7 @@ import {
   type ValidationIssue,
   type ValidationQuickFix,
 } from '../types';
+import { BulkLoadReportCard } from './BulkLoadReportCard';
 import { dataSourceColor } from './DataSourcesView';
 import { RuleExamplePopover } from './RuleExamplePopover';
 import { ValidationIssuesBanner } from './ValidationIssuesBanner';
@@ -103,6 +105,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   JSON: 'cyan',
   NDJSON: 'cyan',
   PARQUET: 'grape',
+  BULK_SCRIPT: 'lime',
   REPORT: 'orange',
   OTHER: 'gray',
 };
@@ -151,6 +154,8 @@ function buildInitialTargets(workspace: string, dataSources: DataSourceConfig[])
       password: prev?.password ?? (isLocalDemo ? 'sdg_dev_password' : ''),
       loadMode: prev?.loadMode ?? 'APPEND',
       allowProdOverride: prev?.allowProdOverride ?? false,
+      bulkLoadMode: prev?.bulkLoadMode ?? 'AUTO',
+      allowLocalInfile: prev?.allowLocalInfile ?? false,
     };
   }
   return result;
@@ -174,6 +179,7 @@ export function RunPanel({
   const [savingDraft, setSavingDraft] = useState(false);
   const projectScope = useMemo(() => resolveProjectScope(tables, projectTables), [tables, projectTables]);
   const [formats, setFormats] = useState<ExportFormat[]>(['SQL']);
+  const [generateBulkScripts, setGenerateBulkScripts] = useState(false);
   const [seedOverride, setSeedOverride] = useState<number | undefined>(defaultSeed);
   const [scopeMode, setScopeMode] = useState<'project' | 'all' | 'subset'>(() =>
     (projectTables?.length ?? 0) > 0 ? 'project' : 'all'
@@ -378,6 +384,9 @@ export function RunPanel({
         password: needsJdbc && singleTarget ? singleTarget.password : undefined,
         loadMode: needsJdbc && singleTarget ? singleTarget.loadMode : undefined,
         allowProdOverride: needsJdbc && singleTarget ? singleTarget.allowProdOverride : undefined,
+        bulkLoadMode: needsJdbc && singleTarget ? (singleTarget.bulkLoadMode ?? 'AUTO') : undefined,
+        allowLocalInfile: needsJdbc && singleTarget ? Boolean(singleTarget.allowLocalInfile) : undefined,
+        generateBulkScripts: formats.includes('CSV') && generateBulkScripts ? true : undefined,
         jdbcTargets: needsJdbc ? targets : undefined,
         subsetTables: effectiveSubsetTables,
         includeChildTables: scopeMode === 'subset' && subsetTables.length > 0 ? includeChildTables : undefined,
@@ -626,6 +635,18 @@ export function RunPanel({
               </Group>
             </Chip.Group>
 
+            {formats.includes('CSV') && (
+              <Group gap={6}>
+                <Checkbox
+                  size="xs"
+                  label="Include offline native bulk loader scripts"
+                  checked={generateBulkScripts}
+                  onChange={(e) => setGenerateBulkScripts(e.currentTarget.checked)}
+                />
+                <RuleExamplePopover ruleId="bulk-loader" />
+              </Group>
+            )}
+
             {tables.length > 1 && (
               <SegmentedControl
                 size="xs"
@@ -783,25 +804,56 @@ export function RunPanel({
                           />
                         </Group>
 
-                        <Select
-                          size="xs"
-                          label="Write Mode"
-                          data={[
-                            { value: 'APPEND', label: 'Append safely (keep existing rows)' },
-                            { value: 'CLEAN_AND_LOAD', label: 'Clean & reload (delete target tables first)' },
-                          ]}
-                          value={spec.loadMode}
-                          onChange={(v) =>
-                            updateTarget(ds.id, { loadMode: (v as 'APPEND' | 'CLEAN_AND_LOAD') ?? 'APPEND' })
-                          }
-                        />
+                        <SimpleGrid cols={2} spacing="xs">
+                          <Select
+                            size="xs"
+                            label="Write Mode"
+                            data={[
+                              { value: 'APPEND', label: 'Append safely (keep existing)' },
+                              { value: 'CLEAN_AND_LOAD', label: 'Clean & reload (delete first)' },
+                            ]}
+                            value={spec.loadMode}
+                            onChange={(v) =>
+                              updateTarget(ds.id, { loadMode: (v as 'APPEND' | 'CLEAN_AND_LOAD') ?? 'APPEND' })
+                            }
+                          />
+                          <Select
+                            size="xs"
+                            label={
+                              <Group gap={4} display="inline-flex" wrap="nowrap">
+                                <span>Load Engine</span>
+                                <RuleExamplePopover ruleId="bulk-loader" />
+                              </Group>
+                            }
+                            data={[
+                              { value: 'AUTO', label: 'Auto (native if eligible)' },
+                              { value: 'NATIVE_ONLY', label: 'Native Bulk Only (strict)' },
+                              { value: 'JDBC_BATCH', label: 'JDBC Batch (standard)' },
+                            ]}
+                            value={spec.bulkLoadMode ?? 'AUTO'}
+                            onChange={(v) =>
+                              updateTarget(ds.id, { bulkLoadMode: (v as BulkLoadMode) ?? 'AUTO' })
+                            }
+                          />
+                        </SimpleGrid>
 
-                        <Checkbox
-                          size="xs"
-                          label="Allow protected production host patterns"
-                          checked={Boolean(spec.allowProdOverride)}
-                          onChange={(e) => updateTarget(ds.id, { allowProdOverride: e.currentTarget.checked })}
-                        />
+                        <Group gap="md" wrap="wrap">
+                          <Checkbox
+                            size="xs"
+                            label="Allow protected production host patterns"
+                            checked={Boolean(spec.allowProdOverride)}
+                            onChange={(e) => updateTarget(ds.id, { allowProdOverride: e.currentTarget.checked })}
+                          />
+                          {(ds.dialect === 'MYSQL' || spec.jdbcUrl.toLowerCase().startsWith('jdbc:mysql:')) &&
+                            (spec.bulkLoadMode ?? 'AUTO') !== 'JDBC_BATCH' && (
+                              <Checkbox
+                                size="xs"
+                                label="Allow MySQL LOCAL INFILE (in-memory)"
+                                checked={Boolean(spec.allowLocalInfile)}
+                                onChange={(e) => updateTarget(ds.id, { allowLocalInfile: e.currentTarget.checked })}
+                              />
+                            )}
+                        </Group>
                       </Stack>
                     </Paper>
                   );
@@ -1397,6 +1449,8 @@ export function RunPanel({
                           );
                         })()}
 
+                        <BulkLoadReportCard report={selectedRun.bulkLoadReport} />
+
                         {selectedRun.postLoadCounts && Object.keys(selectedRun.postLoadCounts).length > 0 && (
                           <Alert color="teal" variant="light" py={8} icon={<CheckCircle2 size={16} />}>
                             <Text size="xs" fw={600}>
@@ -1556,6 +1610,8 @@ export function RunPanel({
                             ))}
                           </Table.Tbody>
                         </Table>
+
+                        <BulkLoadReportCard report={selectedRun.copyMaskAudit.bulkLoadReport ?? selectedRun.bulkLoadReport} />
 
                         {(selectedRun.copyMaskAudit.maskedColumns?.length ?? 0) > 0 && (
                           <Group gap={6}>

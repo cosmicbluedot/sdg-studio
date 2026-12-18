@@ -35,6 +35,13 @@ public final class MultiDataSourceJdbcExporter implements RowSink, AutoCloseable
         return Collections.unmodifiableMap(out);
     }
 
+    public BulkLoadReport combinedBulkLoadReport(BulkLoadMode requestedMode) {
+        return BulkLoadReport.merge(
+                requestedMode,
+                exportersByDataSource.values().stream().map(JdbcBatchExporter::bulkLoadReport).toList()
+        );
+    }
+
     @Override
     public void onTableStart(TableDef table, TableMode mode) {
         activeDelegate = resolveDelegate(table.id());

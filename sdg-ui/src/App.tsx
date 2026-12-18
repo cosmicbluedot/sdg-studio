@@ -1667,9 +1667,11 @@ export function App() {
               <YamlCiCdView
                 workspace={activeWs}
                 seed={config.seed}
+                tables={schema.tables}
                 yamlText={yamlText}
                 isYamlDirty={isYamlDirty}
                 canEdit={canEditActive}
+                canRun={canRunActive}
                 currentVersion={projectVersion}
                 storageMode={storageMode}
                 storageEngine={storageEngine}

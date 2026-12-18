@@ -1,6 +1,7 @@
 package dev.sdg.server.storage;
 
 import dev.sdg.core.generator.QualityReport;
+import dev.sdg.exporters.BulkLoadReport;
 import dev.sdg.exporters.ExportFormat;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.WorkspaceService;
@@ -74,7 +75,7 @@ public class JdbcRunStore implements RunStore {
         return jdbc.sql("""
                 SELECT run_id, project_name, run_kind, run_status, started_at, finished_at, formats_json,
                        rows_emitted, output_dir, manifests_json, quality_report_json, post_load_json,
-                       copy_mask_audit_json, error_message
+                       copy_mask_audit_json, bulk_load_report_json, error_message
                 FROM sdg_runs
                 WHERE run_id = :runId
                 """)
@@ -90,7 +91,7 @@ public class JdbcRunStore implements RunStore {
             rows = jdbc.sql("""
                     SELECT run_id, project_name, run_kind, run_status, started_at, finished_at, formats_json,
                            rows_emitted, output_dir, manifests_json, quality_report_json, post_load_json,
-                           copy_mask_audit_json, error_message
+                           copy_mask_audit_json, bulk_load_report_json, error_message
                     FROM sdg_runs
                     WHERE project_name = :project
                     ORDER BY started_at DESC
@@ -102,7 +103,7 @@ public class JdbcRunStore implements RunStore {
             rows = jdbc.sql("""
                     SELECT run_id, project_name, run_kind, run_status, started_at, finished_at, formats_json,
                            rows_emitted, output_dir, manifests_json, quality_report_json, post_load_json,
-                           copy_mask_audit_json, error_message
+                           copy_mask_audit_json, bulk_load_report_json, error_message
                     FROM sdg_runs
                     ORDER BY started_at DESC
                     """)
@@ -180,7 +181,8 @@ public class JdbcRunStore implements RunStore {
     private void upsertRow(RunRecord record) {
         try {
             String runKind = record.runId().startsWith("mask-") || record.copyMaskAudit() != null
-                    ? "COPY_MASK" : "GENERATE";
+                    ? "COPY_MASK"
+                    : (record.runId().startsWith("vend-") ? "VENDING" : "GENERATE");
             long now = Instant.now().toEpochMilli();
             Long finished = record.finishedAt() != null ? record.finishedAt().toEpochMilli() : null;
             String formatsJson = mapper.writeValueAsString(record.formats());
@@ -192,6 +194,7 @@ public class JdbcRunStore implements RunStore {
             String postLoadJson = (record.postLoadCounts() == null || record.postLoadCounts().isEmpty())
                     ? null : mapper.writeValueAsString(record.postLoadCounts());
             String copyMaskJson = record.copyMaskAudit() == null ? null : mapper.writeValueAsString(record.copyMaskAudit());
+            String bulkLoadJson = record.bulkLoadReport() == null ? null : mapper.writeValueAsString(record.bulkLoadReport());
             String outDir = record.outputDir() != null ? record.outputDir().toAbsolutePath().toString() : null;
 
             int updated = jdbc.sql("""
@@ -208,6 +211,7 @@ public class JdbcRunStore implements RunStore {
                         quality_report_json = :qualityJson,
                         post_load_json = :postLoadJson,
                         copy_mask_audit_json = :copyMaskJson,
+                        bulk_load_report_json = :bulkLoadJson,
                         error_message = :errorMessage
                     WHERE run_id = :runId
                     """)
@@ -223,6 +227,7 @@ public class JdbcRunStore implements RunStore {
                     .param("qualityJson", qualityJson)
                     .param("postLoadJson", postLoadJson)
                     .param("copyMaskJson", copyMaskJson)
+                    .param("bulkLoadJson", bulkLoadJson)
                     .param("errorMessage", record.error())
                     .param("runId", record.runId())
                     .update();
@@ -232,11 +237,11 @@ public class JdbcRunStore implements RunStore {
                         INSERT INTO sdg_runs
                           (run_id, project_name, run_kind, run_status, started_at, finished_at, heartbeat_at,
                            claimed_by, triggered_by, formats_json, rows_emitted, output_dir, manifests_json,
-                           quality_report_json, post_load_json, copy_mask_audit_json, error_message)
+                           quality_report_json, post_load_json, copy_mask_audit_json, bulk_load_report_json, error_message)
                         VALUES
                           (:runId, :projectName, :kind, :status, :startedAt, :finishedAt, :heartbeatAt,
                            :claimedBy, :triggeredBy, :formatsJson, :rowsEmitted, :outputDir, :manifestsJson,
-                           :qualityJson, :postLoadJson, :copyMaskJson, :errorMessage)
+                           :qualityJson, :postLoadJson, :copyMaskJson, :bulkLoadJson, :errorMessage)
                         """)
                         .param("runId", record.runId())
                         .param("projectName", record.workspace())
@@ -254,6 +259,7 @@ public class JdbcRunStore implements RunStore {
                         .param("qualityJson", qualityJson)
                         .param("postLoadJson", postLoadJson)
                         .param("copyMaskJson", copyMaskJson)
+                        .param("bulkLoadJson", bulkLoadJson)
                         .param("errorMessage", record.error())
                         .update();
             }
@@ -318,6 +324,13 @@ public class JdbcRunStore implements RunStore {
         if (cmStr != null && !cmStr.isBlank()) {
             try {
                 rec.setCopyMaskAudit(mapper.readValue(cmStr, ApiDtos.CopyMaskAudit.class));
+            } catch (Exception ignored) {}
+        }
+
+        String blStr = rs.getString("bulk_load_report_json");
+        if (blStr != null && !blStr.isBlank()) {
+            try {
+                rec.setBulkLoadReport(mapper.readValue(blStr, BulkLoadReport.class));
             } catch (Exception ignored) {}
         }
 

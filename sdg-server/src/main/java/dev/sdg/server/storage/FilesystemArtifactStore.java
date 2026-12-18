@@ -111,6 +111,7 @@ public class FilesystemArtifactStore implements ArtifactStore {
     private static String categorize(String rel) {
         String lower = rel.toLowerCase(Locale.ROOT);
         if (lower.startsWith("quality-report")) return "REPORT";
+        if (lower.startsWith("bulk-loaders/") || lower.endsWith(".ctl") || lower.endsWith(".sh")) return "BULK_SCRIPT";
         if (lower.endsWith(".sql")) return "SQL";
         if (lower.endsWith(".csv")) return "CSV";
         if (lower.endsWith(".ndjson")) return "NDJSON";

@@ -1,6 +1,7 @@
 package dev.sdg.server.storage;
 
 import dev.sdg.core.generator.QualityReport;
+import dev.sdg.exporters.BulkLoadReport;
 import dev.sdg.exporters.ExportFormat;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.WorkspaceService;
@@ -46,6 +47,7 @@ public class FilesystemRunStore implements RunStore {
             QualityReport qualityReport,
             Map<String, Long> postLoadCounts,
             ApiDtos.CopyMaskAudit copyMaskAudit,
+            BulkLoadReport bulkLoadReport,
             String error
     ) {}
 
@@ -77,6 +79,7 @@ public class FilesystemRunStore implements RunStore {
                     record.qualityReport(),
                     record.postLoadCounts(),
                     record.copyMaskAudit(),
+                    record.bulkLoadReport(),
                     record.error()
             );
             String json = metaMapper.writerWithDefaultPrettyPrinter().writeValueAsString(meta);
@@ -169,6 +172,7 @@ public class FilesystemRunStore implements RunStore {
                             st.setQualityReport(meta.qualityReport());
                             st.setPostLoadCounts(meta.postLoadCounts() != null ? meta.postLoadCounts() : Map.of());
                             st.setCopyMaskAudit(meta.copyMaskAudit());
+                            st.setBulkLoadReport(meta.bulkLoadReport());
                             st.setError(meta.error());
 
                             Map<String, Path> manifests = new LinkedHashMap<>();

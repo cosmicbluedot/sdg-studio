@@ -2,6 +2,7 @@ package dev.sdg.server;
 
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.parser.DriverLoader;
+import dev.sdg.exporters.BulkLoadReport;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -76,14 +77,15 @@ public class DriverManagementService {
             String hint,
             List<Driver> registered
     ) {
+        String capability = BulkLoadReport.capabilityLabel(dialect);
         for (Driver d : registered) {
             try {
                 if (d.acceptsURL(probeUrl)) {
-                    return new ApiDtos.DriverDialectStatus(dialect, displayName, true, d.getClass().getName(), hint);
+                    return new ApiDtos.DriverDialectStatus(dialect, displayName, true, d.getClass().getName(), hint, capability);
                 }
             } catch (Exception ignored) {}
         }
-        return new ApiDtos.DriverDialectStatus(dialect, displayName, false, null, hint);
+        return new ApiDtos.DriverDialectStatus(dialect, displayName, false, null, hint, capability);
     }
 
     private static String sanitizeFileName(String raw, String fallback) {

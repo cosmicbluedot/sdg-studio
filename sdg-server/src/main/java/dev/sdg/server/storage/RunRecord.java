@@ -1,6 +1,7 @@
 package dev.sdg.server.storage;
 
 import dev.sdg.core.generator.QualityReport;
+import dev.sdg.exporters.BulkLoadReport;
 import dev.sdg.exporters.ExportFormat;
 import dev.sdg.server.ApiDtos;
 
@@ -29,6 +30,7 @@ public final class RunRecord {
     private volatile QualityReport qualityReport;
     private volatile Map<String, Long> postLoadCounts = Map.of();
     private volatile ApiDtos.CopyMaskAudit copyMaskAudit;
+    private volatile BulkLoadReport bulkLoadReport;
     private volatile Map<String, Path> manifestsByDataSource = Map.of();
     private volatile List<String> exportedFiles = List.of();
     private volatile List<ApiDtos.ExportedFileInfo> fileDetails = List.of();
@@ -71,6 +73,9 @@ public final class RunRecord {
     public ApiDtos.CopyMaskAudit copyMaskAudit() { return copyMaskAudit; }
     public void setCopyMaskAudit(ApiDtos.CopyMaskAudit copyMaskAudit) { this.copyMaskAudit = copyMaskAudit; }
 
+    public BulkLoadReport bulkLoadReport() { return bulkLoadReport; }
+    public void setBulkLoadReport(BulkLoadReport bulkLoadReport) { this.bulkLoadReport = bulkLoadReport; }
+
     public Map<String, Path> manifestsByDataSource() { return manifestsByDataSource; }
     public void setManifestsByDataSource(Map<String, Path> manifestsByDataSource) {
         this.manifestsByDataSource = manifestsByDataSource;
@@ -94,7 +99,7 @@ public final class RunRecord {
         return new ApiDtos.RunStatusResponse(
                 runId, workspace, status, startedAt, finishedAt, formats,
                 currentTable, rowsEmitted.get(), !manifestSources.isEmpty(), manifestSources,
-                exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit, error
+                exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit, bulkLoadReport, error
         );
     }
 }

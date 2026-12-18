@@ -1082,6 +1082,27 @@ export interface DriverDialectStatus {
   available: boolean;
   driverClass?: string | null;
   sampleJarHint: string;
+  bulkLoaderCapability?: string;
+}
+
+export type BulkLoadMode = 'AUTO' | 'NATIVE_ONLY' | 'JDBC_BATCH';
+
+export interface TableLoadStats {
+  table: string;
+  loader: string;
+  rows: number;
+  durationMs: number;
+  rowsPerSecond: number;
+  fallbackReason?: string | null;
+}
+
+export interface BulkLoadReport {
+  requestedMode: BulkLoadMode;
+  totalRows: number;
+  durationMs: number;
+  rowsPerSecond: number;
+  tables: TableLoadStats[];
+  notes: string[];
 }
 
 export interface DriversResponse {
@@ -1101,6 +1122,8 @@ export interface JdbcTargetSpec {
   password: string;
   loadMode: 'APPEND' | 'CLEAN_AND_LOAD';
   allowProdOverride?: boolean;
+  bulkLoadMode?: BulkLoadMode;
+  allowLocalInfile?: boolean;
 }
 
 export interface RunStatusResponse {
@@ -1119,6 +1142,7 @@ export interface RunStatusResponse {
   qualityReport: QualityReport | null;
   postLoadCounts?: Record<string, number>;
   copyMaskAudit?: CopyMaskAudit | null;
+  bulkLoadReport?: BulkLoadReport | null;
   error: string | null;
 }
 
@@ -1169,6 +1193,7 @@ export interface CopyMaskAudit {
   rowsByTable: Record<string, number>;
   maskedColumns: string[];
   warnings: string[];
+  bulkLoadReport?: BulkLoadReport | null;
 }
 
 export interface CopyMaskResponse {
@@ -1184,6 +1209,7 @@ export interface CopyMaskResponse {
   maskedColumns: string[];
   warnings: string[];
   exportedFiles: string[];
+  bulkLoadReport?: BulkLoadReport | null;
 }
 
 export interface CopyMaskTablePreview {
@@ -1466,4 +1492,124 @@ export interface DriftHealResult {
   healedConfig: ProjectConfig;
   actionsTaken: string[];
   remainingIssues: ValidationIssue[];
+}
+
+export type VendOutputFormat = 'JSON' | 'SQL' | 'CSV';
+export type VendSeedMode = 'SEQUENTIAL' | 'RANDOM' | 'FIXED';
+export type VendLeaseStatus = 'AVAILABLE' | 'CHECKED_OUT' | 'CONSUMED' | 'EXPIRED_PENDING_ROLLBACK';
+
+export interface VendingScenario {
+  scenarioId: string;
+  projectName: string;
+  slug: string;
+  displayName: string;
+  description?: string | null;
+  subsetTables: string[];
+  includeChildren: boolean;
+  rowsPerTable: number;
+  outputFormat: VendOutputFormat;
+  seedMode: VendSeedMode;
+  fixedSeed?: number | null;
+  nextSeedSeq: number;
+  defaultTtlSeconds: number;
+  burnAfterUse: boolean;
+  poolTargetSize: number;
+  autoReplenish: boolean;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VendPoolCounts {
+  available: number;
+  checkedOut: number;
+  consumed: number;
+  expiredPendingRollback: number;
+}
+
+export interface VendScenarioSummary {
+  scenario: VendingScenario;
+  counts: VendPoolCounts;
+}
+
+export interface VendLeaseView {
+  leaseId: string;
+  scenarioId: string;
+  scenarioSlug: string;
+  projectName: string;
+  status: VendLeaseStatus;
+  seed: number;
+  rowCounts: Record<string, number>;
+  holder?: string | null;
+  manifestRunId?: string | null;
+  createdAt: string;
+  checkedOutAt?: string | null;
+  expiresAt?: string | null;
+}
+
+export interface EphemeralJdbcTarget {
+  jdbcUrl: string;
+  username?: string;
+  password?: string;
+  dialect?: DialectType;
+  allowProdOverride?: boolean;
+  bulkLoadMode?: BulkLoadMode;
+  allowLocalInfile?: boolean;
+}
+
+export interface VendResponse {
+  vendId: string;
+  workspace: string;
+  seed: number;
+  durationMs: number;
+  format: VendOutputFormat;
+  qualityPassed: boolean;
+  truncated: boolean;
+  replayedFromIdempotencyKey: boolean;
+  rowCounts: Record<string, number>;
+  columns: Record<string, string[]>;
+  tables: Record<string, Record<string, unknown>[]>;
+  formattedText?: string | null;
+  formattedFiles: Record<string, string>;
+}
+
+export interface SaveVendScenarioRequest {
+  slug?: string;
+  displayName: string;
+  description?: string | null;
+  subsetTables?: string[];
+  includeChildren?: boolean;
+  rowsPerTable?: number;
+  outputFormat?: VendOutputFormat;
+  seedMode?: VendSeedMode;
+  fixedSeed?: number | null;
+  defaultTtlSeconds?: number;
+  burnAfterUse?: boolean;
+  poolTargetSize?: number;
+  autoReplenish?: boolean;
+}
+
+export interface VendCheckoutResponse {
+  lease: VendLeaseView;
+  replayedFromIdempotencyKey: boolean;
+  servedFromPool: boolean;
+  format: VendOutputFormat;
+  qualityPassed: boolean;
+  truncated: boolean;
+  columns: Record<string, string[]>;
+  tables: Record<string, Record<string, unknown>[]>;
+  formattedText?: string | null;
+  formattedFiles: Record<string, string>;
+}
+
+export interface VendReleaseResponse {
+  lease: VendLeaseView;
+  rolledBackRows: number;
+  message: string;
+}
+
+export interface VendRefillResponse {
+  scenarioSlug: string;
+  added: number;
+  counts: VendPoolCounts;
 }

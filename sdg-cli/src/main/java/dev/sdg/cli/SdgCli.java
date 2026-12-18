@@ -396,6 +396,9 @@ public final class SdgCli implements Runnable {
         @Option(names = "--schema", description = "Schema(s) when introspecting live DB") List<String> schemas;
         @Option(names = "--introspect-live", description = "Introspect schema from live JDBC URL instead of DDLs") boolean introspectLive;
         @Option(names = "--load-mode", defaultValue = "APPEND", description = "JDBC load mode: APPEND or CLEAN_AND_LOAD") JdbcBatchExporter.LoadMode loadMode;
+        @Option(names = "--bulk-mode", defaultValue = "AUTO", description = "JDBC bulk loader mode: AUTO, NATIVE_ONLY, or JDBC_BATCH") BulkLoadMode bulkMode;
+        @Option(names = "--allow-local-infile", defaultValue = "false", description = "Opt-in to MySQL in-memory LOAD DATA LOCAL INFILE streaming") boolean allowLocalInfile;
+        @Option(names = "--bulk-scripts", defaultValue = "false", description = "Emit offline native bulk-loader scripts alongside CSV export") boolean generateBulkScripts;
         @Option(names = "--manifest-dir", defaultValue = "./runs", description = "Directory for JDBC rollback manifests") Path manifestDir;
         @Option(names = "--drivers-dir", description = "Directory containing external JDBC driver JARs") Path driversDir;
         @Option(names = "--allow-prod-override", description = "Explicitly allow writing to protected production host patterns") boolean allowProdOverride;
@@ -427,19 +430,25 @@ public final class SdgCli implements Runnable {
 
             try {
                 boolean needsJdbc = formats.contains(ExportFormat.JDBC);
+                BulkLoadOptions bulkOpts = BulkLoadOptions.of(bulkMode, cfg.getChunkCommitSize(), false, allowLocalInfile);
+                String effectiveJdbcUrl = jdbcUrl;
                 if (needsJdbc || (jdbcUrl != null && !jdbcUrl.isBlank())) {
                     if (jdbcUrl == null || jdbcUrl.isBlank()) {
                         throw new IllegalArgumentException("--jdbc-url is required when using format JDBC");
                     }
-                    jdbcConn = DriverManager.getConnection(jdbcUrl, user, password);
-                    keyProvider = new JdbcExistingKeyProvider(jdbcConn, cfg.getDialect());
+                    DialectType targetDialect = cfg.getDialect() != null
+                            ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(jdbcUrl);
+                    effectiveJdbcUrl = BulkLoadOptions.optimizeJdbcUrl(jdbcUrl, targetDialect, bulkOpts);
+                    jdbcConn = DriverManager.getConnection(effectiveJdbcUrl, user, password);
+                    keyProvider = new JdbcExistingKeyProvider(jdbcConn, targetDialect);
                 }
 
                 for (ExportFormat fmt : formats) {
                     switch (fmt) {
                         case JDBC -> {
                             jdbcExporter = new JdbcBatchExporter(
-                                    jdbcConn, jdbcUrl, cfg, plan, loadMode, allowProdOverride, manifestDir);
+                                    jdbcConn, effectiveJdbcUrl, cfg, plan, loadMode, allowProdOverride, manifestDir);
+                            jdbcExporter.setBulkLoadOptions(bulkOpts);
                             sinks.add(jdbcExporter);
                         }
                         case SQL -> sinks.add(new SqlScriptExporter(
@@ -460,6 +469,16 @@ public final class SdgCli implements Runnable {
                     report = new SyntheticDataGenerator().generate(schema, cfg, composite, workspaceDir, keyProvider);
                 }
 
+                if (generateBulkScripts && formats.contains(ExportFormat.CSV)) {
+                    List<Path> scripts = BulkLoadScriptGenerator.writeScripts(
+                            outputDir.resolve("bulk-loaders"), outputDir.resolve("csv"),
+                            plan, cfg.getDialect(), schema.dataSourceDialects(), null);
+                    System.out.printf("Wrote %d offline bulk-loader script(s) to %s%n",
+                            scripts.size(), outputDir.resolve("bulk-loaders"));
+                }
+                if (jdbcExporter != null) {
+                    printBulkLoadSummary(jdbcExporter.bulkLoadReport());
+                }
                 if (reportJson != null) {
                     writeReport(reportJson, report.toJson());
                 }
@@ -526,6 +545,9 @@ public final class SdgCli implements Runnable {
         @Option(names = "--target-user") String targetUser;
         @Option(names = "--target-password") String targetPassword;
         @Option(names = "--load-mode", defaultValue = "APPEND") JdbcBatchExporter.LoadMode loadMode;
+        @Option(names = "--bulk-mode", defaultValue = "AUTO", description = "JDBC bulk loader mode: AUTO, NATIVE_ONLY, or JDBC_BATCH") BulkLoadMode bulkMode;
+        @Option(names = "--allow-local-infile", defaultValue = "false", description = "Opt-in to MySQL in-memory LOAD DATA LOCAL INFILE streaming") boolean allowLocalInfile;
+        @Option(names = "--bulk-scripts", defaultValue = "false", description = "Emit offline native bulk-loader scripts alongside CSV export") boolean generateBulkScripts;
         @Option(names = "--fk-mode", description = "FK_COHERENT | DISABLE_TARGET_FKS | IGNORE_FKS") MaskingConfig.FkHandlingMode fkMode;
         @Option(names = "--revalidate-fks", defaultValue = "false") boolean revalidateFks;
         @Option(names = "--preserve-ids", defaultValue = "true") boolean preserveIds;
@@ -626,18 +648,24 @@ public final class SdgCli implements Runnable {
             Connection targetConn = null;
             TargetFkManager fkManager = null;
 
+            JdbcBatchExporter jdbcExporter = null;
+            DialectType tgtDialect = srcDialect;
             try (Connection srcConn = DriverManager.getConnection(sourceUrl, sourceUser, sourcePassword)) {
                 if (formats.contains(ExportFormat.JDBC)) {
-                    targetConn = DriverManager.getConnection(targetUrl, targetUser, targetPassword);
-                    DialectType tgtDialect = DialectRegistry.detectFromJdbcUrl(targetUrl);
+                    tgtDialect = DialectRegistry.detectFromJdbcUrl(targetUrl);
+                    BulkLoadOptions bulkOpts = BulkLoadOptions.of(bulkMode, effectiveBatch, preserveIds, allowLocalInfile);
+                    String optimizedTargetUrl = BulkLoadOptions.optimizeJdbcUrl(targetUrl, tgtDialect, bulkOpts);
+                    targetConn = DriverManager.getConnection(optimizedTargetUrl, targetUser, targetPassword);
                     if (effectiveFkMode == MaskingConfig.FkHandlingMode.DISABLE_TARGET_FKS) {
                         fkManager = new TargetFkManager(targetConn, tgtDialect, scopedTables, revalidateFks);
                         fkManager.suspendForeignKeys();
                     }
-                    sinks.add(new JdbcBatchExporter(
-                            targetConn, targetUrl, cfg, tgtDialect, plan, loadMode, allowProdOverride,
+                    jdbcExporter = new JdbcBatchExporter(
+                            targetConn, optimizedTargetUrl, cfg, tgtDialect, plan, loadMode, allowProdOverride,
                             outputDir.resolve("manifests"), sourceDataSourceId, preserveIds, deleteOrder
-                    ));
+                    );
+                    jdbcExporter.setBulkLoadOptions(bulkOpts);
+                    sinks.add(jdbcExporter);
                 }
                 for (ExportFormat fmt : formats) {
                     switch (fmt) {
@@ -652,6 +680,16 @@ public final class SdgCli implements Runnable {
                 JdbcCopyAndMaskRunner.CopyMaskSummary summary;
                 try (CompositeRowSink composite = new CompositeRowSink(sinks)) {
                     summary = runner.execute(srcConn, srcDialect, plan, opts, masks, masker, composite, null);
+                }
+                if (generateBulkScripts && formats.contains(ExportFormat.CSV)) {
+                    List<Path> scripts = BulkLoadScriptGenerator.writeScripts(
+                            outputDir.resolve("bulk-loaders"), outputDir.resolve("csv"),
+                            plan, tgtDialect, schema.dataSourceDialects(), scopedTables);
+                    System.out.printf("Wrote %d offline bulk-loader script(s) to %s%n",
+                            scripts.size(), outputDir.resolve("bulk-loaders"));
+                }
+                if (jdbcExporter != null) {
+                    printBulkLoadSummary(jdbcExporter.bulkLoadReport());
                 }
                 System.out.printf("Copy & Mask complete [%s]: copied %d rows, masked %d PII values (leaks=%d) -> %s%n",
                         summary.fkMode(), summary.totalRowsCopied(), summary.totalValuesMasked(),
@@ -734,6 +772,17 @@ public final class SdgCli implements Runnable {
                 m.computeIfAbsent(pii.table(), _ -> new LinkedHashMap<>()).put(pii.column(), pii.strategy());
             }
             return m;
+        }
+    }
+
+    static void printBulkLoadSummary(BulkLoadReport report) {
+        if (report == null || report.tables().isEmpty()) return;
+        System.out.printf("Bulk load [%s]: %d rows in %d ms (%.0f rows/sec)%n",
+                report.requestedMode(), report.totalRows(), report.durationMs(), report.rowsPerSecond());
+        for (BulkLoadReport.TableLoadStats t : report.tables()) {
+            System.out.printf("  - %-36s [%-16s] %d rows (%.0f rows/s)%s%n",
+                    t.table(), t.loader(), t.rows(), t.rowsPerSecond(),
+                    t.fallbackReason() != null ? " — " + t.fallbackReason() : "");
         }
     }
 }

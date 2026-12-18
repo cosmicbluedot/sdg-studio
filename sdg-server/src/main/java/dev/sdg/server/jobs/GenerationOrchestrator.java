@@ -103,14 +103,31 @@ public class GenerationOrchestrator {
             Files.writeString(record.outputDir().resolve("quality-report.json"), report.toJson());
             Files.writeString(record.outputDir().resolve("quality-report.md"), report.toMarkdown());
 
+            if (Boolean.TRUE.equals(req.generateBulkScripts()) && record.formats().contains(ExportFormat.CSV)) {
+                BulkLoadScriptGenerator.writeScripts(
+                        record.outputDir().resolve("bulk-loaders"),
+                        record.outputDir().resolve("csv"),
+                        plan,
+                        cfg.getDialect(),
+                        schema.dataSourceDialects(),
+                        null
+                );
+            }
+
+            BulkLoadMode requestedBulkMode = req.bulkLoadMode() != null ? req.bulkLoadMode() : BulkLoadMode.AUTO;
+            if (multiJdbcExporter != null) {
+                record.setBulkLoadReport(multiJdbcExporter.combinedBulkLoadReport(requestedBulkMode));
+                record.setManifestsByDataSource(new LinkedHashMap<>(multiJdbcExporter.manifestsByDataSource()));
+            } else if (singleJdbcExporter != null) {
+                record.setBulkLoadReport(singleJdbcExporter.bulkLoadReport());
+                if (singleJdbcExporter.manifestPath() != null) {
+                    record.setManifestsByDataSource(Map.of("default", singleJdbcExporter.manifestPath()));
+                }
+            }
+
             record.setQualityReport(report);
             if (!connectionsByDs.isEmpty()) {
                 record.setPostLoadCounts(collectPostLoadRowCounts(plan, connectionsByDs, dialectsByDs));
-            }
-            if (multiJdbcExporter != null) {
-                record.setManifestsByDataSource(new LinkedHashMap<>(multiJdbcExporter.manifestsByDataSource()));
-            } else if (singleJdbcExporter != null && singleJdbcExporter.manifestPath() != null) {
-                record.setManifestsByDataSource(Map.of("default", singleJdbcExporter.manifestPath()));
             }
 
             List<ApiDtos.ExportedFileInfo> details = runStore.collectFileDetails(record.outputDir());
@@ -201,11 +218,18 @@ public class GenerationOrchestrator {
             if (spec == null || spec.jdbcUrl() == null || spec.jdbcUrl().isBlank()) continue;
             JdbcSecurityValidator.validateJdbcUrl(spec.jdbcUrl());
 
-            Connection conn = DriverManager.getConnection(spec.jdbcUrl(), spec.username(), spec.password());
-            openConnections.add(conn);
-
             DialectType dsDialect = schema.dataSourceDialects().getOrDefault(
                     dsId, DialectRegistry.detectFromJdbcUrl(spec.jdbcUrl()));
+            BulkLoadOptions bulkOpts = BulkLoadOptions.of(
+                    spec.bulkLoadMode() != null ? spec.bulkLoadMode() : req.bulkLoadMode(),
+                    cfg.getChunkCommitSize(),
+                    false,
+                    spec.allowLocalInfile() != null ? spec.allowLocalInfile() : Boolean.TRUE.equals(req.allowLocalInfile())
+            );
+            String targetUrl = BulkLoadOptions.optimizeJdbcUrl(spec.jdbcUrl(), dsDialect, bulkOpts);
+            Connection conn = DriverManager.getConnection(targetUrl, spec.username(), spec.password());
+            openConnections.add(conn);
+
             connectionsByDs.put(dsId, conn);
             dialectsByDs.put(dsId, dsDialect);
 
@@ -217,7 +241,8 @@ public class GenerationOrchestrator {
 
             String dsFilter = "default".equals(dsId) ? null : dsId;
             JdbcBatchExporter exp = new JdbcBatchExporter(
-                    conn, spec.jdbcUrl(), cfg, dsDialect, plan, mode, prodOverride, runManifestDir, dsFilter);
+                    conn, targetUrl, cfg, dsDialect, plan, mode, prodOverride, runManifestDir, dsFilter);
+            exp.setBulkLoadOptions(bulkOpts);
             exportersByDs.put(dsId, exp);
             existingProvidersByDs.put(dsId, new JdbcExistingKeyProvider(conn, dsDialect));
         }
@@ -239,17 +264,23 @@ public class GenerationOrchestrator {
             throw new IllegalArgumentException("jdbcUrl is required for Direct DB (JDBC) export");
         }
         JdbcSecurityValidator.validateJdbcUrl(req.jdbcUrl());
-        Connection conn = DriverManager.getConnection(req.jdbcUrl(), req.username(), req.password());
+        DialectType targetDialect = cfg.getDialect() != null
+                ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(req.jdbcUrl());
+        BulkLoadOptions bulkOpts = BulkLoadOptions.of(
+                req.bulkLoadMode(), cfg.getChunkCommitSize(), false, Boolean.TRUE.equals(req.allowLocalInfile()));
+        String targetUrl = BulkLoadOptions.optimizeJdbcUrl(req.jdbcUrl(), targetDialect, bulkOpts);
+        Connection conn = DriverManager.getConnection(targetUrl, req.username(), req.password());
         openConnections.add(conn);
         connectionsByDs.put("default", conn);
-        dialectsByDs.put("default", cfg.getDialect());
+        dialectsByDs.put("default", targetDialect);
 
         JdbcBatchExporter.LoadMode mode = req.loadMode() != null ? req.loadMode() : JdbcBatchExporter.LoadMode.APPEND;
         JdbcBatchExporter exporter = new JdbcBatchExporter(
-                conn, req.jdbcUrl(), cfg, cfg.getDialect(), plan, mode,
+                conn, targetUrl, cfg, targetDialect, plan, mode,
                 Boolean.TRUE.equals(req.allowProdOverride()),
                 runStore.resolveRunsDir(record.workspace()), null);
-        existingProvidersByDs.put("default", new JdbcExistingKeyProvider(conn, cfg.getDialect()));
+        exporter.setBulkLoadOptions(bulkOpts);
+        existingProvidersByDs.put("default", new JdbcExistingKeyProvider(conn, targetDialect));
         return exporter;
     }
 

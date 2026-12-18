@@ -713,6 +713,11 @@ export function ProjectSettingsView({
                           <Badge size="xs" color={d.available ? 'teal' : 'gray'} variant={d.available ? 'filled' : 'light'}>
                             {d.available ? 'Loaded' : 'Not installed'}
                           </Badge>
+                          {d.bulkLoaderCapability && (
+                            <Badge size="xs" color="indigo" variant="light">
+                              {d.bulkLoaderCapability}
+                            </Badge>
+                          )}
                         </Group>
                         <Text size="xs" c="dimmed" ff="monospace">
                           {d.available ? d.driverClass : d.sampleJarHint}

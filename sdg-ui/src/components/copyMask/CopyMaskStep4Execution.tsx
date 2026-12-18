@@ -29,6 +29,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { formatDurationBoth, type RunStatusResponse } from '../../types';
+import { BulkLoadReportCard } from '../BulkLoadReportCard';
 
 interface CopyMaskStep4ExecutionProps {
   sourceUrl: string;
@@ -259,6 +260,8 @@ export function CopyMaskStep4Execution({
                       ))}
                     </Table.Tbody>
                   </Table>
+
+                  <BulkLoadReportCard report={activeRun.copyMaskAudit.bulkLoadReport ?? activeRun.bulkLoadReport} />
 
                   {activeRun.copyMaskAudit.maskedColumns.length > 0 && (
                     <div>

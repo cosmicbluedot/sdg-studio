@@ -6,6 +6,7 @@ import dev.sdg.core.config.TableMode;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.server.storage.AuditStore;
 import dev.sdg.server.storage.ProjectRevision;
+import dev.sdg.server.vending.VendingService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -26,15 +27,18 @@ public class WorkspaceController {
 
     private final WorkspaceService workspaceService;
     private final GenerationJobService jobService;
+    private final VendingService vendingService;
     private final SdgProperties props;
 
     public WorkspaceController(
             WorkspaceService workspaceService,
             GenerationJobService jobService,
+            VendingService vendingService,
             SdgProperties props
     ) {
         this.workspaceService = workspaceService;
         this.jobService = jobService;
+        this.vendingService = vendingService;
         this.props = props;
     }
 
@@ -76,6 +80,7 @@ public class WorkspaceController {
         }
         workspaceService.deleteWorkspace(name);
         jobService.removeRunsForWorkspace(name);
+        vendingService.deleteForWorkspace(name);
     }
 
     @PostMapping("/workspaces/{name}/rename")

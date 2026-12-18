@@ -32,6 +32,7 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Orchestrates Copy &amp; Mask dry-run previews and high-speed parallel/sequential masked migrations.
@@ -187,14 +188,17 @@ public class CopyMaskOrchestrator {
 
         boolean hasTargetJdbc = record.formats().contains(ExportFormat.JDBC);
         DialectType tgtDialect = hasTargetJdbc ? DialectRegistry.detectFromJdbcUrl(req.targetJdbcUrl()) : srcDialect;
+        BulkLoadOptions bulkOpts = BulkLoadOptions.of(
+                req.bulkLoadMode(), effectiveBatchSize, preserveIds, Boolean.TRUE.equals(req.allowLocalInfile()));
         String optimizedTargetUrl = hasTargetJdbc
-                ? PostgresCopyBulkWriter.optimizeTargetJdbcUrl(req.targetJdbcUrl(), tgtDialect) : null;
+                ? BulkLoadOptions.optimizeJdbcUrl(req.targetJdbcUrl(), tgtDialect, bulkOpts) : null;
 
         List<RowSink> fileSinks = buildFileSinks(record, srcDialect, schema, effectiveBatchSize);
 
         Connection coordTargetConn = null;
         TargetFkManager coordFkManager = null;
         Path manifestPathForRun = null;
+        BulkLoadReport bulkLoadReport = null;
 
         try {
             if (hasTargetJdbc) {
@@ -211,20 +215,25 @@ public class CopyMaskOrchestrator {
             if (useParallel) {
                 Path manifestTarget = runStore.resolveRunsDir(record.workspace())
                         .resolve(record.runId() + ".manifest.jsonl.gz");
+                List<BulkLoadReport.TableLoadStats> parallelStats = new CopyOnWriteArrayList<>();
+                long wallStart = System.nanoTime();
                 summary = runParallelMigration(
                         record, cfg, req, plan, opts, masks, masker, runner,
                         srcDialect, tgtDialect, optimizedTargetUrl, hasTargetJdbc,
-                        fkMode, revalidate, preserveIds, effectiveBatchSize,
+                        fkMode, revalidate, preserveIds, bulkOpts, parallelStats,
                         scopedDeleteOrder, fileSinks, coordTargetConn, manifestTarget);
                 if (hasTargetJdbc) {
                     manifestPathForRun = manifestTarget;
+                    bulkLoadReport = BulkLoadReport.fromEntries(
+                            bulkOpts.mode(), parallelStats, (System.nanoTime() - wallStart) / 1_000_000L);
                 }
             } else {
                 List<RowSink> allSinks = new ArrayList<>(fileSinks);
+                JdbcBatchExporter singleJdbcExporter = null;
                 if (hasTargetJdbc) {
                     JdbcBatchExporter.LoadMode mode = req.targetLoadMode() != null
                             ? req.targetLoadMode() : JdbcBatchExporter.LoadMode.APPEND;
-                    JdbcBatchExporter singleJdbcExporter = new JdbcBatchExporter(
+                    singleJdbcExporter = new JdbcBatchExporter(
                             coordTargetConn, optimizedTargetUrl, cfg, tgtDialect, plan, mode,
                             Boolean.TRUE.equals(req.allowProdOverride()),
                             runStore.resolveRunsDir(record.workspace()),
@@ -232,6 +241,7 @@ public class CopyMaskOrchestrator {
                             preserveIds,
                             scopedDeleteOrder
                     );
+                    singleJdbcExporter.setBulkLoadOptions(bulkOpts);
                     allSinks.add(singleJdbcExporter);
                     manifestPathForRun = singleJdbcExporter.manifestPath();
                 }
@@ -246,6 +256,20 @@ public class CopyMaskOrchestrator {
                             }
                     );
                 }
+                if (singleJdbcExporter != null) {
+                    bulkLoadReport = singleJdbcExporter.bulkLoadReport();
+                }
+            }
+
+            if (Boolean.TRUE.equals(req.generateBulkScripts()) && record.formats().contains(ExportFormat.CSV)) {
+                BulkLoadScriptGenerator.writeScripts(
+                        record.outputDir().resolve("bulk-loaders"),
+                        record.outputDir().resolve("csv"),
+                        plan,
+                        tgtDialect,
+                        schema.dataSourceDialects(),
+                        scopedTables
+                );
             }
 
             if (coordTargetConn != null) {
@@ -271,6 +295,7 @@ public class CopyMaskOrchestrator {
             record.rowsEmitted().set(summary.totalRowsCopied());
             record.setFileDetails(details);
             record.setExportedFiles(details.stream().map(ApiDtos.ExportedFileInfo::path).toList());
+            record.setBulkLoadReport(bulkLoadReport);
             record.setCopyMaskAudit(new ApiDtos.CopyMaskAudit(
                     summary.totalRowsCopied(),
                     summary.totalValuesMasked(),
@@ -281,7 +306,8 @@ public class CopyMaskOrchestrator {
                     summary.fkMode(),
                     summary.rowsByTable(),
                     summary.maskedColumns(),
-                    List.copyOf(allWarnings)
+                    List.copyOf(allWarnings),
+                    bulkLoadReport
             ));
             runStore.persist(record);
             broadcaster.complete(record);
@@ -315,7 +341,8 @@ public class CopyMaskOrchestrator {
             JdbcCopyAndMaskRunner runner,
             DialectType srcDialect, DialectType tgtDialect, String optimizedTargetUrl,
             boolean hasTargetJdbc, MaskingConfig.FkHandlingMode fkMode, boolean revalidate,
-            boolean preserveIds, int effectiveBatchSize,
+            boolean preserveIds, BulkLoadOptions bulkOpts,
+            List<BulkLoadReport.TableLoadStats> parallelStats,
             List<TableId> scopedDeleteOrder, List<RowSink> fileSinks,
             Connection coordTargetConn, Path manifestTarget
     ) throws Exception {
@@ -344,11 +371,22 @@ public class CopyMaskOrchestrator {
                 workerFk = new TargetFkManager(workerTgt, tgtDialect, List.of(table), revalidate);
                 workerFk.suspendForeignKeys();
             }
-            RowSink writer = null;
-            if (tgtDialect == DialectType.POSTGRESQL && preserveIds) {
-                writer = PostgresCopyBulkWriter.tryCreate(workerTgt, effectiveBatchSize, null);
-            }
-            if (writer == null) {
+            BulkLoadStrategy.Selection sel = BulkLoadStrategy.trySelectNative(
+                    workerTgt, tgtDialect, table, bulkOpts, null, false, false);
+            RowSink writer = sel.writer();
+            String loaderName;
+            String fallbackReason = sel.fallbackReason();
+            if (writer != null) {
+                loaderName = sel.writer().loaderName();
+            } else {
+                if (bulkOpts.mode() == BulkLoadMode.NATIVE_ONLY) {
+                    if (workerFk != null) try { workerFk.close(); } catch (Exception ignored) {}
+                    try { workerTgt.close(); } catch (Exception ignored) {}
+                    throw new IllegalStateException("Native bulk loader required (NATIVE_ONLY) for "
+                            + table.id().qualifiedName() + " but unavailable: " + fallbackReason);
+                }
+                loaderName = BulkLoadOptions.isTunedJdbcUrl(optimizedTargetUrl, tgtDialect)
+                        ? BulkLoadReport.LOADER_JDBC_TUNED : BulkLoadReport.LOADER_JDBC_BATCH;
                 writer = new JdbcBatchExporter(
                         workerTgt, optimizedTargetUrl, cfg, tgtDialect, plan,
                         JdbcBatchExporter.LoadMode.APPEND,
@@ -357,8 +395,9 @@ public class CopyMaskOrchestrator {
             }
             final RowSink delegate = writer;
             final TargetFkManager fkRef = workerFk;
-            return new DelegatingCloseableRowSink(delegate, table, sharedManifest, () -> {
-                if (delegate instanceof AutoCloseable ac) try { ac.close(); } catch (Exception ignored) {}
+            return new DelegatingCloseableRowSink(delegate, table, sharedManifest, loaderName, fallbackReason, parallelStats, () -> {
+                if (delegate instanceof BulkTableWriter btw) try { btw.releaseResources(); } catch (Exception ignored) {}
+                else if (delegate instanceof AutoCloseable ac) try { ac.close(); } catch (Exception ignored) {}
                 if (fkRef != null) try { fkRef.close(); } catch (Exception ignored) {}
                 try { workerTgt.close(); } catch (Exception ignored) {}
             });
@@ -457,20 +496,42 @@ public class CopyMaskOrchestrator {
         private final RowSink delegate;
         private final TableDef table;
         private final RunManifest.Writer manifestWriter;
+        private final String loaderName;
+        private final String fallbackReason;
+        private final List<BulkLoadReport.TableLoadStats> statsSink;
         private final Runnable onClose;
+        private long startNanos;
+        private long rowCount;
 
-        DelegatingCloseableRowSink(RowSink delegate, TableDef table, RunManifest.Writer manifestWriter, Runnable onClose) {
+        DelegatingCloseableRowSink(
+                RowSink delegate,
+                TableDef table,
+                RunManifest.Writer manifestWriter,
+                String loaderName,
+                String fallbackReason,
+                List<BulkLoadReport.TableLoadStats> statsSink,
+                Runnable onClose
+        ) {
             this.delegate = delegate;
             this.table = table;
             this.manifestWriter = manifestWriter;
+            this.loaderName = loaderName;
+            this.fallbackReason = fallbackReason;
+            this.statsSink = statsSink;
             this.onClose = onClose;
         }
 
-        @Override public void onTableStart(TableDef t, TableMode mode) { delegate.onTableStart(t, mode); }
+        @Override
+        public void onTableStart(TableDef t, TableMode mode) {
+            this.startNanos = System.nanoTime();
+            this.rowCount = 0L;
+            delegate.onTableStart(t, mode);
+        }
 
         @Override
         public void onRow(GeneratedRow row) {
             delegate.onRow(row);
+            rowCount++;
             if (manifestWriter != null && table != null && !table.primaryKeyColumns().isEmpty()) {
                 try {
                     Map<String, Object> pk = new LinkedHashMap<>();
@@ -482,7 +543,19 @@ public class CopyMaskOrchestrator {
             }
         }
 
-        @Override public void onTableEnd(TableDef t, long rowsEmitted) { delegate.onTableEnd(t, rowsEmitted); }
+        @Override
+        public void onTableEnd(TableDef t, long rowsEmitted) {
+            try {
+                delegate.onTableEnd(t, rowsEmitted);
+            } finally {
+                if (statsSink != null && table != null) {
+                    long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+                    statsSink.add(BulkLoadReport.TableLoadStats.of(
+                            table.id().qualifiedName(), loaderName, rowCount, elapsedMs, fallbackReason));
+                }
+            }
+        }
+
         @Override public void close() { onClose.run(); }
     }
 }

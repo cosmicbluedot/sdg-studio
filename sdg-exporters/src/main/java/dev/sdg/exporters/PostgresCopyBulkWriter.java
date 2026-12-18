@@ -5,10 +5,8 @@ import dev.sdg.core.dialect.DatabaseDialect;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.GeneratedRow;
-import dev.sdg.core.generator.RowSink;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.TableDef;
-import dev.sdg.core.schema.TableId;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -16,6 +14,7 @@ import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,9 +29,10 @@ import java.util.Map;
  * so {@code sdg-exporters} has zero hard compile dependency on PostgreSQL internals and works even
  * with dynamically loaded drivers.
  */
-public final class PostgresCopyBulkWriter implements RowSink, AutoCloseable {
+public final class PostgresCopyBulkWriter implements BulkTableWriter {
 
     private static final String NULL_MARKER = "\\N";
+    private static final HexFormat HEX = HexFormat.of();
 
     private final Connection connection;
     private final Object copyManager;
@@ -40,6 +40,8 @@ public final class PostgresCopyBulkWriter implements RowSink, AutoCloseable {
     private final DatabaseDialect dialect = DialectRegistry.get(DialectType.POSTGRESQL);
     private final int flushRowCount;
     private final RunManifest.Writer manifestWriter;
+    private final boolean ownsManifest;
+    private final boolean includeIdentityCols;
 
     private TableDef currentTable;
     private List<ColumnDef> currentCols;
@@ -52,13 +54,17 @@ public final class PostgresCopyBulkWriter implements RowSink, AutoCloseable {
             Object copyManager,
             Method copyInMethod,
             int flushRowCount,
-            RunManifest.Writer manifestWriter
+            RunManifest.Writer manifestWriter,
+            boolean ownsManifest,
+            boolean includeIdentityCols
     ) {
         this.connection = connection;
         this.copyManager = copyManager;
         this.copyInMethod = copyInMethod;
         this.flushRowCount = Math.max(500, flushRowCount);
         this.manifestWriter = manifestWriter;
+        this.ownsManifest = ownsManifest;
+        this.includeIdentityCols = includeIdentityCols;
     }
 
     /**
@@ -70,6 +76,20 @@ public final class PostgresCopyBulkWriter implements RowSink, AutoCloseable {
             int chunkSize,
             RunManifest.Writer manifestWriter
     ) {
+        return tryCreate(connection, chunkSize, manifestWriter, true, true);
+    }
+
+    /**
+     * Attempts to create a native PostgreSQL {@code CopyManager}-backed bulk writer with explicit
+     * manifest ownership and identity-column inclusion control.
+     */
+    public static PostgresCopyBulkWriter tryCreate(
+            Connection connection,
+            int chunkSize,
+            RunManifest.Writer manifestWriter,
+            boolean ownsManifest,
+            boolean includeIdentityCols
+    ) {
         try {
             Class<?> pgConnClass = Class.forName("org.postgresql.PGConnection", false, connection.getClass().getClassLoader());
             if (!connection.isWrapperFor(pgConnClass)) {
@@ -79,10 +99,26 @@ public final class PostgresCopyBulkWriter implements RowSink, AutoCloseable {
             Method getCopyApi = pgConnClass.getMethod("getCopyAPI");
             Object copyMgr = getCopyApi.invoke(pgConn);
             Method copyIn = copyMgr.getClass().getMethod("copyIn", String.class, java.io.Reader.class);
-            return new PostgresCopyBulkWriter(connection, copyMgr, copyIn, chunkSize, manifestWriter);
+            return new PostgresCopyBulkWriter(connection, copyMgr, copyIn, chunkSize, manifestWriter, ownsManifest, includeIdentityCols);
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    static PostgresCopyBulkWriter createForTest(
+            Connection connection,
+            Object copyManager,
+            Method copyInMethod,
+            int chunkSize,
+            RunManifest.Writer manifestWriter,
+            boolean includeIdentityCols
+    ) {
+        return new PostgresCopyBulkWriter(connection, copyManager, copyInMethod, chunkSize, manifestWriter, false, includeIdentityCols);
+    }
+
+    @Override
+    public String loaderName() {
+        return BulkLoadReport.LOADER_PG_COPY;
     }
 
     /**
@@ -101,7 +137,7 @@ public final class PostgresCopyBulkWriter implements RowSink, AutoCloseable {
             return;
         }
         currentTable = table;
-        currentCols = table.generatableColumns();
+        currentCols = table.directInsertColumns(includeIdentityCols);
         buffer.setLength(0);
         bufferedRows = 0;
 
@@ -163,7 +199,7 @@ public final class PostgresCopyBulkWriter implements RowSink, AutoCloseable {
 
     @Override
     public void close() throws IOException {
-        if (manifestWriter != null) {
+        if (ownsManifest && manifestWriter != null) {
             manifestWriter.close();
         }
     }
@@ -182,9 +218,13 @@ public final class PostgresCopyBulkWriter implements RowSink, AutoCloseable {
         }
     }
 
-    private static void appendCsvValue(StringBuilder sb, Object val) {
+    static void appendCsvValue(StringBuilder sb, Object val) {
         if (val == null) {
             sb.append(NULL_MARKER);
+            return;
+        }
+        if (val instanceof byte[] bytes) {
+            sb.append("\\x").append(HEX.formatHex(bytes));
             return;
         }
         String s = val.toString();

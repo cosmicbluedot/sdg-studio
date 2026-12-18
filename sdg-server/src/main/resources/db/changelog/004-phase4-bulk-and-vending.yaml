@@ -1,0 +1,225 @@
+databaseChangeLog:
+  # Phase 4: Bulk Load Telemetry & Test Data Vending API (Apache License 2.0)
+  # Portable across PostgreSQL, MySQL 8+, SQL Server, IBM DB2 LUW/z/OS, Oracle, and H2:
+  #  - All identifiers <= 28 chars, lowercase snake_case, zero SQL reserved words
+  #  - IDs use VARCHAR(64)/VARCHAR(128); large JSON blobs use CLOB; timestamps use UTC epoch millis BIGINT
+
+  - changeSet:
+      id: 012-add-runs-bulk-load-col
+      author: sdg-platform
+      changes:
+        - addColumn:
+            tableName: sdg_runs
+            columns:
+              - column:
+                  name: bulk_load_report_json
+                  type: CLOB
+
+  - changeSet:
+      id: 013-create-sdg-vend-scenarios
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_vend_scenarios
+            columns:
+              - column:
+                  name: scenario_id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: project_name
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: slug
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: display_name
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: VARCHAR(512)
+              - column:
+                  name: subset_tables_json
+                  type: CLOB
+              - column:
+                  name: include_children
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: rows_per_table
+                  type: INT
+                  defaultValueNumeric: 1
+                  constraints:
+                    nullable: false
+              - column:
+                  name: output_format
+                  type: VARCHAR(16)
+                  defaultValue: JSON
+                  constraints:
+                    nullable: false
+              - column:
+                  name: seed_mode
+                  type: VARCHAR(16)
+                  defaultValue: SEQUENTIAL
+                  constraints:
+                    nullable: false
+              - column:
+                  name: fixed_seed
+                  type: BIGINT
+              - column:
+                  name: next_seed_seq
+                  type: BIGINT
+                  defaultValueNumeric: 1
+                  constraints:
+                    nullable: false
+              - column:
+                  name: default_ttl_sec
+                  type: INT
+                  defaultValueNumeric: 900
+                  constraints:
+                    nullable: false
+              - column:
+                  name: burn_after_use
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: pool_target_size
+                  type: INT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: auto_replenish
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_by
+                  type: VARCHAR(128)
+              - column:
+                  name: created_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: sdg_vend_scenarios
+            columnNames: project_name, slug
+            constraintName: uq_sdg_vend_proj_slug
+        - addForeignKeyConstraint:
+            baseTableName: sdg_vend_scenarios
+            baseColumnNames: project_name
+            referencedTableName: sdg_projects
+            referencedColumnNames: project_name
+            constraintName: fk_sdg_vs_project
+            onDelete: CASCADE
+
+  - changeSet:
+      id: 014-create-sdg-vend-leases
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_vend_leases
+            columns:
+              - column:
+                  name: lease_id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: scenario_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: project_name
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: item_status
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: seed_value
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: payload_json
+                  type: CLOB
+                  constraints:
+                    nullable: false
+              - column:
+                  name: row_counts_json
+                  type: CLOB
+              - column:
+                  name: holder
+                  type: VARCHAR(128)
+              - column:
+                  name: idempotency_key
+                  type: VARCHAR(128)
+              - column:
+                  name: manifest_run_id
+                  type: VARCHAR(64)
+              - column:
+                  name: created_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: checked_out_at
+                  type: BIGINT
+              - column:
+                  name: expires_at
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableName: sdg_vend_leases
+            baseColumnNames: scenario_id
+            referencedTableName: sdg_vend_scenarios
+            referencedColumnNames: scenario_id
+            constraintName: fk_sdg_vl_scenario
+            onDelete: CASCADE
+        - createIndex:
+            tableName: sdg_vend_leases
+            indexName: idx_sdg_vl_scen_stat
+            columns:
+              - column:
+                  name: scenario_id
+              - column:
+                  name: item_status
+        - createIndex:
+            tableName: sdg_vend_leases
+            indexName: idx_sdg_vl_proj_stat
+            columns:
+              - column:
+                  name: project_name
+              - column:
+                  name: item_status
+        - createIndex:
+            tableName: sdg_vend_leases
+            indexName: idx_sdg_vl_expires
+            columns:
+              - column:
+                  name: item_status
+              - column:
+                  name: expires_at

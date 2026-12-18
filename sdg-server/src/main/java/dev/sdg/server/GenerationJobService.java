@@ -248,7 +248,8 @@ public class GenerationJobService {
                 summary.rowsByTable(),
                 summary.maskedColumns(),
                 summary.warnings(),
-                record.exportedFiles()
+                record.exportedFiles(),
+                record.bulkLoadReport()
         );
     }
 

@@ -54,6 +54,9 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
 
     private final boolean originalAutoCommit;
     private final boolean preserveSourceIds;
+    private final boolean tunedJdbcUrl;
+    private BulkLoadOptions bulkLoadOptions = BulkLoadOptions.jdbcBatch();
+    private final List<BulkLoadReport.TableLoadStats> tableLoadStats = new ArrayList<>();
     private final Map<TableId, TableDef> tableLookup = new HashMap<>();
     // Maps (table, UPPER_COLUMN_NAME) -> (syntheticValue -> actual DB value)
     // Handles single identity PKs, composite PK/FK chains, and multi-hop identifying relationships.
@@ -64,6 +67,10 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
     private ColumnDef currentIdentityPkCol;
     private boolean currentSqlServerIdentityInsertOn;
     private PreparedStatement currentPs;
+    private BulkTableWriter activeBulkWriter;
+    private String currentFallbackReason;
+    private long currentTableStartNanos;
+    private long currentTableRows;
     private int pendingInChunk;
 
     public JdbcBatchExporter(
@@ -113,6 +120,7 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
         this.config = config;
         this.plan = plan;
         this.preserveSourceIds = preserveSourceIds;
+        this.tunedJdbcUrl = BulkLoadOptions.isTunedJdbcUrl(jdbcUrl, resolvedDialect);
         this.chunkCommitSize = Math.max(1, config.getChunkCommitSize());
         String suffix = (dataSourceFilter != null && !dataSourceFilter.isBlank()) ? "-" + dataSourceFilter : "";
         this.runId = "run-" + System.currentTimeMillis() + "-" + Math.abs(config.getSeed()) + suffix;
@@ -149,6 +157,20 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
 
     public Path manifestPath() {
         return manifestWriter != null ? manifestWriter.path() : null;
+    }
+
+    /**
+     * Enables per-table native bulk loading (and records throughput/fallback telemetry).
+     */
+    public void setBulkLoadOptions(BulkLoadOptions options) {
+        BulkLoadOptions base = options != null ? options : BulkLoadOptions.jdbcBatch();
+        this.bulkLoadOptions = new BulkLoadOptions(
+                base.mode(), base.batchSize(), this.preserveSourceIds || base.preserveSourceIds(),
+                base.allowLocalInfile(), base.tableLock());
+    }
+
+    public BulkLoadReport bulkLoadReport() {
+        return BulkLoadReport.fromEntries(bulkLoadOptions.mode(), tableLoadStats, 0L);
     }
 
     private void cleanTargetTables(List<TableId> deleteOrder) throws SQLException {
@@ -199,8 +221,29 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
         }
         try {
             currentTable = table;
-            ColumnDef identityPk = findSingleIdentityPk(table);
+            activeBulkWriter = null;
+            currentFallbackReason = null;
+            currentTableStartNanos = System.nanoTime();
+            currentTableRows = 0L;
             currentSqlServerIdentityInsertOn = false;
+
+            if (bulkLoadOptions.mode() != BulkLoadMode.JDBC_BATCH) {
+                BulkLoadStrategy.Selection sel = BulkLoadStrategy.trySelectNative(
+                        connection, dialect.type(), table, bulkLoadOptions, manifestWriter, false,
+                        hasActiveParentRemap(table));
+                if (sel.isNative()) {
+                    activeBulkWriter = sel.writer();
+                    activeBulkWriter.onTableStart(table, mode);
+                    return;
+                }
+                currentFallbackReason = sel.fallbackReason();
+                if (bulkLoadOptions.mode() == BulkLoadMode.NATIVE_ONLY) {
+                    throw new IllegalStateException("Native bulk loader required (NATIVE_ONLY) for "
+                            + table.id().qualifiedName() + " but unavailable: " + sel.fallbackReason());
+                }
+            }
+
+            ColumnDef identityPk = findSingleIdentityPk(table);
             boolean explicitIdentityInsert = preserveSourceIds && identityPk != null;
             if (explicitIdentityInsert) {
                 currentIdentityPkCol = null; // insert source IDs directly via batch
@@ -238,7 +281,13 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
 
     @Override
     public void onRow(GeneratedRow row) {
-        if (currentTable == null || currentPs == null) return;
+        if (currentTable == null) return;
+        if (activeBulkWriter != null) {
+            activeBulkWriter.onRow(row);
+            currentTableRows++;
+            return;
+        }
+        if (currentPs == null) return;
         try {
             Map<String, Object> effectiveRow = remapForeignKeys(currentTable, row);
 
@@ -257,6 +306,7 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
                     manifestWriter.recordInsertedPk(currentTable.id(), Map.of(currentIdentityPkCol.name(), dbId));
                 }
                 pendingInChunk++;
+                currentTableRows++;
                 if (pendingInChunk >= chunkCommitSize) {
                     connection.commit();
                     pendingInChunk = 0;
@@ -272,6 +322,7 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
                     manifestWriter.recordInsertedPk(currentTable.id(), pk);
                 }
                 pendingInChunk++;
+                currentTableRows++;
                 if (pendingInChunk >= chunkCommitSize) {
                     currentPs.executeBatch();
                     connection.commit();
@@ -288,7 +339,22 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
 
     @Override
     public void onTableEnd(TableDef table, long rowsEmitted) {
-        if (currentTable == null || currentPs == null) return;
+        if (currentTable == null) return;
+        if (activeBulkWriter != null) {
+            String loaderName = activeBulkWriter.loaderName();
+            try {
+                activeBulkWriter.onTableEnd(table, rowsEmitted);
+                activeBulkWriter.releaseResources();
+            } finally {
+                long elapsedMs = (System.nanoTime() - currentTableStartNanos) / 1_000_000L;
+                tableLoadStats.add(BulkLoadReport.TableLoadStats.of(
+                        table.id().qualifiedName(), loaderName, currentTableRows, elapsedMs, null));
+                activeBulkWriter = null;
+                currentTable = null;
+            }
+            return;
+        }
+        if (currentPs == null) return;
         try {
             if (pendingInChunk > 0) {
                 if (currentIdentityPkCol == null) {
@@ -307,6 +373,11 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
                     currentSqlServerIdentityInsertOn = false;
                 }
             }
+            long elapsedMs = (System.nanoTime() - currentTableStartNanos) / 1_000_000L;
+            String loaderName = (tunedJdbcUrl && currentIdentityPkCol == null)
+                    ? BulkLoadReport.LOADER_JDBC_TUNED : BulkLoadReport.LOADER_JDBC_BATCH;
+            tableLoadStats.add(BulkLoadReport.TableLoadStats.of(
+                    table.id().qualifiedName(), loaderName, currentTableRows, elapsedMs, currentFallbackReason));
             currentTable = null;
         } catch (SQLException e) {
             rollbackQuietly();
@@ -356,6 +427,10 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
     @Override
     public void close() throws Exception {
         try {
+            if (activeBulkWriter != null) {
+                activeBulkWriter.releaseResources();
+                activeBulkWriter = null;
+            }
             if (currentPs != null) currentPs.close();
         } finally {
             try {
@@ -450,6 +525,17 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
             }
         }
         return syntheticVal;
+    }
+
+    private boolean hasActiveParentRemap(TableDef table) {
+        if (colValueRemap.isEmpty()) return false;
+        for (ForeignKeyDef fk : table.foreignKeys()) {
+            Map<String, Map<Object, Object>> parentRemaps = colValueRemap.get(fk.targetTable());
+            if (parentRemaps != null && !parentRemaps.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private ColumnDef findSingleIdentityPk(TableDef table) {

@@ -8,6 +8,8 @@ import dev.sdg.core.generator.QualityReport;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.schema.SchemaDiff;
 import dev.sdg.core.schema.TableDef;
+import dev.sdg.exporters.BulkLoadMode;
+import dev.sdg.exporters.BulkLoadReport;
 import dev.sdg.exporters.ExportFormat;
 import dev.sdg.exporters.JdbcBatchExporter;
 
@@ -114,7 +116,8 @@ public final class ApiDtos {
             String displayName,
             boolean available,
             String driverClass,
-            String sampleJarHint
+            String sampleJarHint,
+            String bulkLoaderCapability
     ) {}
 
     public record DriversResponse(
@@ -177,7 +180,10 @@ public final class ApiDtos {
             Map<String, Integer> tableRowLimits,
             Map<String, Map<String, dev.sdg.core.generator.DataMasker.MaskStrategy>> masksByTable,
             dev.sdg.core.config.SubsetConfig subset,
-            Map<String, Map<String, dev.sdg.core.config.FpeColumnConfig>> fpeOptions
+            Map<String, Map<String, dev.sdg.core.config.FpeColumnConfig>> fpeOptions,
+            BulkLoadMode bulkLoadMode,
+            Boolean allowLocalInfile,
+            Boolean generateBulkScripts
     ) {}
 
     public record CopyMaskPreviewRequest(
@@ -210,7 +216,8 @@ public final class ApiDtos {
             dev.sdg.core.config.MaskingConfig.FkHandlingMode fkMode,
             Map<String, Long> rowsByTable,
             List<String> maskedColumns,
-            List<String> warnings
+            List<String> warnings,
+            BulkLoadReport bulkLoadReport
     ) {}
 
     public record CopyMaskResponse(
@@ -225,7 +232,8 @@ public final class ApiDtos {
             Map<String, Long> rowsByTable,
             List<String> maskedColumns,
             List<String> warnings,
-            List<String> exportedFiles
+            List<String> exportedFiles,
+            BulkLoadReport bulkLoadReport
     ) {}
 
     public record JdbcTargetSpec(
@@ -233,7 +241,9 @@ public final class ApiDtos {
             String username,
             String password,
             JdbcBatchExporter.LoadMode loadMode,
-            Boolean allowProdOverride
+            Boolean allowProdOverride,
+            BulkLoadMode bulkLoadMode,
+            Boolean allowLocalInfile
     ) {}
 
     public record GenerateRequest(
@@ -248,7 +258,10 @@ public final class ApiDtos {
             List<String> schemas,
             Map<String, JdbcTargetSpec> jdbcTargets,
             List<String> subsetTables,
-            Boolean includeChildTables
+            Boolean includeChildTables,
+            BulkLoadMode bulkLoadMode,
+            Boolean allowLocalInfile,
+            Boolean generateBulkScripts
     ) {}
 
     public record RollbackRequest(
@@ -281,6 +294,7 @@ public final class ApiDtos {
             QualityReport qualityReport,
             Map<String, Long> postLoadCounts,
             CopyMaskAudit copyMaskAudit,
+            BulkLoadReport bulkLoadReport,
             String error
     ) {}
 }

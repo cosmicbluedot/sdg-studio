@@ -8,6 +8,7 @@ import type {
   AuditEvent,
   AuthMeResponse,
   AutoPiiResponse,
+  BulkLoadMode,
   ColumnRuleConfig,
   CopyMaskDryRunPreview,
   CopyMaskResponse,
@@ -17,6 +18,7 @@ import type {
   DialectType,
   DriftHealResult,
   DriversResponse,
+  EphemeralJdbcTarget,
   ExportFormat,
   FkHandlingMode,
   FpeColumnConfig,
@@ -38,6 +40,7 @@ import type {
   ProjectRevision,
   ProjectRole,
   RunStatusResponse,
+  SaveVendScenarioRequest,
   SchemaDiff,
   SchemaResponse,
   SmartRuleSuggestionResult,
@@ -50,6 +53,13 @@ import type {
   TeamSummaryRecord,
   ValidationIssue,
   ValidationQuickFix,
+  VendCheckoutResponse,
+  VendLeaseView,
+  VendOutputFormat,
+  VendRefillResponse,
+  VendReleaseResponse,
+  VendResponse,
+  VendScenarioSummary,
   WorkspaceSummary,
 } from './types';
 
@@ -614,6 +624,9 @@ export const api = {
       masksByTable?: Record<string, Record<string, MaskStrategy>>;
       subset?: SubsetConfig | null;
       fpeOptions?: Record<string, Record<string, FpeColumnConfig>>;
+      bulkLoadMode?: BulkLoadMode;
+      allowLocalInfile?: boolean;
+      generateBulkScripts?: boolean;
     }
   ) =>
     request<RunStatusResponse>(`/api/workspaces/${encodeURIComponent(name)}/copy-mask/start`, {
@@ -676,6 +689,9 @@ export const api = {
       jdbcTargets?: Record<string, JdbcTargetSpec>;
       subsetTables?: string[];
       includeChildTables?: boolean;
+      bulkLoadMode?: BulkLoadMode;
+      allowLocalInfile?: boolean;
+      generateBulkScripts?: boolean;
     }
   ) =>
     request<RunStatusResponse>(`/api/workspaces/${encodeURIComponent(name)}/generate`, {
@@ -993,4 +1009,112 @@ export const api = {
       body: JSON.stringify(payload),
       signal,
     }),
+
+  vendStateless: (
+    workspace: string,
+    payload: {
+      rowsPerTable?: number;
+      seed?: number;
+      subsetTables?: string[];
+      includeChildTables?: boolean;
+      format?: VendOutputFormat;
+    },
+    idempotencyKey?: string
+  ) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (idempotencyKey && idempotencyKey.trim()) headers['Idempotency-Key'] = idempotencyKey.trim();
+    return request<VendResponse>(`/api/v1/vend/${encodeURIComponent(workspace)}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listVendScenarios: (workspace: string) =>
+    request<VendScenarioSummary[]>(`/api/v1/vend/${encodeURIComponent(workspace)}/scenarios`),
+
+  createVendScenario: (workspace: string, payload: SaveVendScenarioRequest) =>
+    request<VendScenarioSummary>(`/api/v1/vend/${encodeURIComponent(workspace)}/scenarios`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  updateVendScenario: (workspace: string, slug: string, payload: SaveVendScenarioRequest) =>
+    request<VendScenarioSummary>(
+      `/api/v1/vend/${encodeURIComponent(workspace)}/scenarios/${encodeURIComponent(slug)}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteVendScenario: (workspace: string, slug: string) =>
+    request<void>(`/api/v1/vend/${encodeURIComponent(workspace)}/scenarios/${encodeURIComponent(slug)}`, {
+      method: 'DELETE',
+    }),
+
+  refillVendPool: (workspace: string, slug: string, count?: number) =>
+    request<VendRefillResponse>(
+      `/api/v1/vend/${encodeURIComponent(workspace)}/scenarios/${encodeURIComponent(slug)}/refill`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(count != null ? { count } : {}),
+      }
+    ),
+
+  checkoutVendScenario: (
+    workspace: string,
+    slug: string,
+    payload?: {
+      holder?: string;
+      ttlSeconds?: number;
+      format?: VendOutputFormat;
+      targetJdbc?: EphemeralJdbcTarget;
+    },
+    idempotencyKey?: string
+  ) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (idempotencyKey && idempotencyKey.trim()) headers['Idempotency-Key'] = idempotencyKey.trim();
+    return request<VendCheckoutResponse>(
+      `/api/v1/vend/${encodeURIComponent(workspace)}/scenarios/${encodeURIComponent(slug)}/checkout`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload ?? {}),
+      }
+    );
+  },
+
+  listVendLeases: (workspace: string, scenarioSlug?: string, limit = 100) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (scenarioSlug) qs.set('scenario', scenarioSlug);
+    return request<VendLeaseView[]>(`/api/v1/vend/${encodeURIComponent(workspace)}/leases?${qs.toString()}`);
+  },
+
+  renewVendLease: (workspace: string, leaseId: string, ttlSeconds?: number) =>
+    request<VendLeaseView>(
+      `/api/v1/vend/${encodeURIComponent(workspace)}/leases/${encodeURIComponent(leaseId)}/renew`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ttlSeconds != null ? { ttlSeconds } : {}),
+      }
+    ),
+
+  releaseVendLease: (
+    workspace: string,
+    leaseId: string,
+    payload?: { burn?: boolean; skipRollback?: boolean; targetJdbc?: EphemeralJdbcTarget }
+  ) =>
+    request<VendReleaseResponse>(
+      `/api/v1/vend/${encodeURIComponent(workspace)}/leases/${encodeURIComponent(leaseId)}/release`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload ?? {}),
+      }
+    ),
 };
