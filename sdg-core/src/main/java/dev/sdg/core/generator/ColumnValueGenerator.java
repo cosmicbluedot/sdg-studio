@@ -228,7 +228,10 @@ public final class ColumnValueGenerator {
         var refTime = ctx.referenceDateTime();
 
         if (column.logicalType() == LogicalType.DATE || column.logicalType() == LogicalType.TIMESTAMP) {
+            boolean hasSpelBound = SpelExpressionEvaluator.looksLikeSpel(rule.getStartDate())
+                    || SpelExpressionEvaluator.looksLikeSpel(rule.getEndDate());
             boolean subDay = column.logicalType() == LogicalType.TIMESTAMP
+                    && !hasSpelBound
                     && (DynamicDateParser.hasTimePrecision(rule.getStartDate())
                     || DynamicDateParser.hasTimePrecision(rule.getEndDate()));
             if (subDay) {
@@ -320,12 +323,8 @@ public final class ColumnValueGenerator {
         var rule = ctx.rule();
         var column = ctx.column();
         LocalDate refDate = ctx.referenceDateTime().toLocalDate();
-        LocalDate start = (rule.getStartDate() != null && !rule.getStartDate().isBlank())
-                ? DynamicDateParser.parseDate(rule.getStartDate(), refDate)
-                : DistributionSampler.DEFAULT_START_DATE;
-        LocalDate end = (rule.getEndDate() != null && !rule.getEndDate().isBlank())
-                ? DynamicDateParser.parseDate(rule.getEndDate(), refDate)
-                : DistributionSampler.DEFAULT_END_DATE;
+        LocalDate start = resolveDateBound(rule.getStartDate(), ctx, refDate, DistributionSampler.DEFAULT_START_DATE);
+        LocalDate end = resolveDateBound(rule.getEndDate(), ctx, refDate, DistributionSampler.DEFAULT_END_DATE);
         if (start.isAfter(end)) {
             LocalDate tmp = start; start = end; end = tmp;
         }

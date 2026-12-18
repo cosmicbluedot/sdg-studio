@@ -94,6 +94,9 @@ async function parseErrorAndThrow(res: Response): Promise<never> {
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, withCsrfHeader(init));
   if (!res.ok) {
+    if (res.status === 401 && !url.startsWith('/api/auth/me') && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('sdg:unauthorized'));
+    }
     await parseErrorAndThrow(res);
   }
   const ct = res.headers.get('content-type') ?? '';
@@ -106,6 +109,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 async function requestWithVersion<T>(url: string, init?: RequestInit): Promise<{ data: T; version: number | null }> {
   const res = await fetch(url, withCsrfHeader(init));
   if (!res.ok) {
+    if (res.status === 401 && !url.startsWith('/api/auth/me') && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('sdg:unauthorized'));
+    }
     await parseErrorAndThrow(res);
   }
   const verHdr = res.headers.get('X-SDG-Version');

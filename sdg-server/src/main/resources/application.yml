@@ -2,6 +2,7 @@ server:
   port: 8080
   servlet:
     session:
+      timeout: ${SDG_SESSION_TIMEOUT:8h}
       cookie:
         http-only: true
         same-site: lax

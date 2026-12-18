@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Badge, Box, Group, Loader, Paper, Stack, Text } from '@mantine/core';
+import { Badge, Box, Button, Group, Loader, Paper, Stack, Text } from '@mantine/core';
 import { api } from '../api';
 import type { ColumnRuleConfig } from '../types';
 
@@ -26,6 +26,11 @@ function fmtShort(v: number): string {
 export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewChartProps) {
   const gradId = useId();
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
+  const hasDynamicDateBounds =
+    (logicalType === 'DATE' || logicalType === 'TIMESTAMP') &&
+    Boolean(rule.startDate?.includes('#') || rule.endDate?.includes('#'));
   const [data, setData] = useState<{
     distribution: string;
     temporal: boolean;
@@ -71,6 +76,7 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoading(true);
+      setError(null);
       try {
         const res = await api.previewCurve(
           {
@@ -84,9 +90,14 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
           },
           controller.signal
         );
-        if (!controller.signal.aborted) setData(res);
-      } catch {
-        // Ignore aborted or transient preview failures during partial edits
+        if (!controller.signal.aborted) {
+          setData(res);
+          setError(null);
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : 'Preview unavailable');
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -96,7 +107,7 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [payloadKey]);
+  }, [payloadKey, retryTick]);
 
   const width = 360;
   const height = 86;
@@ -154,10 +165,26 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
                 {Math.round(summary.zeroRate * 100)}% exact 0
               </Badge>
             )}
+            {hasDynamicDateBounds && (
+              <Badge size="xs" variant="light" color="blue">
+                Illustrative window
+              </Badge>
+            )}
           </Group>
           {loading && <Loader size={12} />}
         </Group>
 
+        {error && !data ? (
+          <Group justify="space-between" gap="xs" py={8} aria-live="polite">
+            <Text size="xs" c="orange">
+              Preview unavailable: {error}
+              {error.toLowerCase().includes('sign in') ? ' — refresh the page to sign in again.' : ''}
+            </Text>
+            <Button size="compact-xs" variant="light" onClick={() => setRetryTick((t) => t + 1)}>
+              Retry
+            </Button>
+          </Group>
+        ) : (
         <Box>
           <svg
             viewBox={`0 0 ${width} ${height}`}
@@ -258,6 +285,13 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
             </text>
           </svg>
         </Box>
+        )}
+
+        {hasDynamicDateBounds && data && (
+          <Text size="10px" c="dimmed">
+            Actual bounds come from each row&apos;s linked parent/FK date — preview shows the shape over an example window.
+          </Text>
+        )}
 
         {summary && (
           <Group gap="sm" wrap="wrap">
@@ -313,6 +347,7 @@ export function ScatterPreviewChart({
 }: ScatterPreviewChartProps) {
   const [pts, setPts] = useState<{ x: number; y: number }[]>([]);
   const [obsR, setObsR] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const key = useMemo(
     () =>
@@ -340,9 +375,12 @@ export function ScatterPreviewChart({
         if (!controller.signal.aborted) {
           setPts(res.points);
           setObsR(res.observedR);
+          setError(null);
         }
-      } catch {
-        // ignore transient preview error
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : 'Preview unavailable');
+        }
       }
     }, 180);
     return () => {
@@ -400,6 +438,11 @@ export function ScatterPreviewChart({
           </Badge>
         </Group>
       </Group>
+      {error && pts.length === 0 ? (
+        <Text size="11px" c="orange" py={12} ta="center" aria-live="polite">
+          Preview unavailable: {error}
+        </Text>
+      ) : (
       <svg
         viewBox={`0 0 ${width} ${height}`}
         width="100%"
@@ -415,6 +458,7 @@ export function ScatterPreviewChart({
           return <circle key={i} cx={cx} cy={cy} r={2.2} fill={color} fillOpacity={0.7} />;
         })}
       </svg>
+      )}
     </Paper>
   );
 }
@@ -451,6 +495,7 @@ export function DriftPreviewChart({
 }: DriftPreviewChartProps) {
   const [data, setData] = useState<{ min: number; max: number; start: number; paths: number[][] } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const key = useMemo(
     () =>
@@ -486,9 +531,14 @@ export function DriftPreviewChart({
           },
           controller.signal
         );
-        if (!controller.signal.aborted) setData(res);
-      } catch {
-        // ignore aborted or transient preview failures during partial edits
+        if (!controller.signal.aborted) {
+          setData(res);
+          setError(null);
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : 'Preview unavailable');
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -539,6 +589,11 @@ export function DriftPreviewChart({
         </Group>
         {loading && <Loader size={10} />}
       </Group>
+      {error && !data ? (
+        <Text size="11px" c="orange" py={10} ta="center" aria-live="polite">
+          Preview unavailable: {error}
+        </Text>
+      ) : (
       <svg
         viewBox={`0 0 ${width} ${height}`}
         width="100%"
@@ -583,6 +638,7 @@ export function DriftPreviewChart({
           step 1 → 24
         </text>
       </svg>
+      )}
     </Paper>
   );
 }

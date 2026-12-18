@@ -82,6 +82,27 @@ class StatsControllerIntegrationTest {
                 .andExpect(jsonPath("$.temporal").value(true))
                 .andExpect(jsonPath("$.points.length()").value(12));
 
+        // Dynamic parent/FK SpEL date bounds (e.g. #fk['plan_id']['eff_date']) should return illustrative preview cleanly
+        mvc.perform(post("/api/stats/preview-curve")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "logicalType": "DATE",
+                                  "buckets": 28,
+                                  "sampleCount": 5,
+                                  "rule": {
+                                    "type": "RANGE",
+                                    "startDate": "#fk['plan_id']['eff_date']",
+                                    "endDate": "#fk['plan_id']['exp_date']"
+                                  }
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.distribution").value("UNIFORM"))
+                .andExpect(jsonPath("$.temporal").value(true))
+                .andExpect(jsonPath("$.points.length()").value(28))
+                .andExpect(jsonPath("$.samples.length()").value(5));
+
         String scatterBody = mvc.perform(post("/api/stats/preview-scatter")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""

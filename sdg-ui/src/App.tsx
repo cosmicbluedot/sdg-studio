@@ -487,6 +487,20 @@ export function App() {
   }
 
   useEffect(() => {
+    const onUnauthorized = () => {
+      notifications.show({
+        id: 'sdg-session-expired',
+        color: 'orange',
+        autoClose: 10000,
+        title: 'Session expired',
+        message: 'Refresh the page or sign in again to load live previews and save changes.',
+      });
+    };
+    window.addEventListener('sdg:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('sdg:unauthorized', onUnauthorized);
+  }, []);
+
+  useEffect(() => {
     api
       .getAuthMe()
       .then((me) => {

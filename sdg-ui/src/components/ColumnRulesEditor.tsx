@@ -113,9 +113,18 @@ const END_DATE_PRESETS = [
   { label: 'End of Year', value: 'END_OF_YEAR' },
 ];
 
-function previewDynamicDate(raw?: string): { text: string; valid: boolean } | null {
+function previewDynamicDate(raw?: string, allowSpel = true): { text: string; valid: boolean } | null {
   if (!raw || !raw.trim()) return null;
   const s = raw.trim();
+  if (allowSpel && /#(?:fk|parent|row|step)\b/.test(s)) {
+    const fkMatch = /^#fk\s*\[\s*['"]([^'"]+)['"]\s*\]\s*\[\s*['"]([^'"]+)['"]\s*\]$/.exec(s);
+    if (fkMatch) return { text: `${fkMatch[1]} → ${fkMatch[2]} (per row)`, valid: true };
+    const parentMatch = /^#parent\s*\[\s*['"]([^'"]+)['"]\s*\]$/.exec(s);
+    if (parentMatch) return { text: `parent → ${parentMatch[1]} (per row)`, valid: true };
+    const rowMatch = /^#row\s*\[\s*['"]([^'"]+)['"]\s*\]$/.exec(s);
+    if (rowMatch) return { text: `row → ${rowMatch[1]} (per row)`, valid: true };
+    return { text: 'dynamic expression (per row)', valid: true };
+  }
   const isoMatch = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}:\d{2}))?$/.exec(s);
   if (isoMatch) {
     const dt = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
@@ -682,19 +691,19 @@ export function ColumnRulesEditor({
       }
       case 'RANGE':
         if (col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP') {
-          const startVal = rule.startDate ?? 'TODAY-1y';
-          const endVal = rule.endDate ?? 'TODAY';
-          const startPrev = previewDynamicDate(startVal);
-          const endPrev = previewDynamicDate(endVal);
+          const startVal = rule.startDate ?? '2022-01-01';
+          const endVal = rule.endDate ?? '2026-12-31';
+          const startPrev = previewDynamicDate(startVal, true);
+          const endPrev = previewDynamicDate(endVal, true);
           return (
             <Stack gap="sm">
               <SimpleGrid cols={2}>
                 <Stack gap={4}>
                   <TextInput
-                    label="Start Date (ISO or TODAY-5m / TODAY-1d)"
-                    placeholder="TODAY-5m or 2024-01-01"
+                    label="Start Date"
+                    placeholder="2024-01-01, TODAY-5m, or #parent['col']"
                     ff="monospace"
-                    value={rule.startDate ?? '2022-01-01'}
+                    value={startVal}
                     error={startPrev && !startPrev.valid ? startPrev.text : undefined}
                     description={startPrev?.valid ? `Resolves to → ${startPrev.text}` : undefined}
                     onChange={(e) => updateColumnRule(col.name, { startDate: e.currentTarget.value })}
@@ -716,10 +725,10 @@ export function ColumnRulesEditor({
                 </Stack>
                 <Stack gap={4}>
                   <TextInput
-                    label="End Date (ISO or TODAY / TODAY+30d)"
-                    placeholder="TODAY or TODAY+30d"
+                    label="End Date"
+                    placeholder="TODAY, TODAY+30d, or #fk['col']['attr']"
                     ff="monospace"
-                    value={rule.endDate ?? '2026-12-31'}
+                    value={endVal}
                     error={endPrev && !endPrev.valid ? endPrev.text : undefined}
                     description={endPrev?.valid ? `Resolves to → ${endPrev.text}` : undefined}
                     onChange={(e) => updateColumnRule(col.name, { endDate: e.currentTarget.value })}
@@ -746,8 +755,9 @@ export function ColumnRulesEditor({
                 onPatch={(patch) => updateColumnRule(col.name, patch)}
               />
               <Text size="xs" c="dimmed">
-                Supports fixed dates (<code>2025-01-01</code>) or dynamic offsets like <code>TODAY-1d</code>,{' '}
-                <code>TODAY-5m</code>, <code>TODAY+30d</code>, <code>NOW-24h</code>, <code>START_OF_MONTH-3m</code>.
+                Supports fixed dates (<code>2025-01-01</code>), relative offsets (<code>TODAY-1d</code>,{' '}
+                <code>TODAY-5m</code>, <code>TODAY+30d</code>, <code>NOW-24h</code>, <code>START_OF_MONTH-3m</code>),
+                and parent/FK references (<code>#parent[&apos;col&apos;]</code>, <code>#fk[&apos;fk_col&apos;][&apos;col&apos;]</code>).
               </Text>
             </Stack>
           );
@@ -1288,7 +1298,7 @@ export function ColumnRulesEditor({
         );
       case 'CONSTANT': {
         const isDateCol = col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP';
-        const constPrev = isDateCol ? previewDynamicDate(String(rule.constantValue ?? '')) : null;
+        const constPrev = isDateCol ? previewDynamicDate(String(rule.constantValue ?? ''), false) : null;
         return (
           <Stack gap={6}>
             <TextInput
