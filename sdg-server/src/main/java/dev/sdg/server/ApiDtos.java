@@ -175,7 +175,9 @@ public final class ApiDtos {
             List<String> includedTables,
             Map<String, String> tableWhereClauses,
             Map<String, Integer> tableRowLimits,
-            Map<String, Map<String, dev.sdg.core.generator.DataMasker.MaskStrategy>> masksByTable
+            Map<String, Map<String, dev.sdg.core.generator.DataMasker.MaskStrategy>> masksByTable,
+            dev.sdg.core.config.SubsetConfig subset,
+            Map<String, Map<String, dev.sdg.core.config.FpeColumnConfig>> fpeOptions
     ) {}
 
     public record CopyMaskPreviewRequest(
@@ -193,7 +195,9 @@ public final class ApiDtos {
             Integer sampleRows,
             List<String> includedTables,
             Map<String, String> tableWhereClauses,
-            Map<String, Map<String, dev.sdg.core.generator.DataMasker.MaskStrategy>> masksByTable
+            Map<String, Map<String, dev.sdg.core.generator.DataMasker.MaskStrategy>> masksByTable,
+            dev.sdg.core.config.SubsetConfig subset,
+            Map<String, Map<String, dev.sdg.core.config.FpeColumnConfig>> fpeOptions
     ) {}
 
     public record CopyMaskAudit(

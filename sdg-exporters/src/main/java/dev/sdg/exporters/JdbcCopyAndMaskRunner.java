@@ -1,6 +1,8 @@
 package dev.sdg.exporters;
 
+import dev.sdg.core.config.FpeColumnConfig;
 import dev.sdg.core.config.MaskingConfig;
+import dev.sdg.core.config.SubsetConfig;
 import dev.sdg.core.config.TableMode;
 import dev.sdg.core.dialect.DatabaseDialect;
 import dev.sdg.core.dialect.DialectRegistry;
@@ -8,10 +10,13 @@ import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.DataMasker;
 import dev.sdg.core.generator.GeneratedRow;
 import dev.sdg.core.generator.RowSink;
+import dev.sdg.core.planner.CompositeKey;
 import dev.sdg.core.planner.GenerationPlan;
+import dev.sdg.core.planner.SubsetGraphPlanner;
 import dev.sdg.core.planner.TablePlan;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.ForeignKeyDef;
+import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
 import dev.sdg.core.security.SqlSafetyGuard;
@@ -50,7 +55,9 @@ public final class JdbcCopyAndMaskRunner {
             int parallelism,
             List<String> includedTables,
             Map<String, String> tableWhereClauses,
-            Map<String, Integer> tableRowLimits
+            Map<String, Integer> tableRowLimits,
+            SubsetConfig subsetConfig,
+            Map<String, Map<String, FpeColumnConfig>> fpeOptions
     ) {
         public CopyMaskOptions(
                 String sourceDataSourceId,
@@ -62,7 +69,21 @@ public final class JdbcCopyAndMaskRunner {
                 Map<String, Integer> tableRowLimits
         ) {
             this(sourceDataSourceId, fkMode, revalidateConstraints, defaultMaxRowsPerTable, 1,
-                    includedTables, tableWhereClauses, tableRowLimits);
+                    includedTables, tableWhereClauses, tableRowLimits, null, Map.of());
+        }
+
+        public CopyMaskOptions(
+                String sourceDataSourceId,
+                MaskingConfig.FkHandlingMode fkMode,
+                boolean revalidateConstraints,
+                int defaultMaxRowsPerTable,
+                int parallelism,
+                List<String> includedTables,
+                Map<String, String> tableWhereClauses,
+                Map<String, Integer> tableRowLimits
+        ) {
+            this(sourceDataSourceId, fkMode, revalidateConstraints, defaultMaxRowsPerTable, parallelism,
+                    includedTables, tableWhereClauses, tableRowLimits, null, Map.of());
         }
 
         public CopyMaskOptions {
@@ -72,6 +93,12 @@ public final class JdbcCopyAndMaskRunner {
             includedTables = includedTables == null ? List.of() : List.copyOf(includedTables);
             tableWhereClauses = tableWhereClauses == null ? Map.of() : Map.copyOf(tableWhereClauses);
             tableRowLimits = tableRowLimits == null ? Map.of() : Map.copyOf(tableRowLimits);
+            fpeOptions = fpeOptions == null ? Map.of() : fpeOptions;
+        }
+
+        public boolean hasActiveSubset() {
+            return subsetConfig != null && subsetConfig.isEnabled()
+                    && subsetConfig.getAnchorTable() != null && !subsetConfig.getAnchorTable().isBlank();
         }
     }
 
@@ -152,6 +179,17 @@ public final class JdbcCopyAndMaskRunner {
             }
             candidates.add(t);
             byId.put(t.id(), t);
+        }
+
+        if (opts.hasActiveSubset()) {
+            SchemaModel tempSchema = new SchemaModel(DialectType.GENERIC, candidates);
+            SubsetGraphPlanner.StaticSubsetPlan sp = SubsetGraphPlanner.plan(tempSchema, null, opts.subsetConfig(), dsFilter);
+            List<TableDef> ordered = new ArrayList<>();
+            for (SubsetGraphPlanner.PlannedTable pt : sp.tables()) {
+                TableDef found = SubsetGraphPlanner.findTable(candidates, pt.table());
+                if (found != null) ordered.add(found);
+            }
+            return ordered;
         }
 
         if (opts.includedTables().isEmpty()) {
@@ -236,6 +274,9 @@ public final class JdbcCopyAndMaskRunner {
         CopyMaskSqlSupport.enforceReadOnlyBestEffort(sourceConnection);
         DatabaseDialect dialect = DialectRegistry.get(sourceDialectType);
         List<TableDef> scopedTables = resolveTargetTables(plan, opts);
+        RelationalSubsetResolver.ResolvedSubset resolvedSubset = opts.hasActiveSubset()
+                ? resolveSubsetForPlan(sourceConnection, sourceDialectType, plan, opts)
+                : null;
 
         AtomicLong totalRows = new AtomicLong();
         AtomicLong totalMasked = new AtomicLong();
@@ -247,13 +288,13 @@ public final class JdbcCopyAndMaskRunner {
         for (TableDef table : scopedTables) {
             long count = migrateSingleTable(
                     sourceConnection, dialect, table, scopedTables, opts, masksByTableAndCol, masker,
-                    copiedKeyValues, sink, null, totalRows, totalMasked, piiLeaks, maskedCols, progressCallback
+                    resolvedSubset, copiedKeyValues, sink, null, totalRows, totalMasked, piiLeaks, maskedCols, progressCallback
             );
             rowsByTable.put(table.id().qualifiedName(), count);
         }
 
         return buildSummary(startNanos, 1, opts.fkMode(), totalRows.get(), totalMasked.get(),
-                piiLeaks.get(), rowsByTable, maskedCols);
+                piiLeaks.get(), rowsByTable, maskedCols, resolvedSubset != null ? resolvedSubset.warnings() : List.of());
     }
 
     public CopyMaskSummary executeParallel(
@@ -270,6 +311,14 @@ public final class JdbcCopyAndMaskRunner {
         long startNanos = System.nanoTime();
         DatabaseDialect dialect = DialectRegistry.get(sourceDialectType);
         List<TableDef> scopedTables = resolveTargetTables(plan, opts);
+        final RelationalSubsetResolver.ResolvedSubset resolvedSubset;
+        if (opts.hasActiveSubset()) {
+            try (Connection initConn = sourceConnFactory.open()) {
+                resolvedSubset = resolveSubsetForPlan(initConn, sourceDialectType, plan, opts);
+            }
+        } else {
+            resolvedSubset = null;
+        }
         List<List<TableDef>> waves = computeParallelWaves(scopedTables, opts.fkMode());
         int effectiveParallelism = Math.min(opts.parallelism(), Math.max(1, scopedTables.size()));
 
@@ -296,7 +345,7 @@ public final class JdbcCopyAndMaskRunner {
                             }
                             long count = migrateSingleTable(
                                     srcConn, dialect, table, scopedTables, opts, masksByTableAndCol, masker,
-                                    copiedKeyValues, perTableSink,
+                                    resolvedSubset, copiedKeyValues, perTableSink,
                                     sharedFileSink != null ? new LockedRowSink(sharedFileSink, fileSinkLock) : null,
                                     totalRows, totalMasked, piiLeaks, maskedCols, progressCallback
                             );
@@ -329,7 +378,7 @@ public final class JdbcCopyAndMaskRunner {
         }
 
         return buildSummary(startNanos, effectiveParallelism, opts.fkMode(), totalRows.get(), totalMasked.get(),
-                piiLeaks.get(), orderedRows, maskedCols);
+                piiLeaks.get(), orderedRows, maskedCols, resolvedSubset != null ? resolvedSubset.warnings() : List.of());
     }
 
     public DryRunPreview previewAndPreflight(
@@ -344,9 +393,28 @@ public final class JdbcCopyAndMaskRunner {
             int sampleRows
     ) throws SQLException {
         List<TableDef> scopedTables = resolveTargetTables(plan, opts);
+        RelationalSubsetResolver.ResolvedSubset resolvedSubset = opts.hasActiveSubset()
+                ? resolveSubsetForPlan(sourceConnection, sourceDialectType, plan, opts)
+                : null;
         return CopyMaskPreflightInspector.inspect(
                 sourceConnection, sourceDialectType, optionalTargetConnection, targetDialectType,
-                scopedTables, opts, masksByTableAndCol, masker, sampleRows);
+                scopedTables, opts, masksByTableAndCol, masker, sampleRows, resolvedSubset);
+    }
+
+    private RelationalSubsetResolver.ResolvedSubset resolveSubsetForPlan(
+            Connection sourceConnection,
+            DialectType sourceDialectType,
+            GenerationPlan plan,
+            CopyMaskOptions opts
+    ) throws SQLException {
+        List<TableDef> allTables = plan.insertOrder().stream()
+                .filter(tp -> tp.mode() != TableMode.SKIP)
+                .map(TablePlan::table)
+                .toList();
+        SchemaModel schema = new SchemaModel(sourceDialectType != null ? sourceDialectType : DialectType.GENERIC, allTables);
+        long seed = opts.subsetConfig().getSeed() != null ? opts.subsetConfig().getSeed() : 42L;
+        return new RelationalSubsetResolver().resolve(
+                sourceConnection, sourceDialectType, schema, null, opts.subsetConfig(), opts.sourceDataSourceId(), seed);
     }
 
     private long migrateSingleTable(
@@ -357,6 +425,7 @@ public final class JdbcCopyAndMaskRunner {
             CopyMaskOptions opts,
             Map<String, Map<String, DataMasker.MaskStrategy>> masksByTableAndCol,
             DataMasker masker,
+            RelationalSubsetResolver.ResolvedSubset resolvedSubset,
             Map<TableId, Map<String, Set<Object>>> copiedKeyValues,
             RowSink primarySink,
             LockedRowSink lockedFileSink,
@@ -374,13 +443,18 @@ public final class JdbcCopyAndMaskRunner {
         }
 
         Map<String, DataMasker.MaskStrategy> tableMasks = CopyMaskSqlSupport.findTableMasks(masksByTableAndCol, table);
+        Map<String, FpeColumnConfig> tableFpe = CopyMaskSqlSupport.findTableFpeOptions(opts.fpeOptions(), table);
         String userWhere = SqlSafetyGuard.validateReadOnlyWhereClause(
                 CopyMaskSqlSupport.findTableWhere(opts.tableWhereClauses(), table));
-        int limit = CopyMaskSqlSupport.findTableLimit(opts.tableRowLimits(), table, opts.defaultMaxRowsPerTable());
+        boolean isSubsetFullCopy = resolvedSubset != null && resolvedSubset.fullCopyTables().contains(table.id());
+        Set<CompositeKey> subsetKeys = (resolvedSubset != null && !isSubsetFullCopy)
+                ? resolvedSubset.selectedKeys().get(table.id())
+                : null;
+        int limit = isSubsetFullCopy ? 0 : CopyMaskSqlSupport.findTableLimit(opts.tableRowLimits(), table, opts.defaultMaxRowsPerTable());
         boolean unlimited = (limit == 0);
 
         List<ForeignKeyDef> activeParentFks = List.of();
-        if (opts.fkMode() == MaskingConfig.FkHandlingMode.FK_COHERENT) {
+        if (opts.fkMode() == MaskingConfig.FkHandlingMode.FK_COHERENT && subsetKeys == null) {
             activeParentFks = table.foreignKeys().stream()
                     .filter(fk -> !fk.targetTable().equals(table.id()))
                     .filter(fk -> copiedKeyValues.containsKey(fk.targetTable()))
@@ -388,60 +462,73 @@ public final class JdbcCopyAndMaskRunner {
         }
 
         if (primarySink != null) primarySink.onTableStart(table, TableMode.GENERATE);
-        String selectSql = CopyMaskSqlSupport.buildSelectSql(dialect, table, cols, userWhere);
         Map<String, Set<Object>> thisTableKeys = copiedKeyValues.computeIfAbsent(table.id(), _ -> new ConcurrentHashMap<>());
         Set<String> trackedKeyCols = CopyMaskSqlSupport.collectTrackedKeyColumns(table, scopedTables);
         List<GeneratedRow> fileBuffer = lockedFileSink != null ? new ArrayList<>(512) : null;
 
         long count = 0;
-        try (Statement st = sourceConnection.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
-            st.setQueryTimeout(300);
-            try { st.setFetchSize(1000); } catch (SQLException ignored) {}
-            if (!unlimited) {
-                st.setMaxRows(activeParentFks.isEmpty() ? limit : Math.min(limit * 20, 500_000));
-            }
-            try (ResultSet rs = st.executeQuery(selectSql)) {
-                while (rs.next() && (unlimited || count < limit)) {
-                    Map<String, Object> rawRow = new LinkedHashMap<>();
-                    for (int i = 0; i < cols.size(); i++) {
-                        ColumnDef col = cols.get(i);
-                        rawRow.put(col.name(), CopyMaskSqlSupport.readColumnValue(rs, i + 1, col));
-                    }
+        if (subsetKeys != null) {
+            if (!subsetKeys.isEmpty()) {
+                List<ColumnDef> pkDefs = RelationalSubsetResolver.resolveColumnDefs(table, table.primaryKeyColumns());
+                String selectPrefix = CopyMaskSqlSupport.buildSelectSql(dialect, table, cols, null);
+                boolean hasSelfRef = table.foreignKeys().stream().anyMatch(ForeignKeyDef::isSelfReference);
+                Map<CompositeKey, Map<String, Object>> orderedBuf = hasSelfRef ? new HashMap<>(subsetKeys.size()) : null;
+                long[] countRef = {0L};
+                Map<String, ColumnDef> colByUpper = new HashMap<>(cols.size());
+                for (ColumnDef c : cols) colByUpper.put(c.name().toUpperCase(Locale.ROOT), c);
 
-                    if (!activeParentFks.isEmpty() && !CopyMaskSqlSupport.satisfiesCopiedParents(rawRow, activeParentFks, copiedKeyValues)) {
-                        continue;
-                    }
-
-                    Map<String, Object> maskedRow = new LinkedHashMap<>();
-                    for (ColumnDef col : cols) {
-                        Object orig = rawRow.get(col.name());
-                        Object outVal = orig;
-                        DataMasker.MaskStrategy strategy = CopyMaskSqlSupport.findColMask(tableMasks, col.name());
-                        if (strategy != null && orig != null) {
-                            outVal = masker.maskValue(orig, col, strategy);
-                            totalMasked.incrementAndGet();
-                            maskedCols.add(table.id().qualifiedName() + "." + col.name() + " (" + strategy + ")");
-                            if (CopyMaskSqlSupport.isPiiLeak(orig, outVal, strategy)) {
-                                piiLeaks.incrementAndGet();
+                RelationalSubsetResolver.forEachKeyBatch(
+                        sourceConnection, dialect, table, pkDefs, subsetKeys, selectPrefix, null, rs -> {
+                            Map<String, Object> rawRow = new LinkedHashMap<>();
+                            for (int i = 0; i < cols.size(); i++) {
+                                ColumnDef col = cols.get(i);
+                                rawRow.put(col.name(), CopyMaskSqlSupport.readColumnValue(rs, i + 1, col));
                             }
-                        }
-                        maskedRow.put(col.name(), outVal);
-
-                        String upperCol = col.name().toUpperCase(Locale.ROOT);
-                        if (trackedKeyCols.contains(upperCol) && orig != null) {
-                            thisTableKeys.computeIfAbsent(upperCol, _ -> ConcurrentHashMap.newKeySet())
-                                    .add(CopyMaskSqlSupport.normalizeKey(orig));
-                        }
+                            if (orderedBuf != null) {
+                                List<Object> pkVals = new ArrayList<>(pkDefs.size());
+                                for (ColumnDef pkd : pkDefs) pkVals.add(rawRow.get(pkd.name()));
+                                orderedBuf.put(CompositeKey.of(pkVals), rawRow);
+                            } else {
+                                emitMaskedRow(table, cols, rawRow, tableMasks, tableFpe, masker,
+                                        trackedKeyCols, thisTableKeys, primarySink, fileBuffer,
+                                        countRef[0], totalRows, totalMasked, piiLeaks, maskedCols, progressCallback);
+                                countRef[0]++;
+                            }
+                        });
+                if (orderedBuf != null) {
+                    for (CompositeKey key : subsetKeys) {
+                        Map<String, Object> rawRow = orderedBuf.get(key);
+                        if (rawRow == null) continue;
+                        emitMaskedRow(table, cols, rawRow, tableMasks, tableFpe, masker,
+                                trackedKeyCols, thisTableKeys, primarySink, fileBuffer,
+                                countRef[0], totalRows, totalMasked, piiLeaks, maskedCols, progressCallback);
+                        countRef[0]++;
                     }
-
-                    GeneratedRow genRow = new GeneratedRow(table.id(), count, maskedRow, "COPY_MASK");
-                    if (primarySink != null) primarySink.onRow(genRow);
-                    if (fileBuffer != null) fileBuffer.add(genRow);
-
-                    count++;
-                    long globalCount = totalRows.incrementAndGet();
-                    if (progressCallback != null && globalCount % 250 == 0) {
-                        progressCallback.accept(table.id().qualifiedName(), globalCount);
+                }
+                count = countRef[0];
+            }
+        } else {
+            String selectSql = CopyMaskSqlSupport.buildSelectSql(dialect, table, cols, userWhere);
+            try (Statement st = sourceConnection.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
+                st.setQueryTimeout(300);
+                try { st.setFetchSize(1000); } catch (SQLException ignored) {}
+                if (!unlimited) {
+                    st.setMaxRows(activeParentFks.isEmpty() ? limit : Math.min(limit * 20, 500_000));
+                }
+                try (ResultSet rs = st.executeQuery(selectSql)) {
+                    while (rs.next() && (unlimited || count < limit)) {
+                        Map<String, Object> rawRow = new LinkedHashMap<>();
+                        for (int i = 0; i < cols.size(); i++) {
+                            ColumnDef col = cols.get(i);
+                            rawRow.put(col.name(), CopyMaskSqlSupport.readColumnValue(rs, i + 1, col));
+                        }
+                        if (!activeParentFks.isEmpty() && !CopyMaskSqlSupport.satisfiesCopiedParents(rawRow, activeParentFks, copiedKeyValues)) {
+                            continue;
+                        }
+                        emitMaskedRow(table, cols, rawRow, tableMasks, tableFpe, masker,
+                                trackedKeyCols, thisTableKeys, primarySink, fileBuffer,
+                                count, totalRows, totalMasked, piiLeaks, maskedCols, progressCallback);
+                        count++;
                     }
                 }
             }
@@ -451,6 +538,59 @@ public final class JdbcCopyAndMaskRunner {
             lockedFileSink.writeWholeTable(table, fileBuffer, count);
         }
         return count;
+    }
+
+    private static void emitMaskedRow(
+            TableDef table,
+            List<ColumnDef> cols,
+            Map<String, Object> rawRow,
+            Map<String, DataMasker.MaskStrategy> tableMasks,
+            Map<String, FpeColumnConfig> tableFpe,
+            DataMasker masker,
+            Set<String> trackedKeyCols,
+            Map<String, Set<Object>> thisTableKeys,
+            RowSink primarySink,
+            List<GeneratedRow> fileBuffer,
+            long rowIndex,
+            AtomicLong totalRows,
+            AtomicLong totalMasked,
+            AtomicLong piiLeaks,
+            Set<String> maskedCols,
+            BiConsumer<String, Long> progressCallback
+    ) {
+        Map<String, Object> maskedRow = new LinkedHashMap<>();
+        for (ColumnDef col : cols) {
+            Object orig = rawRow.get(col.name());
+            Object outVal = orig;
+            DataMasker.MaskStrategy strategy = CopyMaskSqlSupport.findColMask(tableMasks, col.name());
+            if (strategy != null && orig != null) {
+                FpeColumnConfig fpeCfg = DataMasker.isFpe(strategy)
+                        ? CopyMaskSqlSupport.findColFpe(tableFpe, col.name())
+                        : null;
+                outVal = masker.maskValue(orig, col, strategy, fpeCfg);
+                totalMasked.incrementAndGet();
+                maskedCols.add(table.id().qualifiedName() + "." + col.name() + " (" + strategy + ")");
+                if (CopyMaskSqlSupport.isPiiLeak(orig, outVal, strategy)) {
+                    piiLeaks.incrementAndGet();
+                }
+            }
+            maskedRow.put(col.name(), outVal);
+
+            String upperCol = col.name().toUpperCase(Locale.ROOT);
+            if (trackedKeyCols.contains(upperCol) && orig != null) {
+                thisTableKeys.computeIfAbsent(upperCol, _ -> ConcurrentHashMap.newKeySet())
+                        .add(CopyMaskSqlSupport.normalizeKey(orig));
+            }
+        }
+
+        GeneratedRow genRow = new GeneratedRow(table.id(), rowIndex, maskedRow, "COPY_MASK");
+        if (primarySink != null) primarySink.onRow(genRow);
+        if (fileBuffer != null) fileBuffer.add(genRow);
+
+        long globalCount = totalRows.incrementAndGet();
+        if (progressCallback != null && globalCount % 250 == 0) {
+            progressCallback.accept(table.id().qualifiedName(), globalCount);
+        }
     }
 
     private static final class LockedRowSink {
@@ -479,11 +619,13 @@ public final class JdbcCopyAndMaskRunner {
             long totalMasked,
             long piiLeaks,
             Map<String, Long> rowsByTable,
-            Set<String> maskedCols
+            Set<String> maskedCols,
+            List<String> extraWarnings
     ) {
         long durationMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
         double rps = (totalRows * 1000.0) / durationMs;
         List<String> warnings = new ArrayList<>();
+        if (extraWarnings != null) warnings.addAll(extraWarnings);
         if (piiLeaks > 0) {
             warnings.add(piiLeaks + " masked value(s) matched their original value (e.g. very short strings or numeric rounding).");
         }

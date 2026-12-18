@@ -1,7 +1,9 @@
 package dev.sdg.server.jobs;
 
+import dev.sdg.core.config.FpeColumnConfig;
 import dev.sdg.core.config.MaskingConfig;
 import dev.sdg.core.config.ProjectConfig;
+import dev.sdg.core.config.SubsetConfig;
 import dev.sdg.core.config.TableMode;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
@@ -94,9 +96,14 @@ public class CopyMaskOrchestrator {
                 ? req.tableWhereClauses()
                 : (saved != null ? saved.getTableWhereClauses() : Map.of());
         Map<String, Map<String, DataMasker.MaskStrategy>> masks = resolveMaskMap(req.masksByTable(), saved, schema);
+        SubsetConfig subset = req.subset() != null ? req.subset() : (saved != null ? saved.getSubset() : null);
+        Map<String, Map<String, FpeColumnConfig>> fpeOpts = req.fpeOptions() != null
+                ? req.fpeOptions()
+                : (saved != null ? saved.getFpeOptions() : Map.of());
 
         JdbcCopyAndMaskRunner.CopyMaskOptions opts = new JdbcCopyAndMaskRunner.CopyMaskOptions(
-                req.sourceDataSourceId(), fkMode, false, 25, included, wheres, Map.of());
+                req.sourceDataSourceId(), fkMode, false, 25, 1, included, wheres, Map.of(),
+                withDefaultSeed(subset, seed), fpeOpts);
 
         Connection targetConn = null;
         DialectType tgtDialect = srcDialect;
@@ -165,10 +172,15 @@ public class CopyMaskOrchestrator {
                 ? req.tableRowLimits()
                 : (saved != null ? saved.getTableRowLimits() : Map.of());
         Map<String, Map<String, DataMasker.MaskStrategy>> masks = resolveMaskMap(req.masksByTable(), saved, schema);
+        SubsetConfig subset = req.subset() != null ? req.subset() : (saved != null ? saved.getSubset() : null);
+        Map<String, Map<String, FpeColumnConfig>> fpeOpts = req.fpeOptions() != null
+                ? req.fpeOptions()
+                : (saved != null ? saved.getFpeOptions() : Map.of());
 
         JdbcCopyAndMaskRunner runner = new JdbcCopyAndMaskRunner();
         JdbcCopyAndMaskRunner.CopyMaskOptions opts = new JdbcCopyAndMaskRunner.CopyMaskOptions(
-                req.sourceDataSourceId(), fkMode, revalidate, defaultLimit, parallelism, included, wheres, limits);
+                req.sourceDataSourceId(), fkMode, revalidate, defaultLimit, parallelism, included, wheres, limits,
+                withDefaultSeed(subset, seed), fpeOpts);
         List<TableDef> scopedTables = runner.resolveTargetTables(plan, opts);
         List<TableId> scopedDeleteOrder = new ArrayList<>(scopedTables.stream().map(TableDef::id).toList());
         Collections.reverse(scopedDeleteOrder);
@@ -417,6 +429,28 @@ public class CopyMaskOrchestrator {
             auto.computeIfAbsent(pii.table(), _ -> new LinkedHashMap<>()).put(pii.column(), pii.strategy());
         }
         return auto;
+    }
+
+    private static SubsetConfig withDefaultSeed(SubsetConfig src, long fallbackSeed) {
+        if (src == null || src.getSeed() != null) return src;
+        SubsetConfig copy = new SubsetConfig();
+        copy.setEnabled(src.isEnabled());
+        copy.setAnchorTable(src.getAnchorTable());
+        copy.setMode(src.getMode());
+        copy.setPercent(src.getPercent());
+        copy.setRowCount(src.getRowCount());
+        copy.setWhereClause(src.getWhereClause());
+        copy.setMaxAnchorRows(src.getMaxAnchorRows());
+        copy.setIncludeDownward(src.isIncludeDownward());
+        copy.setIncludeUpward(src.isIncludeUpward());
+        copy.setIncludeSelfRefAncestors(src.isIncludeSelfRefAncestors());
+        copy.setMaxDownwardDepth(src.getMaxDownwardDepth());
+        copy.setMaxChildrenPerParent(src.getMaxChildrenPerParent());
+        copy.setMaxRowsPerTable(src.getMaxRowsPerTable());
+        copy.setFullCopyTables(src.getFullCopyTables());
+        copy.setExcludedTables(src.getExcludedTables());
+        copy.setSeed(fallbackSeed);
+        return copy;
     }
 
     private static final class DelegatingCloseableRowSink implements RowSink, AutoCloseable {

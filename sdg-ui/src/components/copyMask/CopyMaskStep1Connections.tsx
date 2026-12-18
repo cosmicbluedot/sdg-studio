@@ -30,8 +30,10 @@ import {
   type TableDef,
 } from '../../types';
 import { FORMAT_OPTIONS, type SessionCreds } from './copyMaskConstants';
+import { SmartSubsetPanel } from './SmartSubsetPanel';
 
 interface CopyMaskStep1ConnectionsProps {
+  workspace: string;
   effectiveSources: DataSourceConfig[];
   scopedTablesForSource: TableDef[];
   config: ProjectConfig;
@@ -61,6 +63,7 @@ interface CopyMaskStep1ConnectionsProps {
 }
 
 export function CopyMaskStep1Connections({
+  workspace,
   effectiveSources,
   scopedTablesForSource,
   config,
@@ -503,6 +506,21 @@ export function CopyMaskStep1Connections({
           )}
         </Stack>
       </Paper>
+
+      {/* Smart Relational Subsetting (Anchor-Driven Two-Phase Slice) */}
+      <SmartSubsetPanel
+        workspace={workspace}
+        scopedTables={scopedTablesForSource}
+        config={config}
+        subset={masking.subset}
+        sourceUrl={creds.sourceUrl}
+        sourceUser={creds.sourceUser}
+        sourcePass={creds.sourcePass}
+        sourceDialect={effectiveSources.find((d) => d.id === creds.sourceDsId)?.dialect}
+        sourceDataSourceId={effectiveSources.length > 1 ? creds.sourceDsId : undefined}
+        seed={masking.seed ?? config.seed}
+        onChange={(next) => onUpdateMasking({ subset: next })}
+      />
 
       <Group justify="flex-end">
         <Button rightSection={<ArrowRight size={14} />} color="teal" onClick={onNext}>

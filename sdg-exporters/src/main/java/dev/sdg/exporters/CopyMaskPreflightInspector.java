@@ -1,10 +1,12 @@
 package dev.sdg.exporters;
 
+import dev.sdg.core.config.FpeColumnConfig;
 import dev.sdg.core.config.MaskingConfig;
 import dev.sdg.core.dialect.DatabaseDialect;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.DataMasker;
+import dev.sdg.core.planner.CompositeKey;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.security.SqlSafetyGuard;
@@ -29,7 +31,8 @@ final class CopyMaskPreflightInspector {
             JdbcCopyAndMaskRunner.CopyMaskOptions opts,
             Map<String, Map<String, DataMasker.MaskStrategy>> masksByTableAndCol,
             DataMasker masker,
-            int sampleRows
+            int sampleRows,
+            RelationalSubsetResolver.ResolvedSubset resolvedSubset
     ) throws SQLException {
         CopyMaskSqlSupport.enforceReadOnlyBestEffort(sourceConnection);
         DatabaseDialect srcDialect = DialectRegistry.get(sourceDialectType);
@@ -49,9 +52,14 @@ final class CopyMaskPreflightInspector {
             if (cols.isEmpty()) continue;
 
             Map<String, DataMasker.MaskStrategy> tableMasks = CopyMaskSqlSupport.findTableMasks(masksByTableAndCol, table);
+            Map<String, FpeColumnConfig> tableFpe = CopyMaskSqlSupport.findTableFpeOptions(opts.fpeOptions(), table);
             String userWhere = SqlSafetyGuard.validateReadOnlyWhereClause(
                     CopyMaskSqlSupport.findTableWhere(opts.tableWhereClauses(), table));
             String selectSql = CopyMaskSqlSupport.buildSelectSql(srcDialect, table, cols, userWhere);
+            boolean isSubsetFullCopy = resolvedSubset != null && resolvedSubset.fullCopyTables().contains(table.id());
+            Set<CompositeKey> subsetKeys = (resolvedSubset != null && !isSubsetFullCopy)
+                    ? resolvedSubset.selectedKeys().get(table.id())
+                    : null;
 
             List<String> colNames = cols.stream().map(ColumnDef::name).toList();
             List<String> maskedColNames = cols.stream()
@@ -60,32 +68,31 @@ final class CopyMaskPreflightInspector {
                     .toList();
 
             List<Map<String, Object>> maskedRows = new ArrayList<>();
-            long tableLeaks = 0;
+            long[] tableLeaks = {0};
 
-            try (Statement st = sourceConnection.createStatement()) {
-                st.setQueryTimeout(30);
-                st.setMaxRows(sampleLimit);
-                try (ResultSet rs = st.executeQuery(selectSql)) {
-                    while (rs.next()) {
-                        Map<String, Object> row = new LinkedHashMap<>();
-                        for (int i = 0; i < cols.size(); i++) {
-                            ColumnDef col = cols.get(i);
-                            Object orig = CopyMaskSqlSupport.readColumnValue(rs, i + 1, col);
-                            DataMasker.MaskStrategy strategy = CopyMaskSqlSupport.findColMask(tableMasks, col.name());
-                            Object outVal = orig;
-                            if (strategy != null && orig != null) {
-                                outVal = masker.maskValue(orig, col, strategy);
-                                if (CopyMaskSqlSupport.isPiiLeak(orig, outVal, strategy)) {
-                                    tableLeaks++;
-                                    totalLeaks++;
-                                }
-                            }
-                            row.put(col.name(), outVal != null ? outVal.toString() : null);
+            if (subsetKeys != null) {
+                List<CompositeKey> sampleKeys = subsetKeys.stream().limit(sampleLimit).toList();
+                if (!sampleKeys.isEmpty()) {
+                    List<ColumnDef> pkDefs = RelationalSubsetResolver.resolveColumnDefs(table, table.primaryKeyColumns());
+                    String prefix = CopyMaskSqlSupport.buildSelectSql(srcDialect, table, cols, null);
+                    RelationalSubsetResolver.forEachKeyBatch(
+                            sourceConnection, srcDialect, table, pkDefs, sampleKeys, prefix, null, rs -> {
+                                if (maskedRows.size() >= sampleLimit) return;
+                                tableLeaks[0] += readAndMaskPreviewRow(rs, cols, tableMasks, tableFpe, masker, maskedRows);
+                            });
+                }
+            } else {
+                try (Statement st = sourceConnection.createStatement()) {
+                    st.setQueryTimeout(30);
+                    st.setMaxRows(sampleLimit);
+                    try (ResultSet rs = st.executeQuery(selectSql)) {
+                        while (rs.next()) {
+                            tableLeaks[0] += readAndMaskPreviewRow(rs, cols, tableMasks, tableFpe, masker, maskedRows);
                         }
-                        maskedRows.add(row);
                     }
                 }
             }
+            totalLeaks += tableLeaks[0];
 
             boolean targetExists = true;
             List<String> targetWarnings = new ArrayList<>();
@@ -99,7 +106,7 @@ final class CopyMaskPreflightInspector {
                     maskedColNames,
                     maskedRows,
                     maskedRows.size(),
-                    tableLeaks,
+                    tableLeaks[0],
                     targetExists,
                     targetWarnings
             ));
@@ -112,6 +119,36 @@ final class CopyMaskPreflightInspector {
                 plannedFkStmts,
                 previews
         );
+    }
+
+    private static long readAndMaskPreviewRow(
+            ResultSet rs,
+            List<ColumnDef> cols,
+            Map<String, DataMasker.MaskStrategy> tableMasks,
+            Map<String, FpeColumnConfig> tableFpe,
+            DataMasker masker,
+            List<Map<String, Object>> maskedRows
+    ) throws SQLException {
+        long leaks = 0;
+        Map<String, Object> row = new LinkedHashMap<>();
+        for (int i = 0; i < cols.size(); i++) {
+            ColumnDef col = cols.get(i);
+            Object orig = CopyMaskSqlSupport.readColumnValue(rs, i + 1, col);
+            DataMasker.MaskStrategy strategy = CopyMaskSqlSupport.findColMask(tableMasks, col.name());
+            Object outVal = orig;
+            if (strategy != null && orig != null) {
+                FpeColumnConfig fpeCfg = DataMasker.isFpe(strategy)
+                        ? CopyMaskSqlSupport.findColFpe(tableFpe, col.name())
+                        : null;
+                outVal = masker.maskValue(orig, col, strategy, fpeCfg);
+                if (CopyMaskSqlSupport.isPiiLeak(orig, outVal, strategy)) {
+                    leaks++;
+                }
+            }
+            row.put(col.name(), outVal != null ? outVal.toString() : null);
+        }
+        maskedRows.add(row);
+        return leaks;
     }
 
     private static boolean checkTargetTableCompatibility(

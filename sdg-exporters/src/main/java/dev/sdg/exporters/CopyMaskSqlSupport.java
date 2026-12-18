@@ -1,5 +1,6 @@
 package dev.sdg.exporters;
 
+import dev.sdg.core.config.FpeColumnConfig;
 import dev.sdg.core.dialect.DatabaseDialect;
 import dev.sdg.core.generator.DataMasker;
 import dev.sdg.core.schema.ColumnDef;
@@ -136,6 +137,27 @@ final class CopyMaskSqlSupport {
     static DataMasker.MaskStrategy findColMask(Map<String, DataMasker.MaskStrategy> map, String colName) {
         if (map == null || map.isEmpty()) return null;
         for (Map.Entry<String, DataMasker.MaskStrategy> e : map.entrySet()) {
+            if (e.getKey().equalsIgnoreCase(colName)) return e.getValue();
+        }
+        return null;
+    }
+
+    static Map<String, FpeColumnConfig> findTableFpeOptions(
+            Map<String, Map<String, FpeColumnConfig>> map,
+            TableDef table
+    ) {
+        if (map == null || map.isEmpty()) return Map.of();
+        for (Map.Entry<String, Map<String, FpeColumnConfig>> e : map.entrySet()) {
+            if (matchesTableKey(e.getKey(), table)) {
+                return e.getValue() == null ? Map.of() : e.getValue();
+            }
+        }
+        return Map.of();
+    }
+
+    static FpeColumnConfig findColFpe(Map<String, FpeColumnConfig> map, String colName) {
+        if (map == null || map.isEmpty()) return null;
+        for (Map.Entry<String, FpeColumnConfig> e : map.entrySet()) {
             if (e.getKey().equalsIgnoreCase(colName)) return e.getValue();
         }
         return null;

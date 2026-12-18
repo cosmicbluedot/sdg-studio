@@ -1,23 +1,40 @@
+import { useState } from 'react';
 import {
+  ActionIcon,
   Badge,
   Button,
   Grid,
   Group,
+  NumberInput,
   Paper,
+  Popover,
   ScrollArea,
   SegmentedControl,
   Select,
+  SimpleGrid,
   Stack,
   Switch,
   Table,
   Text,
   TextInput,
+  Tooltip,
 } from '@mantine/core';
-import { ArrowRight, Lock, Search, Sparkles, Table2 } from 'lucide-react';
-import { formatTableId, type MaskingConfig, type MaskStrategy, type TableDef } from '../../types';
-import { guessDefaultMaskStrategy, MASK_STRATEGIES } from './copyMaskConstants';
+import { ArrowRight, KeyRound, Lock, Search, Settings2, Sparkles, Table2 } from 'lucide-react';
+import {
+  formatTableId,
+  type FpeColumnConfig,
+  type MaskingConfig,
+  type MaskStrategy,
+  type TableDef,
+} from '../../types';
+import { RuleExamplePopover } from '../RuleExamplePopover';
+import { guessDefaultMaskStrategy, isFpeStrategy, MASK_STRATEGIES } from './copyMaskConstants';
+import { FpeTesterModal } from './FpeTesterModal';
 
 interface CopyMaskStep2PiiPolicyProps {
+  workspace: string;
+  seed: number;
+  maskSecret: string;
   scopedTablesForSource: TableDef[];
   filteredPiiTables: TableDef[];
   selectedTableDef: TableDef | null;
@@ -33,6 +50,7 @@ interface CopyMaskStep2PiiPolicyProps {
   onFilterChange: (val: 'selected' | 'all' | 'pii') => void;
   onSelectTable: (fq: string) => void;
   onSetColumnMask: (tableFq: string, colName: string, strategy: MaskStrategy | null) => void;
+  onSetColumnFpe: (tableFq: string, colName: string, cfg: FpeColumnConfig | null) => void;
   onClearTableMasks: (tableFq: string) => void;
   onAutoDetectPii: () => void;
   onBack: () => void;
@@ -40,6 +58,9 @@ interface CopyMaskStep2PiiPolicyProps {
 }
 
 export function CopyMaskStep2PiiPolicy({
+  workspace,
+  seed,
+  maskSecret,
   scopedTablesForSource,
   filteredPiiTables,
   selectedTableDef,
@@ -55,35 +76,58 @@ export function CopyMaskStep2PiiPolicy({
   onFilterChange,
   onSelectTable,
   onSetColumnMask,
+  onSetColumnFpe,
   onClearTableMasks,
   onAutoDetectPii,
   onBack,
   onNext,
 }: CopyMaskStep2PiiPolicyProps) {
+  const [testerOpen, setTesterOpen] = useState(false);
+  const [testerStrategy, setTesterStrategy] = useState<MaskStrategy>('FPE_FORMAT');
+  const [testerCfg, setTesterCfg] = useState<FpeColumnConfig | null>(null);
+
+  function openTester(strategy: MaskStrategy = 'FPE_FORMAT', cfg: FpeColumnConfig | null = null) {
+    setTesterStrategy(strategy);
+    setTesterCfg(cfg);
+    setTesterOpen(true);
+  }
+
   return (
     <Stack gap="md">
       <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <Text size="sm" fw={700}>
-            Per-Table PII Masking Policy
-          </Text>
+          <Group gap={6}>
+            <Text size="sm" fw={700}>
+              Per-Table PII Masking Policy
+            </Text>
+            <RuleExamplePopover ruleId="fpe-masking" />
+          </Group>
           <Text size="xs" c="dimmed">
-            Toggle masking per column and pick a strategy. Identical original values mask identically across every table via keyed HMAC-SHA256.
+            Toggle masking per column and pick a strategy. Identical original values mask identically across every table via keyed HMAC-SHA256 or reversible bijective FPE (zero collisions, ideal for UNIQUE/PK/FK columns).
           </Text>
         </div>
-        {canEditPolicy && (
+        <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
           <Button
             size="xs"
-            variant="light"
-            color="teal"
-            style={{ flexShrink: 0 }}
-            leftSection={<Sparkles size={13} />}
-            loading={scanningPii}
-            onClick={onAutoDetectPii}
+            variant="default"
+            leftSection={<KeyRound size={13} />}
+            onClick={() => openTester('FPE_FORMAT', null)}
           >
-            Auto-Detect PII Columns
+            Test FPE
           </Button>
-        )}
+          {canEditPolicy && (
+            <Button
+              size="xs"
+              variant="light"
+              color="teal"
+              leftSection={<Sparkles size={13} />}
+              loading={scanningPii}
+              onClick={onAutoDetectPii}
+            >
+              Auto-Detect PII Columns
+            </Button>
+          )}
+        </Group>
       </Group>
 
       <Grid gutter="md" align="flex-start">
@@ -195,7 +239,7 @@ export function CopyMaskStep2PiiPolicy({
                         <Table.Th w={52}>Mask</Table.Th>
                         <Table.Th>Column</Table.Th>
                         <Table.Th>SQL Type</Table.Th>
-                        <Table.Th w={230}>Masking Strategy</Table.Th>
+                        <Table.Th w={270}>Masking Strategy</Table.Th>
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
@@ -260,15 +304,146 @@ export function CopyMaskStep2PiiPolicy({
                             </Table.Td>
                             <Table.Td>
                               {activeStrategy ? (
-                                <Select
-                                  size="xs"
-                                  disabled={!canEditPolicy}
-                                  data={MASK_STRATEGIES}
-                                  value={activeStrategy}
-                                  onChange={(v) => {
-                                    if (v) onSetColumnMask(fq, col.name, v as MaskStrategy);
-                                  }}
-                                />
+                                <Group gap={4} wrap="nowrap">
+                                  <Select
+                                    size="xs"
+                                    style={{ flex: 1, minWidth: 0 }}
+                                    disabled={!canEditPolicy}
+                                    searchable
+                                    maxDropdownHeight={300}
+                                    nothingFoundMessage="No matching strategy"
+                                    data={MASK_STRATEGIES}
+                                    value={activeStrategy}
+                                    onChange={(v) => {
+                                      if (v) onSetColumnMask(fq, col.name, v as MaskStrategy);
+                                    }}
+                                  />
+                                  {isFpeStrategy(activeStrategy) && (() => {
+                                    const fpeCfg: FpeColumnConfig = masking.fpeOptions?.[fq]?.[col.name] ?? {};
+                                    const hasCustom = Boolean(
+                                      fpeCfg.tweak ||
+                                        fpeCfg.preservePrefix != null ||
+                                        fpeCfg.preserveSuffix != null ||
+                                        fpeCfg.minValue != null ||
+                                        fpeCfg.maxValue != null ||
+                                        fpeCfg.preserveCheckDigit === false
+                                    );
+                                    const updateFpe = (partial: Partial<FpeColumnConfig>) => {
+                                      const next: FpeColumnConfig = { ...fpeCfg, ...partial };
+                                      const empty =
+                                        !next.tweak &&
+                                        next.preservePrefix == null &&
+                                        next.preserveSuffix == null &&
+                                        next.minValue == null &&
+                                        next.maxValue == null &&
+                                        next.preserveCheckDigit !== false;
+                                      onSetColumnFpe(fq, col.name, empty ? null : next);
+                                    };
+                                    return (
+                                      <Popover width={290} position="bottom-end" withArrow shadow="md">
+                                        <Popover.Target>
+                                          <Tooltip label={hasCustom ? `FPE options (tweak: ${fpeCfg.tweak || activeStrategy})` : 'Configure FPE tweak & prefix/suffix'}>
+                                            <ActionIcon
+                                              size="sm"
+                                              variant={hasCustom ? 'light' : 'subtle'}
+                                              color={hasCustom ? 'teal' : 'gray'}
+                                              aria-label={`Configure FPE options for ${col.name}`}
+                                            >
+                                              <Settings2 size={13} />
+                                            </ActionIcon>
+                                          </Tooltip>
+                                        </Popover.Target>
+                                        <Popover.Dropdown>
+                                          <Stack gap="xs">
+                                            <Group justify="space-between">
+                                              <Group gap={4}>
+                                                <Text size="xs" fw={700}>
+                                                  FPE Options · {col.name}
+                                                </Text>
+                                                <RuleExamplePopover ruleId="fpe-masking" zIndex={460} withinPortal={false} />
+                                              </Group>
+                                              <Badge size="xs" color="teal" variant="light">
+                                                Bijective
+                                              </Badge>
+                                            </Group>
+                                            <TextInput
+                                              size="xs"
+                                              disabled={!canEditPolicy}
+                                              label="Shared Tweak / Domain"
+                                              description="Share one tweak across linked PK/FK columns so joins stay consistent."
+                                              placeholder={activeStrategy}
+                                              value={fpeCfg.tweak ?? ''}
+                                              onChange={(e) => updateFpe({ tweak: e.currentTarget.value || null })}
+                                            />
+                                            {activeStrategy !== 'FPE_INTEGER' ? (
+                                              <SimpleGrid cols={2} spacing="xs">
+                                                <NumberInput
+                                                  size="xs"
+                                                  disabled={!canEditPolicy}
+                                                  label="Keep Prefix"
+                                                  placeholder={activeStrategy === 'FPE_CREDIT_CARD' ? '6' : '0'}
+                                                  min={0}
+                                                  max={64}
+                                                  value={fpeCfg.preservePrefix ?? ''}
+                                                  onChange={(v) => updateFpe({ preservePrefix: typeof v === 'number' ? v : null })}
+                                                />
+                                                <NumberInput
+                                                  size="xs"
+                                                  disabled={!canEditPolicy}
+                                                  label="Keep Suffix"
+                                                  placeholder="0"
+                                                  min={0}
+                                                  max={64}
+                                                  value={fpeCfg.preserveSuffix ?? ''}
+                                                  onChange={(v) => updateFpe({ preserveSuffix: typeof v === 'number' ? v : null })}
+                                                />
+                                              </SimpleGrid>
+                                            ) : (
+                                              <SimpleGrid cols={2} spacing="xs">
+                                                <NumberInput
+                                                  size="xs"
+                                                  disabled={!canEditPolicy}
+                                                  label="Min Value (opt)"
+                                                  placeholder="Auto"
+                                                  value={fpeCfg.minValue ?? ''}
+                                                  onChange={(v) => updateFpe({ minValue: typeof v === 'number' ? v : null })}
+                                                />
+                                                <NumberInput
+                                                  size="xs"
+                                                  disabled={!canEditPolicy}
+                                                  label="Max Value (opt)"
+                                                  placeholder="Auto"
+                                                  value={fpeCfg.maxValue ?? ''}
+                                                  onChange={(v) => updateFpe({ maxValue: typeof v === 'number' ? v : null })}
+                                                />
+                                              </SimpleGrid>
+                                            )}
+                                            {(activeStrategy === 'FPE_CREDIT_CARD' || activeStrategy === 'FPE_IBAN') && (
+                                              <Switch
+                                                size="xs"
+                                                color="teal"
+                                                disabled={!canEditPolicy}
+                                                label={activeStrategy === 'FPE_CREDIT_CARD' ? 'Keep valid Luhn check digit' : 'Keep valid mod-97 check digits'}
+                                                checked={fpeCfg.preserveCheckDigit ?? true}
+                                                onChange={(e) => updateFpe({ preserveCheckDigit: e.currentTarget.checked })}
+                                              />
+                                            )}
+                                            <Group justify="space-between">
+                                              {canEditPolicy && hasCustom ? (
+                                                <Button size="compact-xs" variant="subtle" color="gray" onClick={() => onSetColumnFpe(fq, col.name, null)}>
+                                                  Reset
+                                                </Button>
+                                              ) : <span />}
+                                              <Button size="compact-xs" variant="light" color="teal" leftSection={<KeyRound size={11} />} onClick={() => openTester(activeStrategy, fpeCfg)}>
+                                                Test this rule
+                                              </Button>
+                                            </Group>
+                                          </Stack>
+                                        </Popover.Dropdown>
+                                      </Popover>
+                                    );
+                                  })()}
+                                </Group>
                               ) : (
                                 <Text size="xs" c="dimmed">
                                   Keep original
@@ -295,6 +470,16 @@ export function CopyMaskStep2PiiPolicy({
           Next: Dry-Run Preview
         </Button>
       </Group>
+
+      <FpeTesterModal
+        opened={testerOpen}
+        workspace={workspace}
+        seed={seed}
+        maskSecret={maskSecret}
+        initialStrategy={testerStrategy}
+        initialConfig={testerCfg}
+        onClose={() => setTesterOpen(false)}
+      />
     </Stack>
   );
 }

@@ -21,6 +21,7 @@ import {
   type CopyMaskDryRunPreview,
   type DataSourceConfig,
   type ExportFormat,
+  type FpeColumnConfig,
   type MaskingConfig,
   type MaskStrategy,
   type ProjectConfig,
@@ -29,6 +30,7 @@ import {
 } from '../types';
 import {
   buildCopyMaskCliSnippet,
+  isFpeStrategy,
   loadSessionCreds,
   saveSessionCreds,
   type SessionCreds,
@@ -225,13 +227,35 @@ export function CopyMaskView({
     else curCols[colName] = strategy;
     if (Object.keys(curCols).length === 0) delete curTables[tableFq];
     else curTables[tableFq] = curCols;
-    updateMasking({ tables: curTables });
+
+    let nextFpe = masking.fpeOptions;
+    if (!isFpeStrategy(strategy) && nextFpe?.[tableFq]?.[colName]) {
+      const clonedFpe = { ...nextFpe };
+      const cols = { ...clonedFpe[tableFq] };
+      delete cols[colName];
+      if (Object.keys(cols).length === 0) delete clonedFpe[tableFq];
+      else clonedFpe[tableFq] = cols;
+      nextFpe = clonedFpe;
+    }
+    updateMasking({ tables: curTables, fpeOptions: nextFpe });
+  }
+
+  function setColumnFpe(tableFq: string, colName: string, cfg: FpeColumnConfig | null) {
+    const cur = { ...(masking.fpeOptions ?? {}) };
+    const cols = { ...(cur[tableFq] ?? {}) };
+    if (cfg === null) delete cols[colName];
+    else cols[colName] = cfg;
+    if (Object.keys(cols).length === 0) delete cur[tableFq];
+    else cur[tableFq] = cols;
+    updateMasking({ fpeOptions: cur });
   }
 
   function clearTableMasks(tableFq: string) {
     const next = { ...(masking.tables ?? {}) };
     delete next[tableFq];
-    updateMasking({ tables: next });
+    const nextFpe = { ...(masking.fpeOptions ?? {}) };
+    delete nextFpe[tableFq];
+    updateMasking({ tables: next, fpeOptions: nextFpe });
   }
 
   async function handleInspectRunFile(runId: string, relPath: string) {
@@ -352,6 +376,8 @@ export function CopyMaskView({
         includedTables: effectiveIncludedTables,
         tableWhereClauses: masking.tableWhereClauses,
         masksByTable: masking.tables,
+        subset: masking.subset ?? undefined,
+        fpeOptions: masking.fpeOptions,
       });
       setPreviewData(res);
       notifications.show({
@@ -407,6 +433,8 @@ export function CopyMaskView({
         tableWhereClauses: masking.tableWhereClauses,
         tableRowLimits: masking.tableRowLimits,
         masksByTable: masking.tables,
+        subset: masking.subset ?? undefined,
+        fpeOptions: masking.fpeOptions,
       });
       setActiveRun(started);
       onRunCreated?.();
@@ -486,7 +514,7 @@ export function CopyMaskView({
               </ThemeIcon>
               <Title order={4}>Copy &amp; Mask Migration — {workspace}</Title>
               <Badge size="xs" color="teal" variant="light" leftSection={<Lock size={10} />}>
-                HMAC-SHA256 · Read-Only Source · Zero Saved Passwords
+                HMAC-SHA256 &amp; FPE · Read-Only Source · Zero Saved Passwords
               </Badge>
               {isDirty && (
                 <Badge size="xs" color="orange" variant="light">
@@ -578,7 +606,14 @@ export function CopyMaskView({
           color="teal"
           mb="lg"
         >
-          <Stepper.Step label="1. Connections & Scope" description="Source → Target & FK mode" />
+          <Stepper.Step
+            label="1. Connections & Scope"
+            description={
+              masking.subset?.enabled && masking.subset.anchorTable
+                ? `Subset: ${masking.subset.anchorTable}`
+                : 'Source → Target & FK mode'
+            }
+          />
           <Stepper.Step
             label="2. Per-Table PII Policy"
             description={`${totalConfiguredPiiCols} column${totalConfiguredPiiCols === 1 ? '' : 's'} masked`}
@@ -589,6 +624,7 @@ export function CopyMaskView({
 
         {step === 0 && (
           <CopyMaskStep1Connections
+            workspace={workspace}
             effectiveSources={effectiveSources}
             scopedTablesForSource={scopedTablesForSource}
             config={config}
@@ -620,6 +656,9 @@ export function CopyMaskView({
 
         {step === 1 && (
           <CopyMaskStep2PiiPolicy
+            workspace={workspace}
+            seed={masking.seed ?? config.seed}
+            maskSecret={maskSecret}
             scopedTablesForSource={scopedTablesForSource}
             filteredPiiTables={filteredPiiTables}
             selectedTableDef={selectedTableDef}
@@ -635,6 +674,7 @@ export function CopyMaskView({
             onFilterChange={setPiiTableFilter}
             onSelectTable={setActivePiiTable}
             onSetColumnMask={setColumnMask}
+            onSetColumnFpe={setColumnFpe}
             onClearTableMasks={clearTableMasks}
             onAutoDetectPii={handleAutoDetectPii}
             onBack={() => setStep(0)}

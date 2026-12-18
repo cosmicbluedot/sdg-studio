@@ -48,6 +48,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { BusinessRulesPanel, type BusinessRuleSectionId } from './BusinessRulesPanel';
+import { RuleExamplePopover } from './RuleExamplePopover';
 import { NumericCurveEditor, SeasonalDateEditor } from './StatisticalRangeEditor';
 import { ValidationIssuesBanner } from './ValidationIssuesBanner';
 import { formatSpelToPlainEnglish, VisualConditionBuilder } from './VisualConditionBuilder';
@@ -792,7 +793,12 @@ export function ColumnRulesEditor({
             </SimpleGrid>
             <Select
               size="xs"
-              label="Gap Curve (how lags cluster)"
+              label={
+                <Group gap={6} display="inline-flex">
+                  <span>Gap Curve (how lags cluster)</span>
+                  <RuleExamplePopover ruleId="date-lag-curve" />
+                </Group>
+              }
               data={[
                 { value: 'UNIFORM', label: 'Flat (Uniform)' },
                 { value: 'EXPONENTIAL', label: 'Quick then tapering (Exponential)' },
@@ -1695,6 +1701,7 @@ export function ColumnRulesEditor({
                             })
                           }
                         />
+                        <RuleExamplePopover ruleId="count-curve" />
                         {tableCfg.cardinalityDistribution && tableCfg.cardinalityDistribution !== 'UNIFORM' && (
                           <NumberInput
                             size="xs"
@@ -1725,9 +1732,12 @@ export function ColumnRulesEditor({
                 )}
                 {parentOptions.length > 0 && (
                   <div>
-                    <Text size="xs" fw={500} mb={4}>
-                      Parent distribution
-                    </Text>
+                    <Group gap={6} mb={4}>
+                      <Text size="xs" fw={500}>
+                        Parent distribution
+                      </Text>
+                      <RuleExamplePopover ruleId="parent-skew" />
+                    </Group>
                     <SegmentedControl
                       size="xs"
                       value={tableCfg.fkDistribution ?? 'UNIFORM'}

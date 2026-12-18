@@ -29,6 +29,7 @@ import type {
   WhatIfOverlayConfig,
 } from '../types';
 import { CurvePreviewChart } from './CurvePreviewChart';
+import { RuleExamplePopover } from './RuleExamplePopover';
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -177,7 +178,12 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
 
       <Select
         size="xs"
-        label="Value Shape (Curve)"
+        label={
+          <Group gap={6} display="inline-flex">
+            <span>Value Shape (Curve)</span>
+            <RuleExamplePopover ruleId="distribution-shapes" />
+          </Group>
+        }
         description="Choose how values cluster between Min and Max"
         data={[
           { value: 'UNIFORM', label: 'Flat (Uniform) — every value equally likely' },
@@ -431,26 +437,32 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
         </Stack>
       )}
 
-      <Group gap="xs">
-        <Button
-          size="compact-xs"
-          variant="subtle"
-          color="indigo"
-          leftSection={<Sparkles size={12} />}
-          onClick={() => setShowFit((o) => !o)}
-        >
-          Fit from Pasted Numbers
-        </Button>
-        <Button
-          size="compact-xs"
-          variant="subtle"
-          color={whatIf.enabled ? 'orange' : 'gray'}
-          leftSection={showWhatIf ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-          rightSection={whatIf.enabled ? <Badge size="xs" color="orange" variant="filled">ON</Badge> : null}
-          onClick={() => setShowWhatIf((o) => !o)}
-        >
-          What-If / Stress Test Overlay
-        </Button>
+      <Group gap="xs" wrap="wrap">
+        <Group gap={4} wrap="nowrap">
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            color="indigo"
+            leftSection={<Sparkles size={12} />}
+            onClick={() => setShowFit((o) => !o)}
+          >
+            Fit from Pasted Numbers
+          </Button>
+          <RuleExamplePopover ruleId="fit-samples" />
+        </Group>
+        <Group gap={4} wrap="nowrap">
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            color={whatIf.enabled ? 'orange' : 'gray'}
+            leftSection={showWhatIf ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            rightSection={whatIf.enabled ? <Badge size="xs" color="orange" variant="filled">ON</Badge> : null}
+            onClick={() => setShowWhatIf((o) => !o)}
+          >
+            What-If / Stress Test Overlay
+          </Button>
+          <RuleExamplePopover ruleId="what-if" />
+        </Group>
       </Group>
 
       <Collapse in={showFit}>
@@ -597,7 +609,12 @@ export function SeasonalDateEditor({ col, rule, onPatch }: SeasonalDateEditorPro
       <Group justify="space-between" wrap="wrap" gap="sm">
         <Select
           size="xs"
-          label="Date Distribution"
+          label={
+            <Group gap={6} display="inline-flex">
+              <span>Date Distribution</span>
+              <RuleExamplePopover ruleId="date-seasonality" />
+            </Group>
+          }
           w={230}
           data={[
             { value: 'UNIFORM', label: 'Flat across range' },

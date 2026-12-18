@@ -40,6 +40,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { api } from '../../api';
+import { RuleExamplePopover } from '../RuleExamplePopover';
 import {
   formatTableId,
   type DataSourceConfig,
@@ -371,6 +372,7 @@ export function ZeroPiiProfilerModal({
         <Text size="xs" fw={700}>
           Privacy &amp; Sampling Guardrails
         </Text>
+        <RuleExamplePopover ruleId="differential-privacy" />
       </Group>
       <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
         <Stack gap={6}>
@@ -475,6 +477,7 @@ export function ZeroPiiProfilerModal({
           <Badge size="xs" variant="light" color="teal">
             No Raw Rows Stored
           </Badge>
+          <RuleExamplePopover ruleId="zero-pii-profiler" size="sm" />
         </Group>
       }
     >

@@ -107,8 +107,8 @@ public final class DependencyPlanner {
         return new GenerationPlan(insertOrder, deleteOrder, allDeferred);
     }
 
-    private SchemaModel enrichWithLogicalForeignKeys(SchemaModel schema, ProjectConfig config) {
-        if (config.getLogicalForeignKeys() == null || config.getLogicalForeignKeys().isEmpty()) {
+    public static SchemaModel enrichWithLogicalForeignKeys(SchemaModel schema, ProjectConfig config) {
+        if (config == null || config.getLogicalForeignKeys() == null || config.getLogicalForeignKeys().isEmpty()) {
             return schema;
         }
         Map<TableId, TableDef> mutable = new LinkedHashMap<>(schema.tables());

@@ -222,7 +222,8 @@ public final class PiiClassifier {
                     "Column name matches salary / income", "RANGE", null);
             case TEXT_REDACT -> new Signal(st, "FREE_TEXT", "LOW", 0.70,
                     "Column name matches free-text notes/comments", "FAKER", "lorem.sentence");
-            case ACCOUNT_CODE, HASH_PRESERVE_FORMAT, NULLIFY, CONSTANT -> new Signal(st, "IDENTITY", "MEDIUM", 0.75,
+            case ACCOUNT_CODE, HASH_PRESERVE_FORMAT, NULLIFY, CONSTANT,
+                 FPE_FORMAT, FPE_CREDIT_CARD, FPE_SSN, FPE_IBAN, FPE_INTEGER -> new Signal(st, "IDENTITY", "MEDIUM", 0.75,
                     "Column name matches sensitive identifier", "PATTERN", "ID-########");
         };
     }

@@ -75,6 +75,7 @@ import {
   type ValidationQuickFix,
 } from '../types';
 import { dataSourceColor } from './DataSourcesView';
+import { RuleExamplePopover } from './RuleExamplePopover';
 import { ValidationIssuesBanner } from './ValidationIssuesBanner';
 
 const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
@@ -1141,9 +1142,12 @@ export function RunPanel({
                           return (
                             <Stack gap={6}>
                               <Group justify="space-between" align="center">
-                                <Text size="xs" fw={700} tt="uppercase" c="dimmed">
-                                  Statistical Fidelity
-                                </Text>
+                                <Group gap={6}>
+                                  <Text size="xs" fw={700} tt="uppercase" c="dimmed">
+                                    Statistical Fidelity
+                                  </Text>
+                                  <RuleExamplePopover ruleId="statistical-fidelity" />
+                                </Group>
                                 <Badge
                                   size="xs"
                                   variant="filled"

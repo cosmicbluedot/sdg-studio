@@ -19,6 +19,7 @@ import {
 } from '@mantine/core';
 import { AlertTriangle, Info, RefreshCw, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { api } from '../../api';
+import { RuleExamplePopover } from '../RuleExamplePopover';
 import type { PiiFinding, ProjectConfig, ValidationIssue } from '../../types';
 
 interface AutoPiiModalProps {
@@ -183,6 +184,7 @@ export function AutoPiiModal({
           <Text fw={700} size="sm">
             Auto-PII Classification &amp; Rule Binding
           </Text>
+          <RuleExamplePopover ruleId="auto-pii" size="sm" />
           {findings.length > 0 && (
             <Badge size="xs" variant="light" color="orange">
               {findings.length} detected

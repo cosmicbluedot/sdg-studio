@@ -19,6 +19,8 @@ import type {
   DriversResponse,
   ExportFormat,
   FkHandlingMode,
+  FpeColumnConfig,
+  FpePreviewResponse,
   GraphPreviewResponse,
   ImpactedRule,
   JdbcTargetSpec,
@@ -39,7 +41,10 @@ import type {
   SchemaDiff,
   SchemaResponse,
   SmartRuleSuggestionResult,
+  StaticSubsetPlan,
   StatisticalProfile,
+  SubsetConfig,
+  SubsetEstimate,
   TeamDetailPageResponse,
   TeamRecord,
   TeamSummaryRecord,
@@ -570,6 +575,8 @@ export const api = {
       includedTables?: string[];
       tableWhereClauses?: Record<string, string>;
       masksByTable?: Record<string, Record<string, MaskStrategy>>;
+      subset?: SubsetConfig | null;
+      fpeOptions?: Record<string, Record<string, FpeColumnConfig>>;
     }
   ) =>
     request<CopyMaskDryRunPreview>(`/api/workspaces/${encodeURIComponent(name)}/copy-mask/preview`, {
@@ -605,6 +612,8 @@ export const api = {
       tableWhereClauses?: Record<string, string>;
       tableRowLimits?: Record<string, number>;
       masksByTable?: Record<string, Record<string, MaskStrategy>>;
+      subset?: SubsetConfig | null;
+      fpeOptions?: Record<string, Record<string, FpeColumnConfig>>;
     }
   ) =>
     request<RunStatusResponse>(`/api/workspaces/${encodeURIComponent(name)}/copy-mask/start`, {
@@ -932,5 +941,56 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ config: config ?? null }),
+    }),
+
+  planSubset: (
+    name: string,
+    payload: { subset: SubsetConfig; dataSourceId?: string; configOverride?: ProjectConfig | null },
+    signal?: AbortSignal
+  ) =>
+    request<StaticSubsetPlan>(`/api/workspaces/${encodeURIComponent(name)}/subset/plan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    }),
+
+  estimateSubset: (
+    name: string,
+    payload: {
+      sourceJdbcUrl: string;
+      sourceUsername: string;
+      sourcePassword: string;
+      sourceDialect?: DialectType;
+      sourceDataSourceId?: string;
+      seed?: number;
+      subset: SubsetConfig;
+      configOverride?: ProjectConfig | null;
+    },
+    signal?: AbortSignal
+  ) =>
+    request<SubsetEstimate>(`/api/workspaces/${encodeURIComponent(name)}/subset/estimate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    }),
+
+  previewFpe: (
+    name: string,
+    payload: {
+      strategy: MaskStrategy;
+      fpeConfig?: FpeColumnConfig | null;
+      samples: string[];
+      seed?: number;
+      maskSecret?: string;
+    },
+    signal?: AbortSignal
+  ) =>
+    request<FpePreviewResponse>(`/api/workspaces/${encodeURIComponent(name)}/mask/fpe-preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
     }),
 };

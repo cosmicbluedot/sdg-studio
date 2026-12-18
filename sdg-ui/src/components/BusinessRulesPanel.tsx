@@ -1321,13 +1321,18 @@ export function BusinessRulesPanel({
                           onChange={setPcrWhen}
                           label="When parent row matches"
                         />
-                        <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs">
+                        <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs" style={{ alignItems: 'end' }}>
                           <TextInput size="xs" label="Rule Name" placeholder="Enterprise tier seats" value={pcrName} onChange={(e) => setPcrName(e.currentTarget.value)} />
                           <NumberInput size="xs" label="Min Rows / Parent" min={0} value={pcrMin} onChange={setPcrMin} />
                           <NumberInput size="xs" label="Max Rows / Parent" min={0} value={pcrMax} onChange={setPcrMax} />
                           <Select
                             size="xs"
-                            label="Count Curve"
+                            label={
+                              <Group gap={4} display="inline-flex" wrap="nowrap">
+                                <span>Count Curve</span>
+                                <RuleExamplePopover ruleId="count-curve" />
+                              </Group>
+                            }
                             data={[
                               { value: 'UNIFORM', label: 'Flat' },
                               { value: 'POISSON', label: 'Poisson' },
@@ -1577,13 +1582,24 @@ export function BusinessRulesPanel({
                           label="Optional parent condition (leave blank to run for every parent)"
                           placeholderValue="e.g. CHURNED"
                         />
-                        <SimpleGrid cols={{ base: 1, sm: 6 }} spacing="xs">
+                        <SimpleGrid cols={{ base: 1, sm: 6 }} spacing="xs" style={{ alignItems: 'end' }}>
                           <TextInput size="xs" label="Step Name" placeholder="Account Created" value={stepName} onChange={(e) => setStepName(e.currentTarget.value)} />
                           <NumberInput size="xs" label="Min Count" min={0} value={stepMin} onChange={setStepMin} />
                           <NumberInput size="xs" label="Max Count" min={0} value={stepMax} onChange={setStepMax} />
                           <NumberInput size="xs" label="Min Days After Prev" min={0} value={stepGapMin} onChange={setStepGapMin} />
                           <NumberInput size="xs" label="Max Days After Prev" min={0} value={stepGapMax} onChange={setStepGapMax} />
-                          <Select size="xs" label="Gap Curve" data={DAY_GAP_CURVE_OPTIONS} value={stepGapDist} onChange={(v) => setStepGapDist(v ?? 'UNIFORM')} />
+                          <Select
+                            size="xs"
+                            label={
+                              <Group gap={4} display="inline-flex" wrap="nowrap">
+                                <span>Gap Curve</span>
+                                <RuleExamplePopover ruleId="date-lag-curve" />
+                              </Group>
+                            }
+                            data={DAY_GAP_CURVE_OPTIONS}
+                            value={stepGapDist}
+                            onChange={(v) => setStepGapDist(v ?? 'UNIFORM')}
+                          />
                         </SimpleGrid>
                         <Group align="flex-end" gap="xs">
                           <NumberInput size="xs" label="Chance to Occur (%, opt)" placeholder="100" w={160} min={0} max={100} suffix="%" value={stepProb} onChange={setStepProb} />
@@ -1846,12 +1862,23 @@ export function BusinessRulesPanel({
                             </Button>
                           )}
                         </Group>
-                        <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs">
+                        <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs" style={{ alignItems: 'end' }}>
                           <TextInput size="xs" label="State Name" placeholder="IN_REVIEW" value={smStateName} onChange={(e) => setSmStateName(e.currentTarget.value)} />
                           <NumberInput size="xs" label="Min Days After Prev" min={0} value={smGapMin} onChange={setSmGapMin} />
                           <NumberInput size="xs" label="Max Days After Prev" min={0} value={smGapMax} onChange={setSmGapMax} />
-                          <Select size="xs" label="Gap Curve" data={DAY_GAP_CURVE_OPTIONS} value={smGapDist} onChange={(v) => setSmGapDist(v ?? 'UNIFORM')} />
-                          <Switch size="xs" label="Terminal (End State)" mt={22} checked={smTerminal} onChange={(e) => setSmTerminal(e.currentTarget.checked)} />
+                          <Select
+                            size="xs"
+                            label={
+                              <Group gap={4} display="inline-flex" wrap="nowrap">
+                                <span>Gap Curve</span>
+                                <RuleExamplePopover ruleId="date-lag-curve" />
+                              </Group>
+                            }
+                            data={DAY_GAP_CURVE_OPTIONS}
+                            value={smGapDist}
+                            onChange={(v) => setSmGapDist(v ?? 'UNIFORM')}
+                          />
+                          <Switch size="xs" label="Terminal (End State)" mb={6} checked={smTerminal} onChange={(e) => setSmTerminal(e.currentTarget.checked)} />
                         </SimpleGrid>
 
                         {!smTerminal && (

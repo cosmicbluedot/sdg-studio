@@ -852,6 +852,99 @@ export interface ProjectConfig {
 
 export type FkHandlingMode = 'FK_COHERENT' | 'DISABLE_TARGET_FKS' | 'IGNORE_FKS';
 
+export interface FpeColumnConfig {
+  tweak?: string | null;
+  preservePrefix?: number | null;
+  preserveSuffix?: number | null;
+  preserveCheckDigit?: boolean | null;
+  minValue?: number | null;
+  maxValue?: number | null;
+}
+
+export type SubsetSampleMode = 'PERCENT' | 'ROW_COUNT' | 'WHERE_ONLY';
+
+export interface SubsetConfig {
+  enabled: boolean;
+  anchorTable?: string | null;
+  mode?: SubsetSampleMode;
+  percent?: number | null;
+  rowCount?: number | null;
+  whereClause?: string | null;
+  maxAnchorRows?: number | null;
+  includeDownward?: boolean;
+  includeUpward?: boolean;
+  includeSelfRefAncestors?: boolean;
+  maxDownwardDepth?: number | null;
+  maxChildrenPerParent?: number | null;
+  maxRowsPerTable?: number | null;
+  fullCopyTables?: string[];
+  excludedTables?: string[];
+  seed?: number | null;
+}
+
+export interface PlannedSubsetTable {
+  table: string;
+  role: 'ANCHOR' | 'DOWNWARD_CHILD' | 'UPWARD_PARENT' | 'DOWNWARD_AND_UPWARD' | 'FULL_COPY' | string;
+  depth: number;
+  hasPrimaryKey: boolean;
+  primaryKeyColumns: string[];
+  reason: string;
+}
+
+export interface SubsetTraversalEdge {
+  fromTable: string;
+  toTable: string;
+  direction: 'DOWN' | 'UP' | 'SELF_UP' | string;
+  fkColumns: string[];
+  fkName: string;
+  selfRef: boolean;
+  logical: boolean;
+}
+
+export interface StaticSubsetPlan {
+  anchorTable: string;
+  mode: SubsetSampleMode;
+  tables: PlannedSubsetTable[];
+  edges: SubsetTraversalEdge[];
+  warnings: string[];
+  hasCycles: boolean;
+  hasSelfReferences: boolean;
+}
+
+export interface SubsetEstimate {
+  anchorTable: string;
+  mode: SubsetSampleMode;
+  tables: PlannedSubsetTable[];
+  sourceRowCounts: Record<string, number>;
+  selectedRowCounts: Record<string, number>;
+  totalSourceRows: number;
+  totalSelectedRows: number;
+  reductionPct: number;
+  truncatedTables: string[];
+  warnings: string[];
+  hasCycles: boolean;
+  hasSelfReferences: boolean;
+  zeroOrphanGuaranteed: boolean;
+}
+
+export interface FpePreviewRow {
+  original: string;
+  masked: string | null;
+  decrypted: string | null;
+  formatPreserved: boolean;
+  roundTripOk: boolean;
+  luhnValid?: boolean | null;
+  ibanValid?: boolean | null;
+}
+
+export interface FpePreviewResponse {
+  strategy: MaskStrategy;
+  effectiveTweak?: string | null;
+  reversible: boolean;
+  collisionFreeInSample: boolean;
+  rows: FpePreviewRow[];
+}
+
 export interface MaskingConfig {
   fkMode?: FkHandlingMode;
   revalidateConstraints?: boolean;
@@ -864,6 +957,8 @@ export interface MaskingConfig {
   tableWhereClauses?: Record<string, string>;
   tableRowLimits?: Record<string, number>;
   tables?: Record<string, Record<string, MaskStrategy>>;
+  fpeOptions?: Record<string, Record<string, FpeColumnConfig>>;
+  subset?: SubsetConfig | null;
 }
 
 export interface PreviewResponse {
@@ -1046,7 +1141,12 @@ export type MaskStrategy =
   | 'NULLIFY'
   | 'CONSTANT'
   | 'TEXT_REDACT'
-  | 'HASH_PRESERVE_FORMAT';
+  | 'HASH_PRESERVE_FORMAT'
+  | 'FPE_FORMAT'
+  | 'FPE_CREDIT_CARD'
+  | 'FPE_SSN'
+  | 'FPE_IBAN'
+  | 'FPE_INTEGER';
 
 export interface DetectedPiiColumn {
   table: string;

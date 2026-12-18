@@ -1,8 +1,10 @@
 package dev.sdg.cli;
 
+import dev.sdg.core.config.FpeColumnConfig;
 import dev.sdg.core.config.MaskingConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
+import dev.sdg.core.config.SubsetConfig;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.DataMasker;
@@ -537,6 +539,18 @@ public final class SdgCli implements Runnable {
         @Option(names = "--batch-size", description = "JDBC batch commit size (default 2000)") Integer batchSize;
         @Option(names = "--parallelism", description = "Concurrent table workers (1..8)") Integer parallelism;
         @Option(names = "--tables", split = ",") List<String> tables;
+        @Option(names = "--anchor-table", description = "Smart relational subset anchor table") String anchorTable;
+        @Option(names = "--subset-mode", description = "PERCENT | ROW_COUNT | WHERE_ONLY") SubsetConfig.SampleMode subsetMode;
+        @Option(names = "--subset-percent", description = "Percentage of anchor rows (0.01..100)") Double subsetPercent;
+        @Option(names = "--subset-rows", description = "Target number of anchor rows (ROW_COUNT mode)") Integer subsetRows;
+        @Option(names = "--subset-where", description = "Optional read-only SQL WHERE filter on anchor table") String subsetWhere;
+        @Option(names = "--full-copy-tables", split = ",", description = "Reference tables copied in full during subsetting") List<String> fullCopyTables;
+        @Option(names = "--exclude-tables", split = ",", description = "Tables excluded from downward subsetting") List<String> excludeTables;
+        @Option(names = "--max-depth", description = "Max downward FK traversal depth from anchor") Integer maxDepth;
+        @Option(names = "--max-children-per-parent", description = "Cap child rows pulled per parent FK during subsetting") Integer maxChildrenPerParent;
+        @Option(names = "--no-downward", description = "Disable downward child traversal from anchor") boolean noDownward;
+        @Option(names = "--no-upward", description = "Disable upward parent FK closure") boolean noUpward;
+        @Option(names = "--subset-dry-run", description = "Print read-only subset row-count estimate and exit without copying") boolean subsetDryRun;
         @Option(names = "--drivers-dir") Path driversDir;
 
         @Override
@@ -571,11 +585,37 @@ public final class SdgCli implements Runnable {
                     ? saved.getTables()
                     : autoDetectMasks(schema);
 
+            SubsetConfig subset = resolveSubsetConfig(saved, seed);
+            Map<String, Map<String, FpeColumnConfig>> fpeOptions = saved != null ? saved.getFpeOptions() : Map.of();
+
+            if (subsetDryRun) {
+                if (subset == null || !subset.isEnabled() || subset.getAnchorTable() == null) {
+                    throw new IllegalArgumentException("--subset-dry-run requires --anchor-table (or masking.subset enabled in YAML).");
+                }
+                try (Connection srcConn = DriverManager.getConnection(sourceUrl, sourceUser, sourcePassword)) {
+                    RelationalSubsetResolver.SubsetEstimate est = new RelationalSubsetResolver()
+                            .resolve(srcConn, srcDialect, schema, cfg, subset, sourceDataSourceId, seed)
+                            .toEstimate();
+                    System.out.printf("Smart Subset Estimate (anchor=%s, mode=%s, zeroOrphan=%s): %d / %d rows (%.1f%% reduction)%n",
+                            est.anchorTable(), est.mode(), est.zeroOrphanGuaranteed(),
+                            est.totalSelectedRows(), est.totalSourceRows(), est.reductionPct());
+                    for (var pt : est.tables()) {
+                        long src = est.sourceRowCounts().getOrDefault(pt.table(), 0L);
+                        long sel = est.selectedRowCounts().getOrDefault(pt.table(), -1L);
+                        System.out.printf("  - %-36s [%-18s] %s / %d%n",
+                                pt.table(), pt.role(), sel >= 0 ? Long.toString(sel) : "FK-filtered", src);
+                    }
+                    for (String w : est.warnings()) System.out.println("  [WARN] " + w);
+                }
+                return 0;
+            }
+
             JdbcCopyAndMaskRunner runner = new JdbcCopyAndMaskRunner();
             JdbcCopyAndMaskRunner.CopyMaskOptions opts = new JdbcCopyAndMaskRunner.CopyMaskOptions(
                     sourceDataSourceId, effectiveFkMode, revalidateFks, effectiveLimit, effectiveParallelism, included,
                     saved != null ? saved.getTableWhereClauses() : Map.of(),
-                    saved != null ? saved.getTableRowLimits() : Map.of()
+                    saved != null ? saved.getTableRowLimits() : Map.of(),
+                    subset, fpeOptions
             );
             List<TableDef> scopedTables = runner.resolveTargetTables(plan, opts);
             List<TableId> deleteOrder = new ArrayList<>(scopedTables.stream().map(TableDef::id).toList());
@@ -621,6 +661,71 @@ public final class SdgCli implements Runnable {
                 if (fkManager != null) fkManager.close();
                 if (targetConn != null) targetConn.close();
             }
+        }
+
+        private SubsetConfig resolveSubsetConfig(MaskingConfig saved, long seed) {
+            boolean cliOverride = (anchorTable != null && !anchorTable.isBlank())
+                    || subsetMode != null || subsetPercent != null || subsetRows != null || subsetWhere != null
+                    || (fullCopyTables != null && !fullCopyTables.isEmpty())
+                    || (excludeTables != null && !excludeTables.isEmpty())
+                    || maxDepth != null || maxChildrenPerParent != null || noDownward || noUpward;
+            SubsetConfig base = saved != null ? saved.getSubset() : null;
+            if (!cliOverride) {
+                if (base == null || base.getSeed() != null) return base;
+                SubsetConfig seeded = new SubsetConfig();
+                seeded.setEnabled(base.isEnabled());
+                seeded.setAnchorTable(base.getAnchorTable());
+                seeded.setMode(base.getMode());
+                seeded.setPercent(base.getPercent());
+                seeded.setRowCount(base.getRowCount());
+                seeded.setWhereClause(base.getWhereClause());
+                seeded.setMaxAnchorRows(base.getMaxAnchorRows());
+                seeded.setIncludeDownward(base.isIncludeDownward());
+                seeded.setIncludeUpward(base.isIncludeUpward());
+                seeded.setIncludeSelfRefAncestors(base.isIncludeSelfRefAncestors());
+                seeded.setMaxDownwardDepth(base.getMaxDownwardDepth());
+                seeded.setMaxChildrenPerParent(base.getMaxChildrenPerParent());
+                seeded.setMaxRowsPerTable(base.getMaxRowsPerTable());
+                seeded.setFullCopyTables(base.getFullCopyTables());
+                seeded.setExcludedTables(base.getExcludedTables());
+                seeded.setSeed(seed);
+                return seeded;
+            }
+            SubsetConfig cfg = new SubsetConfig();
+            if (base != null) {
+                cfg.setEnabled(base.isEnabled());
+                cfg.setAnchorTable(base.getAnchorTable());
+                cfg.setMode(base.getMode());
+                cfg.setPercent(base.getPercent());
+                cfg.setRowCount(base.getRowCount());
+                cfg.setWhereClause(base.getWhereClause());
+                cfg.setMaxAnchorRows(base.getMaxAnchorRows());
+                cfg.setIncludeDownward(base.isIncludeDownward());
+                cfg.setIncludeUpward(base.isIncludeUpward());
+                cfg.setIncludeSelfRefAncestors(base.isIncludeSelfRefAncestors());
+                cfg.setMaxDownwardDepth(base.getMaxDownwardDepth());
+                cfg.setMaxChildrenPerParent(base.getMaxChildrenPerParent());
+                cfg.setMaxRowsPerTable(base.getMaxRowsPerTable());
+                cfg.setFullCopyTables(base.getFullCopyTables());
+                cfg.setExcludedTables(base.getExcludedTables());
+                cfg.setSeed(base.getSeed());
+            }
+            if (anchorTable != null && !anchorTable.isBlank()) {
+                cfg.setEnabled(true);
+                cfg.setAnchorTable(anchorTable);
+            }
+            if (subsetMode != null) cfg.setMode(subsetMode);
+            if (subsetPercent != null) cfg.setPercent(subsetPercent);
+            if (subsetRows != null) cfg.setRowCount(subsetRows);
+            if (subsetWhere != null) cfg.setWhereClause(subsetWhere);
+            if (fullCopyTables != null && !fullCopyTables.isEmpty()) cfg.setFullCopyTables(fullCopyTables);
+            if (excludeTables != null && !excludeTables.isEmpty()) cfg.setExcludedTables(excludeTables);
+            if (maxDepth != null) cfg.setMaxDownwardDepth(maxDepth);
+            if (maxChildrenPerParent != null) cfg.setMaxChildrenPerParent(maxChildrenPerParent);
+            if (noDownward) cfg.setIncludeDownward(false);
+            if (noUpward) cfg.setIncludeUpward(false);
+            if (cfg.getSeed() == null) cfg.setSeed(seed);
+            return cfg;
         }
 
         private static Map<String, Map<String, DataMasker.MaskStrategy>> autoDetectMasks(SchemaModel schema) {

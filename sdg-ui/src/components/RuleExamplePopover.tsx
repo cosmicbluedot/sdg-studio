@@ -28,7 +28,22 @@ export type RuleGuideId =
   | 'null-groups'
   | 'time-series'
   | 'cat-deps'
-  | 'hierarchy';
+  | 'hierarchy'
+  | 'distribution-shapes'
+  | 'fit-samples'
+  | 'what-if'
+  | 'count-curve'
+  | 'student-t-tails'
+  | 'zero-pii-profiler'
+  | 'differential-privacy'
+  | 'auto-pii'
+  | 'schema-drift'
+  | 'smart-subset'
+  | 'fpe-masking'
+  | 'date-lag-curve'
+  | 'date-seasonality'
+  | 'parent-skew'
+  | 'statistical-fidelity';
 
 export interface RuleScenarioTable {
   name: string;
@@ -52,8 +67,11 @@ export interface BusinessRuleGuide {
   scenario: string;
   tables: RuleScenarioTable[];
   problem: string;
+  problemLabel?: string;
+  tablesLabel?: string;
   fields: RuleFieldGuide[];
   result: string;
+  resultLabel?: string;
 }
 
 export const BUSINESS_RULE_GUIDES: Record<RuleGuideId, BusinessRuleGuide> = {
@@ -77,6 +95,7 @@ export const BUSINESS_RULE_GUIDES: Record<RuleGuideId, BusinessRuleGuide> = {
       { label: 'Rule Name', sample: 'Enterprise gets 3–6 seats', why: 'Label shown in the rules list & Quality Report.' },
       { label: 'When parent row matches', sample: 'plan_tier = ENTERPRISE', why: 'Parent column condition checked before picking a row count.' },
       { label: 'Min / Max Child Rows', sample: '3 to 6', why: 'Range of child rows created for each matching parent.' },
+      { label: 'Count Curve & Average (opt)', sample: 'Spiky (Neg. Bin.) · avg 4 · r = 0.8', why: 'Flat gives equal odds; Poisson clusters around avg; Neg. Bin. creates realistic heavy-user spikes.' },
       { label: 'Set Child Column (opt)', sample: 'seat_role = COLLABORATOR', why: 'Optionally force a column value on rows created by this rule.' },
     ],
     result: 'Every ENTERPRISE org gets 3–6 seat rows, TEAM gets 2, and SOLO gets 0 seats.',
@@ -103,6 +122,7 @@ export const BUSINESS_RULE_GUIDES: Record<RuleGuideId, BusinessRuleGuide> = {
       { label: 'Event Date Column (opt)', sample: 'event_date', why: 'Auto-fills increasing dates from step to step.' },
       { label: 'Start Dates From', sample: 'Start from organizations.created_date', why: 'Anchor date for Step 1 (blank = run date).' },
       { label: 'Steps (Top-to-Bottom)', sample: '1× CREATED → 0–3× UPGRADED → 1× CLOSED', why: 'Ordered steps, counts, day gaps, and column values.' },
+      { label: 'Day-Gap Shape (opt)', sample: 'Log-Normal · median 7d, P90 45d', why: 'Most transitions happen quickly while a realistic tail takes weeks (instead of flat uniform gaps).' },
     ],
     result: 'Org #101: #1 CREATED (Jan 5) → #2 UPGRADED (Mar 12) → #3 CLOSED (Aug 4) — strictly ordered.',
   },
@@ -129,6 +149,7 @@ export const BUSINESS_RULE_GUIDES: Record<RuleGuideId, BusinessRuleGuide> = {
       { label: 'Start Dates From', sample: 'Start from claims.filed_date', why: 'Date the workflow begins for each parent.' },
       { label: 'Max Events / Max Retries', sample: '12 steps · max 2 repeats per status', why: 'Safety caps so retry loops always finish cleanly.' },
       { label: 'Statuses & Weighted Branches', sample: 'IN_REVIEW → APPROVED (70) / REJECTED (30)', why: 'Define outcomes, relative weights, and optional parent guards.' },
+      { label: 'Day-Gap Shape (opt)', sample: 'Exponential · median 3d', why: 'Makes most status transitions resolve quickly with occasional long-tail delays.' },
     ],
     result: 'Claim #1: SUBMITTED → IN_REVIEW → APPROVED. Claim #2: SUBMITTED → IN_REVIEW → REJECTED → APPEALED → IN_REVIEW → APPROVED.',
   },
@@ -298,6 +319,7 @@ export const BUSINESS_RULE_GUIDES: Record<RuleGuideId, BusinessRuleGuide> = {
       { label: 'Parent Columns (optional)', sample: 'customers.annual_income', why: 'Already-generated parent columns that influence this table’s values.' },
       { label: 'How Strongly They Move Together', sample: 'credit_score ↔ interest_rate = -0.75', why: '+1 = always high together, 0 = independent, -1 = opposite.' },
       { label: 'Repeat-Customer Consistency (opt)', sample: '60%', why: 'Keeps multiple rows for the same parent clustered near a consistent habit.' },
+      { label: 'Extreme Tail Behavior (opt)', sample: 'Student-t df = 3 (Heavy Crash Tails)', why: 'Makes rare extreme highs/lows happen together (e.g., market crashes or simultaneous spikes).' },
     ],
     result: 'Every column keeps its exact curve, credit_score and interest_rate move cleanly opposite (-0.75), and wealthier customers get larger loans — automatically verified in the Quality Report.',
   },
@@ -393,6 +415,388 @@ export const BUSINESS_RULE_GUIDES: Record<RuleGuideId, BusinessRuleGuide> = {
     ],
     result: 'US Enterprise subscriptions are ~90% annual, while unmatched combinations cleanly use the * fallback weights.',
   },
+  'distribution-shapes': {
+    id: 'distribution-shapes',
+    title: 'Value Shape (Statistical Curve)',
+    shortBadge: 'Curve Shape',
+    color: 'indigo',
+    summary:
+      'Pick a real-world probability curve instead of flat uniform randomness so test values cluster where real production data lives.',
+    exampleTitle: 'Scenario: Matching Real Columns to the Right Curve',
+    scenario:
+      'An e-commerce app has four numeric columns — customer ratings, order totals, daily support tickets, and enterprise spend — each with a very different natural shape.',
+    tables: [
+      { name: 'orders', cols: 'total_amount (most $40–$80, few $2,000)', role: 'Use Log-Normal (right-skewed money)' },
+      { name: 'reviews', cols: 'rating_score (0–100, clustered near 90)', role: 'Use Beta α=6, β=1.2 (left-skewed)' },
+      { name: 'accounts', cols: 'ticket_count (0, 1, 2… steady)', role: 'Use Poisson (or Neg. Bin. for bursty)' },
+    ],
+    problem:
+      'A flat Uniform(0, 2000) order amount averages $1,000 with just as many $1,950 orders as $50 orders — completely unlike real customers.',
+    fields: [
+      { label: 'Flat (Uniform)', sample: 'Min 1, Max 10', why: 'Every number has equal odds (good for random IDs or roll dice).' },
+      { label: 'Bell Curve (Normal)', sample: 'Typical 700, P10 620, P90 780', why: 'Symmetric scores clustered around a typical middle (credit scores, heights); Mean/Std Dev available under Advanced.' },
+      { label: 'Skewed Money (Log-Normal)', sample: 'Typical 65, P90 220', why: 'Positive amounts with many typical values and a long high tail (prices, salaries).' },
+      { label: 'Bounded / Left-Skewed (Beta)', sample: '0–100, α=5, β=1.5', why: 'Percentages, uptime, or ratings that hug the top (α > β), bottom (β > α), or both ends (U-shaped).' },
+      { label: '80/20 Power Law (Pareto)', sample: 'Min 10, α=1.16', why: 'Extreme winner-take-all data (most tiny, top ~20% hold ~80% of volume at α = 1.16).' },
+      { label: 'Poisson / Neg. Binomial', sample: 'Avg 3 (Neg. Bin. r=0.8)', why: 'Whole-number counts; pick Neg. Bin. when a few entities have huge bursts.' },
+      { label: 'Empirical / Exact-Zero Chance', sample: 'Percentiles · 25% zeros', why: 'Multi-peak/irregular shapes, plus an exact spike of zeros (e.g., 25% $0 discounts).' },
+    ],
+    result: 'Generated columns match production medians, skew, tails, and zero rates — automatically verified via KS score in the Quality Report.',
+  },
+  'fit-samples': {
+    id: 'fit-samples',
+    title: 'Fit Curve from Pasted Numbers',
+    shortBadge: 'Auto-Fit',
+    color: 'indigo',
+    summary:
+      'Paste a quick list of anonymized sample numbers and let SDG pick and fill the best-fitting curve automatically — without saving the raw numbers.',
+    exampleTitle: 'Scenario: Reproducing Real Invoice Amounts Without a DB Connection',
+    scenario:
+      'A QA engineer has 15 sample invoice totals from a spreadsheet and wants realistic synthetic invoices without guessing α, β, or σ parameters.',
+    tables: [
+      { name: 'invoices', cols: 'invoice_id, subtotal_usd (DECIMAL)', role: 'Column rule drawer (edit here)' },
+    ],
+    problem:
+      'Manually tuning distribution names and shape parameters by trial and error takes time — and storing raw prod numbers in YAML is unsafe.',
+    fields: [
+      { label: 'Paste sample numbers', sample: '0, 0, 42, 48, 55, 63, 78, 110, 145, 290, 540', why: 'Separate by commas, spaces, or newlines (min 3 numbers; never saved).' },
+      { label: 'Integer counts (checkbox)', sample: 'Unchecked for decimals', why: 'Check for whole-number counts (e.g., retries, tickets) to prefer Poisson or Negative Binomial.' },
+      { label: 'Auto-Fit Curve', sample: 'Click Auto-Fit Curve', why: 'Scores Normal, Log-Normal, Beta, Pareto, Poisson, Neg. Bin., and Empirical via KS distance.' },
+    ],
+    result: 'SDG fills in the winning curve (e.g., LOG_NORMAL + 18% zero rate + median/P90) and discards your pasted numbers immediately.',
+    resultLabel: 'What happens:',
+  },
+  'what-if': {
+    id: 'what-if',
+    title: 'What-If / Stress Test Overlay',
+    shortBadge: 'What-If',
+    color: 'orange',
+    summary:
+      'Temporarily shift, widen, or inject extreme outliers on top of a column’s base curve to stress-test fraud rules, billing limits, or inflation — without losing your baseline.',
+    exampleTitle: 'Scenario: Black Friday + Inflation Stress Test',
+    scenario:
+      'Your baseline orders.total_amount has median $65, and you want to test whether your fraud detector catches a +25% surge in basket size plus 2% extreme 4×–10× spikes.',
+    tables: [
+      { name: 'orders', cols: 'order_id, total_amount (base: LOG_NORMAL, med $65)', role: 'Column rule drawer (toggle overlay)' },
+    ],
+    problem:
+      'Editing Min/Max/Median directly destroys your carefully profiled baseline curve when you want to switch back after testing.',
+    fields: [
+      { label: 'Apply What-If shock', sample: 'ON', why: 'Turn OFF anytime to instantly revert to the untouched base curve.' },
+      { label: 'Shift Median (%)', sample: '+25%', why: 'Shifts every generated value upward (+25%) or downward (-20%).' },
+      { label: 'Spread / Volatility (×)', sample: '1.5×', why: 'Stretches (> 1) or tightens (< 1) volatility around the typical value.' },
+      { label: 'Outlier Chance / Min / Max', sample: '2% · 4× to 10×', why: 'Randomly multiplies 2% of rows by 4×–10× (clamped cleanly to Min/Max).' },
+    ],
+    result: 'Orders shift up ~25% with wider spread and ~2% extreme spikes while your baseline Log-Normal settings remain intact.',
+  },
+  'count-curve': {
+    id: 'count-curve',
+    title: 'Child Row Count Curve',
+    shortBadge: 'Count Curve',
+    color: 'indigo',
+    summary:
+      'Control how child row counts are spread across parents — flat, Poisson (steady average), or Negative Binomial (many small parents plus a few huge whales).',
+    exampleTitle: 'Scenario: Customers & Orders (Few Power Buyers)',
+    scenario:
+      'Most customers place 1–3 orders per year, while a small handful of corporate buyers place 20–50 orders — creating realistic database hot-spots.',
+    tables: [
+      { name: 'customers', cols: 'customer_id, email', role: 'Parent table' },
+      { name: 'orders', cols: 'order_id, customer_id → customers', role: 'Child table (configure row count here)' },
+    ],
+    problem:
+      'A flat "0–50 rows per parent" gives almost every customer ~25 orders, missing both single-order shoppers and skewed pagination/index bugs.',
+    fields: [
+      { label: 'Min – Max rows per parent', sample: '0 to 50', why: 'Hard lower and upper guardrails per parent row.' },
+      { label: 'Count curve', sample: 'Spiky (Neg. Bin.)', why: 'Flat = uniform; Poisson = tight cluster around avg; Neg. Bin. = spiky long tail.' },
+      { label: 'Average (avg)', sample: '3.5', why: 'Target mean number of child rows per parent.' },
+      { label: 'Dispersion (r)', sample: '0.8 (Neg. Bin. only)', why: 'Smaller r (e.g. 0.5–1.5) = much spikier; larger r (10+) looks like Poisson.' },
+    ],
+    result: 'Most customers get 0–4 orders, the average stays near 3.5, and a realistic few get 20–50 orders.',
+  },
+  'student-t-tails': {
+    id: 'student-t-tails',
+    title: 'Extreme Tail Behavior (Student-t)',
+    shortBadge: 'Crash Tails',
+    color: 'indigo',
+    summary:
+      'Switch a Linked Columns group from a standard Gaussian copula to a Student-t copula so extreme highs and extreme crashes happen together more often.',
+    exampleTitle: 'Scenario: Market Stress & Correlated Portfolio Losses',
+    scenario:
+      'Two linked columns — daily_return_a and daily_return_b — move together moderately (r = 0.65) on normal days, but during a crash both plummet at the exact same time.',
+    tables: [
+      { name: 'risk_snapshots', cols: 'snap_id, daily_return_a, daily_return_b', role: 'Linked Columns rule (edit here)' },
+    ],
+    problem:
+      'A standard Gaussian copula makes simultaneous extreme 1-in-100 events almost impossible, under-testing risk engines, alerts, and circuit breakers.',
+    fields: [
+      { label: 'Gaussian (Standard)', sample: 'Default', why: 'Smooth correlation with calm, independent extreme tails.' },
+      { label: 'Moderate Crisis (df = 6)', sample: 'df = 6', why: 'Noticeably more joint highs/lows than Gaussian while keeping daily data typical.' },
+      { label: 'Heavy / Extreme (df = 2.5–3)', sample: 'df = 3', why: 'Strong joint tail dependence — extreme spikes and crashes hit both columns together.' },
+    ],
+    result: 'Normal-day correlation stays at r = 0.65, while joint extreme-tail events increase realistically and are reported in Statistical Fidelity.',
+  },
+  'zero-pii-profiler': {
+    id: 'zero-pii-profiler',
+    title: 'Zero-PII Statistical Profiler',
+    shortBadge: 'Zero-PII',
+    color: 'teal',
+    summary:
+      'Learn real curves, weighted categories, correlations, blank-together groups, parent-child count curves, CPTs, and PII columns from a CSV, live read-only DB, or air-gapped profile.json — without storing raw rows.',
+    exampleTitle: 'Scenario: Profiling Production Orders Safely Across an Air-Gap',
+    scenario:
+      'Your security team blocks SDG Studio from reaching the production DB, so a DBA runs sdg-cli profile inside prod to export a tiny aggregate profile.json (no customer emails, SSNs, or rows) and imports it into Studio.',
+    tables: [
+      { name: 'orders (prod CSV / DB)', cols: 'amount, tax, status, email, ssn, country, currency', role: 'Read-only input (never persisted)' },
+      { name: 'orders-profile.json', cols: 'quantiles, r=0.92, k-filtered counts, PII flags', role: 'Portable zero-PII summary artifact' },
+    ],
+    tablesLabel: 'Inputs & output in this scenario',
+    problem:
+      'Copying raw production CSVs into dev or guessing rules by hand either leaks PII or misses skew, zero-inflation, correlations, and whale customers.',
+    problemLabel: 'Problem without this:',
+    fields: [
+      { label: 'Upload CSV(s)', sample: 'orders.csv (auto-matches table)', why: 'Streamed row-by-row in memory only; never written to disk.' },
+      { label: 'Live Database', sample: 'Read-only replica JDBC URL', why: 'Runs bounded scans + pure-aggregate parent-child count SQL; passwords never saved.' },
+      { label: 'Import profile.json', sample: 'Upload or paste CLI output', why: 'Copy the shown sdg-cli command, run inside prod, then inspect & apply the JSON here.' },
+      { label: 'Privacy Guardrails', sample: 'DP ε = 2.0 · k ≥ 5 · Suppress PII ON', why: 'Adds Laplace noise, hides rare values below k, and strips histograms from detected PII.' },
+      { label: 'What to Apply & Overwrite', sample: 'Check curves/PII · Overwrite OFF', why: 'Applies straight to your unsaved draft without replacing custom rules you already wrote.' },
+    ],
+    result: 'Your draft gets realistic curves, correlations, null groups, CPTs, and safe Faker rules for PII — while zero raw rows, emails, SSNs, or rare tags appear in profile.json.',
+    resultLabel: 'What happens:',
+  },
+  'differential-privacy': {
+    id: 'differential-privacy',
+    title: 'Differential Privacy (ε) & k-Anonymity',
+    shortBadge: 'Privacy',
+    color: 'teal',
+    summary:
+      'Protects individuals and rare edge cases inside profile.json using Laplace noise (ε), minimum bucket counts (k-anonymity), tail outlier trimming, and automatic PII histogram suppression.',
+    exampleTitle: 'Scenario: Hiding a Rare VIP Tier & One $999M Outlier',
+    scenario:
+      'An orders table has 10,000 rows, including 2 rows with status = "VIP_EXEC_SECRET", 1 row with amount = $999,999,999, and an email column containing real addresses.',
+    tables: [
+      { name: 'orders', cols: 'status (2 rare rows), amount (1 huge outlier), email (PII)', role: 'Source data being summarized' },
+    ],
+    problem:
+      'Even aggregate SQL like GROUP BY or MAX(amount) can leak a single person’s rare tag, exact extreme salary, or low-cardinality email list.',
+    problemLabel: 'Problem without this:',
+    fields: [
+      { label: 'Enable Differential Privacy (ε)', sample: 'ON · ε = 2.0', why: 'Lower ε (0.5–1.0) = stronger privacy & more noise; 2.0 is a balanced default; 5–10 = very light noise.' },
+      { label: 'k-anonymity min', sample: '5', why: 'Any category appearing fewer than 5 times (like the 2 VIP rows) is rolled into __OTHER__ or dropped.' },
+      { label: 'Max rows / table', sample: '5,000', why: 'Caps reservoir sample size so billion-row tables profile quickly in bounded RAM.' },
+      { label: 'Suppress PII histograms', sample: 'ON', why: 'Detects PII by name + content (email, SSN, Luhn card, IBAN) and omits raw value buckets entirely.' },
+    ],
+    result: 'VIP_EXEC_SECRET and all emails are completely absent from profile.json, the $999M outlier is winsorized away from released quantiles, and quantiles stay strictly increasing (PAVA).',
+    resultLabel: 'What happens:',
+  },
+  'auto-pii': {
+    id: 'auto-pii',
+    title: 'Auto-PII Classification & Rule Binding',
+    shortBadge: 'Auto-PII',
+    color: 'orange',
+    summary:
+      'Scans schema columns for sensitive/PII data (and flags category, sensitivity tier, and confidence), then binds safe synthetic Faker/Pattern rules and/or Copy & Mask policies in one click.',
+    exampleTitle: 'Scenario: Securing a Newly Imported Customers Table',
+    scenario:
+      'You upload DDL for customers containing email, ssn, iban, card_num, city, and notes. You want realistic fake data in synthetic runs AND masking rules ready for Copy & Mask.',
+    tables: [
+      { name: 'customers', cols: 'email, ssn, iban, card_num, city, notes', role: 'Scanned schema table' },
+    ],
+    problem:
+      'Manually configuring Faker providers and Copy & Mask rules across dozens of tables is slow and easy to miss on columns like tax_id or routing_num.',
+    problemLabel: 'Problem without this:',
+    fields: [
+      { label: 'Sensitivity Filter', sample: 'High / Medium pre-checked', why: 'HIGH (SSN, PAN, IBAN, secrets) & MEDIUM (email, phone, DOB) start checked; LOW (city, notes) is opt-in.' },
+      { label: 'Confidence & Source', sample: '95% · Name (or Name + Content)', why: 'Shows why a column matched; run Zero-PII Profiler for content-based SSN/Luhn/IBAN detection on vague column names.' },
+      { label: 'Apply synthetic Faker/Pattern rules', sample: 'ON', why: 'Sets safe Faker/Pattern rules (e.g., ssn → id.testSsn, iban → finance.validIban, card → finance.luhnCard).' },
+      { label: 'Also add to Copy & Mask policy', sample: 'ON', why: 'Also populates masking.tables so live Copy & Mask migrations protect the same columns.' },
+      { label: 'Overwrite existing rules', sample: 'OFF', why: 'Keeps any custom column rule you already tuned unless you opt in to replace it.' },
+    ],
+    result: 'Updates your unsaved project draft immediately — review in the editor and click Save to persist.',
+    resultLabel: 'What happens:',
+  },
+  'schema-drift': {
+    id: 'schema-drift',
+    title: 'Schema Drift & Auto-Heal Draft',
+    shortBadge: 'Schema Drift',
+    color: 'red',
+    summary:
+      'Compares your updated DDL or live DB schema against the previous snapshot — flagging column and constraint changes, listing every broken project rule, and offering 1-click draft cleanup.',
+    exampleTitle: 'Scenario: Backend Migration Drops a Column & Tightens NOT NULL',
+    scenario:
+      'Your app team drops orders.legacy_col, changes price from DECIMAL to VARCHAR, makes note NOT NULL, and removes fk_orders_org.',
+    tables: [
+      { name: 'orders (before → after)', cols: 'legacy_col (removed), price (DECIMAL→VARCHAR), note (NOT NULL)', role: 'Drifted table' },
+    ],
+    problem:
+      'Stale rules referencing dropped columns, non-zero nullRate on NOT NULL columns, or mismatched RANGE types fail generation until hunted down one by one.',
+    problemLabel: 'Problem without this:',
+    fields: [
+      { label: 'Column & Constraint Badges', sample: 'REMOVED, TYPE_CHANGED, PK_CHANGED, FK_REMOVED', why: 'Red/orange badges highlight breaking changes; blue/gray badges are safe additions.' },
+      { label: 'Impacted Project Rules', sample: 'orders.note: nullRate 30% on NOT NULL', why: 'Pinpoints every column rule, linked group, null group, CPT, XOR, invariant, or logical FK affected.' },
+      { label: 'Auto-Heal Draft Rules', sample: 'Click button (optional)', why: 'Removes orphaned table/column rules, resets nullRate to 0, drops incompatible RANGE rules, and prunes dangling refs.' },
+    ],
+    result: 'Only your unsaved draft is updated (preserved rules on untouched columns stay intact); review the bulleted action log and click Save when ready.',
+    resultLabel: 'What happens:',
+  },
+  'smart-subset': {
+    id: 'smart-subset',
+    title: 'Smart Relational Subsetting (Anchor Slice)',
+    shortBadge: 'Smart Subset',
+    color: 'teal',
+    summary:
+      'Extract a small, 100% referentially-intact slice of a database starting from one anchor table — pulling children downward and required parents upward until fixpoint, without exploding into the whole DB.',
+    exampleTitle: 'Scenario: Copy Only 2026 Orders (Without Pulling 2024 Orders)',
+    scenario:
+      'Production has 1M orders across 2024–2026. You want a tiny QA database containing ONLY 2026 orders, their line items, the customers who placed them, the products they bought, and all currencies — skipping noisy audit logs.',
+    tables: [
+      { name: 'orders', cols: 'id (PK), customer_id → customers, order_year', role: 'Anchor table (start here)' },
+      { name: 'order_items / audit_logs', cols: 'order_id → orders, product_id → products', role: 'Children (pull order_items DOWN, skip audit_logs)' },
+      { name: 'customers / products / countries', cols: 'PKs referenced by selected rows', role: 'Parents (pull ONLY referenced rows UP)' },
+      { name: 'currencies', cols: 'code (PK)', role: 'Full-copy lookup table' },
+    ],
+    problem:
+      'Naive subsetting either leaves orphan FKs (missing customers/products) or walks back DOWN from products into every 2024 order that bought the same item — accidentally copying the whole database!',
+    problemLabel: 'Problem without this:',
+    fields: [
+      { label: 'Anchor Table', sample: 'public.orders (PK: id)', why: 'Starting table (must have a PRIMARY KEY; composite PKs are supported).' },
+      { label: 'Sampling Mode & Amount', sample: 'WHERE Only (or 5% / 500 rows)', why: 'Uses deterministic reservoir sampling seeded by your mask seed across all 7 SQL dialects.' },
+      { label: 'Optional Anchor SQL WHERE Filter', sample: "order_year = 2026 AND tenant_id = 'ACME'", why: 'Sanitized read-only filter applied to the anchor before sampling.' },
+      { label: 'Full-Copy Reference Tables', sample: 'public.currencies', why: 'Copied 100% so dropdowns/lookup tables keep every code.' },
+      { label: 'Exclude Tables from Downward Walk', sample: 'public.audit_logs', why: 'Skipped during downward child walk (warns if a required NOT NULL FK needs it).' },
+      { label: 'Downward / Upward / Self-Ref', sample: 'ON · ON · ON', why: 'Downward gets children; Upward closes parent FKs (never reverses back down!); Self-Ref orders managers before reports.' },
+      { label: 'Depth / Children / Safety Cap', sample: 'opt: depth 3 · 50/parent · cap 100k', why: 'Prevents a single whale account with 100k events from bloating your QA slice.' },
+      { label: 'Preview Plan / Estimate Live', sample: 'Offline graph · Live read-only counts', why: 'Check traversal roles offline, or fetch exact row-count reduction (zero raw rows/PKs returned).' },
+    ],
+    result: 'Copies only 2026 orders, their order_items, the exact matching customers/products/countries, and all currencies — zero orphan FKs, zero 2024 orders pulled back in.',
+    resultLabel: 'What happens:',
+  },
+  'fpe-masking': {
+    id: 'fpe-masking',
+    title: 'Format-Preserving Encryption (FPE)',
+    shortBadge: 'FPE · Bijective',
+    color: 'teal',
+    summary:
+      'Deterministically scramble values while keeping their exact length, character classes (digits/upper/lower), delimiters, and optional check digits — with ZERO collisions (1-to-1 bijection) and exact reversibility under the same key & tweak.',
+    exampleTitle: 'Scenario: Masking Linked PK/FK IDs & Payment Cards',
+    scenario:
+      'You need to copy customers and orders to QA while masking customer_id (PK → FK), acct_code (UNIQUE, must start with CUST-), card_num (must keep 6-digit BIN & pass Luhn), and iban (must keep country code & pass mod-97).',
+    tables: [
+      { name: 'customers', cols: 'id (PK), acct_code (UNIQUE), card_num, iban', role: 'Parent table (mask here)' },
+      { name: 'orders', cols: 'order_id, customer_id → customers(id)', role: 'Child table (use SAME tweak on customer_id!)' },
+    ],
+    problem:
+      'Random/hash masking can collide on UNIQUE or PK columns, breaks VARCHAR lengths or Luhn/IBAN validators, and cannot be reversed when debugging a ticket with an authorized key.',
+    problemLabel: 'Problem without this:',
+    fields: [
+      { label: 'FPE · Format & Case', sample: 'CUST-0048 → CUST-7912', why: 'Preserves digits, UPPER, lower, and hyphens/spaces (0 collisions).' },
+      { label: 'FPE · Card (BIN + Luhn)', sample: '4111-11**-****-***C', why: 'Keeps 6-digit BIN by default, preserves dashes, and recomputes a valid Luhn check digit.' },
+      { label: 'FPE · SSN / FPE · IBAN', sample: '123-45-6789 · DE89 …', why: 'Keeps SSN dashes; IBAN keeps country code + spaces and recomputes mod-97 check digits.' },
+      { label: 'FPE · Integer ID', sample: '1042 → 7831 (4 digits)', why: 'Preserves sign & digit count (or Min–Max); INT/BIGINT/DECIMAL match identically across tables.' },
+      { label: 'Shared Tweak / Domain (gear)', sample: 'cust_id (on BOTH tables)', why: 'Columns sharing a tweak map identically so joins & FKs stay intact; different tweaks isolate unrelated columns.' },
+      { label: 'Keep Prefix / Keep Suffix', sample: 'Prefix 4 · Suffix 0', why: 'Leaves leading/trailing active characters unchanged (e.g., keep CUST in CUST-0048).' },
+      { label: 'Test FPE (Sandbox)', sample: 'Click Test FPE', why: 'Runs strictly in memory and shows Original → Masked → Decrypted + Luhn/IBAN/collision badges.' },
+    ],
+    result: 'customers.id = 1042 and orders.customer_id = 1042 both become 7831 (FK stays valid, 0 collisions), every card passes Luhn, and secrets are never saved to YAML.',
+    resultLabel: 'What happens:',
+  },
+  'date-lag-curve': {
+    id: 'date-lag-curve',
+    title: 'Date Gap Curve (Lag Shape)',
+    shortBadge: 'Gap Curve',
+    color: 'teal',
+    summary:
+      'Control whether follow-up dates (like shipped_at or paid_at) happen right away with an occasional slow outlier, cluster around a typical SLA, or spread evenly.',
+    exampleTitle: 'Scenario: Order-to-Shipment Delay',
+    scenario:
+      'Most orders ship within 1–3 days of order_date, while a few backordered items take up to 30 days — instead of an unrealistic flat average of 15 days.',
+    tables: [
+      { name: 'orders', cols: 'order_date, shipped_date (1–30 days after)', role: 'Relative-date column (or lifecycle/workflow step)' },
+    ],
+    problem:
+      'A flat 1–30 day lag makes a 29-day delay just as common as next-day shipping, triggering false SLA-breach alerts in every test run.',
+    fields: [
+      { label: 'Min / Max Days After', sample: '1 to 30', why: 'Hard lower and upper day bounds from the base date.' },
+      { label: 'Gap Curve', sample: 'Log-Normal (or Exponential)', why: 'Exponential peaks at Min and tapers; Log-Normal peaks near Median with a long tail; Normal is symmetric.' },
+      { label: 'Median Days (opt)', sample: '2', why: 'Half of generated rows fall on or before this lag.' },
+      { label: 'P90 Days (opt)', sample: '7', why: '90% of rows finish within 7 days; the remaining 10% form the slow tail up to Max.' },
+      { label: 'Business days only', sample: 'ON', why: 'Snaps any Saturday/Sunday result forward to Monday.' },
+    ],
+    result: 'Most shipments land 1–3 days after order_date, ~10% take 7–30 days, and none land on weekends.',
+  },
+  'date-seasonality': {
+    id: 'date-seasonality',
+    title: 'Date Distribution & Seasonality',
+    shortBadge: 'Seasonality',
+    color: 'teal',
+    summary:
+      'Shape dates and timestamps to match real traffic cycles — recency bias, weekday/hour rhythms, month-end billing surges, annual growth trends, and burst windows.',
+    exampleTitle: 'Scenario: B2B Invoices with Month-End & Growth Spikes',
+    scenario:
+      'Your SaaS billing table spans 2024–2025: volume grows +25% YoY, spikes 2.5× at month-end, drops near zero on weekends, and jumps 5× during a promo week.',
+    tables: [
+      { name: 'invoices', cols: 'invoice_id, issued_at (DATE / TIMESTAMP)', role: 'Column rule drawer (edit here)' },
+    ],
+    problem:
+      'Flat dates put just as many B2B invoices on Sunday in Jan 2024 as on month-end Friday in Dec 2025 — hiding reporting, partitioning, and peak-load issues.',
+    fields: [
+      { label: 'Date Distribution', sample: 'Seasonal Pattern / Trend / Spikes', why: 'Flat = even; Recent-weighted = skews toward End Date; Seasonal = full presets & weights.' },
+      { label: 'Seasonal Preset', sample: 'Month-End Surge (or Q4 Retail)', why: 'One-click templates for business hours, payroll/billing, Q4 retail, weekend-heavy, or steady growth.' },
+      { label: 'Yearly Trend (%) / Month-End Boost', sample: '+25% · 2.5×', why: 'Compounds volume across years and boosts the last few days of each month.' },
+      { label: 'Custom Weekday & Month Weights', sample: 'Mon–Fri = 1, Sat–Sun = 0', why: 'Relative multipliers per day/month (0 skips that day or month entirely).' },
+      { label: 'Spike / Anomaly Windows', sample: '2025-11-24..30 · 5×', why: 'Injects temporary traffic surges (e.g., Black Friday) or outages (0.1×).' },
+    ],
+    result: 'Generated timestamps reflect realistic weekday/month-end/growth/burst traffic and are scored via TVD in Statistical Fidelity.',
+  },
+  'parent-skew': {
+    id: 'parent-skew',
+    title: 'Parent Distribution (80/20 Zipf Skew)',
+    shortBadge: '80/20 Skew',
+    color: 'indigo',
+    summary:
+      'Decide whether child rows pick parent foreign keys evenly (Uniform) or concentrate heavily on a small set of popular "hot" parents (Zipf / 80–20 rule).',
+    exampleTitle: 'Scenario: Popular Products & Power Customers',
+    scenario:
+      'You have 1,000 products and 10,000 order_items. In production, the top ~20% best-selling products account for ~80% of all line items, while niche items rarely sell.',
+    tables: [
+      { name: 'products', cols: 'product_id, sku', role: 'Parent table' },
+      { name: 'order_items', cols: 'item_id, product_id → products', role: 'Child table (set Parent distribution here)' },
+    ],
+    problem:
+      'Uniform parent selection gives every product ~10 line items — missing hot-key cache behavior, skewed SQL query plans, and long-tail pagination.',
+    fields: [
+      { label: 'Uniform', sample: 'Default', why: 'Every parent row gets roughly the same share of child references.' },
+      { label: '80/20 Skew (Zipf)', sample: 'ZIPF', why: 'A small fraction of parents receive most child rows while most parents receive only a few (or none).' },
+    ],
+    result: 'Top-ranked parent rows receive the lion’s share of child rows — ideal for load testing, indexing, and realistic analytics dashboards.',
+  },
+  'statistical-fidelity': {
+    id: 'statistical-fidelity',
+    title: 'Reading Statistical Fidelity & Metrics',
+    shortBadge: 'Fidelity',
+    color: 'teal',
+    summary:
+      'Automatically checks how closely a completed run matched your configured curves, correlations, categories, seasonal dates, and business rules — separate from strict 0-violation assertions.',
+    exampleTitle: 'Scenario: Reviewing a 5,000-Row Orders Run',
+    scenario:
+      'After generating 5,000 rows, you see 94.8% Match overall, KS-scored numeric curves, Spearman r for linked pairs, TVD for categories/dates, and one gray n=12 badge.',
+    tables: [
+      { name: 'Quality-Gate Assertions', cols: 'PK, FK, UNIQUE, CHECK, row rules', role: 'Strict pass/fail (must be 0 violations)' },
+      { name: 'Statistical Fidelity', cols: 'curves, correlations, rules, TVD', role: 'Probabilistic realism score (0–100%)' },
+    ],
+    tablesLabel: 'How the two report sections differ',
+    problem:
+      'Even with zero broken FKs, a run could drift from your target median or correlation — or show noisy metrics simply because a table only had 12 rows.',
+    problemLabel: 'Why this report exists:',
+    fields: [
+      { label: 'Overall Match %', sample: '≥90% teal · 75–89% yellow · <75% orange', why: 'Average fidelity across all scorable metrics (excludes low-sample and Info-only rows).' },
+      { label: 'Numeric Curves (KS)', sample: 'Median 65 / 64.2 · 97.4%', why: 'Compares target vs actual curve shape (100% − max CDF gap); shows observed P10–P90.' },
+      { label: 'Linked Pair (Target / Actual r)', sample: '0.65 → 0.63 · top-10% joint', why: 'Spearman rank correlation; Student-t pairs also report how often both columns hit the top 10% together.' },
+      { label: 'TVD (Category / Seasonal)', sample: '0.018 (0 = identical, 1 = disjoint)', why: 'Total Variation Distance — half the sum of absolute bucket share differences; smaller is closer.' },
+      { label: 'Business Rule & Info / n=…', sample: 'n=12 (gray) · Info (blue)', why: 'Tiny tables skip pass/fail to avoid false alarms; Info rows summarize deterministic rules like Exact Total.' },
+    ],
+    result: 'Increase row counts if you see gray n=… badges, or inspect orange rows and Diagnostics bullets to see whether a tight Min/Max or constraint clipped a curve.',
+    resultLabel: 'How to act on it:',
+  },
 };
 
 export const INVARIANT_TYPE_LABELS: Record<BusinessInvariantType, { label: string; color: string }> = {
@@ -410,13 +814,15 @@ export const INVARIANT_TYPE_LABELS: Record<BusinessInvariantType, { label: strin
 interface RuleExamplePopoverProps {
   ruleId: RuleGuideId;
   size?: 'xs' | 'sm';
+  zIndex?: number;
+  withinPortal?: boolean;
 }
 
 /**
  * Clean blue (i) info icon button that opens a scenario-rich, 1-to-1 field-mapped
  * worked example Popover on click without adding any clutter to forms or cards.
  */
-export function RuleExamplePopover({ ruleId, size = 'xs' }: RuleExamplePopoverProps) {
+export function RuleExamplePopover({ ruleId, size = 'xs', zIndex = 450, withinPortal = true }: RuleExamplePopoverProps) {
   const [opened, setOpened] = useState(false);
   const guide = BUSINESS_RULE_GUIDES[ruleId];
 
@@ -428,8 +834,8 @@ export function RuleExamplePopover({ ruleId, size = 'xs' }: RuleExamplePopoverPr
       position="bottom-start"
       withArrow
       shadow="lg"
-      withinPortal
-      zIndex={400}
+      withinPortal={withinPortal}
+      zIndex={zIndex}
     >
       <Popover.Target>
         <Tooltip label="See scenario & field-by-field example" disabled={opened} withArrow>
@@ -442,7 +848,12 @@ export function RuleExamplePopover({ ruleId, size = 'xs' }: RuleExamplePopoverPr
             variant={opened ? 'filled' : 'light'}
             color="blue"
             aria-label={`See example for ${guide.title}`}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
             onClick={(e) => {
+              e.preventDefault();
               e.stopPropagation();
               setOpened((o) => !o);
             }}
@@ -503,7 +914,7 @@ export function RuleExamplePopover({ ruleId, size = 'xs' }: RuleExamplePopoverPr
         {/* Tables involved + Problem solved */}
         <Stack gap={6} px="sm" py="xs" style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}>
           <Text size="10px" fw={700} tt="uppercase" c="dimmed">
-            Tables in this scenario
+            {guide.tablesLabel ?? 'Tables in this scenario'}
           </Text>
           <Stack gap={3}>
             {guide.tables.map((t, i) => (
@@ -529,7 +940,7 @@ export function RuleExamplePopover({ ruleId, size = 'xs' }: RuleExamplePopoverPr
             }}
           >
             <Text size="11px">
-              <strong>Problem without this rule:</strong> {guide.problem}
+              <strong>{guide.problemLabel ?? 'Problem without this rule:'}</strong> {guide.problem}
             </Text>
           </Box>
         </Stack>
@@ -570,7 +981,7 @@ export function RuleExamplePopover({ ruleId, size = 'xs' }: RuleExamplePopoverPr
           }}
         >
           <Text size="11px">
-            <strong>What SDG generates:</strong> {guide.result}
+            <strong>{guide.resultLabel ?? 'What SDG generates:'}</strong> {guide.result}
           </Text>
         </Box>
       </Popover.Dropdown>

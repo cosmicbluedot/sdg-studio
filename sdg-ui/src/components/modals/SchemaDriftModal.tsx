@@ -13,6 +13,7 @@ import {
 } from '@mantine/core';
 import { AlertTriangle, CheckCircle2, Wrench } from 'lucide-react';
 import { api } from '../../api';
+import { RuleExamplePopover } from '../RuleExamplePopover';
 import {
   formatTableId,
   type ImpactedRule,
@@ -87,7 +88,19 @@ export function SchemaDriftModal({
     healedActions === null;
 
   return (
-    <Modal opened={driftDiff != null} onClose={onClose} title="Schema Drift Detected" size="lg">
+    <Modal
+      opened={driftDiff != null}
+      onClose={onClose}
+      title={
+        <Group gap="xs">
+          <Text fw={700} size="sm">
+            Schema Drift Detected
+          </Text>
+          <RuleExamplePopover ruleId="schema-drift" size="sm" />
+        </Group>
+      }
+      size="lg"
+    >
       {driftDiff && (
         <Stack gap="sm">
           {driftDiff.hasBreakingChanges && (

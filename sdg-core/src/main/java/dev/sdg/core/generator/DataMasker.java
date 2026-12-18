@@ -1,5 +1,6 @@
 package dev.sdg.core.generator;
 
+import dev.sdg.core.config.FpeColumnConfig;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.schema.TableDef;
@@ -46,7 +47,20 @@ public final class DataMasker {
         NULLIFY,
         CONSTANT,
         TEXT_REDACT,
-        HASH_PRESERVE_FORMAT
+        HASH_PRESERVE_FORMAT,
+        FPE_FORMAT,
+        FPE_CREDIT_CARD,
+        FPE_SSN,
+        FPE_IBAN,
+        FPE_INTEGER
+    }
+
+    public static boolean isFpe(MaskStrategy strategy) {
+        return strategy == MaskStrategy.FPE_FORMAT
+                || strategy == MaskStrategy.FPE_CREDIT_CARD
+                || strategy == MaskStrategy.FPE_SSN
+                || strategy == MaskStrategy.FPE_IBAN
+                || strategy == MaskStrategy.FPE_INTEGER;
     }
 
     public record DetectedPiiColumn(
@@ -60,6 +74,7 @@ public final class DataMasker {
 
     private final SecretKeySpec hmacKeySpec;
     private final ThreadLocal<Mac> threadLocalMac;
+    private final FormatPreservingCipher fpeCipher;
     private final String[] firstNames;
     private final String[] lastNames;
     private final String[] cities;
@@ -74,6 +89,7 @@ public final class DataMasker {
     public DataMasker(long seed, Locale locale, String secretSalt) {
         String keyMaterial = "sdg-hmac-v2::" + seed + "::" + (secretSalt != null ? secretSalt : "");
         this.hmacKeySpec = new SecretKeySpec(keyMaterial.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+        this.fpeCipher = new FormatPreservingCipher(seed, secretSalt);
         this.threadLocalMac = ThreadLocal.withInitial(() -> {
             try {
                 Mac mac = Mac.getInstance("HmacSHA256");
@@ -148,7 +164,14 @@ public final class DataMasker {
     }
 
     public Object maskValue(Object original, ColumnDef col, MaskStrategy strategy) {
+        return maskValue(original, col, strategy, null);
+    }
+
+    public Object maskValue(Object original, ColumnDef col, MaskStrategy strategy, FpeColumnConfig fpeConfig) {
         if (original == null || strategy == null) return original;
+        if (isFpe(strategy)) {
+            return transformFpe(original, strategy, fpeConfig, true);
+        }
         if (strategy == MaskStrategy.NULLIFY) {
             return (col != null && !col.nullable()) ? constantForColumn(original, col) : null;
         }
@@ -178,6 +201,132 @@ public final class DataMasker {
             return s.substring(0, col.length());
         }
         return cached;
+    }
+
+    /**
+     * Exact inverse of {@link #maskValue(Object, ColumnDef, MaskStrategy, FpeColumnConfig)} for
+     * reversible {@code FPE_*} strategies under the same seed, secret salt, and tweak.
+     */
+    public Object unmaskValue(Object masked, MaskStrategy strategy, FpeColumnConfig fpeConfig) {
+        if (masked == null || strategy == null) return masked;
+        if (!isFpe(strategy)) {
+            throw new UnsupportedOperationException("Strategy " + strategy + " is one-way and cannot be unmasked");
+        }
+        return transformFpe(masked, strategy, fpeConfig, false);
+    }
+
+    public FormatPreservingCipher fpeCipher() {
+        return fpeCipher;
+    }
+
+    private Object transformFpe(Object input, MaskStrategy strategy, FpeColumnConfig fpeConfig, boolean encrypt) {
+        FpeColumnConfig cfg = fpeConfig != null ? fpeConfig : FpeColumnConfig.EMPTY;
+        String tweak = FormatPreservingCipher.effectiveTweak(cfg, strategy.name());
+        return switch (strategy) {
+            case FPE_FORMAT -> {
+                String s = input.toString();
+                int pre = cfg.getPreservePrefix() != null ? cfg.getPreservePrefix() : 0;
+                int suf = cfg.getPreserveSuffix() != null ? cfg.getPreserveSuffix() : 0;
+                yield encrypt ? fpeCipher.encryptFormat(s, tweak, pre, suf) : fpeCipher.decryptFormat(s, tweak, pre, suf);
+            }
+            case FPE_SSN -> {
+                String s = input.toString();
+                int pre = cfg.getPreservePrefix() != null ? cfg.getPreservePrefix() : 0;
+                int suf = cfg.getPreserveSuffix() != null ? cfg.getPreserveSuffix() : 0;
+                yield encrypt ? fpeCipher.encryptFormat(s, tweak + "#SSN", pre, suf) : fpeCipher.decryptFormat(s, tweak + "#SSN", pre, suf);
+            }
+            case FPE_CREDIT_CARD -> {
+                String s = input.toString();
+                yield encrypt ? fpeCipher.encryptCreditCard(s, cfg, tweak) : fpeCipher.decryptCreditCard(s, cfg, tweak);
+            }
+            case FPE_IBAN -> {
+                String s = input.toString();
+                yield encrypt ? fpeCipher.encryptIban(s, cfg, tweak) : fpeCipher.decryptIban(s, cfg, tweak);
+            }
+            case FPE_INTEGER -> transformFpeInteger(input, cfg, tweak, encrypt);
+            default -> input;
+        };
+    }
+
+    private Object transformFpeInteger(Object input, FpeColumnConfig cfg, String tweak, boolean encrypt) {
+        boolean hasExplicitRange = cfg.getMinValue() != null && cfg.getMaxValue() != null
+                && cfg.getMaxValue() >= cfg.getMinValue();
+        if (input instanceof Integer i) {
+            if (hasExplicitRange) {
+                long lo = Math.max(Integer.MIN_VALUE, cfg.getMinValue());
+                long hi = Math.min(Integer.MAX_VALUE, cfg.getMaxValue());
+                return (int) (encrypt ? fpeCipher.encryptRange(i, lo, hi, tweak) : fpeCipher.decryptRange(i, lo, hi, tweak));
+            }
+            return encrypt ? fpeCipher.encryptDigitPreservingInt(i, tweak) : fpeCipher.decryptDigitPreservingInt(i, tweak);
+        }
+        if (input instanceof Long l) {
+            if (hasExplicitRange) {
+                return encrypt
+                        ? fpeCipher.encryptRange(l, cfg.getMinValue(), cfg.getMaxValue(), tweak)
+                        : fpeCipher.decryptRange(l, cfg.getMinValue(), cfg.getMaxValue(), tweak);
+            }
+            return encrypt ? fpeCipher.encryptDigitPreservingLong(l, tweak) : fpeCipher.decryptDigitPreservingLong(l, tweak);
+        }
+        if (input instanceof Short s) {
+            short sv = s;
+            if (sv == 0 || sv == Short.MIN_VALUE) return sv;
+            boolean neg = sv < 0;
+            int abs = neg ? -sv : sv;
+            if (hasExplicitRange) {
+                long lo = Math.max(Short.MIN_VALUE, cfg.getMinValue());
+                long hi = Math.min(Short.MAX_VALUE, cfg.getMaxValue());
+                return (short) (encrypt ? fpeCipher.encryptRange(sv, lo, hi, tweak) : fpeCipher.decryptRange(sv, lo, hi, tweak));
+            }
+            if (abs >= 10_000) {
+                long out = encrypt
+                        ? fpeCipher.encryptRange(abs, 10_000, Short.MAX_VALUE, tweak + "#S5")
+                        : fpeCipher.decryptRange(abs, 10_000, Short.MAX_VALUE, tweak + "#S5");
+                return (short) (neg ? -out : out);
+            }
+            int out = encrypt ? fpeCipher.encryptDigitPreservingInt(abs, tweak) : fpeCipher.decryptDigitPreservingInt(abs, tweak);
+            return (short) (neg ? -out : out);
+        }
+        if (input instanceof BigDecimal bd) {
+            if (bd.stripTrailingZeros().scale() <= 0) {
+                try {
+                    long lv = bd.longValueExact();
+                    long out = hasExplicitRange
+                            ? (encrypt ? fpeCipher.encryptRange(lv, cfg.getMinValue(), cfg.getMaxValue(), tweak)
+                            : fpeCipher.decryptRange(lv, cfg.getMinValue(), cfg.getMaxValue(), tweak))
+                            : (encrypt ? fpeCipher.encryptDigitPreservingLong(lv, tweak)
+                            : fpeCipher.decryptDigitPreservingLong(lv, tweak));
+                    return BigDecimal.valueOf(out).setScale(Math.max(0, bd.scale()), RoundingMode.UNNECESSARY);
+                } catch (ArithmeticException ignored) {
+                    // Exceeds long range; fall through to digit-wise FPE
+                }
+            } else {
+                try {
+                    long unscaled = bd.unscaledValue().longValueExact();
+                    long out = encrypt
+                            ? fpeCipher.encryptDigitPreservingLong(unscaled, tweak + "#SC" + bd.scale())
+                            : fpeCipher.decryptDigitPreservingLong(unscaled, tweak + "#SC" + bd.scale());
+                    return BigDecimal.valueOf(out, bd.scale());
+                } catch (ArithmeticException ignored) {
+                    // Exceeds long range; fall through
+                }
+            }
+            String s = bd.toPlainString();
+            return new BigDecimal(encrypt ? fpeCipher.encryptFormat(s, tweak, 0, 0) : fpeCipher.decryptFormat(s, tweak, 0, 0));
+        }
+        String raw = input.toString().trim();
+        boolean plainInt = raw.matches("-?[1-9]\\d{0,17}") || "0".equals(raw);
+        if (plainInt) {
+            try {
+                long lv = Long.parseLong(raw);
+                long out = hasExplicitRange
+                        ? (encrypt ? fpeCipher.encryptRange(lv, cfg.getMinValue(), cfg.getMaxValue(), tweak)
+                        : fpeCipher.decryptRange(lv, cfg.getMinValue(), cfg.getMaxValue(), tweak))
+                        : (encrypt ? fpeCipher.encryptDigitPreservingLong(lv, tweak)
+                        : fpeCipher.decryptDigitPreservingLong(lv, tweak));
+                return Long.toString(out);
+            } catch (NumberFormatException ignored) {}
+        }
+        return encrypt ? fpeCipher.encryptFormat(raw, tweak, 0, 0) : fpeCipher.decryptFormat(raw, tweak, 0, 0);
     }
 
     private Object shiftDate(Object original) {
@@ -269,7 +418,8 @@ public final class DataMasker {
                     (int) Math.floorMod(h2, 10000),
                     (int) Math.floorMod(h1 ^ h2, 10000));
             case TEXT_REDACT -> "[REDACTED-" + Long.toHexString(Math.floorMod(h1, 0xFFFFFFL)) + "]";
-            case DATE_SHIFT, NUMERIC_NOISE, NULLIFY, CONSTANT -> "[MASKED]";
+            case DATE_SHIFT, NUMERIC_NOISE, NULLIFY, CONSTANT,
+                 FPE_FORMAT, FPE_CREDIT_CARD, FPE_SSN, FPE_IBAN, FPE_INTEGER -> "[MASKED]";
         };
     }
 

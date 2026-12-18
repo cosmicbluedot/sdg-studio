@@ -44,6 +44,8 @@ public class MaskingConfig {
     private Map<String, String> tableWhereClauses = new LinkedHashMap<>();
     private Map<String, Integer> tableRowLimits = new LinkedHashMap<>();
     private Map<String, Map<String, DataMasker.MaskStrategy>> tables = new LinkedHashMap<>();
+    private Map<String, Map<String, FpeColumnConfig>> fpeOptions = new LinkedHashMap<>();
+    private SubsetConfig subset;
 
     public FkHandlingMode getFkMode() {
         return fkMode == null ? FkHandlingMode.FK_COHERENT : fkMode;
@@ -131,5 +133,21 @@ public class MaskingConfig {
 
     public void setTables(Map<String, Map<String, DataMasker.MaskStrategy>> tables) {
         this.tables = tables == null ? new LinkedHashMap<>() : tables;
+    }
+
+    public Map<String, Map<String, FpeColumnConfig>> getFpeOptions() {
+        return fpeOptions == null ? Map.of() : fpeOptions;
+    }
+
+    public void setFpeOptions(Map<String, Map<String, FpeColumnConfig>> fpeOptions) {
+        this.fpeOptions = fpeOptions == null ? new LinkedHashMap<>() : fpeOptions;
+    }
+
+    public SubsetConfig getSubset() {
+        return subset;
+    }
+
+    public void setSubset(SubsetConfig subset) {
+        this.subset = subset;
     }
 }

@@ -29,6 +29,7 @@ import type {
 } from '../types';
 import { formatSqlTableName, formatTableId } from '../types';
 import { ScatterPreviewChart } from './CurvePreviewChart';
+import { RuleExamplePopover } from './RuleExamplePopover';
 
 const ELIGIBLE_TYPES = new Set(['INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE', 'DATE', 'TIMESTAMP']);
 
@@ -484,7 +485,12 @@ export function LinkedColumnsEditor({
 
             <Select
               size="xs"
-              label="Extreme Tail Behavior (Joint Crashes / Spikes)"
+              label={
+                <Group gap={6} display="inline-flex">
+                  <span>Extreme Tail Behavior (Joint Crashes / Spikes)</span>
+                  <RuleExamplePopover ruleId="student-t-tails" />
+                </Group>
+              }
               description="Student-t makes extreme highs and lows happen together more often than a standard Gaussian copula"
               data={[
                 { value: 'gaussian', label: 'Gaussian (Standard) — calm extremes' },

@@ -17,6 +17,16 @@ export const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
 
 export const MASK_STRATEGIES: { group: string; items: { value: MaskStrategy; label: string }[] }[] = [
   {
+    group: 'Format-Preserving Encryption (Bijective / Reversible)',
+    items: [
+      { value: 'FPE_FORMAT', label: 'FPE · Format & Case Preserving' },
+      { value: 'FPE_CREDIT_CARD', label: 'FPE · Card (BIN + Luhn)' },
+      { value: 'FPE_SSN', label: 'FPE · SSN (Delimiter Preserving)' },
+      { value: 'FPE_IBAN', label: 'FPE · IBAN (Country + mod-97)' },
+      { value: 'FPE_INTEGER', label: 'FPE · Integer ID (PK/FK Safe)' },
+    ],
+  },
+  {
     group: 'Identity & Contact',
     items: [
       { value: 'FIRST_NAME', label: 'First Name' },
@@ -61,6 +71,16 @@ export const MASK_STRATEGIES: { group: string; items: { value: MaskStrategy; lab
     ],
   },
 ];
+
+export function isFpeStrategy(strategy: MaskStrategy | null | undefined): boolean {
+  return (
+    strategy === 'FPE_FORMAT' ||
+    strategy === 'FPE_CREDIT_CARD' ||
+    strategy === 'FPE_SSN' ||
+    strategy === 'FPE_IBAN' ||
+    strategy === 'FPE_INTEGER'
+  );
+}
 
 export interface SessionCreds {
   sourceDsId: string;
@@ -154,7 +174,27 @@ export function buildCopyMaskCliSnippet(params: {
           `  --load-mode ${creds.targetLoadMode} \\`,
         ]
       : []),
-    ...(effectiveIncludedTables.length > 0 ? [`  --tables "${effectiveIncludedTables.join(',')}" \\`] : []),
+    ...(masking.subset?.enabled && masking.subset.anchorTable
+      ? [
+          `  --anchor-table "${masking.subset.anchorTable}" \\`,
+          `  --subset-mode ${masking.subset.mode ?? 'PERCENT'} \\`,
+          ...((masking.subset.mode ?? 'PERCENT') === 'PERCENT'
+            ? [`  --subset-percent ${masking.subset.percent ?? 10} \\`]
+            : []),
+          ...(masking.subset.mode === 'ROW_COUNT'
+            ? [`  --subset-rows ${masking.subset.rowCount ?? 500} \\`]
+            : []),
+          ...(masking.subset.whereClause ? [`  --subset-where "${masking.subset.whereClause.replace(/"/g, '\\"')}" \\`] : []),
+          ...(masking.subset.fullCopyTables?.length
+            ? [`  --full-copy-tables "${masking.subset.fullCopyTables.join(',')}" \\`]
+            : []),
+          ...(masking.subset.excludedTables?.length
+            ? [`  --exclude-tables "${masking.subset.excludedTables.join(',')}" \\`]
+            : []),
+        ]
+      : effectiveIncludedTables.length > 0
+        ? [`  --tables "${effectiveIncludedTables.join(',')}" \\`]
+        : []),
     `  --fk-mode ${masking.fkMode ?? 'FK_COHERENT'} \\`,
     `  --max-rows ${masking.defaultMaxRowsPerTable ?? 5000} \\`,
     `  --batch-size ${masking.batchCommitSize ?? config.chunkCommitSize ?? 2000} \\`,
