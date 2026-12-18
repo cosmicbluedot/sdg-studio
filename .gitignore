@@ -19,11 +19,10 @@ npm-debug.log*
 .vscode/
 .DS_Store
 
-# Runtime outputs & local secrets
+# Runtime outputs, local JDBC drivers & secrets
 output/
 workspaces/
 runs/
+drivers/
+ext-drivers/
 .env
-drivers/*.jar
-!drivers/.gitkeep
-!drivers/README.md

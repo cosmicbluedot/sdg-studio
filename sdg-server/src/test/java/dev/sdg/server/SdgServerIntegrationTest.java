@@ -38,6 +38,11 @@ class SdgServerIntegrationTest {
 
     @Test
     void seedsWorkspacesUploadsDdlPreviewsAndRunsAsyncGeneration() throws Exception {
+        // 0. Branding & auth metadata returned by /api/auth/me
+        mvc.perform(get("/api/auth/me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.appName").value("SDG Studio"));
+
         // 1. Seeded example workspaces are immediately listed
         mvc.perform(get("/api/workspaces"))
                 .andExpect(status().isOk())

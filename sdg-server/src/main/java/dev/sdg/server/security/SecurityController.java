@@ -51,6 +51,7 @@ public class SecurityController {
     public record AuthMeResponse(
             boolean authenticated,
             String authMode,
+            String appName,
             String providerName,
             String loginUrl,
             String logoutUrl,
@@ -200,6 +201,7 @@ public class SecurityController {
         return new AuthMeResponse(
                 userInfo != null,
                 auth.mode(),
+                props.appName(),
                 auth.oidc().providerName(),
                 loginUrl,
                 logoutUrl,
@@ -235,6 +237,7 @@ public class SecurityController {
         return new AuthMeResponse(
                 true,
                 props.auth().mode(),
+                props.appName(),
                 props.auth().oidc().providerName(),
                 null,
                 null,

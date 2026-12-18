@@ -6,6 +6,7 @@ import java.util.List;
 
 @ConfigurationProperties(prefix = "sdg")
 public record SdgProperties(
+        String appName,
         String workspacesDir,
         String driversDir,
         String outputDir,
@@ -94,6 +95,7 @@ public record SdgProperties(
     }
 
     public SdgProperties {
+        appName = (appName == null || appName.isBlank()) ? "SDG Studio" : appName.trim();
         workspacesDir = workspacesDir == null ? "./workspaces" : workspacesDir;
         driversDir = driversDir == null ? "./drivers" : driversDir;
         outputDir = outputDir == null ? "./output" : outputDir;

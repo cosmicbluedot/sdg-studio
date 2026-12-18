@@ -955,6 +955,12 @@ export function App() {
     ...(sampleProjects.length > 0 ? [{ group: 'Sample Projects', items: sampleProjects }] : []),
   ];
 
+  const appBrandName = authMe?.appName?.trim() || 'SDG Studio';
+
+  useEffect(() => {
+    document.title = appBrandName;
+  }, [appBrandName]);
+
   // OIDC Sign-In Gate (Server-Side BFF: zero MSAL / zero tokens in browser JS)
   if (authLoaded && authMe?.authMode === 'oidc' && !authMe.authenticated) {
     return (
@@ -965,7 +971,7 @@ export function App() {
               <Layers size={28} />
             </ThemeIcon>
             <Stack gap={4}>
-              <Title order={3}>SDG Studio</Title>
+              <Title order={3}>{appBrandName}</Title>
               <Text size="sm" c="dimmed">
                 Enterprise Synthetic Data Generation &amp; PII Masking Platform
               </Text>
@@ -1016,14 +1022,22 @@ export function App() {
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap" gap="md">
           <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
-            <Group gap="xs" wrap="nowrap">
-              <ThemeIcon size="md" radius="md" color="indigo" variant="filled">
-                <Layers size={16} />
-              </ThemeIcon>
-              <Title order={4} style={{ whiteSpace: 'nowrap' }}>
-                SDG Studio
-              </Title>
-            </Group>
+            <Tooltip label={`Go to ${appBrandName} Home (Data Sources & Tables)`} withArrow>
+              <UnstyledButton
+                onClick={() => navigateTo('sources')}
+                aria-label={`Go to ${appBrandName} Home`}
+                style={{ borderRadius: 6, padding: '2px 4px', cursor: 'pointer' }}
+              >
+                <Group gap="xs" wrap="nowrap">
+                  <ThemeIcon size="md" radius="md" color="indigo" variant="filled">
+                    <Layers size={16} />
+                  </ThemeIcon>
+                  <Title order={4} style={{ whiteSpace: 'nowrap' }}>
+                    {appBrandName}
+                  </Title>
+                </Group>
+              </UnstyledButton>
+            </Tooltip>
 
             <Divider orientation="vertical" my="sm" />
 

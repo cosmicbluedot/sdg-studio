@@ -317,6 +317,7 @@ export interface AdminUserSummaryRow {
 export interface AuthMeResponse {
   authenticated: boolean;
   authMode: 'none' | 'dev' | 'oidc';
+  appName?: string;
   providerName: string;
   loginUrl: string | null;
   logoutUrl: string | null;

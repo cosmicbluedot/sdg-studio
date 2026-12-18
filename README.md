@@ -46,7 +46,11 @@ Start **SDG Studio** (`http://localhost:8080`) + native **PostgreSQL 19** and **
 podman compose up -d --build
 
 # Or with live Keycloak 26.8.2 OIDC SSO (http://localhost:8180, demo password: sdg123)
-SDG_AUTH_MODE=oidc podman compose --profile auth up -d
+# macOS / Linux:
+SDG_AUTH_MODE=oidc podman compose --profile auth up -d --build
+
+# Windows PowerShell (Podman Desktop / WSL2):
+$env:SDG_AUTH_MODE="oidc"; podman compose --profile auth up -d --build
 ```
 
 Open **http://localhost:8080** — six ready-to-explore sample projects (`enterprise-invariants`, `live-pg-mysql-multi-db`, `ecommerce-postgres`, `banking-db2-zos`, `orders-sqlserver`, `enterprise-multi-db`) and 4 starter DB teams are seeded automatically.
@@ -104,7 +108,7 @@ podman run --rm -v ./runs:/app/runs sdg-cli \
 
 ## Enterprise JDBC Drivers (DB2 z/OS, SQL Server, Oracle)
 
-Drop internal or licensed JDBC driver JARs (e.g., IBM DB2 `jcc-*.jar` and `db2jcc_license_cisuz.jar`, Microsoft `mssql-jdbc-*.jar`, Oracle `ojdbc11.jar`) into `./drivers/`. SDG loads them dynamically at startup via `DriverLoader` without rebuilding any container image.
+PostgreSQL and MySQL drivers are bundled out of the box. For internal or licensed JDBC driver JARs (e.g., IBM DB2 `jcc-*.jar` and `db2jcc_license_cisuz.jar`, Microsoft `mssql-jdbc-*.jar`, Oracle `ojdbc11.jar`), upload them in the Web UI under **Settings & Access → JDBC Drivers** (persisted in the `sdg-drivers` named volume, or `SDG_DRIVERS_DIR` when running bare-metal). SDG loads them dynamically at runtime via `DriverLoader` without rebuilding any container image.
 
 ---
 

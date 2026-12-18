@@ -26,11 +26,12 @@ services:
       SDG_OIDC_CLIENT_ID: ${SDG_OIDC_CLIENT_ID:-sdg-studio}
       SDG_OIDC_CLIENT_SECRET: ${SDG_OIDC_CLIENT_SECRET:-sdg-dev-secret}
     volumes:
-      - ./workspaces:/app/workspaces
-      - ./drivers:/app/drivers
-      - ./ext-drivers:/app/ext-drivers:ro
-      - ./output:/app/output
-      - ./runs:/app/runs
+      - sdg-workspaces:/app/workspaces
+      - sdg-drivers:/app/drivers
+      - sdg-output:/app/output
+      - sdg-runs:/app/runs
+      # Optional: mount enterprise JDBC JARs for a non-Postgres/MySQL metadata DB
+      # - ./ext-drivers:/app/ext-drivers:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -148,6 +149,10 @@ services:
       - m2-cache:/root/.m2
 
 volumes:
+  sdg-workspaces:
+  sdg-drivers:
+  sdg-output:
+  sdg-runs:
   pg-data-19:
   mysql-data:
   mssql-data:

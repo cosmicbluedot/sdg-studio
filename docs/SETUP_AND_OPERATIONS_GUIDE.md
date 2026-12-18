@@ -109,6 +109,7 @@ Every setting in [application.yml](../sdg-server/src/main/resources/application.
 | `SDG_OUTPUT_DIR` | `sdg.output-dir` | `./output` | Output directory for generated SQL/CSV/JSON/Parquet artifacts and downloadable `.zip` bundles. |
 | `SDG_RUNS_DIR` | `sdg.runs-dir` | `./runs` | Directory for gzipped PK Run Manifests (used for surgical rollback) and run artifact files. |
 | `SDG_EXAMPLES_DIR` | `sdg.examples-dir` | `./examples` | Bundled sample projects seeded once on first boot if the metadata store is empty. |
+| `SDG_APP_NAME` | `sdg.app-name` | `SDG Studio` | Custom organization brand name shown in the top header, SSO Sign-In Gate, and browser tab title (e.g., `Acme Data Studio`). |
 | `SDG_ALLOW_PROJECT_DELETE` | `sdg.allow-project-delete` | `true` | Set `false` in shared production/UAT environments to disable project deletion globally for all users. |
 | `SDG_ALLOW_DRIVER_UPLOAD` | `sdg.allow-driver-upload` | `true` | Set `false` in hardened production when JDBC drivers are baked into `/app/ext-drivers` (read-only mount) instead of uploaded via UI. |
 
@@ -360,7 +361,7 @@ PostgreSQL (`postgresql-42.7.15`) and MySQL (`mysql-connector-j`) drivers are bu
 
 1. **Boot Classpath (`/app/ext-drivers` — Required if Metadata DB itself is DB2 / SQL Server / Oracle, and Recommended for Hardened Prod):**
    * `sdg-server` packages with Spring Boot's `PropertiesLauncher` (`<layout>ZIP</layout>`) and boots with `-Dloader.path=/app/ext-drivers`.
-   * Drop proprietary JARs into `./ext-drivers/` (mounted read-only at `/app/ext-drivers:ro` in `compose.yaml`) and set `SDG_ALLOW_DRIVER_UPLOAD=false` in locked-down production.
+   * Mount your proprietary JARs directory read-only at `/app/ext-drivers:ro` (see the commented optional mount in `compose.yaml` or a Kubernetes volume mount) and set `SDG_ALLOW_DRIVER_UPLOAD=false` in locked-down production.
 2. **Runtime Hot-Upload (`/app/drivers` — Convenient for Target/Source DBs in Dev/QA):**
    * `APP_ADMIN` users open **`Settings & Access` → `JDBC Drivers` → `Upload JDBC Driver (.jar)`** (or press `⌘K` → **JDBC Drivers Manager**). SDG stores the JAR in `SDG_DRIVERS_DIR` and hot-registers the driver with zero restart.
 
@@ -524,4 +525,4 @@ spec:
 | Sign Out logs back in automatically when clicking Sign In | IdP post-logout redirect URI not registered | Add `https://<host>/*` to Post-Logout Redirect URIs in Entra ID / Keycloak (`post.logout.redirect.uris`). |
 | `403 Forbidden` with `PII Separation of Duties` message | A `RUNNER` tried to disable or omit a column from the saved PII masking policy | Expected security behavior (logged in Audit Trail). Have an `EDITOR` or `PROJECT_ADMIN` update the saved policy if the column is genuinely non-PII. |
 | `409 Conflict` when saving rules or YAML | Optimistic lock caught a concurrent edit by another teammate/tab | Click **Reload Latest** to merge cleanly, or **Overwrite Anyway** to force-save a new revision. |
-| `No suitable driver found` for DB2 / SQL Server / Oracle metadata DB | Proprietary JAR not on boot classpath | Place the JAR in `./ext-drivers/` (`/app/ext-drivers`) and launch with `-Dloader.path=/app/ext-drivers`. |
+| `No suitable driver found` for DB2 / SQL Server / Oracle metadata DB | Proprietary JAR not on boot classpath | Mount the JAR into `/app/ext-drivers` (or pass `-Dloader.path=/path/to/ext-drivers` when running bare-metal) and restart. |

@@ -18,6 +18,7 @@ spring:
       max-request-size: 50MB
 
 sdg:
+  app-name: ${SDG_APP_NAME:SDG Studio}
   workspaces-dir: ${SDG_WORKSPACES_DIR:./workspaces}
   drivers-dir: ${SDG_DRIVERS_DIR:./drivers}
   output-dir: ${SDG_OUTPUT_DIR:./output}
