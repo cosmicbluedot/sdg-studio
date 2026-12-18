@@ -1129,6 +1129,7 @@ export interface JdbcTargetSpec {
 export interface RunStatusResponse {
   runId: string;
   workspace: string;
+  triggeredBy?: string;
   status: string;
   startedAt: string;
   finishedAt: string | null;

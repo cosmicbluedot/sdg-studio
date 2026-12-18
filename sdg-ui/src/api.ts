@@ -102,7 +102,8 @@ async function parseErrorAndThrow(res: Response): Promise<never> {
   let expectedVersion: number | null = null;
   try {
     const body = await res.json();
-    if (body?.message) msg = body.message;
+    if (body?.detail) msg = body.detail;
+    else if (body?.message) msg = body.message;
     else if (body?.error) msg = body.error;
     if (typeof body?.currentVersion === 'number') currentVersion = body.currentVersion;
     if (typeof body?.expectedVersion === 'number') expectedVersion = body.expectedVersion;
@@ -123,8 +124,11 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     }
     await parseErrorAndThrow(res);
   }
+  if (res.status === 204) {
+    return undefined as T;
+  }
   const ct = res.headers.get('content-type') ?? '';
-  if (ct.includes('application/json')) {
+  if (ct.includes('application/json') || ct.includes('+json')) {
     return (await res.json()) as T;
   }
   return (await res.text()) as unknown as T;
@@ -142,7 +146,7 @@ async function requestWithVersion<T>(url: string, init?: RequestInit): Promise<{
   const parsed = verHdr ? Number(verHdr) : NaN;
   const version = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
   const ct = res.headers.get('content-type') ?? '';
-  const data = ct.includes('application/json')
+  const data = ct.includes('application/json') || ct.includes('+json')
     ? ((await res.json()) as T)
     : ((await res.text()) as unknown as T);
   return { data, version };

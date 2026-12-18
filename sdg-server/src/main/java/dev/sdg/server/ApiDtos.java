@@ -281,6 +281,7 @@ public final class ApiDtos {
     public record RunStatusResponse(
             String runId,
             String workspace,
+            String triggeredBy,
             String status,
             Instant startedAt,
             Instant finishedAt,

@@ -436,6 +436,7 @@ public final class SdgCli implements Runnable {
                     if (jdbcUrl == null || jdbcUrl.isBlank()) {
                         throw new IllegalArgumentException("--jdbc-url is required when using format JDBC");
                     }
+                    JdbcSecurityValidator.validateJdbcUrl(jdbcUrl);
                     DialectType targetDialect = cfg.getDialect() != null
                             ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(jdbcUrl);
                     effectiveJdbcUrl = BulkLoadOptions.optimizeJdbcUrl(jdbcUrl, targetDialect, bulkOpts);

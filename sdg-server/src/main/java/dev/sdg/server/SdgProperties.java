@@ -14,6 +14,9 @@ public record SdgProperties(
         String examplesDir,
         Boolean allowProjectDelete,
         Boolean allowDriverUpload,
+        Boolean allowMysqlLocalInfile,
+        Boolean allowPrivateJdbcHosts,
+        List<String> corsAllowedOrigins,
         String storageMode,
         MetaDbProperties metaDb,
         AuthProperties auth
@@ -102,7 +105,12 @@ public record SdgProperties(
         runsDir = runsDir == null ? "./runs" : runsDir;
         examplesDir = examplesDir == null ? "./examples" : examplesDir;
         allowProjectDelete = allowProjectDelete == null ? Boolean.TRUE : allowProjectDelete;
-        allowDriverUpload = allowDriverUpload == null ? Boolean.TRUE : allowDriverUpload;
+        // Nullable by design: defaults to enabled in local/dev modes and disabled in OIDC mode
+        allowMysqlLocalInfile = allowMysqlLocalInfile == null ? Boolean.FALSE : allowMysqlLocalInfile;
+        allowPrivateJdbcHosts = allowPrivateJdbcHosts == null ? Boolean.TRUE : allowPrivateJdbcHosts;
+        corsAllowedOrigins = corsAllowedOrigins == null
+                ? List.of("http://localhost:*", "http://127.0.0.1:*")
+                : corsAllowedOrigins.stream().map(String::trim).filter(s -> !s.isEmpty()).toList();
         storageMode = (storageMode == null || storageMode.isBlank()) ? "auto" : storageMode.trim().toLowerCase();
         metaDb = metaDb == null ? new MetaDbProperties("", "", "", "", "", "auto", 10) : metaDb;
         auth = auth == null ? new AuthProperties("none", null) : auth;
@@ -113,7 +121,15 @@ public record SdgProperties(
     }
 
     public boolean isDriverUploadAllowed() {
-        return Boolean.TRUE.equals(allowDriverUpload);
+        return allowDriverUpload != null ? allowDriverUpload : !auth.isOidc();
+    }
+
+    public boolean isMysqlLocalInfileAllowed() {
+        return Boolean.TRUE.equals(allowMysqlLocalInfile);
+    }
+
+    public boolean isPrivateJdbcHostsAllowed() {
+        return Boolean.TRUE.equals(allowPrivateJdbcHosts);
     }
 
     public boolean isDatabaseStorageEnabled() {

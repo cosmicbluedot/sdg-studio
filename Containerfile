@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1.7
 
-# Stage 1: Build React + TypeScript + Mantine + React Flow Web UI (Node 26 Active LTS)
-FROM node:26-alpine AS ui-builder
+# Stage 1: Build React + TypeScript + Mantine + React Flow Web UI (Node 22 LTS)
+FROM node:22-alpine AS ui-builder
 WORKDIR /ui
-COPY sdg-ui/package.json ./
-RUN npm install --no-audit --no-fund
+COPY sdg-ui/package.json sdg-ui/package-lock.json ./
+RUN npm ci --no-audit --no-fund
 COPY sdg-ui ./
 RUN npm run build
 
@@ -28,28 +28,40 @@ COPY sdg-cli ./sdg-cli
 COPY sdg-server ./sdg-server
 COPY sdg-spring-boot-starter ./sdg-spring-boot-starter
 COPY examples ./examples
-COPY --from=ui-builder /ui/dist ./sdg-server/src/main/resources/static
 
-RUN mvn -B test package
+# Test & install all modules before overlaying UI dist so UI-only edits skip Java tests
+RUN mvn -B install -DskipITs
+COPY --from=ui-builder /ui/dist ./sdg-server/src/main/resources/static
+RUN mvn -B -o -DskipTests -pl sdg-server package
 
 # Stage 3: Standalone CLI Runtime Image (Local & CI/CD)
 FROM eclipse-temurin:25-jre-alpine AS cli
 WORKDIR /app
-RUN mkdir -p /app/workspaces /app/drivers /app/output /app/runs
-COPY --from=java-builder /workspace/sdg-cli/target/sdg-cli.jar /app/sdg-cli.jar
-COPY examples /app/examples
-ENTRYPOINT ["java", "-jar", "/app/sdg-cli.jar"]
+RUN addgroup -S -g 10001 sdg \
+    && adduser -S -u 10001 -G sdg sdg \
+    && mkdir -p /app/workspaces /app/drivers /app/output /app/runs \
+    && chown -R sdg:sdg /app
+COPY --from=java-builder --chown=sdg:sdg /workspace/sdg-cli/target/sdg-cli.jar /app/sdg-cli.jar
+COPY --chown=sdg:sdg examples /app/examples
+USER 10001
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/sdg-cli.jar"]
 
 # Stage 4: Full Web UI + Spring Boot 4 REST Server Runtime Image (Default target)
 FROM eclipse-temurin:25-jre-alpine AS server
 WORKDIR /app
-RUN mkdir -p /app/workspaces /app/drivers /app/ext-drivers /app/output /app/runs
-COPY --from=java-builder /workspace/sdg-server/target/sdg-server-*.jar /app/sdg-server.jar
-COPY examples /app/examples
+RUN addgroup -S -g 10001 sdg \
+    && adduser -S -u 10001 -G sdg sdg \
+    && mkdir -p /app/workspaces /app/drivers /app/ext-drivers /app/output /app/runs \
+    && chown -R sdg:sdg /app
+COPY --from=java-builder --chown=sdg:sdg /workspace/sdg-server/target/sdg-server-*.jar /app/sdg-server.jar
+COPY --chown=sdg:sdg examples /app/examples
 ENV SDG_WORKSPACES_DIR=/app/workspaces \
     SDG_DRIVERS_DIR=/app/drivers \
     SDG_OUTPUT_DIR=/app/output \
     SDG_RUNS_DIR=/app/runs \
     SDG_EXAMPLES_DIR=/app/examples
 EXPOSE 8080
-ENTRYPOINT ["java", "-Dloader.path=/app/ext-drivers", "-jar", "/app/sdg-server.jar"]
+USER 10001
+HEALTHCHECK --interval=15s --timeout=3s --start-period=25s --retries=3 \
+    CMD wget -qO- http://127.0.0.1:8080/api/auth/me > /dev/null || exit 1
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-Dloader.path=/app/ext-drivers", "-jar", "/app/sdg-server.jar"]

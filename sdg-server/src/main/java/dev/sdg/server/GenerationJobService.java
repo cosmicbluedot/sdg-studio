@@ -14,6 +14,7 @@ import dev.sdg.server.security.SdgPrincipal;
 import dev.sdg.server.storage.AuditStore;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -69,6 +70,7 @@ public class GenerationJobService {
     public ApiDtos.RunStatusResponse startGeneration(String workspaceName, ApiDtos.GenerateRequest req) throws IOException {
         String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceName);
         authz.requirePermission(safeWs, Permission.RUN_EXECUTE);
+        generationOrchestrator.validateRequest(req);
         SdgPrincipal caller = authz.currentPrincipal();
         ProjectConfig cfg = workspaceService.getConfig(safeWs);
         if (req.seedOverride() != null) cfg.setSeed(req.seedOverride());
@@ -87,17 +89,19 @@ public class GenerationJobService {
         Path runOutDir = runStore.allocateOutputDir(safeWs, runId);
 
         RunRecord record = new RunRecord(runId, safeWs, formats, runOutDir);
+        record.setTriggeredBy(caller.actorLabel());
         runStore.register(record);
         auditStore.record(caller.userId(), caller.email(), "RUN_GENERATE_START", safeWs, null,
                 Map.of("runId", runId, "formats", formats.toString()));
 
-        virtualExecutor.submit(() -> {
+        String reqId = MDC.get(RequestIdFilter.MDC_KEY);
+        virtualExecutor.submit(() -> runWithRequestId(reqId, () -> {
             generationOrchestrator.execute(record, cfg, req);
             auditStore.record(caller.userId(), caller.email(), "RUN_GENERATE_" + record.status(), safeWs, null, Map.of(
                     "runId", runId,
                     "rowsEmitted", record.rowsEmitted().get()
             ));
-        });
+        }));
         return record.toResponse();
     }
 
@@ -183,13 +187,15 @@ public class GenerationJobService {
         Path runOutDir = runStore.allocateOutputDir(safeWs, runId);
 
         RunRecord record = new RunRecord(runId, safeWs, formats, runOutDir);
+        record.setTriggeredBy(caller.actorLabel());
         runStore.register(record);
         auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_START", safeWs, null, Map.of(
                 "runId", runId,
                 "fkMode", req.fkMode() != null ? req.fkMode().name() : "FK_COHERENT"
         ));
 
-        virtualExecutor.submit(() -> {
+        String reqId = MDC.get(RequestIdFilter.MDC_KEY);
+        virtualExecutor.submit(() -> runWithRequestId(reqId, () -> {
             try {
                 JdbcCopyAndMaskRunner.CopyMaskSummary summary = copyMaskOrchestrator.execute(record, cfg, req);
                 auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_COMPLETED", safeWs, null, Map.of(
@@ -207,7 +213,7 @@ public class GenerationJobService {
                 auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_FAILED", safeWs, null,
                         Map.of("runId", runId));
             }
-        });
+        }));
 
         return record.toResponse();
     }
@@ -227,6 +233,7 @@ public class GenerationJobService {
         Path runOutDir = runStore.allocateOutputDir(safeWs, runId);
 
         RunRecord record = new RunRecord(runId, safeWs, formats, runOutDir);
+        record.setTriggeredBy(caller.actorLabel());
         runStore.register(record);
 
         JdbcCopyAndMaskRunner.CopyMaskSummary summary = copyMaskOrchestrator.execute(record, cfg, req);
@@ -255,6 +262,17 @@ public class GenerationJobService {
 
     private static String generateReadableRunId(String prefix) {
         return prefix + "-" + RUN_ID_TIME.format(Instant.now()) + "-" + UUID.randomUUID().toString().substring(0, 4);
+    }
+
+    private static void runWithRequestId(String reqId, Runnable task) {
+        if (reqId != null && !reqId.isBlank()) {
+            MDC.put(RequestIdFilter.MDC_KEY, reqId);
+        }
+        try {
+            task.run();
+        } finally {
+            MDC.remove(RequestIdFilter.MDC_KEY);
+        }
     }
 
     private RunRecord requireRun(String runId) {

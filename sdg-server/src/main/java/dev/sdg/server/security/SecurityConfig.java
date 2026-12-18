@@ -12,6 +12,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -70,6 +71,7 @@ public class SecurityConfig {
         if (auth.isNone()) {
             log.info("SDG auth mode: NONE (open single-user local mode)");
             return http
+                    .cors(Customizer.withDefaults())
                     .csrf(AbstractHttpConfigurer::disable)
                     .authorizeHttpRequests(a -> a.anyRequest().permitAll())
                     .build();
@@ -81,6 +83,7 @@ public class SecurityConfig {
             log.info("SDG auth mode: DEV (local role switcher enabled; NOT for production)");
             DevPersonaFilter devFilter = new DevPersonaFilter(securityRepo);
             return http
+                    .cors(Customizer.withDefaults())
                     .csrf(AbstractHttpConfigurer::disable)
                     .addFilterBefore(apiTokenFilter, UsernamePasswordAuthenticationFilter.class)
                     .addFilterAfter(devFilter, ApiTokenAuthenticationFilter.class)
@@ -118,6 +121,7 @@ public class SecurityConfig {
         csrfHandler.setCsrfRequestAttributeName(null);
 
         http
+                .cors(Customizer.withDefaults())
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfRepo)
                         .csrfTokenRequestHandler(csrfHandler)

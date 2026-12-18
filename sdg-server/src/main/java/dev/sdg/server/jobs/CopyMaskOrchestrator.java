@@ -19,6 +19,7 @@ import dev.sdg.core.security.JdbcSecurityValidator;
 import dev.sdg.exporters.*;
 import dev.sdg.exporters.parquet.ParquetExporter;
 import dev.sdg.server.ApiDtos;
+import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
@@ -43,19 +44,26 @@ public class CopyMaskOrchestrator {
     private final WorkspaceService workspaceService;
     private final RunStore runStore;
     private final RunEventBroadcaster broadcaster;
+    private final SdgProperties props;
 
     public CopyMaskOrchestrator(
             WorkspaceService workspaceService,
             RunStore runStore,
-            RunEventBroadcaster broadcaster
+            RunEventBroadcaster broadcaster,
+            SdgProperties props
     ) {
         this.workspaceService = workspaceService;
         this.runStore = runStore;
         this.broadcaster = broadcaster;
+        this.props = props;
     }
 
     public void validateRequest(ApiDtos.CopyMaskRequest req) {
         JdbcSecurityValidator.validateJdbcUrl(req.sourceJdbcUrl());
+        if (Boolean.TRUE.equals(req.allowLocalInfile()) && !props.isMysqlLocalInfileAllowed()) {
+            throw new SecurityException(
+                    "MySQL LOAD DATA LOCAL INFILE is disabled by server policy (set SDG_ALLOW_MYSQL_LOCAL_INFILE=true to enable).");
+        }
         if (req.formats() != null && req.formats().contains(ExportFormat.JDBC)) {
             if (req.targetJdbcUrl() == null || req.targetJdbcUrl().isBlank()) {
                 throw new IllegalArgumentException("targetJdbcUrl is required when Direct DB (JDBC) output is selected");
@@ -188,8 +196,13 @@ public class CopyMaskOrchestrator {
 
         boolean hasTargetJdbc = record.formats().contains(ExportFormat.JDBC);
         DialectType tgtDialect = hasTargetJdbc ? DialectRegistry.detectFromJdbcUrl(req.targetJdbcUrl()) : srcDialect;
+        boolean allowLocalInfile = Boolean.TRUE.equals(req.allowLocalInfile());
+        if (allowLocalInfile && !props.isMysqlLocalInfileAllowed()) {
+            throw new SecurityException(
+                    "MySQL LOAD DATA LOCAL INFILE is disabled by server policy (set SDG_ALLOW_MYSQL_LOCAL_INFILE=true to enable).");
+        }
         BulkLoadOptions bulkOpts = BulkLoadOptions.of(
-                req.bulkLoadMode(), effectiveBatchSize, preserveIds, Boolean.TRUE.equals(req.allowLocalInfile()));
+                req.bulkLoadMode(), effectiveBatchSize, preserveIds, allowLocalInfile);
         String optimizedTargetUrl = hasTargetJdbc
                 ? BulkLoadOptions.optimizeJdbcUrl(req.targetJdbcUrl(), tgtDialect, bulkOpts) : null;
 

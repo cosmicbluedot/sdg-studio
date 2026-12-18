@@ -14,6 +14,7 @@ import dev.sdg.core.security.JdbcSecurityValidator;
 import dev.sdg.exporters.*;
 import dev.sdg.exporters.parquet.ParquetExporter;
 import dev.sdg.server.ApiDtos;
+import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
@@ -42,15 +43,37 @@ public class GenerationOrchestrator {
     private final WorkspaceService workspaceService;
     private final RunStore runStore;
     private final RunEventBroadcaster broadcaster;
+    private final SdgProperties props;
 
     public GenerationOrchestrator(
             WorkspaceService workspaceService,
             RunStore runStore,
-            RunEventBroadcaster broadcaster
+            RunEventBroadcaster broadcaster,
+            SdgProperties props
     ) {
         this.workspaceService = workspaceService;
         this.runStore = runStore;
         this.broadcaster = broadcaster;
+        this.props = props;
+    }
+
+    public void validateRequest(ApiDtos.GenerateRequest req) {
+        if (req == null) return;
+        enforceLocalInfilePolicy(Boolean.TRUE.equals(req.allowLocalInfile()));
+        if (req.jdbcTargets() != null) {
+            for (ApiDtos.JdbcTargetSpec spec : req.jdbcTargets().values()) {
+                if (spec != null && Boolean.TRUE.equals(spec.allowLocalInfile())) {
+                    enforceLocalInfilePolicy(true);
+                }
+            }
+        }
+    }
+
+    private void enforceLocalInfilePolicy(boolean requested) {
+        if (requested && !props.isMysqlLocalInfileAllowed()) {
+            throw new SecurityException(
+                    "MySQL LOAD DATA LOCAL INFILE is disabled by server policy (set SDG_ALLOW_MYSQL_LOCAL_INFILE=true to enable).");
+        }
     }
 
     public void execute(RunRecord record, ProjectConfig cfg, ApiDtos.GenerateRequest req) {
@@ -220,11 +243,15 @@ public class GenerationOrchestrator {
 
             DialectType dsDialect = schema.dataSourceDialects().getOrDefault(
                     dsId, DialectRegistry.detectFromJdbcUrl(spec.jdbcUrl()));
+            boolean allowLocalInfile = spec.allowLocalInfile() != null
+                    ? spec.allowLocalInfile()
+                    : Boolean.TRUE.equals(req.allowLocalInfile());
+            enforceLocalInfilePolicy(allowLocalInfile);
             BulkLoadOptions bulkOpts = BulkLoadOptions.of(
                     spec.bulkLoadMode() != null ? spec.bulkLoadMode() : req.bulkLoadMode(),
                     cfg.getChunkCommitSize(),
                     false,
-                    spec.allowLocalInfile() != null ? spec.allowLocalInfile() : Boolean.TRUE.equals(req.allowLocalInfile())
+                    allowLocalInfile
             );
             String targetUrl = BulkLoadOptions.optimizeJdbcUrl(spec.jdbcUrl(), dsDialect, bulkOpts);
             Connection conn = DriverManager.getConnection(targetUrl, spec.username(), spec.password());
@@ -266,8 +293,10 @@ public class GenerationOrchestrator {
         JdbcSecurityValidator.validateJdbcUrl(req.jdbcUrl());
         DialectType targetDialect = cfg.getDialect() != null
                 ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(req.jdbcUrl());
+        boolean allowLocalInfile = Boolean.TRUE.equals(req.allowLocalInfile());
+        enforceLocalInfilePolicy(allowLocalInfile);
         BulkLoadOptions bulkOpts = BulkLoadOptions.of(
-                req.bulkLoadMode(), cfg.getChunkCommitSize(), false, Boolean.TRUE.equals(req.allowLocalInfile()));
+                req.bulkLoadMode(), cfg.getChunkCommitSize(), false, allowLocalInfile);
         String targetUrl = BulkLoadOptions.optimizeJdbcUrl(req.jdbcUrl(), targetDialect, bulkOpts);
         Connection conn = DriverManager.getConnection(targetUrl, req.username(), req.password());
         openConnections.add(conn);

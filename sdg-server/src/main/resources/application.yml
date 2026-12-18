@@ -1,5 +1,6 @@
 server:
   port: 8080
+  forward-headers-strategy: framework
   servlet:
     session:
       timeout: ${SDG_SESSION_TIMEOUT:8h}
@@ -26,7 +27,13 @@ sdg:
   runs-dir: ${SDG_RUNS_DIR:./runs}
   examples-dir: ${SDG_EXAMPLES_DIR:./examples}
   allow-project-delete: ${SDG_ALLOW_PROJECT_DELETE:true}
-  allow-driver-upload: ${SDG_ALLOW_DRIVER_UPLOAD:true}
+  # Blank = secure default (disabled in oidc mode, enabled in none/dev). Set true/false to override.
+  allow-driver-upload: ${SDG_ALLOW_DRIVER_UPLOAD:}
+  # Server-wide opt-in for MySQL LOAD DATA LOCAL INFILE (in-memory stream only; off by default).
+  allow-mysql-local-infile: ${SDG_ALLOW_MYSQL_LOCAL_INFILE:false}
+  # Allow private/loopback JDBC targets (true for local Compose; set false on multi-tenant prod).
+  allow-private-jdbc-hosts: ${SDG_ALLOW_PRIVATE_JDBC_HOSTS:true}
+  cors-allowed-origins: ${SDG_CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}
   storage-mode: ${SDG_STORAGE_MODE:auto}
   meta-db:
     url: ${SDG_META_DB_URL:}
@@ -53,6 +60,8 @@ sdg:
       admin-emails: ${SDG_OIDC_ADMIN_EMAILS:}
 
 logging:
+  pattern:
+    level: "%5p [%X{requestId:-}]"
   level:
     dev.sdg: INFO
     liquibase: INFO

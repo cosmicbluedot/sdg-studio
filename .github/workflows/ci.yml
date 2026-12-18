@@ -16,12 +16,12 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: sdg-ui/package.json
+          cache-dependency-path: sdg-ui/package-lock.json
 
       - name: Build Web UI
         working-directory: sdg-ui
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build
 
       - name: Set up JDK 25

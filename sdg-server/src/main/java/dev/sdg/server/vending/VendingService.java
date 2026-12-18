@@ -16,6 +16,7 @@ import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
 import dev.sdg.core.security.JdbcSecurityValidator;
 import dev.sdg.exporters.*;
+import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
 import dev.sdg.server.security.AuthorizationService;
 import dev.sdg.server.security.Permission;
@@ -87,6 +88,7 @@ public class VendingService {
     private final RunStore runStore;
     private final AuditStore auditStore;
     private final AuthorizationService authz;
+    private final SdgProperties props;
     private final SyntheticDataGenerator generator = new SyntheticDataGenerator();
     private final ProjectConfigLoader configLoader = new ProjectConfigLoader();
     private final JsonMapper mapper = JsonMapper.builder()
@@ -102,13 +104,15 @@ public class VendingService {
             VendingStore vendingStore,
             RunStore runStore,
             AuditStore auditStore,
-            AuthorizationService authz
+            AuthorizationService authz,
+            SdgProperties props
     ) {
         this.workspaceService = workspaceService;
         this.vendingStore = vendingStore;
         this.runStore = runStore;
         this.auditStore = auditStore;
         this.authz = authz;
+        this.props = props;
     }
 
     @PreDestroy
@@ -300,6 +304,10 @@ public class VendingService {
         boolean seedToDb = targetJdbc != null && targetJdbc.jdbcUrl() != null && !targetJdbc.jdbcUrl().isBlank();
         if (seedToDb) {
             JdbcSecurityValidator.validateJdbcUrl(targetJdbc.jdbcUrl());
+            if (Boolean.TRUE.equals(targetJdbc.allowLocalInfile()) && !props.isMysqlLocalInfileAllowed()) {
+                throw new SecurityException(
+                        "MySQL LOAD DATA LOCAL INFILE is disabled by server policy (set SDG_ALLOW_MYSQL_LOCAL_INFILE=true to enable).");
+            }
         }
 
         Optional<StoredLease> claimedOpt = vendingStore.claimNextAvailable(
@@ -340,7 +348,7 @@ public class VendingService {
 
         if (seedToDb) {
             try {
-                String manifestRunId = seedPayloadToTargetDb(safeWs, schema, cfg, payload, targetJdbc);
+                String manifestRunId = seedPayloadToTargetDb(safeWs, schema, cfg, payload, targetJdbc, caller.actorLabel());
                 lease = new StoredLease(
                         lease.leaseId(), lease.scenarioId(), lease.projectName(), lease.status(),
                         lease.seed(), lease.payloadJson(), lease.rowCounts(), lease.holder(),
@@ -655,8 +663,12 @@ public class VendingService {
     }
 
     private String seedPayloadToTargetDb(
-            String safeWs, SchemaModel schema, ProjectConfig cfg, VendPayload payload, EphemeralJdbcTarget target
+            String safeWs, SchemaModel schema, ProjectConfig cfg, VendPayload payload, EphemeralJdbcTarget target, String triggeredBy
     ) throws Exception {
+        if (Boolean.TRUE.equals(target.allowLocalInfile()) && !props.isMysqlLocalInfileAllowed()) {
+            throw new SecurityException(
+                    "MySQL LOAD DATA LOCAL INFILE is disabled by server policy (set SDG_ALLOW_MYSQL_LOCAL_INFILE=true to enable).");
+        }
         ProductionGuard.assertSafeTarget(target.jdbcUrl(), cfg.getProtectedHostPatterns(),
                 Boolean.TRUE.equals(target.allowProdOverride()));
         GenerationPlan plan = new DependencyPlanner().plan(schema, cfg);
@@ -670,6 +682,7 @@ public class VendingService {
         String runId = "vend-" + RUN_ID_TIME.format(Instant.now()) + "-" + UUID.randomUUID().toString().substring(0, 4);
         Path outDir = runStore.allocateOutputDir(safeWs, runId);
         RunRecord record = new RunRecord(runId, safeWs, List.of(ExportFormat.JDBC), outDir);
+        record.setTriggeredBy(triggeredBy);
         record.setStatus("RUNNING");
         runStore.register(record);
 
@@ -699,6 +712,7 @@ public class VendingService {
     }
 
     private long rollbackVendedRun(String manifestRunId, EphemeralJdbcTarget target) throws Exception {
+        JdbcSecurityValidator.validateJdbcUrl(target.jdbcUrl());
         RunRecord record = runStore.findById(manifestRunId)
                 .orElseThrow(() -> new NoSuchElementException("Rollback run manifest not found: " + manifestRunId));
         Path manifest = record.manifestsByDataSource().values().stream().findFirst()

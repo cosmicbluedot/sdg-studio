@@ -24,6 +24,7 @@ public final class RunRecord {
     private final Path outputDir;
     private final AtomicLong rowsEmitted = new AtomicLong();
 
+    private volatile String triggeredBy = "local-user";
     private volatile String status = "PENDING";
     private volatile Instant finishedAt;
     private volatile String currentTable;
@@ -54,6 +55,16 @@ public final class RunRecord {
     public List<ExportFormat> formats() { return formats; }
     public Path outputDir() { return outputDir; }
     public AtomicLong rowsEmitted() { return rowsEmitted; }
+
+    public String triggeredBy() { return triggeredBy; }
+    public void setTriggeredBy(String triggeredBy) {
+        if (triggeredBy == null || triggeredBy.isBlank()) {
+            this.triggeredBy = "local-user";
+        } else {
+            String trimmed = triggeredBy.trim();
+            this.triggeredBy = trimmed.length() > 128 ? trimmed.substring(0, 128) : trimmed;
+        }
+    }
 
     public String status() { return status; }
     public void setStatus(String status) { this.status = status; }
@@ -97,7 +108,7 @@ public final class RunRecord {
     public ApiDtos.RunStatusResponse toResponse() {
         List<String> manifestSources = List.copyOf(manifestsByDataSource.keySet());
         return new ApiDtos.RunStatusResponse(
-                runId, workspace, status, startedAt, finishedAt, formats,
+                runId, workspace, triggeredBy, status, startedAt, finishedAt, formats,
                 currentTable, rowsEmitted.get(), !manifestSources.isEmpty(), manifestSources,
                 exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit, bulkLoadReport, error
         );

@@ -281,7 +281,8 @@ class Phase4BulkLoadersTest {
         assertThat(FakeBulkCopy.lastOpts.keepIdentity).isTrue();
         assertThat(FakeBulkCopy.lastOpts.tableLock).isTrue();
         assertThat(FakeBulkCopy.lastOpts.batchSize).isEqualTo(1000);
-        assertThat(FakeBulkCopy.lastMappings).containsExactlyEntriesOf(Map.of(1, "id", 2, "ordered_on", 3, "created_at"));
+        assertThat(FakeBulkCopy.lastMappings).containsExactly(
+                Map.entry(1, "id"), Map.entry(2, "ordered_on"), Map.entry(3, "created_at"));
         assertThat(FakeBulkCopy.lastTypes).containsExactly(Types.BIGINT, Types.DATE, Types.TIMESTAMP);
         assertThat(FakeBulkCopy.lastRows.getFirst()[0]).isEqualTo(99L);
         assertThat(FakeBulkCopy.lastRows.getFirst()[1]).isInstanceOf(Date.class);

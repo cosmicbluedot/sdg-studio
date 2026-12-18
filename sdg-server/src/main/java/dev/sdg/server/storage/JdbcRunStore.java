@@ -73,7 +73,7 @@ public class JdbcRunStore implements RunStore {
         RunRecord active = activeRuns.get(runId);
         if (active != null) return Optional.of(active);
         return jdbc.sql("""
-                SELECT run_id, project_name, run_kind, run_status, started_at, finished_at, formats_json,
+                SELECT run_id, project_name, run_kind, run_status, triggered_by, started_at, finished_at, formats_json,
                        rows_emitted, output_dir, manifests_json, quality_report_json, post_load_json,
                        copy_mask_audit_json, bulk_load_report_json, error_message
                 FROM sdg_runs
@@ -89,7 +89,7 @@ public class JdbcRunStore implements RunStore {
         List<RunRecord> rows;
         if (workspaceFilter != null && !workspaceFilter.isBlank()) {
             rows = jdbc.sql("""
-                    SELECT run_id, project_name, run_kind, run_status, started_at, finished_at, formats_json,
+                    SELECT run_id, project_name, run_kind, run_status, triggered_by, started_at, finished_at, formats_json,
                            rows_emitted, output_dir, manifests_json, quality_report_json, post_load_json,
                            copy_mask_audit_json, bulk_load_report_json, error_message
                     FROM sdg_runs
@@ -101,7 +101,7 @@ public class JdbcRunStore implements RunStore {
                     .list();
         } else {
             rows = jdbc.sql("""
-                    SELECT run_id, project_name, run_kind, run_status, started_at, finished_at, formats_json,
+                    SELECT run_id, project_name, run_kind, run_status, triggered_by, started_at, finished_at, formats_json,
                            rows_emitted, output_dir, manifests_json, quality_report_json, post_load_json,
                            copy_mask_audit_json, bulk_load_report_json, error_message
                     FROM sdg_runs
@@ -251,7 +251,7 @@ public class JdbcRunStore implements RunStore {
                         .param("finishedAt", finished)
                         .param("heartbeatAt", now)
                         .param("claimedBy", instanceId)
-                        .param("triggeredBy", "local-user")
+                        .param("triggeredBy", record.triggeredBy())
                         .param("formatsJson", formatsJson)
                         .param("rowsEmitted", record.rowsEmitted().get())
                         .param("outputDir", outDir)
@@ -288,6 +288,7 @@ public class JdbcRunStore implements RunStore {
         }
 
         RunRecord rec = new RunRecord(runId, projectName, formats, outDir, startedAt);
+        rec.setTriggeredBy(rs.getString("triggered_by"));
         rec.setStatus(status);
         rec.setFinishedAt(finishedAt);
         rec.rowsEmitted().set(rowsEmitted);

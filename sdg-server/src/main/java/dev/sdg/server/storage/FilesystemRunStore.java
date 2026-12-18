@@ -38,6 +38,7 @@ public class FilesystemRunStore implements RunStore {
     private record PersistedRunMetadata(
             String runId,
             String workspace,
+            String triggeredBy,
             String status,
             Instant startedAt,
             Instant finishedAt,
@@ -70,6 +71,7 @@ public class FilesystemRunStore implements RunStore {
             PersistedRunMetadata meta = new PersistedRunMetadata(
                     record.runId(),
                     record.workspace(),
+                    record.triggeredBy(),
                     record.status(),
                     record.startedAt(),
                     record.finishedAt(),
@@ -166,6 +168,7 @@ public class FilesystemRunStore implements RunStore {
                             if ("RUNNING".equals(loadedStatus) || "PENDING".equals(loadedStatus)) {
                                 loadedStatus = "INTERRUPTED";
                             }
+                            st.setTriggeredBy(meta.triggeredBy());
                             st.setStatus(loadedStatus);
                             st.setFinishedAt(meta.finishedAt());
                             st.rowsEmitted().set(meta.rowsEmitted());
