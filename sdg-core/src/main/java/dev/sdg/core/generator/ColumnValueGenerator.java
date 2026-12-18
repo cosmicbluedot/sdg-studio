@@ -298,7 +298,13 @@ public final class ColumnValueGenerator {
         }
         int minDays = rule.getMinDays() != null ? rule.getMinDays() : 1;
         int maxDays = rule.getMaxDays() != null ? Math.max(minDays, rule.getMaxDays()) : minDays + 30;
-        LocalDate result = baseDate.plusDays(rng.nextInt(minDays, maxDays + 1));
+        int gapDays = dev.sdg.core.stats.DistributionFactory.sampleDayGap(
+                minDays, maxDays, rule.getDistribution(),
+                rule.getMedian() != null ? rule.getMedian().doubleValue() : null,
+                rule.getP90() != null ? rule.getP90().doubleValue() : null,
+                rng
+        );
+        LocalDate result = baseDate.plusDays(gapDays);
         if (Boolean.TRUE.equals(rule.getBusinessDaysOnly())) {
             while (result.getDayOfWeek() == DayOfWeek.SATURDAY || result.getDayOfWeek() == DayOfWeek.SUNDAY) {
                 result = result.plusDays(1);

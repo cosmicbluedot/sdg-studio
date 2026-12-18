@@ -54,8 +54,43 @@ public class StatsController {
             Double minY,
             Double maxY,
             double r,
+            Double tailDegreesOfFreedom,
             Integer count,
             Long seed
+    ) {}
+
+    public record FitSamplesRequest(
+            List<Double> samples,
+            Boolean discrete
+    ) {}
+
+    public record FitSamplesResponse(
+            String recommendedDistribution,
+            String explanation,
+            double fitScorePct,
+            double ksDistance,
+            ColumnRuleConfig suggestedRule
+    ) {}
+
+    public record DriftPreviewRequest(
+            Double min,
+            Double max,
+            Double start,
+            Double anchor,
+            Double autocorrelation,
+            Double driftPerStep,
+            Double driftPctPerStep,
+            Double shockStdDev,
+            Integer steps,
+            Integer paths,
+            Long seed
+    ) {}
+
+    public record DriftPreviewResponse(
+            double min,
+            double max,
+            double start,
+            List<double[]> paths
     ) {}
 
     public record ScatterPreviewResponse(
@@ -165,7 +200,7 @@ public class StatsController {
         int count = req.count() != null ? Math.clamp(req.count(), 30, 300) : 120;
         long seed = req.seed() != null ? req.seed() : 1337L;
         List<ConditionalGaussianCopula.ScatterPoint> pts =
-                ConditionalGaussianCopula.previewBivariateScatter(dx, dy, req.r(), count, seed);
+                ConditionalGaussianCopula.previewBivariateScatter(dx, dy, req.r(), count, seed, req.tailDegreesOfFreedom());
         double[] xs = new double[pts.size()];
         double[] ys = new double[pts.size()];
         for (int i = 0; i < pts.size(); i++) {
@@ -174,6 +209,54 @@ public class StatsController {
         }
         double obsR = Math.round(StatisticalFidelityMonitor.estimateGaussianCorrelation(xs, ys, pts.size()) * 100.0) / 100.0;
         return new ScatterPreviewResponse(pts, req.r(), obsR, dx.summary(), dy.summary());
+    }
+
+    @PostMapping("/stats/fit-samples")
+    public FitSamplesResponse fitSamples(@RequestBody FitSamplesRequest req) {
+        if (req == null || req.samples() == null || req.samples().isEmpty()) {
+            throw new IllegalArgumentException("samples must contain at least one numeric value");
+        }
+        double[] arr = req.samples().stream()
+                .filter(v -> v != null && Double.isFinite(v))
+                .mapToDouble(Double::doubleValue)
+                .toArray();
+        if (arr.length == 0) {
+            throw new IllegalArgumentException("samples must contain at least one finite numeric value");
+        }
+        DistributionFitter.FitResult fit = DistributionFitter.fitFromSamples(arr, Boolean.TRUE.equals(req.discrete()));
+        return new FitSamplesResponse(
+                fit.recommendedDistribution(),
+                fit.explanation(),
+                fit.fitScorePct(),
+                fit.ksDistance(),
+                DistributionFitter.toSuggestedRule(fit)
+        );
+    }
+
+    @PostMapping("/stats/preview-drift")
+    public DriftPreviewResponse previewDrift(@RequestBody DriftPreviewRequest req) {
+        double rawLo = req != null && req.min() != null && Double.isFinite(req.min()) ? req.min() : 0.0;
+        double rawHi = req != null && req.max() != null && Double.isFinite(req.max()) ? req.max() : 1000.0;
+        double lo = Math.min(rawLo, rawHi);
+        double hi = Math.max(rawLo, rawHi);
+        if (hi <= lo) hi = lo + 100.0;
+        double start = (req != null && req.start() != null && Double.isFinite(req.start()))
+                ? TimeSeriesMath.reflect(req.start(), lo, hi)
+                : 0.5 * (lo + hi);
+        double anchor = (req != null && req.anchor() != null && Double.isFinite(req.anchor()))
+                ? TimeSeriesMath.reflect(req.anchor(), lo, hi)
+                : start;
+        double phi = req != null && req.autocorrelation() != null ? req.autocorrelation() : 0.85;
+        double drift = req != null && req.driftPerStep() != null ? req.driftPerStep() : 0.0;
+        double driftPct = req != null && req.driftPctPerStep() != null ? req.driftPctPerStep() : 0.0;
+        double shock = (req != null && req.shockStdDev() != null && req.shockStdDev() > 0.0)
+                ? req.shockStdDev()
+                : Math.max(1e-3, (hi - lo) * 0.05);
+        int paths = req != null && req.paths() != null ? req.paths() : 3;
+        int steps = req != null && req.steps() != null ? req.steps() : 24;
+        long seed = req != null && req.seed() != null ? req.seed() : 2026L;
+        List<double[]> series = TimeSeriesMath.simulatePaths(paths, steps, start, anchor, phi, drift, driftPct, shock, lo, hi, seed);
+        return new DriftPreviewResponse(lo, hi, start, series);
     }
 
     @PostMapping("/stats/repair-matrix")

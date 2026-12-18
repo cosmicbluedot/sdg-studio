@@ -39,10 +39,18 @@ final class TableCopulaRuntime {
             int groupIndex
     ) {}
 
+    private record CompiledRelDateLag(
+            String colName,
+            String afterRef,
+            boolean isParentRef,
+            StatisticalFidelityMonitor.DayLagHandle handle
+    ) {}
+
     private final String tableName;
     private final List<CompiledCopula> copulas;
     private final Set<String> trackedLocalColsLower;
     private final Set<String> trackedParentRefs;
+    private final List<CompiledRelDateLag> relDateLags;
     private final Map<String, ConditionalGaussianCopula.MarginalAdapter> explicitMarginalsLower;
 
     private TableCopulaRuntime(
@@ -50,12 +58,14 @@ final class TableCopulaRuntime {
             List<CompiledCopula> copulas,
             Set<String> trackedLocalColsLower,
             Set<String> trackedParentRefs,
+            List<CompiledRelDateLag> relDateLags,
             Map<String, ConditionalGaussianCopula.MarginalAdapter> explicitMarginalsLower
     ) {
         this.tableName = tableName;
         this.copulas = copulas;
         this.trackedLocalColsLower = trackedLocalColsLower;
         this.trackedParentRefs = trackedParentRefs;
+        this.relDateLags = relDateLags;
         this.explicitMarginalsLower = explicitMarginalsLower;
     }
 
@@ -72,21 +82,58 @@ final class TableCopulaRuntime {
         String tableName = table.id().qualifiedName();
         LocalDate refDate = refTime.toLocalDate();
         Set<String> hardOwnedUpper = collectHardOwnedUpper(tc);
+        Set<String> overrideOwnedUpper = collectOverrideOwnedUpper(tc);
 
         Map<String, ConditionalGaussianCopula.MarginalAdapter> ownMarginals = new HashMap<>();
         Set<String> trackedLocalLower = new HashSet<>();
         Set<String> trackedParentRefs = new LinkedHashSet<>();
+        List<CompiledRelDateLag> relDateLags = new ArrayList<>();
 
-        // 1. Register explicit single-column statistical numeric curves for fidelity monitoring & downstream children
+        // 1. Register explicit single-column statistical curves, CODE_SETs, and seasonal dates for fidelity monitoring
         for (ColumnDef col : table.generatableColumns()) {
             ColumnRuleConfig rule = config.resolveColumnRule(table.id(), col.name()).orElse(null);
-            if (rule == null || rule.getType() != GeneratorType.RANGE) continue;
+            if (rule == null) continue;
+            String colUpper = col.name().toUpperCase(Locale.ROOT);
+            boolean canTrackFidelity = !hardOwnedUpper.contains(colUpper) && !overrideOwnedUpper.contains(colUpper);
+
+            if (rule.getType() == GeneratorType.CODE_SET && canTrackFidelity
+                    && rule.getValues() != null && rule.getValues().size() >= 2) {
+                Map<String, Double> weights = new LinkedHashMap<>();
+                for (ColumnRuleConfig.WeightedValue wv : rule.getValues()) {
+                    if (wv != null && wv.getValue() != null && wv.getWeight() > 0) {
+                        weights.merge(wv.getValue(), (double) wv.getWeight(), Double::sum);
+                    }
+                }
+                if (weights.size() >= 2) {
+                    monitor.registerCategorical(tableName, col.name(), weights);
+                }
+                continue;
+            }
+            if (rule.getType() == GeneratorType.RELATIVE_DATE && canTrackFidelity
+                    && !Boolean.TRUE.equals(rule.getBusinessDaysOnly())
+                    && rule.getAfterColumn() != null && !rule.getAfterColumn().isBlank()
+                    && DistributionFactory.isTemporalType(col.logicalType())) {
+                String d = DistributionFactory.normalizeName(rule.getDistribution());
+                int minD = rule.getMinDays() != null ? rule.getMinDays() : 1;
+                int maxD = rule.getMaxDays() != null ? Math.max(minD, rule.getMaxDays()) : minD + 30;
+                if (!"UNIFORM".equals(d) && minD < maxD) {
+                    String after = rule.getAfterColumn().trim();
+                    boolean isParent = after.toLowerCase(Locale.ROOT).startsWith("parent.")
+                            || after.toLowerCase(Locale.ROOT).startsWith("fk.");
+                    StatisticalFidelityMonitor.DayLagHandle h = monitor.registerDayLag(
+                            tableName, col.name() + " (after " + after + ")", minD, maxD, d,
+                            rule.getMedian() != null ? rule.getMedian().doubleValue() : null,
+                            rule.getP90() != null ? rule.getP90().doubleValue() : null);
+                    relDateLags.add(new CompiledRelDateLag(col.name(), after, isParent, h));
+                }
+                continue;
+            }
+            if (rule.getType() != GeneratorType.RANGE) continue;
             if (DistributionFactory.isNumericType(col.logicalType())) {
                 double[] bounds = DistributionFactory.resolveEffectiveNumericBounds(table, col, rule);
                 UnivariateDistribution dist = DistributionFactory.fromRule(rule, bounds[0], bounds[1]);
                 ownMarginals.put(col.name().toLowerCase(Locale.ROOT), ConditionalGaussianCopula.ofDistribution(dist));
-                if (DistributionFactory.isStatisticalNumericCurve(rule)
-                        && !hardOwnedUpper.contains(col.name().toUpperCase(Locale.ROOT))) {
+                if (DistributionFactory.isStatisticalNumericCurve(rule) && canTrackFidelity) {
                     monitor.registerColumn(tableName, col.name(), dist);
                     trackedLocalLower.add(col.name().toLowerCase(Locale.ROOT));
                 }
@@ -94,6 +141,27 @@ final class TableCopulaRuntime {
                 TemporalInfo ti = resolveTemporal(rule, refDate);
                 if (ti != null) {
                     ownMarginals.put(col.name().toLowerCase(Locale.ROOT), ti.adapter());
+                    boolean hasStaticBounds = (rule.getStartDate() == null || !rule.getStartDate().contains("#"))
+                            && (rule.getEndDate() == null || !rule.getEndDate().contains("#"));
+                    if (canTrackFidelity && hasStaticBounds && ti.endEpoch() > ti.startEpoch()) {
+                        String d = DistributionFactory.normalizeName(rule.getDistribution());
+                        if ("SEASONAL".equals(d) && ti.seasonal() != null) {
+                            List<UnivariateDistribution.CurvePoint> pts = ti.seasonal().previewBuckets(12);
+                            double[] probs = new double[pts.size()];
+                            for (int i = 0; i < pts.size(); i++) probs[i] = pts.get(i).density();
+                            monitor.registerSeasonal(tableName, col.name(), "SEASONAL",
+                                    Math.round(ti.startEpoch()), Math.round(ti.endEpoch()), probs);
+                        } else if ("RECENT_WEIGHTED".equals(d)) {
+                            double[] probs = new double[12];
+                            for (int i = 0; i < 12; i++) {
+                                double loF = i == 0 ? 0.0 : Math.exp(-3.5 * (1.0 - i / 12.0));
+                                double hiF = Math.exp(-3.5 * (1.0 - (i + 1.0) / 12.0));
+                                probs[i] = Math.max(0.0, hiF - loF);
+                            }
+                            monitor.registerSeasonal(tableName, col.name(), "RECENT_WEIGHTED",
+                                    Math.round(ti.startEpoch()), Math.round(ti.endEpoch()), probs);
+                        }
+                    }
                 }
             }
         }
@@ -156,16 +224,18 @@ final class TableCopulaRuntime {
             double rho = g.getWithinParentConsistency() != null ? g.getWithinParentConsistency() : 0.0;
 
             ConditionalGaussianCopula copula = new ConditionalGaussianCopula(
-                    childNames, childAdapters, parentRefs, parentAdapters, rawMatrix, rho);
+                    childNames, childAdapters, parentRefs, parentAdapters, rawMatrix, rho, g.getTailDegreesOfFreedom());
             compiled.add(new CompiledCopula(copula, compiledChildren, parentRefs, drivingFk, gi));
 
             for (LinkedColumnsConfig.CorrelationPair pair : g.getCorrelations()) {
                 if (pair == null || pair.getColumnA() == null || pair.getColumnB() == null) continue;
-                monitor.registerCorrelationPair(tableName, ruleLabel, pair.getColumnA(), pair.getColumnB(), pair.getR());
+                monitor.registerCorrelationPair(tableName, ruleLabel, pair.getColumnA(), pair.getColumnB(),
+                        pair.getR(), g.getTailDegreesOfFreedom());
             }
         }
 
-        return new TableCopulaRuntime(tableName, compiled, trackedLocalLower, trackedParentRefs, ownMarginals);
+        return new TableCopulaRuntime(tableName, compiled, trackedLocalLower, trackedParentRefs,
+                List.copyOf(relDateLags), ownMarginals);
     }
 
     Map<String, ConditionalGaussianCopula.MarginalAdapter> explicitMarginals() {
@@ -223,23 +293,45 @@ final class TableCopulaRuntime {
     }
 
     void recordRowForFidelity(Map<String, Object> rowValues, ParentContext parentCtx, StatisticalFidelityMonitor monitor) {
+        if (!relDateLags.isEmpty()) {
+            for (CompiledRelDateLag rl : relDateLags) {
+                LocalDate target = toLocalDate(rowValues.get(rl.colName()));
+                if (target == null) continue;
+                Object baseRaw = rl.isParentRef()
+                        ? (parentCtx != null ? parentCtx.resolvePath(rl.afterRef()) : null)
+                        : CaseInsensitiveRowView.getCI(rowValues, rl.afterRef());
+                LocalDate base = toLocalDate(baseRaw);
+                if (base != null) {
+                    rl.handle().record((int) java.time.temporal.ChronoUnit.DAYS.between(base, target));
+                }
+            }
+        }
         if (!monitor.tracksTable(tableName)) return;
-        Map<String, Double> vals = new HashMap<>((trackedLocalColsLower.size() + trackedParentRefs.size()) * 2 + 2);
-        for (Map.Entry<String, Object> e : rowValues.entrySet()) {
-            String lower = e.getKey().toLowerCase(Locale.ROOT);
-            if (trackedLocalColsLower.contains(lower)) {
-                double n = StatisticalFidelityMonitor.toNumeric(e.getValue());
-                if (Double.isFinite(n)) vals.put(lower, n);
+        if (!trackedLocalColsLower.isEmpty() || !trackedParentRefs.isEmpty()) {
+            Map<String, Double> vals = new HashMap<>((trackedLocalColsLower.size() + trackedParentRefs.size()) * 2 + 2);
+            for (Map.Entry<String, Object> e : rowValues.entrySet()) {
+                String lower = e.getKey().toLowerCase(Locale.ROOT);
+                if (trackedLocalColsLower.contains(lower)) {
+                    double n = StatisticalFidelityMonitor.toNumeric(e.getValue());
+                    if (Double.isFinite(n)) vals.put(lower, n);
+                }
             }
-        }
-        if (parentCtx != null && !parentCtx.isEmpty()) {
-            for (String pRef : trackedParentRefs) {
-                Object raw = parentCtx.resolvePath(pRef);
-                double n = StatisticalFidelityMonitor.toNumeric(raw);
-                if (Double.isFinite(n)) vals.put(pRef.trim().toLowerCase(Locale.ROOT), n);
+            if (parentCtx != null && !parentCtx.isEmpty()) {
+                for (String pRef : trackedParentRefs) {
+                    Object raw = parentCtx.resolvePath(pRef);
+                    double n = StatisticalFidelityMonitor.toNumeric(raw);
+                    if (Double.isFinite(n)) vals.put(pRef.trim().toLowerCase(Locale.ROOT), n);
+                }
             }
+            monitor.recordTableRow(tableName, vals);
         }
-        monitor.recordTableRow(tableName, vals);
+        monitor.recordCategoricalAndSeasonal(tableName, rowValues);
+    }
+
+    private static LocalDate toLocalDate(Object val) {
+        if (val instanceof LocalDate ld) return ld;
+        if (val instanceof LocalDateTime ldt) return ldt.toLocalDate();
+        return null;
     }
 
     private static Object toTypedValue(CompiledChild ch, double sampled, RandomGenerator rng) {
@@ -433,6 +525,31 @@ final class TableCopulaRuntime {
         for (NonOverlappingRangeConfig nr : tc.getNonOverlappingRanges()) {
             if (nr.getStartColumn() != null) set.add(nr.getStartColumn().toUpperCase(Locale.ROOT));
             if (nr.getEndColumn() != null) set.add(nr.getEndColumn().toUpperCase(Locale.ROOT));
+        }
+        for (TimeSeriesDriftConfig ts : tc.getTimeSeriesDrifts()) {
+            if (ts != null && ts.getColumn() != null) set.add(ts.getColumn().toUpperCase(Locale.ROOT));
+        }
+        for (CategoricalDependencyConfig cd : tc.getCategoricalDependencies()) {
+            if (cd != null && cd.getTargetColumn() != null) set.add(cd.getTargetColumn().toUpperCase(Locale.ROOT));
+        }
+        return set;
+    }
+
+    private static Set<String> collectOverrideOwnedUpper(TableConfig tc) {
+        if (tc == null) return Set.of();
+        Set<String> set = new HashSet<>();
+        if (tc.getLifecycleChain() != null) {
+            for (var st : tc.getLifecycleChain().getSteps()) {
+                for (String k : st.getColumnOverrides().keySet()) set.add(k.toUpperCase(Locale.ROOT));
+            }
+        }
+        if (tc.getStateMachine() != null) {
+            for (var st : tc.getStateMachine().getStates()) {
+                for (String k : st.getColumnOverrides().keySet()) set.add(k.toUpperCase(Locale.ROOT));
+            }
+        }
+        for (var pcr : tc.getParentCardinalityRules()) {
+            for (String k : pcr.getColumnOverrides().keySet()) set.add(k.toUpperCase(Locale.ROOT));
         }
         return set;
     }

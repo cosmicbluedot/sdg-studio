@@ -441,12 +441,51 @@ export interface CorrelationPairConfig {
   r: number;
 }
 
+export interface WhatIfOverlayConfig {
+  enabled?: boolean;
+  shiftPct?: number;
+  spreadMultiplier?: number;
+  outlierRate?: number;
+  outlierMinMultiplier?: number;
+  outlierMaxMultiplier?: number;
+}
+
+export interface NullGroupConfig {
+  name?: string;
+  columns: string[];
+  nullRate?: number;
+  when?: string;
+  inverseWhenFalse?: boolean;
+}
+
+export interface TimeSeriesDriftConfig {
+  name?: string;
+  column: string;
+  partitionBy?: string;
+  autocorrelation?: number;
+  driftPerStep?: number;
+  driftPctPerStep?: number;
+  shockStdDev?: number;
+  min?: number;
+  max?: number;
+  initialValue?: number;
+  initialExpression?: string;
+}
+
+export interface CategoricalDependencyConfig {
+  name?: string;
+  givenColumns: string[];
+  targetColumn: string;
+  distributions: Record<string, WeightedValue[]>;
+}
+
 export interface LinkedColumnsConfig {
   name?: string;
   columns: string[];
   parentColumns?: string[];
   correlations: CorrelationPairConfig[];
   withinParentConsistency?: number;
+  tailDegreesOfFreedom?: number;
   autoRepairMatrix?: boolean;
 }
 
@@ -468,14 +507,29 @@ export interface ColumnRuleConfig {
   min?: number;
   max?: number;
   scale?: number;
-  distribution?: 'UNIFORM' | 'NORMAL' | 'LOG_NORMAL' | 'EMPIRICAL' | 'RECENT_WEIGHTED' | 'SEASONAL';
+  distribution?:
+    | 'UNIFORM'
+    | 'NORMAL'
+    | 'LOG_NORMAL'
+    | 'EMPIRICAL'
+    | 'POISSON'
+    | 'NEGATIVE_BINOMIAL'
+    | 'BETA'
+    | 'PARETO'
+    | 'EXPONENTIAL'
+    | 'RECENT_WEIGHTED'
+    | 'SEASONAL';
   mean?: number;
   stdDev?: number;
   median?: number;
   p10?: number;
   p90?: number;
+  alpha?: number;
+  beta?: number;
+  dispersion?: number;
   zeroRate?: number;
   quantiles?: QuantilePoint[];
+  whatIf?: WhatIfOverlayConfig;
   seasonalPattern?: SeasonalPatternConfig;
   startDate?: string;
   endDate?: string;
@@ -541,6 +595,9 @@ export interface ParentCardinalityRuleConfig {
   when?: string;
   minPerParent: number;
   maxPerParent: number;
+  cardinalityDistribution?: 'UNIFORM' | 'POISSON' | 'NEGATIVE_BINOMIAL';
+  cardinalityMean?: number;
+  cardinalityDispersion?: number;
   columnOverrides?: Record<string, ColumnRuleConfig>;
 }
 
@@ -552,6 +609,9 @@ export interface LifecycleStepConfig {
   probability?: number;
   dayGapMin?: number;
   dayGapMax?: number;
+  dayGapDistribution?: 'UNIFORM' | 'EXPONENTIAL' | 'LOG_NORMAL' | 'NORMAL';
+  dayGapMedian?: number;
+  dayGapP90?: number;
   columnOverrides?: Record<string, ColumnRuleConfig>;
 }
 
@@ -623,6 +683,9 @@ export interface StateMachineStateConfig {
   terminal?: boolean;
   dayGapMin?: number;
   dayGapMax?: number;
+  dayGapDistribution?: 'UNIFORM' | 'EXPONENTIAL' | 'LOG_NORMAL' | 'NORMAL';
+  dayGapMedian?: number;
+  dayGapP90?: number;
   columnOverrides?: Record<string, ColumnRuleConfig>;
   transitions?: StateMachineTransitionConfig[];
 }
@@ -728,6 +791,9 @@ export interface TableConfig {
   parentTable?: string;
   minPerParent?: number;
   maxPerParent?: number;
+  cardinalityDistribution?: 'UNIFORM' | 'POISSON' | 'NEGATIVE_BINOMIAL';
+  cardinalityMean?: number;
+  cardinalityDispersion?: number;
   fkDistribution?: 'UNIFORM' | 'ZIPF';
   seedFile?: string;
   correlatedGroups?: { type: string; columns: Record<string, string> }[];
@@ -746,6 +812,9 @@ export interface TableConfig {
   stateMachine?: StateMachineConfig;
   nonOverlappingRanges?: NonOverlappingRangeConfig[];
   linkedColumns?: LinkedColumnsConfig[];
+  nullGroups?: NullGroupConfig[];
+  timeSeriesDrifts?: TimeSeriesDriftConfig[];
+  categoricalDependencies?: CategoricalDependencyConfig[];
   columns?: Record<string, ColumnRuleConfig>;
 }
 
@@ -839,12 +908,60 @@ export interface CorrelationFidelity {
   observedR: number;
   fidelityScorePct: number;
   status: 'PASS' | 'DRIFT' | 'LOW_SAMPLE';
+  tailDegreesOfFreedom?: number | null;
+  observedJointTailPct?: number | null;
+}
+
+export interface CategoricalFidelity {
+  table: string;
+  column: string;
+  sampleCount: number;
+  totalVariationDistance: number;
+  fidelityScorePct: number;
+  status: 'PASS' | 'DRIFT' | 'LOW_SAMPLE';
+  topExpected: string;
+  topObserved: string;
+}
+
+export interface SeasonalFidelity {
+  table: string;
+  column: string;
+  distribution: string;
+  sampleCount: number;
+  totalVariationDistance: number;
+  fidelityScorePct: number;
+  status: 'PASS' | 'DRIFT' | 'LOW_SAMPLE';
+}
+
+export interface RuleFidelity {
+  table: string;
+  ruleType:
+    | 'NULL_GROUP'
+    | 'TIME_SERIES'
+    | 'CAT_DEP'
+    | 'CARDINALITY'
+    | 'DAY_LAG'
+    | 'XOR_SPLIT'
+    | 'COND_CARDINALITY'
+    | 'LIFECYCLE'
+    | 'STATE_MACHINE'
+    | 'SIBLING_SPLIT'
+    | string;
+  ruleName: string;
+  targetSummary: string;
+  observedSummary: string;
+  sampleCount: number;
+  fidelityScorePct?: number | null;
+  status: 'PASS' | 'DRIFT' | 'LOW_SAMPLE' | 'INFO';
 }
 
 export interface StatisticalFidelitySummary {
   overallScorePct: number | null;
   columnCurves: ColumnFidelity[];
   correlations: CorrelationFidelity[];
+  categoricals?: CategoricalFidelity[];
+  seasonals?: SeasonalFidelity[];
+  rules?: RuleFidelity[];
   diagnostics: string[];
 }
 

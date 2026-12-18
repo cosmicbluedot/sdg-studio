@@ -52,6 +52,10 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
         median: rule.median,
         p10: rule.p10,
         p90: rule.p90,
+        alpha: rule.alpha,
+        beta: rule.beta,
+        dispersion: rule.dispersion,
+        whatIf: rule.whatIf,
         zeroRate: rule.zeroRate,
         quantiles: rule.quantiles,
         seasonalPattern: rule.seasonalPattern,
@@ -292,13 +296,21 @@ interface ScatterPreviewChartProps {
   ruleX?: ColumnRuleConfig;
   ruleY?: ColumnRuleConfig;
   r: number;
+  tailDegreesOfFreedom?: number;
 }
 
 /**
  * Compact 2D scatter-plot preview showing how two columns move together under a
- * Gaussian Copula at correlation {@code r}.
+ * Gaussian or Student-t Copula at correlation {@code r}.
  */
-export function ScatterPreviewChart({ labelX, labelY, ruleX, ruleY, r }: ScatterPreviewChartProps) {
+export function ScatterPreviewChart({
+  labelX,
+  labelY,
+  ruleX,
+  ruleY,
+  r,
+  tailDegreesOfFreedom,
+}: ScatterPreviewChartProps) {
   const [pts, setPts] = useState<{ x: number; y: number }[]>([]);
   const [obsR, setObsR] = useState<number | null>(null);
 
@@ -306,6 +318,7 @@ export function ScatterPreviewChart({ labelX, labelY, ruleX, ruleY, r }: Scatter
     () =>
       JSON.stringify({
         r: Math.round(r * 100) / 100,
+        df: tailDegreesOfFreedom,
         dx: ruleX?.distribution,
         dy: ruleY?.distribution,
         mx: ruleX?.min,
@@ -313,14 +326,17 @@ export function ScatterPreviewChart({ labelX, labelY, ruleX, ruleY, r }: Scatter
         my: ruleY?.min,
         xy: ruleY?.max,
       }),
-    [r, ruleX, ruleY]
+    [r, tailDegreesOfFreedom, ruleX, ruleY]
   );
 
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const res = await api.previewScatter({ ruleX, ruleY, r, count: 110, seed: 1337 }, controller.signal);
+        const res = await api.previewScatter(
+          { ruleX, ruleY, r, tailDegreesOfFreedom, count: 110, seed: 1337 },
+          controller.signal
+        );
         if (!controller.signal.aborted) {
           setPts(res.points);
           setObsR(res.observedR);
@@ -372,10 +388,17 @@ export function ScatterPreviewChart({ labelX, labelY, ruleX, ruleY, r }: Scatter
         <Text size="10px" fw={600} c="dimmed" truncate maw={140}>
           {labelX} ↔ {labelY}
         </Text>
-        <Badge size="xs" variant="light" color={r >= 0.25 ? 'teal' : r <= -0.25 ? 'orange' : 'gray'}>
-          r = {r.toFixed(2)}
-          {obsR != null ? ` (sample ${obsR.toFixed(2)})` : ''}
-        </Badge>
+        <Group gap={4}>
+          {tailDegreesOfFreedom != null && tailDegreesOfFreedom > 2 && (
+            <Badge size="xs" variant="light" color="grape">
+              Student-t (df={tailDegreesOfFreedom})
+            </Badge>
+          )}
+          <Badge size="xs" variant="light" color={r >= 0.25 ? 'teal' : r <= -0.25 ? 'orange' : 'gray'}>
+            r = {r.toFixed(2)}
+            {obsR != null ? ` (sample ${obsR.toFixed(2)})` : ''}
+          </Badge>
+        </Group>
       </Group>
       <svg
         viewBox={`0 0 ${width} ${height}`}
@@ -391,6 +414,174 @@ export function ScatterPreviewChart({ labelX, labelY, ruleX, ruleY, r }: Scatter
           const cy = height - pad - ((p.y - minY) / (maxY - minY)) * (height - pad - 10);
           return <circle key={i} cx={cx} cy={cy} r={2.2} fill={color} fillOpacity={0.7} />;
         })}
+      </svg>
+    </Paper>
+  );
+}
+
+interface DriftPreviewChartProps {
+  columnName: string;
+  min?: number;
+  max?: number;
+  start?: number;
+  autocorrelation: number;
+  driftPerStep?: number;
+  driftPctPerStep?: number;
+  shockStdDev?: number;
+}
+
+const DRIFT_COLORS = [
+  'var(--mantine-color-cyan-6)',
+  'var(--mantine-color-indigo-5)',
+  'var(--mantine-color-teal-6)',
+];
+
+/**
+ * Compact 3-path AR(1) / Random-Walk sparkline preview backed by {@code /api/stats/preview-drift}.
+ */
+export function DriftPreviewChart({
+  columnName,
+  min,
+  max,
+  start,
+  autocorrelation,
+  driftPerStep,
+  driftPctPerStep,
+  shockStdDev,
+}: DriftPreviewChartProps) {
+  const [data, setData] = useState<{ min: number; max: number; start: number; paths: number[][] } | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const key = useMemo(
+    () =>
+      JSON.stringify({
+        min,
+        max,
+        start,
+        phi: Math.round(autocorrelation * 100) / 100,
+        drift: driftPerStep ?? 0,
+        driftPct: driftPctPerStep ?? 0,
+        shock: shockStdDev,
+      }),
+    [min, max, start, autocorrelation, driftPerStep, driftPctPerStep, shockStdDev]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setLoading(true);
+      try {
+        const res = await api.previewDrift(
+          {
+            min,
+            max,
+            start,
+            autocorrelation,
+            driftPerStep,
+            driftPctPerStep,
+            shockStdDev,
+            steps: 24,
+            paths: 3,
+            seed: 2026,
+          },
+          controller.signal
+        );
+        if (!controller.signal.aborted) setData(res);
+      } catch {
+        // ignore aborted or transient preview failures during partial edits
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [key]);
+
+  const width = 360;
+  const height = 74;
+  const padX = 8;
+  const padTop = 6;
+  const padBottom = 14;
+  const plotW = width - padX * 2;
+  const plotH = height - padTop - padBottom;
+
+  const { loY, hiY } = useMemo(() => {
+    if (!data || data.paths.length === 0) return { loY: min ?? 0, hiY: max ?? 1000 };
+    let lo = data.start;
+    let hi = data.start;
+    for (const path of data.paths) {
+      for (const v of path) {
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+    }
+    const pad = Math.max(1e-3, (hi - lo) * 0.12);
+    return {
+      loY: Math.max(data.min, lo - pad),
+      hiY: Math.min(data.max, hi + pad) <= Math.max(data.min, lo - pad) ? data.max : Math.min(data.max, hi + pad),
+    };
+  }, [data, min, max]);
+
+  const mapY = (v: number) => padTop + plotH * (1 - Math.min(1, Math.max(0, (v - loY) / Math.max(1e-6, hiY - loY))));
+
+  return (
+    <Paper withBorder p={6} radius="sm" bg="var(--mantine-color-body)">
+      <Group justify="space-between" mb={2}>
+        <Group gap={6}>
+          <Text size="10px" fw={600} c="dimmed">
+            Sample Trajectories ({columnName} · 3 entities, 24 steps)
+          </Text>
+          <Badge size="xs" variant="light" color="cyan">
+            {autocorrelation >= 0.999 ? 'Random Walk' : `φ = ${autocorrelation.toFixed(2)}`}
+          </Badge>
+        </Group>
+        {loading && <Loader size={10} />}
+      </Group>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        width="100%"
+        height={height}
+        role="img"
+        aria-label={`Simulated 24-step time-series drift preview for ${columnName}`}
+      >
+        {data && (
+          <line
+            x1={padX}
+            y1={mapY(data.start)}
+            x2={padX + plotW}
+            y2={mapY(data.start)}
+            stroke="var(--mantine-color-gray-4)"
+            strokeDasharray="3 2"
+            strokeWidth="1"
+          />
+        )}
+        {(data?.paths ?? []).map((series, pi) => {
+          const d = series
+            .map((v, ti) => {
+              const x = padX + (series.length <= 1 ? 0 : (ti / (series.length - 1)) * plotW);
+              return `${ti === 0 ? 'M' : 'L'}${x.toFixed(1)},${mapY(v).toFixed(1)}`;
+            })
+            .join(' ');
+          return (
+            <path
+              key={pi}
+              d={d}
+              fill="none"
+              stroke={DRIFT_COLORS[pi % DRIFT_COLORS.length]}
+              strokeWidth={pi === 0 ? 1.8 : 1.3}
+              strokeOpacity={pi === 0 ? 0.95 : 0.65}
+              strokeLinejoin="round"
+            />
+          );
+        })}
+        <text x={padX} y={height - 2} fontSize="8.5" fill="var(--mantine-color-dimmed)">
+          range {fmtShort(loY)} – {fmtShort(hiY)}
+        </text>
+        <text x={padX + plotW} y={height - 2} fontSize="8.5" textAnchor="end" fill="var(--mantine-color-dimmed)">
+          step 1 → 24
+        </text>
       </svg>
     </Paper>
   );

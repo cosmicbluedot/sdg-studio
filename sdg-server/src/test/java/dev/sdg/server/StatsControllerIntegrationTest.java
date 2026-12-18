@@ -178,4 +178,80 @@ class StatsControllerIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(savedBody).doesNotContain("\"nullRate\"");
     }
+
+    @Test
+    void fitsPastedSamplesAndSupportsStudentTScatterPreview() throws Exception {
+        // Left-skewed Beta(6, 1.2) sample
+        var rng = new java.util.SplittableRandom(55L);
+        var beta = new dev.sdg.core.stats.BetaDistribution(0.0, 100.0, 6.0, 1.2, 0.0);
+        StringBuilder betaArr = new StringBuilder("[");
+        for (int i = 0; i < 600; i++) {
+            if (i > 0) betaArr.append(',');
+            betaArr.append(String.format(java.util.Locale.ROOT, "%.2f", beta.sample(rng)));
+        }
+        betaArr.append(']');
+        mvc.perform(post("/api/stats/fit-samples")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"samples\":" + betaArr + ",\"discrete\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendedDistribution").value("BETA"))
+                .andExpect(jsonPath("$.suggestedRule.distribution").value("BETA"))
+                .andExpect(jsonPath("$.fitScorePct").isNumber());
+
+        // Discrete Poisson(3.0) sample
+        var pois = new dev.sdg.core.stats.PoissonDistribution(0, 20, 3.0, 0.0);
+        StringBuilder poisArr = new StringBuilder("[");
+        for (int i = 0; i < 600; i++) {
+            if (i > 0) poisArr.append(',');
+            poisArr.append((int) pois.sample(rng));
+        }
+        poisArr.append(']');
+        mvc.perform(post("/api/stats/fit-samples")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"samples\":" + poisArr + ",\"discrete\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendedDistribution").value("POISSON"))
+                .andExpect(jsonPath("$.suggestedRule.distribution").value("POISSON"));
+
+        // Student-t scatter preview with tailDegreesOfFreedom = 3.0
+        mvc.perform(post("/api/stats/preview-scatter")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "minX": 0, "maxX": 100,
+                                  "minY": 0, "maxY": 100,
+                                  "r": 0.70,
+                                  "tailDegreesOfFreedom": 3.0,
+                                  "count": 120,
+                                  "seed": 99
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.points.length()").value(120));
+
+        // Time-series drift sparkline preview
+        String driftBody = mvc.perform(post("/api/stats/preview-drift")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "min": 0, "max": 5000,
+                                  "start": 1000,
+                                  "autocorrelation": 0.90,
+                                  "driftPerStep": 50,
+                                  "shockStdDev": 100,
+                                  "paths": 3,
+                                  "steps": 24,
+                                  "seed": 42
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths.length()").value(3))
+                .andExpect(jsonPath("$.paths[0].length()").value(24))
+                .andReturn().getResponse().getContentAsString();
+        for (JsonNode path : mapper.readTree(driftBody).get("paths")) {
+            for (JsonNode v : path) {
+                assertThat(v.asDouble()).isBetween(0.0, 5000.0);
+            }
+        }
+    }
 }

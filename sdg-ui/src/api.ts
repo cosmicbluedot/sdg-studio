@@ -726,6 +726,7 @@ export const api = {
       minY?: number;
       maxY?: number;
       r: number;
+      tailDegreesOfFreedom?: number;
       count?: number;
       seed?: number;
     },
@@ -736,6 +737,47 @@ export const api = {
       targetR: number;
       observedR: number;
     }>('/api/stats/preview-scatter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    }),
+
+  fitSamples: (samples: number[], discrete = false) =>
+    request<{
+      recommendedDistribution: string;
+      explanation: string;
+      fitScorePct: number;
+      ksDistance: number;
+      suggestedRule: ColumnRuleConfig;
+    }>('/api/stats/fit-samples', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ samples, discrete }),
+    }),
+
+  previewDrift: (
+    payload: {
+      min?: number;
+      max?: number;
+      start?: number;
+      anchor?: number;
+      autocorrelation?: number;
+      driftPerStep?: number;
+      driftPctPerStep?: number;
+      shockStdDev?: number;
+      steps?: number;
+      paths?: number;
+      seed?: number;
+    },
+    signal?: AbortSignal
+  ) =>
+    request<{
+      min: number;
+      max: number;
+      start: number;
+      paths: number[][];
+    }>('/api/stats/preview-drift', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

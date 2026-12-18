@@ -29,11 +29,13 @@ import {
   Calendar,
   Check,
   Eye,
+  EyeOff,
   GitBranch,
   GitFork,
   KeyRound,
   Layers,
   Link2,
+  ListTree,
   Pencil,
   Percent,
   Plus,
@@ -42,6 +44,7 @@ import {
   ShieldCheck,
   Split,
   Trash2,
+  TrendingUp,
   Workflow,
   X,
 } from 'lucide-react';
@@ -76,6 +79,18 @@ import {
 } from './VisualConditionBuilder';
 import { BUSINESS_RULE_GUIDES, RuleExamplePopover } from './RuleExamplePopover';
 import { LinkedColumnsEditor } from './LinkedColumnsEditor';
+import {
+  CategoricalDependenciesEditor,
+  NullGroupsEditor,
+  TimeSeriesDriftsEditor,
+} from './AdvancedStatsRulesEditors';
+
+const DAY_GAP_CURVE_OPTIONS = [
+  { value: 'UNIFORM', label: 'Flat' },
+  { value: 'EXPONENTIAL', label: 'Exponential' },
+  { value: 'LOG_NORMAL', label: 'Log-Normal' },
+  { value: 'NORMAL', label: 'Bell (Normal)' },
+];
 
 export type BusinessRuleSectionId =
   | 'cardinality'
@@ -88,6 +103,9 @@ export type BusinessRuleSectionId =
   | 'unique'
   | 'row-rules'
   | 'linked-columns'
+  | 'null-groups'
+  | 'time-series'
+  | 'cat-deps'
   | 'hierarchy';
 
 interface BusinessRulesPanelProps {
@@ -227,6 +245,9 @@ export function BusinessRulesPanel({
   const logicalUniques = tableConfig.logicalUniqueKeys ?? [];
   const rowInvariants = tableConfig.rowInvariants ?? [];
   const linkedColumns = tableConfig.linkedColumns ?? [];
+  const nullGroups = tableConfig.nullGroups ?? [];
+  const timeSeriesDrifts = tableConfig.timeSeriesDrifts ?? [];
+  const categoricalDependencies = tableConfig.categoricalDependencies ?? [];
   const selfRef = tableConfig.selfRefHierarchy;
 
   // Controlled accordion state so clicking "Edit on Table" from overview focuses the exact rule section!
@@ -243,6 +264,9 @@ export function BusinessRulesPanel({
     if (logicalUniques.length > 0) open.push('unique');
     if (rowInvariants.length > 0) open.push('row-rules');
     if (linkedColumns.length > 0) open.push('linked-columns');
+    if (nullGroups.length > 0) open.push('null-groups');
+    if (timeSeriesDrifts.length > 0) open.push('time-series');
+    if (categoricalDependencies.length > 0) open.push('cat-deps');
     if (selfRef != null) open.push('hierarchy');
     if (open.length === 0) open.push(hasParentFks ? 'cardinality' : 'unique');
     return open;
@@ -309,6 +333,9 @@ export function BusinessRulesPanel({
   const [pcrWhen, setPcrWhen] = useState('');
   const [pcrMin, setPcrMin] = useState<number | string>(1);
   const [pcrMax, setPcrMax] = useState<number | string>(4);
+  const [pcrDist, setPcrDist] = useState<string>('UNIFORM');
+  const [pcrMean, setPcrMean] = useState<number | string>('');
+  const [pcrDisp, setPcrDisp] = useState<number | string>('');
   const [pcrOvCol, setPcrOvCol] = useState<string | null>(null);
   const [pcrOvVal, setPcrOvVal] = useState('');
 
@@ -321,6 +348,7 @@ export function BusinessRulesPanel({
   const [stepProb, setStepProb] = useState<number | string>('');
   const [stepGapMin, setStepGapMin] = useState<number | string>(0);
   const [stepGapMax, setStepGapMax] = useState<number | string>(30);
+  const [stepGapDist, setStepGapDist] = useState<string>('UNIFORM');
   const [stepOvCol, setStepOvCol] = useState<string | null>(null);
   const [stepOvVal, setStepOvVal] = useState('');
 
@@ -365,6 +393,7 @@ export function BusinessRulesPanel({
   const [smTerminal, setSmTerminal] = useState(false);
   const [smGapMin, setSmGapMin] = useState<number | string>(1);
   const [smGapMax, setSmGapMax] = useState<number | string>(5);
+  const [smGapDist, setSmGapDist] = useState<string>('UNIFORM');
   const [smTransitions, setSmTransitions] = useState<StateMachineTransitionConfig[]>([]);
   const [smTrTo, setSmTrTo] = useState('');
   const [smTrWeight, setSmTrWeight] = useState<number | string>(50);
@@ -424,6 +453,9 @@ export function BusinessRulesPanel({
     setPcrWhen('');
     setPcrMin(1);
     setPcrMax(4);
+    setPcrDist('UNIFORM');
+    setPcrMean('');
+    setPcrDisp('');
     setPcrOvCol(null);
     setPcrOvVal('');
   }
@@ -435,6 +467,9 @@ export function BusinessRulesPanel({
     setPcrWhen(r.when ?? '');
     setPcrMin(r.minPerParent);
     setPcrMax(r.maxPerParent);
+    setPcrDist(r.cardinalityDistribution ?? 'UNIFORM');
+    setPcrMean(r.cardinalityMean ?? '');
+    setPcrDisp(r.cardinalityDispersion ?? '');
     const firstOv = r.columnOverrides ? Object.entries(r.columnOverrides)[0] : undefined;
     setPcrOvCol(firstOv ? firstOv[0] : null);
     setPcrOvVal(firstOv ? String(firstOv[1].constantValue ?? '') : '');
@@ -454,6 +489,10 @@ export function BusinessRulesPanel({
       when: pcrWhen.trim() || undefined,
       minPerParent: min,
       maxPerParent: max,
+      cardinalityDistribution:
+        pcrDist === 'UNIFORM' ? undefined : (pcrDist as ParentCardinalityRuleConfig['cardinalityDistribution']),
+      cardinalityMean: pcrDist !== 'UNIFORM' && pcrMean !== '' ? Number(pcrMean) : undefined,
+      cardinalityDispersion: pcrDist === 'NEGATIVE_BINOMIAL' && pcrDisp !== '' ? Number(pcrDisp) : undefined,
       columnOverrides: Object.keys(overrides).length > 0 ? overrides : undefined,
     };
     const updatedList =
@@ -493,6 +532,7 @@ export function BusinessRulesPanel({
     setStepProb('');
     setStepGapMin(0);
     setStepGapMax(30);
+    setStepGapDist('UNIFORM');
     setStepOvCol(null);
     setStepOvVal('');
   }
@@ -508,6 +548,7 @@ export function BusinessRulesPanel({
     setStepProb(s.probability != null ? Math.round(s.probability * 100) : '');
     setStepGapMin(s.dayGapMin ?? 0);
     setStepGapMax(s.dayGapMax ?? 30);
+    setStepGapDist(s.dayGapDistribution ?? 'UNIFORM');
     const firstOv = s.columnOverrides ? Object.entries(s.columnOverrides)[0] : undefined;
     setStepOvCol(firstOv ? firstOv[0] : null);
     setStepOvVal(firstOv ? String(firstOv[1].constantValue ?? '') : '');
@@ -522,6 +563,7 @@ export function BusinessRulesPanel({
     if (stepOvCol && stepOvVal.trim()) {
       prevOverrides[stepOvCol] = { type: 'CONSTANT', constantValue: stepOvVal.trim() };
     }
+    const prevStep = editingStepIdx != null ? lifecycle?.steps[editingStepIdx] : undefined;
     const next: LifecycleStepConfig = {
       name: stepName.trim() || `Step ${editingStepIdx != null ? editingStepIdx + 1 : (lifecycle?.steps?.length ?? 0) + 1}`,
       when: stepWhen.trim() || undefined,
@@ -530,6 +572,10 @@ export function BusinessRulesPanel({
       probability: stepProb !== '' ? Math.min(1, Math.max(0, Number(stepProb) / 100)) : undefined,
       dayGapMin: Number(stepGapMin) || 0,
       dayGapMax: Math.max(Number(stepGapMin) || 0, Number(stepGapMax) || 0),
+      dayGapDistribution:
+        stepGapDist === 'UNIFORM' ? undefined : (stepGapDist as LifecycleStepConfig['dayGapDistribution']),
+      dayGapMedian: stepGapDist === 'UNIFORM' ? undefined : prevStep?.dayGapMedian,
+      dayGapP90: stepGapDist === 'UNIFORM' ? undefined : prevStep?.dayGapP90,
       columnOverrides: Object.keys(prevOverrides).length > 0 ? prevOverrides : undefined,
     };
     const steps = lifecycle?.steps ?? [];
@@ -812,6 +858,7 @@ export function BusinessRulesPanel({
     setSmTerminal(false);
     setSmGapMin(1);
     setSmGapMax(5);
+    setSmGapDist('UNIFORM');
     setSmTransitions([]);
     setSmTrTo('');
     setSmTrWeight(50);
@@ -826,6 +873,7 @@ export function BusinessRulesPanel({
     setSmTerminal(Boolean(st.terminal));
     setSmGapMin(st.dayGapMin ?? 1);
     setSmGapMax(st.dayGapMax ?? 5);
+    setSmGapDist(st.dayGapDistribution ?? 'UNIFORM');
     setSmTransitions(st.transitions ? [...st.transitions] : []);
     setSmTrTo('');
     setSmTrWeight(50);
@@ -847,11 +895,17 @@ export function BusinessRulesPanel({
     if (!canEdit || !smStateName.trim()) return;
     const gMin = Math.max(0, Number(smGapMin) || 0);
     const gMax = Math.max(gMin, Number(smGapMax) || gMin);
+    const prevState = editingSmStateIdx != null ? (stateMachine?.states ?? [])[editingSmStateIdx] : undefined;
     const nextState: StateMachineStateConfig = {
       name: smStateName.trim(),
       terminal: smTerminal || undefined,
       dayGapMin: gMin,
       dayGapMax: gMax,
+      dayGapDistribution:
+        smGapDist === 'UNIFORM' ? undefined : (smGapDist as StateMachineStateConfig['dayGapDistribution']),
+      dayGapMedian: smGapDist === 'UNIFORM' ? undefined : prevState?.dayGapMedian,
+      dayGapP90: smGapDist === 'UNIFORM' ? undefined : prevState?.dayGapP90,
+      columnOverrides: prevState?.columnOverrides,
       transitions: smTerminal ? [] : smTransitions,
     };
     const currentStates = stateMachine?.states ?? [];
@@ -1207,7 +1261,14 @@ export function BusinessRulesPanel({
                           <Table.Tr key={i} bg={editingPcrIdx === i ? 'var(--mantine-color-indigo-light)' : undefined}>
                             <Table.Td fw={500}>{r.name || `Rule ${i + 1}`}</Table.Td>
                             <Table.Td>{formatSpelToPlainEnglish(r.when)}</Table.Td>
-                            <Table.Td fw={600}>{r.minPerParent}–{r.maxPerParent}</Table.Td>
+                            <Table.Td fw={600}>
+                              {r.minPerParent}–{r.maxPerParent}
+                              {r.cardinalityDistribution && r.cardinalityDistribution !== 'UNIFORM' && (
+                                <Badge size="xs" ml={6} variant="light" color="indigo">
+                                  {r.cardinalityDistribution === 'NEGATIVE_BINOMIAL' ? 'Neg.Bin.' : 'Poisson'}
+                                </Badge>
+                              )}
+                            </Table.Td>
                             <Table.Td>
                               {r.columnOverrides
                                 ? Object.entries(r.columnOverrides).map(([k, v]) => `${k}=${v.constantValue ?? v.type}`).join(', ')
@@ -1260,12 +1321,31 @@ export function BusinessRulesPanel({
                           onChange={setPcrWhen}
                           label="When parent row matches"
                         />
-                        <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
+                        <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs">
                           <TextInput size="xs" label="Rule Name" placeholder="Enterprise tier seats" value={pcrName} onChange={(e) => setPcrName(e.currentTarget.value)} />
                           <NumberInput size="xs" label="Min Rows / Parent" min={0} value={pcrMin} onChange={setPcrMin} />
                           <NumberInput size="xs" label="Max Rows / Parent" min={0} value={pcrMax} onChange={setPcrMax} />
+                          <Select
+                            size="xs"
+                            label="Count Curve"
+                            data={[
+                              { value: 'UNIFORM', label: 'Flat' },
+                              { value: 'POISSON', label: 'Poisson' },
+                              { value: 'NEGATIVE_BINOMIAL', label: 'Spiky (Neg. Bin.)' },
+                            ]}
+                            value={pcrDist}
+                            onChange={(v) => setPcrDist(v ?? 'UNIFORM')}
+                          />
                           <Select size="xs" label="Optional Fixed Column" clearable data={columnOptions} value={pcrOvCol} onChange={setPcrOvCol} />
                         </SimpleGrid>
+                        {pcrDist !== 'UNIFORM' && (
+                          <SimpleGrid cols={{ base: 1, sm: pcrDist === 'NEGATIVE_BINOMIAL' ? 2 : 1 }} spacing="xs">
+                            <NumberInput size="xs" label="Average Rows / Parent (opt)" placeholder="Auto" min={0.1} step={0.5} value={pcrMean} onChange={setPcrMean} />
+                            {pcrDist === 'NEGATIVE_BINOMIAL' && (
+                              <NumberInput size="xs" label="Spikiness r (opt, smaller = spikier)" placeholder="1.0" min={0.1} step={0.25} value={pcrDisp} onChange={setPcrDisp} />
+                            )}
+                          </SimpleGrid>
+                        )}
                         <Group justify="space-between" align="flex-end">
                           {pcrOvCol ? (
                             <TextInput size="xs" label={`Set ${pcrOvCol} =`} placeholder="e.g. COLLABORATOR" value={pcrOvVal} onChange={(e) => setPcrOvVal(e.currentTarget.value)} style={{ flex: 1 }} />
@@ -1497,12 +1577,13 @@ export function BusinessRulesPanel({
                           label="Optional parent condition (leave blank to run for every parent)"
                           placeholderValue="e.g. CHURNED"
                         />
-                        <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs">
+                        <SimpleGrid cols={{ base: 1, sm: 6 }} spacing="xs">
                           <TextInput size="xs" label="Step Name" placeholder="Account Created" value={stepName} onChange={(e) => setStepName(e.currentTarget.value)} />
                           <NumberInput size="xs" label="Min Count" min={0} value={stepMin} onChange={setStepMin} />
                           <NumberInput size="xs" label="Max Count" min={0} value={stepMax} onChange={setStepMax} />
                           <NumberInput size="xs" label="Min Days After Prev" min={0} value={stepGapMin} onChange={setStepGapMin} />
                           <NumberInput size="xs" label="Max Days After Prev" min={0} value={stepGapMax} onChange={setStepGapMax} />
+                          <Select size="xs" label="Gap Curve" data={DAY_GAP_CURVE_OPTIONS} value={stepGapDist} onChange={(v) => setStepGapDist(v ?? 'UNIFORM')} />
                         </SimpleGrid>
                         <Group align="flex-end" gap="xs">
                           <NumberInput size="xs" label="Chance to Occur (%, opt)" placeholder="100" w={160} min={0} max={100} suffix="%" value={stepProb} onChange={setStepProb} />
@@ -1765,10 +1846,11 @@ export function BusinessRulesPanel({
                             </Button>
                           )}
                         </Group>
-                        <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
+                        <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs">
                           <TextInput size="xs" label="State Name" placeholder="IN_REVIEW" value={smStateName} onChange={(e) => setSmStateName(e.currentTarget.value)} />
                           <NumberInput size="xs" label="Min Days After Prev" min={0} value={smGapMin} onChange={setSmGapMin} />
                           <NumberInput size="xs" label="Max Days After Prev" min={0} value={smGapMax} onChange={setSmGapMax} />
+                          <Select size="xs" label="Gap Curve" data={DAY_GAP_CURVE_OPTIONS} value={smGapDist} onChange={(v) => setSmGapDist(v ?? 'UNIFORM')} />
                           <Switch size="xs" label="Terminal (End State)" mt={22} checked={smTerminal} onChange={(e) => setSmTerminal(e.currentTarget.checked)} />
                         </SimpleGrid>
 
@@ -2461,6 +2543,71 @@ export function BusinessRulesPanel({
                 tableConfig={tableConfig}
                 canEdit={canEdit}
                 onUpdate={(next) => onUpdateTableConfig({ linkedColumns: next })}
+              />
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
+
+        {/* 6c. Correlated Nullability ("Blank Together") */}
+        {(nullableColumnOptions.length >= 2 || nullGroups.length > 0) && (
+          <Accordion.Item value="null-groups">
+            <Accordion.Control icon={<EyeOff size={16} />}>
+              <Group gap="xs">
+                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['null-groups'].title}</Text>
+                <RuleExamplePopover ruleId="null-groups" />
+                {nullGroups.length > 0 && <Badge size="xs" color="gray">{nullGroups.length}</Badge>}
+              </Group>
+            </Accordion.Control>
+            <Accordion.Panel>
+              <NullGroupsEditor
+                table={table}
+                tableConfig={tableConfig}
+                canEdit={canEdit}
+                onUpdate={(next) => onUpdateTableConfig({ nullGroups: next })}
+              />
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
+
+        {/* 6d. Sequential Time-Series Drift (AR(1) / Random Walk) */}
+        {(numericColumnOptions.length >= 1 || timeSeriesDrifts.length > 0) && (
+          <Accordion.Item value="time-series">
+            <Accordion.Control icon={<TrendingUp size={16} />}>
+              <Group gap="xs">
+                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['time-series'].title}</Text>
+                <RuleExamplePopover ruleId="time-series" />
+                {timeSeriesDrifts.length > 0 && <Badge size="xs" color="cyan">{timeSeriesDrifts.length}</Badge>}
+              </Group>
+            </Accordion.Control>
+            <Accordion.Panel>
+              <TimeSeriesDriftsEditor
+                table={table}
+                allTables={allTables}
+                tableConfig={tableConfig}
+                canEdit={canEdit}
+                onUpdate={(next) => onUpdateTableConfig({ timeSeriesDrifts: next })}
+              />
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
+
+        {/* 6e. Joint Categorical Dependencies (CPT) */}
+        {(table.columns.length >= 2 || categoricalDependencies.length > 0) && (
+          <Accordion.Item value="cat-deps">
+            <Accordion.Control icon={<ListTree size={16} />}>
+              <Group gap="xs">
+                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['cat-deps'].title}</Text>
+                <RuleExamplePopover ruleId="cat-deps" />
+                {categoricalDependencies.length > 0 && <Badge size="xs" color="grape">{categoricalDependencies.length}</Badge>}
+              </Group>
+            </Accordion.Control>
+            <Accordion.Panel>
+              <CategoricalDependenciesEditor
+                table={table}
+                allTables={allTables}
+                tableConfig={tableConfig}
+                canEdit={canEdit}
+                onUpdate={(next) => onUpdateTableConfig({ categoricalDependencies: next })}
               />
             </Accordion.Panel>
           </Accordion.Item>

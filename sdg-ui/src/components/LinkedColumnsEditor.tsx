@@ -110,6 +110,7 @@ export function LinkedColumnsEditor({
   const [selectedParents, setSelectedParents] = useState<string[]>([]);
   const [pairs, setPairs] = useState<CorrelationPairConfig[]>([]);
   const [consistency, setConsistency] = useState<number>(0);
+  const [tailDf, setTailDf] = useState<string>('gaussian');
   const [autoRepair, setAutoRepair] = useState<boolean>(false);
   const [pairA, setPairA] = useState<string | null>(null);
   const [pairB, setPairB] = useState<string | null>(null);
@@ -133,6 +134,7 @@ export function LinkedColumnsEditor({
     setSelectedParents([]);
     setPairs([]);
     setConsistency(0);
+    setTailDf('gaussian');
     setAutoRepair(false);
     setPairA(null);
     setPairB(null);
@@ -146,6 +148,7 @@ export function LinkedColumnsEditor({
     setSelectedParents([...(g.parentColumns ?? [])]);
     setPairs((g.correlations ?? []).map((p) => ({ ...p })));
     setConsistency(Math.round((g.withinParentConsistency ?? 0) * 100));
+    setTailDf(g.tailDegreesOfFreedom != null && g.tailDegreesOfFreedom > 2 ? String(g.tailDegreesOfFreedom) : 'gaussian');
     setAutoRepair(Boolean(g.autoRepairMatrix));
   }
 
@@ -189,12 +192,14 @@ export function LinkedColumnsEditor({
 
   function handleSaveGroup() {
     if (selectedCols.length === 0) return;
+    const parsedDf = tailDf === 'gaussian' ? undefined : Number(tailDf);
     const nextGroup: LinkedColumnsConfig = {
       name: name.trim() || `${selectedCols.join(' + ')}`,
       columns: selectedCols,
       parentColumns: selectedParents.length > 0 ? selectedParents : undefined,
       correlations: pairs,
       withinParentConsistency: consistency > 0 ? consistency / 100 : undefined,
+      tailDegreesOfFreedom: parsedDf != null && Number.isFinite(parsedDf) && parsedDf > 2 ? parsedDf : undefined,
       autoRepairMatrix: autoRepair || undefined,
     };
     const updated =
@@ -230,6 +235,11 @@ export function LinkedColumnsEditor({
                 {(g.withinParentConsistency ?? 0) > 0 && (
                   <Badge size="xs" color="teal" variant="light">
                     Repeat consistency {Math.round((g.withinParentConsistency ?? 0) * 100)}%
+                  </Badge>
+                )}
+                {g.tailDegreesOfFreedom != null && g.tailDegreesOfFreedom > 2 && (
+                  <Badge size="xs" color="grape" variant="light">
+                    Crash Tails (Student-t df={g.tailDegreesOfFreedom})
                   </Badge>
                 )}
               </Group>
@@ -443,6 +453,7 @@ export function LinkedColumnsEditor({
                         ruleX={resolveRuleForVar(p.columnA)}
                         ruleY={resolveRuleForVar(p.columnB)}
                         r={p.r}
+                        tailDegreesOfFreedom={tailDf === 'gaussian' ? undefined : Number(tailDf)}
                       />
                     ))}
                   </SimpleGrid>
@@ -470,6 +481,23 @@ export function LinkedColumnsEditor({
                 />
               </Stack>
             )}
+
+            <Select
+              size="xs"
+              label="Extreme Tail Behavior (Joint Crashes / Spikes)"
+              description="Student-t makes extreme highs and lows happen together more often than a standard Gaussian copula"
+              data={[
+                { value: 'gaussian', label: 'Gaussian (Standard) — calm extremes' },
+                { value: '6', label: 'Moderate Crisis Tails (df = 6)' },
+                { value: '3', label: 'Heavy Crash Tails (df = 3)' },
+                { value: '2.5', label: 'Extreme Tails (df = 2.5)' },
+                ...(!['gaussian', '6', '3', '2.5'].includes(tailDf)
+                  ? [{ value: tailDf, label: `Custom Student-t (df = ${tailDf})` }]
+                  : []),
+              ]}
+              value={tailDf}
+              onChange={(v) => setTailDf(v ?? 'gaussian')}
+            />
 
             <Group justify="space-between" mt="xs">
               <Switch

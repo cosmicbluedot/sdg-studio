@@ -780,6 +780,45 @@ export function ColumnRulesEditor({
                 onChange={(v) => updateColumnRule(col.name, { maxDays: Number(v) || 1 })}
               />
             </SimpleGrid>
+            <Select
+              size="xs"
+              label="Gap Curve (how lags cluster)"
+              data={[
+                { value: 'UNIFORM', label: 'Flat (Uniform)' },
+                { value: 'EXPONENTIAL', label: 'Quick then tapering (Exponential)' },
+                { value: 'LOG_NORMAL', label: 'Typical lag + long tail (Log-Normal)' },
+                { value: 'NORMAL', label: 'Bell curve around typical lag (Normal)' },
+              ]}
+              value={rule.distribution ?? 'UNIFORM'}
+              onChange={(v) =>
+                updateColumnRule(col.name, {
+                  distribution:
+                    !v || v === 'UNIFORM' ? undefined : (v as ColumnRuleConfig['distribution']),
+                })
+              }
+            />
+            {rule.distribution && rule.distribution !== 'UNIFORM' && (
+              <SimpleGrid cols={2}>
+                <NumberInput
+                  size="xs"
+                  label="Median Days (opt)"
+                  placeholder="Auto"
+                  min={rule.minDays ?? 0}
+                  max={rule.maxDays ?? 30}
+                  value={rule.median ?? ''}
+                  onChange={(v) => updateColumnRule(col.name, { median: v === '' ? undefined : Number(v) })}
+                />
+                <NumberInput
+                  size="xs"
+                  label="P90 Days (opt)"
+                  placeholder="Auto"
+                  min={rule.minDays ?? 0}
+                  max={rule.maxDays ?? 30}
+                  value={rule.p90 ?? ''}
+                  onChange={(v) => updateColumnRule(col.name, { p90: v === '' ? undefined : Number(v) })}
+                />
+              </SimpleGrid>
+            )}
             <Switch
               size="xs"
               label="Business days only (snap weekends to Mon)"
@@ -1433,6 +1472,9 @@ export function ColumnRulesEditor({
             (tableCfg.logicalUniqueKeys?.length ?? 0) > 0 ||
             (tableCfg.rowInvariants?.length ?? 0) > 0 ||
             (tableCfg.linkedColumns?.length ?? 0) > 0 ||
+            (tableCfg.nullGroups?.length ?? 0) > 0 ||
+            (tableCfg.timeSeriesDrifts?.length ?? 0) > 0 ||
+            (tableCfg.categoricalDependencies?.length ?? 0) > 0 ||
             tableCfg.selfRefHierarchy != null) && (
             <Group
               justify="space-between"
@@ -1484,6 +1526,21 @@ export function ColumnRulesEditor({
                 {(tableCfg.linkedColumns?.length ?? 0) > 0 && (
                   <Badge size="xs" color="indigo" variant="filled">
                     Linked Stats ({tableCfg.linkedColumns!.length})
+                  </Badge>
+                )}
+                {(tableCfg.nullGroups?.length ?? 0) > 0 && (
+                  <Badge size="xs" color="gray" variant="filled">
+                    Blank Together ({tableCfg.nullGroups!.length})
+                  </Badge>
+                )}
+                {(tableCfg.timeSeriesDrifts?.length ?? 0) > 0 && (
+                  <Badge size="xs" color="cyan" variant="filled">
+                    Time Drift ({tableCfg.timeSeriesDrifts!.length})
+                  </Badge>
+                )}
+                {(tableCfg.categoricalDependencies?.length ?? 0) > 0 && (
+                  <Badge size="xs" color="grape" variant="filled">
+                    Category CPT ({tableCfg.categoricalDependencies!.length})
                   </Badge>
                 )}
                 {(tableCfg.exclusiveGroups?.length ?? 0) > 0 && (
@@ -1609,6 +1666,49 @@ export function ColumnRulesEditor({
                           value={tableCfg.parentTable ?? parentOptions[0] ?? null}
                           onChange={(v) => updateTableConfig({ parentTable: v ?? undefined })}
                         />
+                        <Select
+                          size="xs"
+                          w={150}
+                          aria-label="Count curve"
+                          data={[
+                            { value: 'UNIFORM', label: 'Flat count' },
+                            { value: 'POISSON', label: 'Poisson count' },
+                            { value: 'NEGATIVE_BINOMIAL', label: 'Spiky (Neg. Bin.)' },
+                          ]}
+                          value={tableCfg.cardinalityDistribution ?? 'UNIFORM'}
+                          onChange={(v) =>
+                            updateTableConfig({
+                              cardinalityDistribution:
+                                !v || v === 'UNIFORM' ? undefined : (v as TableConfig['cardinalityDistribution']),
+                              cardinalityMean: !v || v === 'UNIFORM' ? undefined : tableCfg.cardinalityMean,
+                              cardinalityDispersion: v === 'NEGATIVE_BINOMIAL' ? tableCfg.cardinalityDispersion : undefined,
+                            })
+                          }
+                        />
+                        {tableCfg.cardinalityDistribution && tableCfg.cardinalityDistribution !== 'UNIFORM' && (
+                          <NumberInput
+                            size="xs"
+                            w={84}
+                            min={0.1}
+                            step={0.5}
+                            aria-label="Average rows per parent"
+                            placeholder="avg"
+                            value={tableCfg.cardinalityMean ?? ''}
+                            onChange={(v) => updateTableConfig({ cardinalityMean: v === '' ? undefined : Number(v) })}
+                          />
+                        )}
+                        {tableCfg.cardinalityDistribution === 'NEGATIVE_BINOMIAL' && (
+                          <NumberInput
+                            size="xs"
+                            w={74}
+                            min={0.1}
+                            step={0.25}
+                            aria-label="Dispersion r"
+                            placeholder="r=1"
+                            value={tableCfg.cardinalityDispersion ?? ''}
+                            onChange={(v) => updateTableConfig({ cardinalityDispersion: v === '' ? undefined : Number(v) })}
+                          />
+                        )}
                       </Group>
                     )}
                   </>
@@ -1693,6 +1793,9 @@ export function ColumnRulesEditor({
                 (tableCfg.logicalUniqueKeys ?? []).length +
                 (tableCfg.rowInvariants ?? []).length +
                 (tableCfg.linkedColumns ?? []).length +
+                (tableCfg.nullGroups ?? []).length +
+                (tableCfg.timeSeriesDrifts ?? []).length +
+                (tableCfg.categoricalDependencies ?? []).length +
                 (tableCfg.selfRefHierarchy != null ? 1 : 0)}
               )
             </Tabs.Tab>
@@ -2745,6 +2848,15 @@ export function ColumnRulesEditor({
               }
               if ((tableCfg.linkedColumns ?? []).some((l) => l.columns.some((c) => c.toLowerCase() === colLower))) {
                 linkedBadges.push({ label: 'Linked Stats', color: 'indigo' });
+              }
+              if ((tableCfg.nullGroups ?? []).some((g) => g.columns.some((c) => c.toLowerCase() === colLower))) {
+                linkedBadges.push({ label: 'Blank Together', color: 'gray' });
+              }
+              if ((tableCfg.timeSeriesDrifts ?? []).some((d) => d.column.toLowerCase() === colLower)) {
+                linkedBadges.push({ label: 'Time-Series Drift', color: 'cyan' });
+              }
+              if ((tableCfg.categoricalDependencies ?? []).some((d) => d.targetColumn.toLowerCase() === colLower)) {
+                linkedBadges.push({ label: 'Conditional Category', color: 'grape' });
               }
               const generatedCols = table.columns.filter((c) => !c.systemManaged).map((c) => c.name);
               const hasDbManagedCols = table.columns.some((c) => c.systemManaged);

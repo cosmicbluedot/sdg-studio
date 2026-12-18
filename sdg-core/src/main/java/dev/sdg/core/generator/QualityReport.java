@@ -123,11 +123,14 @@ public record QualityReport(
             }
         }
         if (statisticalFidelity != null && !statisticalFidelity.isEmpty()) {
+            boolean hasLowSample = statisticalFidelity.columnCurves().stream().anyMatch(c -> "LOW_SAMPLE".equals(c.status()))
+                    || statisticalFidelity.correlations().stream().anyMatch(c -> "LOW_SAMPLE".equals(c.status()))
+                    || statisticalFidelity.categoricals().stream().anyMatch(c -> "LOW_SAMPLE".equals(c.status()))
+                    || statisticalFidelity.seasonals().stream().anyMatch(c -> "LOW_SAMPLE".equals(c.status()))
+                    || statisticalFidelity.rules().stream().anyMatch(r -> "LOW_SAMPLE".equals(r.status()));
             String scoreLabel = statisticalFidelity.overallScorePct() != null
                     ? String.format(Locale.ROOT, "%.1f%%", statisticalFidelity.overallScorePct())
-                    : (statisticalFidelity.columnCurves().isEmpty() && statisticalFidelity.correlations().isEmpty()
-                            ? "DIAGNOSTICS"
-                            : "LOW SAMPLE");
+                    : (hasLowSample ? "LOW SAMPLE" : (!statisticalFidelity.rules().isEmpty() ? "RULE SUMMARY" : "DIAGNOSTICS"));
             sb.append("\n## Statistical Fidelity (").append(scoreLabel).append(")\n\n");
             if (!statisticalFidelity.columnCurves().isEmpty()) {
                 sb.append("| Table.Column | Curve | Target Median | Observed Median | Target P10–P90 | Observed P10–P90 | Fidelity | Status |\n");
@@ -148,6 +151,40 @@ public record QualityReport(
                             "| `%s` | %s | `%s` ↔ `%s` | %.2f | %.2f | %.1f%% | %s |%n",
                             cr.table(), cr.ruleName(), cr.columnA(), cr.columnB(),
                             cr.targetR(), cr.observedR(), cr.fidelityScorePct(), cr.status()));
+                }
+            }
+            if (!statisticalFidelity.categoricals().isEmpty()) {
+                sb.append("\n| Table.Column | Top Expected | Top Observed | TVD | Fidelity | Status |\n");
+                sb.append("|---|---|---|---:|---:|---|\n");
+                for (var cf : statisticalFidelity.categoricals()) {
+                    sb.append(String.format(Locale.ROOT,
+                            "| `%s.%s` | %s | %s | %.3f | %.1f%% | %s |%n",
+                            cf.table(), cf.column(), cf.topExpected(), cf.topObserved(),
+                            cf.totalVariationDistance(), cf.fidelityScorePct(), cf.status()));
+                }
+            }
+            if (!statisticalFidelity.seasonals().isEmpty()) {
+                sb.append("\n| Table.Column | Pattern | Samples | TVD | Fidelity | Status |\n");
+                sb.append("|---|---|---:|---:|---:|---|\n");
+                for (var sf : statisticalFidelity.seasonals()) {
+                    sb.append(String.format(Locale.ROOT,
+                            "| `%s.%s` | %s | %d | %.3f | %.1f%% | %s |%n",
+                            sf.table(), sf.column(), sf.distribution(), sf.sampleCount(),
+                            sf.totalVariationDistance(), sf.fidelityScorePct(), sf.status()));
+                }
+            }
+            if (!statisticalFidelity.rules().isEmpty()) {
+                sb.append("\n### Business Rule Fidelity & Summary\n\n");
+                sb.append("| Table | Type | Rule | Target | Observed | Samples | Match | Status |\n");
+                sb.append("|---|---|---|---|---|---:|---:|---|\n");
+                for (var rf : statisticalFidelity.rules()) {
+                    String match = rf.fidelityScorePct() != null
+                            ? String.format(Locale.ROOT, "%.1f%%", rf.fidelityScorePct())
+                            : "-";
+                    sb.append(String.format(Locale.ROOT,
+                            "| `%s` | %s | %s | %s | %s | %d | %s | %s |%n",
+                            rf.table(), rf.ruleType(), rf.ruleName(), rf.targetSummary(),
+                            rf.observedSummary(), rf.sampleCount(), match, rf.status()));
                 }
             }
             if (!statisticalFidelity.diagnostics().isEmpty()) {

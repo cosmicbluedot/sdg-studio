@@ -39,14 +39,18 @@ public class ColumnRuleConfig {
     private BigDecimal min;
     private BigDecimal max;
     private Integer scale;
-    private String distribution; // UNIFORM (default), NORMAL, LOG_NORMAL, EMPIRICAL, RECENT_WEIGHTED, SEASONAL
+    private String distribution; // UNIFORM (default), NORMAL, LOG_NORMAL, EMPIRICAL, POISSON, NEGATIVE_BINOMIAL, BETA, PARETO, EXPONENTIAL, RECENT_WEIGHTED, SEASONAL
     private BigDecimal mean;
     private BigDecimal stdDev;
     private BigDecimal median;
     private BigDecimal p10;
     private BigDecimal p90;
+    private Double alpha;      // Beta / Pareto shape alpha > 0
+    private Double beta;       // Beta shape beta > 0
+    private Double dispersion; // Negative Binomial size parameter r > 0 (smaller = spikier)
     private Double zeroRate;
     private List<QuantilePoint> quantiles;
+    private WhatIfOverlay whatIf;
     private SeasonalPatternConfig seasonalPattern;
     private String startDate;
     private String endDate;
@@ -123,6 +127,30 @@ public class ColumnRuleConfig {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class WhatIfOverlay {
+        private Boolean enabled = true;
+        private Double shiftPct = 0.0;
+        private Double spreadMultiplier = 1.0;
+        private Double outlierRate = 0.0;
+        private Double outlierMinMultiplier = 4.0;
+        private Double outlierMaxMultiplier = 10.0;
+
+        public Boolean getEnabled() { return enabled; }
+        public boolean isEnabled() { return enabled == null || Boolean.TRUE.equals(enabled); }
+        public void setEnabled(Boolean enabled) { this.enabled = enabled; }
+        public Double getShiftPct() { return shiftPct; }
+        public void setShiftPct(Double shiftPct) { this.shiftPct = shiftPct; }
+        public Double getSpreadMultiplier() { return spreadMultiplier; }
+        public void setSpreadMultiplier(Double spreadMultiplier) { this.spreadMultiplier = spreadMultiplier; }
+        public Double getOutlierRate() { return outlierRate; }
+        public void setOutlierRate(Double outlierRate) { this.outlierRate = outlierRate; }
+        public Double getOutlierMinMultiplier() { return outlierMinMultiplier; }
+        public void setOutlierMinMultiplier(Double outlierMinMultiplier) { this.outlierMinMultiplier = outlierMinMultiplier; }
+        public Double getOutlierMaxMultiplier() { return outlierMaxMultiplier; }
+        public void setOutlierMaxMultiplier(Double outlierMaxMultiplier) { this.outlierMaxMultiplier = outlierMaxMultiplier; }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class QuantilePoint {
         private double p;
         private double value;
@@ -185,8 +213,12 @@ public class ColumnRuleConfig {
         merged.median = this.median != null ? this.median : base.median;
         merged.p10 = this.p10 != null ? this.p10 : base.p10;
         merged.p90 = this.p90 != null ? this.p90 : base.p90;
+        merged.alpha = this.alpha != null ? this.alpha : base.alpha;
+        merged.beta = this.beta != null ? this.beta : base.beta;
+        merged.dispersion = this.dispersion != null ? this.dispersion : base.dispersion;
         merged.zeroRate = this.zeroRate != null ? this.zeroRate : base.zeroRate;
         merged.quantiles = this.quantiles != null ? new ArrayList<>(this.quantiles) : base.quantiles;
+        merged.whatIf = this.whatIf != null ? this.whatIf : base.whatIf;
         merged.seasonalPattern = this.seasonalPattern != null ? this.seasonalPattern : base.seasonalPattern;
         merged.startDate = this.startDate != null ? this.startDate : base.startDate;
         merged.endDate = this.endDate != null ? this.endDate : base.endDate;
@@ -254,12 +286,20 @@ public class ColumnRuleConfig {
     public void setP10(BigDecimal p10) { this.p10 = p10; }
     public BigDecimal getP90() { return p90; }
     public void setP90(BigDecimal p90) { this.p90 = p90; }
+    public Double getAlpha() { return alpha; }
+    public void setAlpha(Double alpha) { this.alpha = alpha; }
+    public Double getBeta() { return beta; }
+    public void setBeta(Double beta) { this.beta = beta; }
+    public Double getDispersion() { return dispersion; }
+    public void setDispersion(Double dispersion) { this.dispersion = dispersion; }
     public Double getZeroRate() { return zeroRate; }
     public void setZeroRate(Double zeroRate) { this.zeroRate = zeroRate; }
     public List<QuantilePoint> getQuantiles() { return quantiles; }
     public void setQuantiles(List<QuantilePoint> quantiles) {
         this.quantiles = quantiles == null ? null : new ArrayList<>(quantiles);
     }
+    public WhatIfOverlay getWhatIf() { return whatIf; }
+    public void setWhatIf(WhatIfOverlay whatIf) { this.whatIf = whatIf; }
     public SeasonalPatternConfig getSeasonalPattern() { return seasonalPattern; }
     public void setSeasonalPattern(SeasonalPatternConfig seasonalPattern) { this.seasonalPattern = seasonalPattern; }
     public String getStartDate() { return startDate; }

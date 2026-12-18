@@ -130,6 +130,15 @@ function getTableRuleBadges(t: TableDef, config: ProjectConfig): TableRuleBadge[
   if ((tc.linkedColumns?.length ?? 0) > 0) {
     tags.push({ label: `Linked Stats (${tc.linkedColumns!.length})`, color: 'indigo', section: 'linked-columns' });
   }
+  if ((tc.nullGroups?.length ?? 0) > 0) {
+    tags.push({ label: `Blank Group (${tc.nullGroups!.length})`, color: 'gray', section: 'null-groups' });
+  }
+  if ((tc.timeSeriesDrifts?.length ?? 0) > 0) {
+    tags.push({ label: `Time Drift (${tc.timeSeriesDrifts!.length})`, color: 'cyan', section: 'time-series' });
+  }
+  if ((tc.categoricalDependencies?.length ?? 0) > 0) {
+    tags.push({ label: `Category CPT (${tc.categoricalDependencies!.length})`, color: 'grape', section: 'cat-deps' });
+  }
   if (tc.selfRefHierarchy != null) {
     tags.push({ label: `Tree ≤ ${tc.selfRefHierarchy.maxDepth ?? 5}`, color: 'blue', section: 'hierarchy' });
   }

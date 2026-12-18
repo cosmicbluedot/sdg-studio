@@ -29,10 +29,12 @@ import {
   ArrowRight,
   Calendar,
   ExternalLink,
+  EyeOff,
   GitBranch,
   GitFork,
   KeyRound,
   Link2,
+  ListTree,
   Pencil,
   Percent,
   Plus,
@@ -42,6 +44,7 @@ import {
   Sparkles,
   Split,
   Trash2,
+  TrendingUp,
   Workflow,
 } from 'lucide-react';
 import {
@@ -114,6 +117,9 @@ export function countProjectBusinessRules(config: ProjectConfig | null): number 
     total += (tc.logicalUniqueKeys ?? []).length;
     total += (tc.rowInvariants ?? []).length;
     total += (tc.linkedColumns ?? []).length;
+    total += (tc.nullGroups ?? []).length;
+    total += (tc.timeSeriesDrifts ?? []).length;
+    total += (tc.categoricalDependencies ?? []).length;
     if (tc.selfRefHierarchy != null) total += 1;
   }
   return total;
@@ -705,6 +711,75 @@ export function BusinessRulesOverview({
         });
       });
 
+      (tc.nullGroups ?? []).forEach((ng, idx) => {
+        out.push({
+          id: `${fq}::nullgroup::${idx}`,
+          tableKey: fq,
+          configKey,
+          tableLabel: label,
+          sectionId: 'null-groups',
+          category: BUSINESS_RULE_GUIDES['null-groups'].shortBadge,
+          badgeColor: 'gray',
+          summary: ng.name || `Blank together: ${ng.columns.join(', ')}`,
+          detail: ng.when
+            ? `When ${formatSpelToPlainEnglish(ng.when)} → [${ng.columns.join(', ')}] all NULL (${Math.round((ng.nullRate ?? 1) * 100)}%)`
+            : `[${ng.columns.join(', ')}] all NULL together ${Math.round((ng.nullRate ?? 0.3) * 100)}% of rows`,
+          verified: true,
+          onDelete: () =>
+            deleteWithUndo(
+              `Removed "${ng.name || 'Blank Together'}" on ${label}`,
+              makeUpdatedConfig({
+                nullGroups: (tc.nullGroups ?? []).filter((_, i) => i !== idx),
+              })
+            ),
+        });
+      });
+
+      (tc.timeSeriesDrifts ?? []).forEach((ts, idx) => {
+        const phi = ts.autocorrelation ?? 0.85;
+        out.push({
+          id: `${fq}::tsdrift::${idx}`,
+          tableKey: fq,
+          configKey,
+          tableLabel: label,
+          sectionId: 'time-series',
+          category: BUSINESS_RULE_GUIDES['time-series'].shortBadge,
+          badgeColor: 'cyan',
+          summary: ts.name || `${ts.column} drift`,
+          detail: `${phi >= 0.999 ? 'Random walk' : `AR(1) φ=${phi.toFixed(2)}`} on ${ts.column} per ${ts.partitionBy || 'driving parent'}`,
+          verified: true,
+          onDelete: () =>
+            deleteWithUndo(
+              `Removed "${ts.name || 'Time-Series Drift'}" on ${label}`,
+              makeUpdatedConfig({
+                timeSeriesDrifts: (tc.timeSeriesDrifts ?? []).filter((_, i) => i !== idx),
+              })
+            ),
+        });
+      });
+
+      (tc.categoricalDependencies ?? []).forEach((cd, idx) => {
+        out.push({
+          id: `${fq}::catdep::${idx}`,
+          tableKey: fq,
+          configKey,
+          tableLabel: label,
+          sectionId: 'cat-deps',
+          category: BUSINESS_RULE_GUIDES['cat-deps'].shortBadge,
+          badgeColor: 'grape',
+          summary: cd.name || `${cd.givenColumns.join(' + ')} → ${cd.targetColumn}`,
+          detail: `${Object.keys(cd.distributions ?? {}).length} weighted rule(s) driving ${cd.targetColumn}`,
+          verified: true,
+          onDelete: () =>
+            deleteWithUndo(
+              `Removed "${cd.name || 'Conditional Category'}" on ${label}`,
+              makeUpdatedConfig({
+                categoricalDependencies: (tc.categoricalDependencies ?? []).filter((_, i) => i !== idx),
+              })
+            ),
+        });
+      });
+
       if (tc.selfRefHierarchy) {
         out.push({
           id: `${fq}::tree`,
@@ -1215,6 +1290,76 @@ export function BusinessRulesOverview({
                 Link numeric or date curves together (same table or parent → child, e.g., income ↔ order amount).
               </Text>
             </Card>
+            <Card
+              withBorder
+              padding="sm"
+              style={{ cursor: 'pointer' }}
+              onClick={() => {
+                const eligible =
+                  schema.tables.find((t) => t.columns.filter((c) => c.nullable).length >= 2) ?? schema.tables[0];
+                if (eligible) {
+                  setDrawerTarget({ tableKey: formatTableId(eligible.id), sectionId: 'null-groups' });
+                }
+              }}
+            >
+              <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
+                <Group gap="xs" wrap="nowrap">
+                  <ThemeIcon size="sm" variant="light" color="gray"><EyeOff size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES['null-groups'].title}</Text>
+                </Group>
+                <RuleExamplePopover ruleId="null-groups" />
+              </Group>
+              <Text size="11px" c="dimmed">
+                Keep optional columns all NULL together or all filled together (e.g., shipping fields when PENDING).
+              </Text>
+            </Card>
+            <Card
+              withBorder
+              padding="sm"
+              style={{ cursor: 'pointer' }}
+              onClick={() => {
+                const eligible =
+                  schema.tables.find((t) =>
+                    t.columns.some((c) => ['INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE'].includes(c.logicalType))
+                  ) ?? schema.tables[0];
+                if (eligible) {
+                  setDrawerTarget({ tableKey: formatTableId(eligible.id), sectionId: 'time-series' });
+                }
+              }}
+            >
+              <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
+                <Group gap="xs" wrap="nowrap">
+                  <ThemeIcon size="sm" variant="light" color="cyan"><TrendingUp size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES['time-series'].title}</Text>
+                </Group>
+                <RuleExamplePopover ruleId="time-series" />
+              </Group>
+              <Text size="11px" c="dimmed">
+                Evolve balances, MRR, or metrics smoothly across rows per entity via AR(1) or random walk.
+              </Text>
+            </Card>
+            <Card
+              withBorder
+              padding="sm"
+              style={{ cursor: 'pointer' }}
+              onClick={() => {
+                const eligible = schema.tables.find((t) => t.columns.length >= 2) ?? schema.tables[0];
+                if (eligible) {
+                  setDrawerTarget({ tableKey: formatTableId(eligible.id), sectionId: 'cat-deps' });
+                }
+              }}
+            >
+              <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
+                <Group gap="xs" wrap="nowrap">
+                  <ThemeIcon size="sm" variant="light" color="grape"><ListTree size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES['cat-deps'].title}</Text>
+                </Group>
+                <RuleExamplePopover ruleId="cat-deps" />
+              </Group>
+              <Text size="11px" c="dimmed">
+                Pick weighted category outcomes from other columns or parent attributes (e.g., country + plan → billing).
+              </Text>
+            </Card>
           </SimpleGrid>
         </div>
       )}
@@ -1271,9 +1416,19 @@ export function BusinessRulesOverview({
                         />
                       </Tooltip>
                     ) : (
-                      <Badge size="xs" variant="light" color={s.verified ? 'teal' : 'gray'}>
-                        {s.verified ? 'Built-in ✓' : '—'}
-                      </Badge>
+                      <Tooltip
+                        label={
+                          s.verified
+                            ? ['linked-columns', 'null-groups', 'time-series', 'cat-deps'].includes(s.sectionId)
+                              ? 'Automatically measured in Quality Report → Statistical Fidelity'
+                              : 'Automatically enforced during generation'
+                            : 'No check attached'
+                        }
+                      >
+                        <Badge size="xs" variant="light" color={s.verified ? 'teal' : 'gray'}>
+                          {s.verified ? 'Built-in ✓' : '—'}
+                        </Badge>
+                      </Tooltip>
                     )}
                   </Table.Td>
                   <Table.Td>
@@ -1595,7 +1750,8 @@ export function BusinessRulesOverview({
                     <ThemeIcon size="sm" variant="light" color="indigo">
                       <ShieldCheck size={14} />
                     </ThemeIcon>
-                    {drawerTarget?.sectionId === 'linked-columns' ? (
+                    {drawerTarget &&
+                    ['linked-columns', 'null-groups', 'time-series', 'cat-deps'].includes(drawerTarget.sectionId) ? (
                       <Select
                         size="xs"
                         w={220}
@@ -1605,7 +1761,7 @@ export function BusinessRulesOverview({
                           label: formatSqlTableName(t.id),
                         }))}
                         value={drawerTarget.tableKey}
-                        onChange={(v) => v && setDrawerTarget({ tableKey: v, sectionId: 'linked-columns' })}
+                        onChange={(v) => v && setDrawerTarget({ tableKey: v, sectionId: drawerTarget.sectionId })}
                         searchable
                       />
                     ) : (

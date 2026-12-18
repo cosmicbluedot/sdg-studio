@@ -148,7 +148,7 @@ final class ParentProjectionAnalyzer {
                 scanExpression(nr.getAnchorDateExpression(), tp, nrFk, retained, lastConsumer, stepIdx);
             }
 
-            // 5d. Linked Columns (Conditional Gaussian Copula parent conditioning & sibling consistency)
+            // 5d. Linked Columns (Conditional Gaussian / Student-t Copula parent conditioning & sibling consistency)
             for (LinkedColumnsConfig lcGroup : tc.getLinkedColumns()) {
                 for (String pRef : lcGroup.effectiveParentColumns()) {
                     scanPathRef(pRef, tp, drivingFk, retained, lastConsumer, stepIdx);
@@ -157,6 +157,29 @@ final class ParentProjectionAnalyzer {
                         && drivingFk != null) {
                     addRetained(retained, drivingFk.targetTable(), drivingFk.targetColumns());
                     markConsumer(lastConsumer, drivingFk.targetTable(), stepIdx);
+                }
+            }
+
+            // 5e. Correlated Nullability ("Blank Together")
+            for (NullGroupConfig ng : tc.getNullGroups()) {
+                scanExpression(ng.getWhen(), tp, drivingFk, retained, lastConsumer, stepIdx);
+            }
+
+            // 5f. Time-Series Drift (AR(1) / Random Walk per parent or partition)
+            for (TimeSeriesDriftConfig ts : tc.getTimeSeriesDrifts()) {
+                scanExpression(ts.getInitialExpression(), tp, drivingFk, retained, lastConsumer, stepIdx);
+                if (ts.getPartitionBy() != null && !ts.getPartitionBy().isBlank()) {
+                    scanPathRef(ts.getPartitionBy(), tp, drivingFk, retained, lastConsumer, stepIdx);
+                } else if (drivingFk != null) {
+                    addRetained(retained, drivingFk.targetTable(), drivingFk.targetColumns());
+                    markConsumer(lastConsumer, drivingFk.targetTable(), stepIdx);
+                }
+            }
+
+            // 5g. Joint Categorical Dependencies (CPT)
+            for (CategoricalDependencyConfig cd : tc.getCategoricalDependencies()) {
+                for (String given : cd.getGivenColumns()) {
+                    scanPathRef(given, tp, drivingFk, retained, lastConsumer, stepIdx);
                 }
             }
 

@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import {
   ActionIcon,
+  Badge,
   Button,
+  Checkbox,
   Collapse,
   Group,
   NumberInput,
@@ -12,9 +14,11 @@ import {
   Stack,
   Switch,
   Text,
+  Textarea,
   TextInput,
 } from '@mantine/core';
-import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { api } from '../api';
 import type {
   AnomalyWindowConfig,
   ColumnDef,
@@ -22,6 +26,7 @@ import type {
   QuantilePoint,
   SeasonalPatternConfig,
   SeasonalPreset,
+  WhatIfOverlayConfig,
 } from '../types';
 import { CurvePreviewChart } from './CurvePreviewChart';
 
@@ -52,11 +57,64 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
   const [showAdvanced, setShowAdvanced] = useState(
     Boolean(rule.mean != null || rule.stdDev != null)
   );
+  const [showFit, setShowFit] = useState(false);
+  const [sampleText, setSampleText] = useState('');
+  const [discreteHint, setDiscreteHint] = useState(
+    col.logicalType === 'INTEGER' || col.logicalType === 'BIGINT'
+  );
+  const [fitting, setFitting] = useState(false);
+  const [fitNote, setFitNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showWhatIf, setShowWhatIf] = useState(Boolean(rule.whatIf?.enabled));
   const dist = rule.distribution ?? 'UNIFORM';
   const minVal = rule.min ?? 0;
   const maxVal = rule.max ?? 1000;
   const isInt = col.logicalType === 'INTEGER' || col.logicalType === 'BIGINT';
   const quantiles = rule.quantiles ?? [];
+  const whatIf: WhatIfOverlayConfig = rule.whatIf ?? { enabled: false };
+
+  function patchWhatIf(partial: Partial<WhatIfOverlayConfig>) {
+    const next: WhatIfOverlayConfig = { ...whatIf, ...partial };
+    onPatch({ whatIf: next.enabled ? next : undefined });
+  }
+
+  async function handleFitSamples() {
+    const nums = sampleText
+      .split(/[\s,;]+/)
+      .map((s) => Number(s.replace(/[$,%]/g, '')))
+      .filter((n) => Number.isFinite(n));
+    if (nums.length < 3) {
+      setFitNote({ ok: false, text: 'Paste at least 3 numbers separated by commas, spaces, or newlines.' });
+      return;
+    }
+    setFitting(true);
+    setFitNote(null);
+    try {
+      const res = await api.fitSamples(nums, discreteHint);
+      onPatch({
+        distribution: res.suggestedRule.distribution,
+        min: res.suggestedRule.min,
+        max: res.suggestedRule.max,
+        mean: res.suggestedRule.mean,
+        median: res.suggestedRule.median,
+        stdDev: res.suggestedRule.stdDev,
+        p10: res.suggestedRule.p10,
+        p90: res.suggestedRule.p90,
+        alpha: res.suggestedRule.alpha,
+        beta: res.suggestedRule.beta,
+        dispersion: res.suggestedRule.dispersion,
+        zeroRate: res.suggestedRule.zeroRate,
+        quantiles: res.suggestedRule.quantiles,
+      });
+      setFitNote({
+        ok: true,
+        text: `Picked ${res.recommendedDistribution} (${res.fitScorePct.toFixed(1)}% match) — ${res.explanation}`,
+      });
+    } catch (e) {
+      setFitNote({ ok: false, text: String(e) });
+    } finally {
+      setFitting(false);
+    }
+  }
 
   function applyEmpiricalPreset(kind: 'bimodal' | 'skewed') {
     const lo = minVal;
@@ -125,6 +183,10 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
           { value: 'UNIFORM', label: 'Flat (Uniform) — every value equally likely' },
           { value: 'NORMAL', label: 'Bell Curve (Normal) — clustered around typical value' },
           { value: 'LOG_NORMAL', label: 'Skewed Money / Tail (Log-Normal) — near median + high tail' },
+          { value: 'BETA', label: 'Bounded / Left-Skewed (Beta) — scores, ratings, uptime %' },
+          { value: 'PARETO', label: '80/20 Power Law (Pareto) — many small, a few huge' },
+          { value: 'POISSON', label: 'Event Counts (Poisson) — steady discrete counts (0, 1, 2…)' },
+          { value: 'NEGATIVE_BINOMIAL', label: 'Spiky Counts (Negative Binomial) — many low + bursty spikes' },
           { value: 'EMPIRICAL', label: 'Real-World Curve (Empirical) — exact percentiles / two peaks' },
         ]}
         value={dist}
@@ -193,6 +255,90 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
             </SimpleGrid>
           </Collapse>
         </Stack>
+      )}
+
+      {(dist === 'POISSON' || dist === 'NEGATIVE_BINOMIAL') && (
+        <SimpleGrid cols={dist === 'NEGATIVE_BINOMIAL' ? 2 : 1}>
+          <NumberInput
+            size="xs"
+            label="Average Count (Mean)"
+            description="Typical discrete count per row"
+            min={0.1}
+            step={0.5}
+            placeholder="Auto"
+            value={rule.mean ?? ''}
+            onChange={(v) => onPatch({ mean: v === '' ? undefined : Number(v) })}
+          />
+          {dist === 'NEGATIVE_BINOMIAL' && (
+            <NumberInput
+              size="xs"
+              label="Spikiness / Dispersion (r)"
+              description="Smaller r = heavier spikes (0.5–10)"
+              min={0.1}
+              step={0.25}
+              placeholder="1.0"
+              value={rule.dispersion ?? ''}
+              onChange={(v) => onPatch({ dispersion: v === '' ? undefined : Number(v) })}
+            />
+          )}
+        </SimpleGrid>
+      )}
+
+      {dist === 'BETA' && (
+        <Stack gap={6}>
+          <SimpleGrid cols={2}>
+            <NumberInput
+              size="xs"
+              label="Alpha (α)"
+              min={0.1}
+              step={0.25}
+              placeholder="5.0"
+              value={rule.alpha ?? ''}
+              onChange={(v) => onPatch({ alpha: v === '' ? undefined : Number(v) })}
+            />
+            <NumberInput
+              size="xs"
+              label="Beta (β)"
+              min={0.1}
+              step={0.25}
+              placeholder="2.0"
+              value={rule.beta ?? ''}
+              onChange={(v) => onPatch({ beta: v === '' ? undefined : Number(v) })}
+            />
+          </SimpleGrid>
+          <Group gap={4} wrap="wrap">
+            <Text size="10px" c="dimmed">Presets:</Text>
+            <Button size="compact-xs" variant="light" onClick={() => onPatch({ alpha: 5, beta: 1.5 })}>
+              Left-Skewed (5 / 1.5)
+            </Button>
+            <Button size="compact-xs" variant="light" onClick={() => onPatch({ alpha: 1.5, beta: 5 })}>
+              Right-Skewed (1.5 / 5)
+            </Button>
+            <Button size="compact-xs" variant="light" onClick={() => onPatch({ alpha: 0.5, beta: 0.5 })}>
+              U-Shaped (0.5 / 0.5)
+            </Button>
+          </Group>
+        </Stack>
+      )}
+
+      {dist === 'PARETO' && (
+        <Group gap="xs" align="flex-end">
+          <NumberInput
+            size="xs"
+            label="Tail Steepness (α)"
+            description="Lower α = heavier tail (1.16 ≈ classic 80/20)"
+            min={0.2}
+            max={10}
+            step={0.05}
+            style={{ flex: 1 }}
+            placeholder="1.16"
+            value={rule.alpha ?? ''}
+            onChange={(v) => onPatch({ alpha: v === '' ? undefined : Number(v) })}
+          />
+          <Button size="xs" variant="light" onClick={() => onPatch({ alpha: 1.16 })}>
+            80/20 Preset (1.16)
+          </Button>
+        </Group>
       )}
 
       {dist === 'EMPIRICAL' && (
@@ -284,6 +430,131 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
           />
         </Stack>
       )}
+
+      <Group gap="xs">
+        <Button
+          size="compact-xs"
+          variant="subtle"
+          color="indigo"
+          leftSection={<Sparkles size={12} />}
+          onClick={() => setShowFit((o) => !o)}
+        >
+          Fit from Pasted Numbers
+        </Button>
+        <Button
+          size="compact-xs"
+          variant="subtle"
+          color={whatIf.enabled ? 'orange' : 'gray'}
+          leftSection={showWhatIf ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          rightSection={whatIf.enabled ? <Badge size="xs" color="orange" variant="filled">ON</Badge> : null}
+          onClick={() => setShowWhatIf((o) => !o)}
+        >
+          What-If / Stress Test Overlay
+        </Button>
+      </Group>
+
+      <Collapse in={showFit}>
+        <Paper withBorder p="xs" radius="sm">
+          <Stack gap={6}>
+            <Textarea
+              size="xs"
+              minRows={2}
+              maxRows={4}
+              autosize
+              label="Paste sample numbers (raw values are never saved)"
+              placeholder="e.g. 42, 48, 51, 55, 63, 72, 110, 145, 290"
+              value={sampleText}
+              onChange={(e) => setSampleText(e.currentTarget.value)}
+            />
+            <Group justify="space-between">
+              <Checkbox
+                size="xs"
+                label="Integer counts (prefer Poisson / Negative Binomial)"
+                checked={discreteHint}
+                onChange={(e) => setDiscreteHint(e.currentTarget.checked)}
+              />
+              <Button size="compact-xs" loading={fitting} leftSection={<Sparkles size={11} />} onClick={handleFitSamples}>
+                Auto-Fit Curve
+              </Button>
+            </Group>
+            {fitNote && (
+              <Text size="11px" c={fitNote.ok ? 'teal' : 'red'} aria-live="polite">
+                {fitNote.text}
+              </Text>
+            )}
+          </Stack>
+        </Paper>
+      </Collapse>
+
+      <Collapse in={showWhatIf}>
+        <Paper withBorder p="xs" radius="sm">
+          <Stack gap="xs">
+            <Switch
+              size="xs"
+              color="orange"
+              label="Apply non-destructive What-If shock (keeps base curve intact)"
+              checked={Boolean(whatIf.enabled)}
+              onChange={(e) => patchWhatIf({ enabled: e.currentTarget.checked })}
+            />
+            {whatIf.enabled && (
+              <Stack gap="xs">
+                <SimpleGrid cols={2}>
+                  <NumberInput
+                    size="xs"
+                    label="Shift Median (%)"
+                    placeholder="e.g. +20 or -15"
+                    min={-95}
+                    max={500}
+                    step={5}
+                    suffix="%"
+                    value={Math.round((whatIf.shiftPct ?? 0) * 100)}
+                    onChange={(v) => patchWhatIf({ shiftPct: v === '' ? 0 : Number(v) / 100 })}
+                  />
+                  <NumberInput
+                    size="xs"
+                    label="Spread / Volatility (×)"
+                    min={0.1}
+                    max={10}
+                    step={0.1}
+                    value={whatIf.spreadMultiplier ?? 1}
+                    onChange={(v) => patchWhatIf({ spreadMultiplier: v === '' ? 1 : Number(v) })}
+                  />
+                </SimpleGrid>
+                <SimpleGrid cols={3}>
+                  <NumberInput
+                    size="xs"
+                    label="Outlier Chance (%)"
+                    min={0}
+                    max={50}
+                    step={1}
+                    suffix="%"
+                    value={Math.round((whatIf.outlierRate ?? 0) * 100)}
+                    onChange={(v) => patchWhatIf({ outlierRate: v === '' ? 0 : Number(v) / 100 })}
+                  />
+                  <NumberInput
+                    size="xs"
+                    label="Outlier Min (×)"
+                    min={0.5}
+                    max={100}
+                    step={0.5}
+                    value={whatIf.outlierMinMultiplier ?? 4}
+                    onChange={(v) => patchWhatIf({ outlierMinMultiplier: v === '' ? 4 : Number(v) })}
+                  />
+                  <NumberInput
+                    size="xs"
+                    label="Outlier Max (×)"
+                    min={0.5}
+                    max={100}
+                    step={0.5}
+                    value={whatIf.outlierMaxMultiplier ?? 10}
+                    onChange={(v) => patchWhatIf({ outlierMaxMultiplier: v === '' ? 10 : Number(v) })}
+                  />
+                </SimpleGrid>
+              </Stack>
+            )}
+          </Stack>
+        </Paper>
+      </Collapse>
 
       <CurvePreviewChart rule={rule} min={minVal} max={maxVal} logicalType={col.logicalType} />
     </Stack>

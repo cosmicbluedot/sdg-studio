@@ -212,7 +212,7 @@ public final class SyntheticDataGenerator {
         Faker tableFaker = new Faker(Locale.forLanguageTag(config.getLocale()), new Random(tableSeed));
 
         List<RowAssignmentPlanner.RowAssignment> assignments =
-                RowAssignmentPlanner.plan(tp, tc, parentPools, runReferenceTime, tableRng);
+                RowAssignmentPlanner.plan(tp, tc, parentPools, runReferenceTime, tableRng, fidelityMonitor);
         int scenarioRowsTotal = tc.getScenarios().stream().mapToInt(TableConfig.ScenarioConfig::getCount).sum();
         int totalTargetRows = Math.max(assignments.size(), scenarioRowsTotal);
 
@@ -225,13 +225,19 @@ public final class SyntheticDataGenerator {
         TableCopulaRuntime copulaRuntime = TableCopulaRuntime.build(
                 tp, tc, config, runReferenceTime, parentPools, marginalsByTable, fidelityMonitor);
         marginalsByTable.put(table.id(), copulaRuntime.explicitMarginals());
+        ForeignKeyDef drivingFk = ParentProjectionAnalyzer.resolveDrivingFk(tp, tc);
+        NullGroupEnforcer nullGroupEnforcer = NullGroupEnforcer.create(table, tc.getNullGroups(), fidelityMonitor);
+        TimeSeriesDriftTracker driftTracker = TimeSeriesDriftTracker.create(table, tc.getTimeSeriesDrifts(), config, drivingFk, fidelityMonitor);
+        Set<String> driftPartitionColsUpper = driftTracker.requiredLocalPartitionColumnsUpper();
+        CategoricalDependencySampler catDepSampler = CategoricalDependencySampler.create(table, tc.getCategoricalDependencies(), fidelityMonitor);
+        ExclusiveGroupEnforcer.SummaryTracker xorSummary = ExclusiveGroupEnforcer.SummaryTracker.create(table, tc.getExclusiveGroups());
 
         Set<String> retained = retainedColumnsByTable.getOrDefault(table.id(), Set.of());
         boolean keepOwnPool = !retained.isEmpty() || !tp.selfReferencingForeignKeys().isEmpty();
         List<Map<String, Object>> ownPool = new ArrayList<>(keepOwnPool ? totalTargetRows : 0);
         List<DeferredRowRef> ownDeferred = tp.deferredForeignKeys().isEmpty() ? List.of() : new ArrayList<>();
 
-        List<ColumnDef> orderedCols = orderColumnsForGeneration(table, config);
+        List<ColumnDef> orderedCols = orderColumnsForGeneration(table, config, catDepSampler);
         Set<String> fkBoundCols = collectFkColumns(tp, tc);
         List<LookupGroupSampler> lookupGroups = LookupGroupSampler.loadForTable(tc, table, workspaceDir);
         Scd2PlanManager scd2Manager = Scd2PlanManager.createIfConfigured(
@@ -252,6 +258,7 @@ public final class SyntheticDataGenerator {
             Set<String> edgeCols = new HashSet<>();
             ParentContext finalParentCtx = ParentContext.EMPTY;
             IntervalSchedulePlanner.PendingSlots finalPendingIntervals = IntervalSchedulePlanner.PendingSlots.EMPTY;
+            TimeSeriesDriftTracker.PendingUpdates finalPendingDrift = TimeSeriesDriftTracker.PendingUpdates.EMPTY;
             int chosenSelfParentIdx = -1;
             int attemptsUsed = 0;
 
@@ -261,6 +268,7 @@ public final class SyntheticDataGenerator {
                 edgeCols.clear();
                 chosenSelfParentIdx = -1;
                 finalPendingIntervals = IntervalSchedulePlanner.PendingSlots.EMPTY;
+                finalPendingDrift = TimeSeriesDriftTracker.PendingUpdates.EMPTY;
                 RandomGenerator attemptRng = (attempt == 0)
                         ? rowRng
                         : new SplittableRandom(deriveSeed(rowSeed, attempt * 31L + 7));
@@ -270,9 +278,12 @@ public final class SyntheticDataGenerator {
                     rowValues.putAll(assignment.prePopulatedValues());
                 }
 
-                // 2. Determine XOR exclusive-group winner & suppressed columns (including exclusive-arc FKs)
+                // 2. Determine XOR exclusive-group winner & unconditional "Blank Together" null groups
                 ExclusiveGroupEnforcer.Selection xorSelection =
                         ExclusiveGroupEnforcer.selectForRow(table, tc.getExclusiveGroups(), attemptRng);
+                if (nullGroupEnforcer.hasUnconditional()) {
+                    xorSelection = nullGroupEnforcer.mergeUnconditional(xorSelection, attemptRng);
+                }
 
                 // 3. Correlated groups, custom lookup CSVs, and SCD2 pre-fields
                 for (TableConfig.CorrelatedGroupConfig group : tc.getCorrelatedGroups()) {
@@ -407,16 +418,39 @@ public final class SyntheticDataGenerator {
                     finalPendingIntervals = intervalPlanner.previewForRow(rowValues, parentCtx, runReferenceTime, attemptRng);
                 }
 
-                // 4c. Sample linked numeric/date columns via unified same-table & cross-table Conditional Gaussian Copula
+                // 4c. Sample linked numeric/date columns via unified same-table & cross-table Conditional Copula
                 if (copulaRuntime.hasCopulas()) {
                     copulaRuntime.populateRow(
                             rowValues, parentCtx, assignment, activeScenario,
                             xorSelection, fkBoundCols, tableSeed, attemptRng);
                 }
 
-                // 5. Generate remaining columns in dependency order with ParentContext
+                // 4d. Sequential AR(1) / Random-Walk time-series drift (committed only after row passes checks)
+                if (!driftTracker.isEmpty()) {
+                    for (ColumnDef col : orderedCols) {
+                        if (driftPartitionColsUpper.contains(col.name().toUpperCase(Locale.ROOT))
+                                && !rowValues.containsKey(col.name())
+                                && !fkBoundCols.contains(col.name().toUpperCase(Locale.ROOT))) {
+                            ColumnRuleConfig rule = resolveEffectiveRule(table, col, config, assignment, activeScenario);
+                            ColumnValueGenerator.GeneratedValue gv = valueGenerator.generate(
+                                    table, col, rule, r + (long) attempt * Math.max(1, totalTargetRows),
+                                    attemptRng, tableFaker, rowValues, config.getEdgeCaseRate(),
+                                    runReferenceTime, parentCtx, xorSelection.isRequiredNonNull(col.name())
+                            );
+                            rowValues.put(col.name(), gv.value());
+                            if (gv.edgeCase()) edgeCols.add(col.name());
+                        }
+                    }
+                    finalPendingDrift = driftTracker.previewForRow(rowValues, parentCtx, attemptRng);
+                }
+
+                // 5. Generate remaining columns in dependency order (including topologically sorted CPT rules)
                 for (ColumnDef col : orderedCols) {
                     if (rowValues.containsKey(col.name()) || fkBoundCols.contains(col.name().toUpperCase(Locale.ROOT))) {
+                        continue;
+                    }
+                    if (!catDepSampler.isEmpty()
+                            && catDepSampler.tryPopulateColumn(col, rowValues, parentCtx, runReferenceTime, attemptRng)) {
                         continue;
                     }
                     ColumnRuleConfig rule = resolveEffectiveRule(table, col, config, assignment, activeScenario);
@@ -428,6 +462,25 @@ public final class SyntheticDataGenerator {
                     );
                     rowValues.put(col.name(), gv.value());
                     if (gv.edgeCase()) edgeCols.add(col.name());
+                }
+
+                // 5b. Apply conditional "Blank Together" null groups once all columns are populated
+                if (nullGroupEnforcer.hasConditional()) {
+                    final long rowIdxForNull = r + (long) attempt * Math.max(1, totalTargetRows);
+                    final RandomGenerator rngForNull = attemptRng;
+                    final ParentContext pCtxForNull = parentCtx;
+                    nullGroupEnforcer.applyConditional(rowValues, parentCtx, attemptRng, col -> {
+                        if (!catDepSampler.isEmpty()
+                                && catDepSampler.tryPopulateColumn(col, rowValues, pCtxForNull, runReferenceTime, rngForNull)) {
+                            Object picked = rowValues.get(col.name());
+                            if (picked != null) return picked;
+                        }
+                        ColumnRuleConfig rule = resolveEffectiveRule(table, col, config, assignment, activeScenario);
+                        return valueGenerator.generate(
+                                table, col, rule, rowIdxForNull, rngForNull, tableFaker, rowValues,
+                                config.getEdgeCaseRate(), runReferenceTime, pCtxForNull, true
+                        ).value();
+                    });
                 }
 
                 // 6. Verify PK/UNIQUE/logicalUniqueKeys AND generation-time rowInvariants
@@ -451,6 +504,9 @@ public final class SyntheticDataGenerator {
 
             if (!intervalPlanner.isEmpty()) {
                 intervalPlanner.commit(finalPendingIntervals);
+            }
+            if (!driftTracker.isEmpty()) {
+                driftTracker.commit(finalPendingDrift);
             }
             if (scd2Slot != null) {
                 scd2Manager.recordFirstVersionState(tp, scd2Slot, rowValues);
@@ -479,8 +535,13 @@ public final class SyntheticDataGenerator {
             rollupTracker.recordRow(table, rowValues);
             invariantEvaluator.recordRow(table, rowValues, finalParentCtx);
             copulaRuntime.recordRowForFidelity(rowValues, finalParentCtx, fidelityMonitor);
+            nullGroupEnforcer.recordCommitted(rowValues, finalParentCtx);
+            catDepSampler.recordCommitted(rowValues, finalParentCtx);
+            xorSummary.recordCommitted(rowValues);
             fidelityMonitor.recordRowAttempts(table.id().qualifiedName(), attemptsUsed);
         }
+
+        xorSummary.emitTo(table.id().qualifiedName(), fidelityMonitor);
 
         parentPools.put(table.id(), ownPool);
         if (!ownDeferred.isEmpty()) {
@@ -693,11 +754,17 @@ public final class SyntheticDataGenerator {
         return rule;
     }
 
-    private List<ColumnDef> orderColumnsForGeneration(TableDef table, ProjectConfig config) {
+    private List<ColumnDef> orderColumnsForGeneration(
+            TableDef table, ProjectConfig config, CategoricalDependencySampler catDepSampler
+    ) {
         TableConfig tc = config.findTableConfig(table.id()).orElse(null);
         List<ColumnDef> baseCols = new ArrayList<>();
         List<ColumnDef> dependentCols = new ArrayList<>();
+        Set<String> depColsUpper = new HashSet<>();
         for (ColumnDef col : table.generatableColumns()) {
+            if (!catDepSampler.isEmpty() && catDepSampler.isTargetColumn(col.name())) {
+                continue; // inserted in topological order below
+            }
             GeneratorType type = config.resolveColumnRule(table.id(), col.name())
                     .map(ColumnRuleConfig::getType)
                     .orElse(GeneratorType.AUTO);
@@ -706,9 +773,22 @@ public final class SyntheticDataGenerator {
             boolean hasDependentOverride = hasDependentOverride(tc, col.name());
             if (isDependentType(type) || hasColComparisonCheck || hasDependentOverride) {
                 dependentCols.add(col);
+                depColsUpper.add(col.name().toUpperCase(Locale.ROOT));
             } else {
                 baseCols.add(col);
             }
+        }
+        if (!catDepSampler.isEmpty()) {
+            List<ColumnDef> earlyCpt = new ArrayList<>();
+            List<ColumnDef> lateCpt = new ArrayList<>();
+            for (ColumnDef cptCol : catDepSampler.orderedTargetColumns()) {
+                if (catDepSampler.dependsOnAny(cptCol.name(), depColsUpper)) lateCpt.add(cptCol);
+                else earlyCpt.add(cptCol);
+            }
+            baseCols.addAll(earlyCpt);
+            baseCols.addAll(dependentCols);
+            baseCols.addAll(lateCpt);
+            return baseCols;
         }
         baseCols.addAll(dependentCols);
         return baseCols;

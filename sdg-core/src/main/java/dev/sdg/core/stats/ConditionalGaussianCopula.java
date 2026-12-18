@@ -41,6 +41,7 @@ public final class ConditionalGaussianCopula {
     private final List<MarginalAdapter> parentMarginals;
     private final double[][] correlationMatrix;
     private final double withinParentConsistency;
+    private final Double tailDegreesOfFreedom; // null or > 200 => Gaussian; (2, 200] => Student-t copula
     private final Map<Integer, MatrixMath.ConditionalGaussianFactor> factorCache = new HashMap<>();
 
     public ConditionalGaussianCopula(
@@ -50,6 +51,18 @@ public final class ConditionalGaussianCopula {
             List<MarginalAdapter> parentMarginals,
             double[][] rawCorrelationMatrix,
             double withinParentConsistency
+    ) {
+        this(childColumns, childMarginals, parentRefs, parentMarginals, rawCorrelationMatrix, withinParentConsistency, null);
+    }
+
+    public ConditionalGaussianCopula(
+            List<String> childColumns,
+            List<MarginalAdapter> childMarginals,
+            List<String> parentRefs,
+            List<MarginalAdapter> parentMarginals,
+            double[][] rawCorrelationMatrix,
+            double withinParentConsistency,
+            Double tailDegreesOfFreedom
     ) {
         if (childColumns.size() != childMarginals.size()) {
             throw new IllegalArgumentException("childColumns and childMarginals size mismatch");
@@ -68,6 +81,10 @@ public final class ConditionalGaussianCopula {
         MatrixMath.RepairResult repaired = MatrixMath.nearestCorrelationMatrix(rawCorrelationMatrix);
         this.correlationMatrix = repaired.repaired();
         this.withinParentConsistency = Math.clamp(withinParentConsistency, 0.0, 0.99);
+        this.tailDegreesOfFreedom = (tailDegreesOfFreedom != null && Double.isFinite(tailDegreesOfFreedom)
+                && tailDegreesOfFreedom > 2.0 && tailDegreesOfFreedom <= 200.0)
+                ? tailDegreesOfFreedom
+                : null;
     }
 
     /**
@@ -138,12 +155,15 @@ public final class ConditionalGaussianCopula {
             factor = computeFactor(observed, obsCount);
         }
 
+        boolean useStudentT = tailDegreesOfFreedom != null;
+        double nu = useStudentT ? tailDegreesOfFreedom : 0.0;
+
         double[] zParent = new double[obsCount];
         int pCursor = 0;
         for (int j = 0; j < m; j++) {
             if (!observed[j]) continue;
             double u = Math.clamp(parentMarginals.get(j).cdf(observedParentValues[j]), 1e-6, 1.0 - 1e-6);
-            zParent[pCursor++] = NormalMath.inverseCdf(u);
+            zParent[pCursor++] = useStudentT ? GammaMath.studentTInverseCdf(u, nu) : NormalMath.inverseCdf(u);
         }
 
         double[] eps = new double[k];
@@ -160,18 +180,36 @@ public final class ConditionalGaussianCopula {
             }
         }
 
+        // Exact conditional multivariate Student-t scale: sqrt((nu + t_p^T Sigma_22^-1 t_p) / ChiSq(nu + m))
+        double tScale = 1.0;
+        if (useStudentT) {
+            double quad = 0.0;
+            double[][] prec = factor.parentPrecision();
+            for (int i = 0; i < obsCount; i++) {
+                double rowSum = 0.0;
+                for (int j = 0; j < obsCount; j++) rowSum += prec[i][j] * zParent[j];
+                quad += zParent[i] * rowSum;
+            }
+            double chiSq = Math.max(1e-6, GammaMath.sampleChiSquared(nu + obsCount, rng));
+            tScale = Math.sqrt((nu + Math.max(0.0, quad)) / chiSq);
+        }
+
         double[] out = new double[k];
         double[][] b = factor.regressionMatrix();
         double[][] l = factor.residualCholesky();
         for (int i = 0; i < k; i++) {
-            double z = 0.0;
+            double meanShift = 0.0;
             for (int j = 0; j < obsCount; j++) {
-                z += b[i][j] * zParent[j];
+                meanShift += b[i][j] * zParent[j];
             }
+            double innovation = 0.0;
             for (int j = 0; j <= i; j++) {
-                z += l[i][j] * eps[j];
+                innovation += l[i][j] * eps[j];
             }
-            double u = Math.clamp(NormalMath.cdf(z), 1e-9, 1.0 - 1e-9);
+            double latent = meanShift + tScale * innovation;
+            double u = useStudentT
+                    ? Math.clamp(GammaMath.studentTCdf(latent, nu), 1e-9, 1.0 - 1e-9)
+                    : Math.clamp(NormalMath.cdf(latent), 1e-9, 1.0 - 1e-9);
             out[i] = childMarginals.get(i).sampleFromUniform(u);
         }
         return out;
@@ -197,17 +235,38 @@ public final class ConditionalGaussianCopula {
             int count,
             long seed
     ) {
+        return previewBivariateScatter(distX, distY, r, count, seed, null);
+    }
+
+    /** Generates a compact deterministic 2D scatter preview (Gaussian or Student-<em>t</em> copula). */
+    public static List<ScatterPoint> previewBivariateScatter(
+            UnivariateDistribution distX,
+            UnivariateDistribution distY,
+            double r,
+            int count,
+            long seed,
+            Double tailDegreesOfFreedom
+    ) {
         int n = Math.clamp(count, 20, 400);
         double cr = Math.clamp(r, -0.999, 0.999);
         double orth = Math.sqrt(Math.max(0.0, 1.0 - cr * cr));
+        boolean useT = tailDegreesOfFreedom != null && tailDegreesOfFreedom > 2.0 && tailDegreesOfFreedom <= 200.0;
+        double nu = useT ? tailDegreesOfFreedom : 0.0;
         SplittableRandom rng = new SplittableRandom(seed);
         List<ScatterPoint> pts = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
             double z1 = rng.nextGaussian();
             double z2 = cr * z1 + orth * rng.nextGaussian();
-            double x = distX.sampleFromUniform(NormalMath.cdf(z1));
-            double y = distY.sampleFromUniform(NormalMath.cdf(z2));
-            pts.add(new ScatterPoint(x, y));
+            double u1, u2;
+            if (useT) {
+                double s = Math.sqrt(nu / Math.max(1e-6, GammaMath.sampleChiSquared(nu, rng)));
+                u1 = GammaMath.studentTCdf(z1 * s, nu);
+                u2 = GammaMath.studentTCdf(z2 * s, nu);
+            } else {
+                u1 = NormalMath.cdf(z1);
+                u2 = NormalMath.cdf(z2);
+            }
+            pts.add(new ScatterPoint(distX.sampleFromUniform(u1), distY.sampleFromUniform(u2)));
         }
         return pts;
     }

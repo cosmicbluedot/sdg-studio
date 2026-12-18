@@ -25,6 +25,9 @@ export type RuleGuideId =
   | 'unique'
   | 'row-rules'
   | 'linked-columns'
+  | 'null-groups'
+  | 'time-series'
+  | 'cat-deps'
   | 'hierarchy';
 
 export interface RuleScenarioTable {
@@ -318,6 +321,77 @@ export const BUSINESS_RULE_GUIDES: Record<RuleGuideId, BusinessRuleGuide> = {
       { label: 'Top-Level Root Chance (%)', sample: '10%', why: 'Percentage of rows that start a new top-level root (parent_org_id = NULL).' },
     ],
     result: 'Clean acyclic org hierarchy with ~10% top-level parents and maximum depth ≤ 4.',
+  },
+  'null-groups': {
+    id: 'null-groups',
+    title: 'Blank Together (Null Groups)',
+    shortBadge: 'Blank Together',
+    color: 'gray',
+    summary:
+      'Ensure a group of 2+ optional columns are either all NULL together or all filled together — at a fixed rate or whenever a condition is true.',
+    exampleTitle: 'Scenario: Order Shipping Details',
+    scenario:
+      'An order either has not shipped yet (so shipped_at, carrier, and tracking_number are all NULL) or has shipped (all three must be populated).',
+    tables: [
+      { name: 'orders', cols: 'order_id, status, shipped_at, carrier, tracking_number', role: 'Order table (add rule here)' },
+    ],
+    problem:
+      'Independent per-column null rates produce broken rows like a PENDING order with a tracking number or a SHIPPED order with no carrier.',
+    fields: [
+      { label: 'Nullable Columns (pick 2+)', sample: 'shipped_at, carrier, tracking_number', why: 'Columns locked into an all-or-nothing blank group.' },
+      { label: 'Optional Condition', sample: 'status = PENDING', why: 'Leave blank for random correlated nulls, or pick a guard.' },
+      { label: 'Blank-Together Chance', sample: '100%', why: 'Probability all columns are NULL when the condition matches.' },
+      { label: 'Require all filled when false', sample: 'ON', why: 'Automatically fills any stray NULLs on SHIPPED/DELIVERED orders.' },
+    ],
+    result: '100% of PENDING orders have all 3 shipping fields NULL; 100% of shipped orders have all 3 populated.',
+  },
+  'time-series': {
+    id: 'time-series',
+    title: 'Time-Series Drift (AR(1))',
+    shortBadge: 'Time Drift',
+    color: 'cyan',
+    summary:
+      'Evolve a numeric column smoothly from row to row per parent or entity using AR(1) autocorrelation or a random walk with optional drift and shocks.',
+    exampleTitle: 'Scenario: Monthly Account Balances',
+    scenario:
+      'Each customer account gets 12 monthly ledger snapshots where the balance moves smoothly upward or downward from the prior month instead of jumping wildly.',
+    tables: [
+      { name: 'accounts', cols: 'account_id, opening_balance', role: 'Parent table' },
+      { name: 'balance_snapshots', cols: 'snap_id, account_id, snap_month, balance', role: 'Snapshot table (add rule here)' },
+    ],
+    problem:
+      'Independent range sampling jumps randomly between $100 and $9,500 every month, breaking anomaly detectors and forecasting tests.',
+    fields: [
+      { label: 'Numeric Column', sample: 'balance', why: 'The column whose value evolves from the previous row.' },
+      { label: 'Per Entity (Partition)', sample: 'Auto (driving parent row)', why: 'Keeps an independent trajectory for each account_id.' },
+      { label: 'Memory / Smoothness (φ)', sample: '0.90 (or 1.00 for Random Walk)', why: 'Higher values keep each step close to the previous step.' },
+      { label: 'Drift per Step / Noise', sample: '+$50/step, noise ±$120', why: 'Controls average trend and typical random step size.' },
+      { label: 'Starting Formula (opt)', sample: "#parent['opening_balance']", why: 'Seeds month 1 directly from the parent account.' },
+    ],
+    result: 'Each account starts at its opening_balance and drifts smoothly month-to-month, reflecting cleanly off min/max bounds.',
+  },
+  'cat-deps': {
+    id: 'cat-deps',
+    title: 'Conditional Categories (CPT)',
+    shortBadge: 'Category Rules',
+    color: 'grape',
+    summary:
+      'Choose weighted category values based on 1+ other columns (including parent.col or fk.col.attr), with pipe-joined keys and a * fallback.',
+    exampleTitle: 'Scenario: Region & Plan → Billing Cycle',
+    scenario:
+      'Enterprise customers almost always pay annually, especially in the US, while solo and team accounts mostly pay monthly.',
+    tables: [
+      { name: 'organizations', cols: 'org_id, country, plan_tier', role: 'Parent table' },
+      { name: 'subscriptions', cols: 'sub_id, org_id, billing_cycle', role: 'Child table (add rule here)' },
+    ],
+    problem:
+      'A single flat CODE_SET gives SOLO and ENTERPRISE the exact same billing-cycle split, skewing revenue analytics.',
+    fields: [
+      { label: 'Given Columns', sample: 'parent.country, parent.plan_tier', why: 'Input columns joined with | to look up the row.' },
+      { label: 'Target Column', sample: 'billing_cycle', why: 'Output column populated from the matching weighted list.' },
+      { label: 'Case Rows', sample: 'US|ENTERPRISE → ANNUAL:90, MONTHLY:10', why: 'Add a * → MONTHLY:80, ANNUAL:20 row as a catch-all fallback.' },
+    ],
+    result: 'US Enterprise subscriptions are ~90% annual, while unmatched combinations cleanly use the * fallback weights.',
   },
 };
 

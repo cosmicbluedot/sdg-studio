@@ -11,7 +11,9 @@ import java.util.random.RandomGenerator;
  * for Gaussian Copula coupling, and live density preview curves.
  */
 public sealed interface UnivariateDistribution
-        permits UniformDistribution, NormalDistribution, LogNormalDistribution, EmpiricalQuantileDistribution {
+        permits UniformDistribution, NormalDistribution, LogNormalDistribution, EmpiricalQuantileDistribution,
+                PoissonDistribution, NegativeBinomialDistribution, BetaDistribution, ParetoDistribution,
+                WhatIfOverlayDistribution {
 
     record CurvePoint(double x, String label, double density) {}
 

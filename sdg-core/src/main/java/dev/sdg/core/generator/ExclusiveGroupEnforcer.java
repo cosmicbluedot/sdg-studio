@@ -79,4 +79,77 @@ final class ExclusiveGroupEnforcer {
         }
         return size - 1;
     }
+
+    /** Lightweight O(groups) streaming counter emitting informational XOR branch-share summaries. */
+    static final class SummaryTracker {
+        private record GroupAcc(String label, List<String> cols, boolean required, long[] branchHits, long[] allNullAndTotal) {}
+
+        private static final SummaryTracker EMPTY = new SummaryTracker(List.of());
+        private final List<GroupAcc> groups;
+
+        private SummaryTracker(List<GroupAcc> groups) { this.groups = groups; }
+
+        static SummaryTracker create(TableDef table, List<ExclusiveGroupConfig> configs) {
+            if (configs == null || configs.isEmpty()) return EMPTY;
+            List<GroupAcc> list = new ArrayList<>();
+            for (int i = 0; i < configs.size(); i++) {
+                ExclusiveGroupConfig g = configs.get(i);
+                if (g == null || g.getColumns().size() < 2) continue;
+                List<String> cols = g.getColumns().stream()
+                        .map(c -> table.findColumn(c).map(ColumnDef::name).orElse(c))
+                        .toList();
+                String label = (g.getName() != null && !g.getName().isBlank()) ? g.getName() : "Either / Or #" + (i + 1);
+                list.add(new GroupAcc(label, cols, g.isRequired(), new long[cols.size()], new long[3])); // [allNull, total, violations]
+            }
+            return list.isEmpty() ? EMPTY : new SummaryTracker(list);
+        }
+
+        void recordCommitted(Map<String, Object> rowValues) {
+            if (groups.isEmpty()) return;
+            for (GroupAcc ga : groups) {
+                ga.allNullAndTotal()[1]++;
+                int nonNull = 0;
+                int hitIdx = -1;
+                for (int i = 0; i < ga.cols().size(); i++) {
+                    if (rowValues.get(ga.cols().get(i)) != null) {
+                        nonNull++;
+                        hitIdx = i;
+                    }
+                }
+                if (nonNull == 1) ga.branchHits()[hitIdx]++;
+                else if (nonNull == 0) {
+                    ga.allNullAndTotal()[0]++;
+                    if (ga.required()) ga.allNullAndTotal()[2]++;
+                } else {
+                    ga.allNullAndTotal()[2]++;
+                }
+            }
+        }
+
+        void emitTo(String tableName, dev.sdg.core.stats.StatisticalFidelityMonitor monitor) {
+            if (groups.isEmpty() || monitor == null) return;
+            for (GroupAcc ga : groups) {
+                long total = ga.allNullAndTotal()[1];
+                if (total == 0) continue;
+                String target = (ga.required() ? "Exactly 1 of " : "At most 1 of ") + String.join(" / ", ga.cols());
+                StringBuilder obs = new StringBuilder();
+                for (int i = 0; i < ga.cols().size(); i++) {
+                    if (i > 0) obs.append(", ");
+                    obs.append(ga.cols().get(i)).append(' ').append(Math.round((ga.branchHits()[i] * 100.0) / total)).append('%');
+                }
+                if (!ga.required() && ga.allNullAndTotal()[0] > 0) {
+                    obs.append(", all NULL ").append(Math.round((ga.allNullAndTotal()[0] * 100.0) / total)).append('%');
+                }
+                long violations = ga.allNullAndTotal()[2];
+                if (violations > 0) {
+                    obs.append(" (").append(violations).append(" violation(s))");
+                    monitor.addRuleFidelity(new dev.sdg.core.stats.StatisticalFidelityMonitor.RuleFidelity(
+                            tableName, "XOR_SPLIT", ga.label(), target, obs.toString(), total, 0.0, "DRIFT"));
+                } else {
+                    monitor.addRuleFidelity(new dev.sdg.core.stats.StatisticalFidelityMonitor.RuleFidelity(
+                            tableName, "XOR_SPLIT", ga.label(), target, obs.toString(), total, null, "INFO"));
+                }
+            }
+        }
+    }
 }

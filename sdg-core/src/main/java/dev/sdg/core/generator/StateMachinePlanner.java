@@ -9,6 +9,8 @@ import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.ForeignKeyDef;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
+import dev.sdg.core.stats.DistributionFactory;
+import dev.sdg.core.stats.StatisticalFidelityMonitor;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -34,6 +36,19 @@ final class StateMachinePlanner {
             Map<TableId, List<Map<String, Object>>> parentPools,
             LocalDateTime runReferenceTime,
             RandomGenerator rng
+    ) {
+        return plan(tp, tc, sm, splits, parentPools, runReferenceTime, rng, null);
+    }
+
+    static List<RowAssignmentPlanner.RowAssignment> plan(
+            TablePlan tp,
+            TableConfig tc,
+            StateMachineConfig sm,
+            List<SiblingSplitConfig> splits,
+            Map<TableId, List<Map<String, Object>>> parentPools,
+            LocalDateTime runReferenceTime,
+            RandomGenerator rng,
+            StatisticalFidelityMonitor monitor
     ) {
         TableDef table = tp.table();
         ForeignKeyDef driverFk = ParentProjectionAnalyzer.resolveDrivingFk(tp, sm.getParentTable(), tc.getParentTable());
@@ -68,6 +83,21 @@ final class StateMachinePlanner {
         int maxSteps = sm.getMaxTransitions();
         int maxVisits = sm.getMaxVisitsPerState();
 
+        String tableName = table.id().qualifiedName();
+        Map<String, StatisticalFidelityMonitor.DayLagHandle> lagByState = new HashMap<>();
+        if (monitor != null) {
+            for (StateMachineConfig.StateConfig st : sm.getStates()) {
+                int gMin = st.getDayGapMin();
+                int gMax = Math.max(gMin, st.getDayGapMax());
+                String d = DistributionFactory.normalizeName(st.getDayGapDistribution());
+                if (gMin < gMax && !"UNIFORM".equals(d)) {
+                    lagByState.put(st.getName(), monitor.registerDayLag(
+                            tableName, "State: " + st.getName(), gMin, gMax, d, st.getDayGapMedian(), st.getDayGapP90()));
+                }
+            }
+        }
+        Map<String, Long> endStateCounts = new LinkedHashMap<>();
+
         List<RowAssignmentPlanner.RowAssignment> all = new ArrayList<>();
         for (Map<String, Object> parentRow : eligibleParents) {
             ParentContext parentCtx = ParentContext.ofDrivingParent(parentRow);
@@ -86,7 +116,10 @@ final class StateMachinePlanner {
 
                 int gapMin = current.getDayGapMin();
                 int gapMax = current.getDayGapMax();
-                int gap = (gapMin == gapMax) ? gapMin : rng.nextInt(gapMin, gapMax + 1);
+                int gap = (gapMin == gapMax) ? gapMin : DistributionFactory.sampleDayGap(
+                        gapMin, gapMax, current.getDayGapDistribution(), current.getDayGapMedian(), current.getDayGapP90(), rng);
+                StatisticalFidelityMonitor.DayLagHandle lagH = lagByState.get(current.getName());
+                if (lagH != null) lagH.record(gap);
                 if (seq > 1 || gap > 0) {
                     cursorDate = cursorDate.plusDays(gap);
                 }
@@ -116,6 +149,7 @@ final class StateMachinePlanner {
                         driverFk, parentRow, preVals, current.getColumnOverrides(), stepMeta));
 
                 if (current.isTerminal() || current.getTransitions().isEmpty() || seq >= maxSteps) {
+                    endStateCounts.merge(current.getName(), 1L, Long::sum);
                     break;
                 }
 
@@ -140,6 +174,7 @@ final class StateMachinePlanner {
                 }
 
                 if (eligible.isEmpty() || totalWeight <= 0) {
+                    endStateCounts.merge(current.getName(), 1L, Long::sum);
                     break;
                 }
 
@@ -163,6 +198,18 @@ final class StateMachinePlanner {
             for (RowAssignmentPlanner.MutableRowAssignment m : parentGroup) {
                 all.add(m.toImmutable());
             }
+        }
+        if (monitor != null) {
+            int parents = eligibleParents.size();
+            double avg = (double) all.size() / parents;
+            String label = (sm.getName() != null && !sm.getName().isBlank()) ? sm.getName() : "Branching Flow";
+            String topEnd = endStateCounts.entrySet().stream()
+                    .max(Map.Entry.comparingByValue())
+                    .map(e -> String.format(Locale.ROOT, " · ends in %s %d%%", e.getKey(), Math.round((e.getValue() * 100.0) / parents)))
+                    .orElse("");
+            String obs = String.format(Locale.ROOT, "%d parents · avg %.1f states%s", parents, avg, topEnd);
+            monitor.addRuleFidelity(new StatisticalFidelityMonitor.RuleFidelity(
+                    tableName, "STATE_MACHINE", label, sm.getStates().size() + " states", obs, parents, null, "INFO"));
         }
         return all;
     }

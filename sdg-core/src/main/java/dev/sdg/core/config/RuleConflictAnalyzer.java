@@ -1,6 +1,7 @@
 package dev.sdg.core.config;
 
 import dev.sdg.core.generator.DynamicDateParser;
+import dev.sdg.core.generator.SpelExpressionEvaluator;
 import dev.sdg.core.schema.*;
 import dev.sdg.core.stats.ConditionalGaussianCopula;
 import dev.sdg.core.stats.DistributionFactory;
@@ -127,9 +128,17 @@ public final class RuleConflictAnalyzer {
                 analyzeColumnRule(tableKey, tableLabel, table, colKey, col, rule, targetRows, refDate, hardRuleOwners, issues);
             }
 
-            // 5. Linked Columns (Conditional Gaussian Copula) checks
+            // 5. Linked Columns (Conditional Gaussian / Student-t Copula) checks
             List<ForeignKeyDef> tableFks = fksByTable.getOrDefault(table.id().canonicalKey(), List.of());
             analyzeLinkedColumns(tableKey, tableLabel, schema, config, table, tc, tableFks, hardRuleOwners, issues);
+
+            // 6. Count cardinality distribution & lifecycle/state-machine day-gap curves
+            analyzeCardinalityAndDayGaps(tableLabel, tc, issues);
+
+            // 7. Correlated nullability ("Blank Together"), time-series drift & categorical CPTs
+            analyzeNullGroups(tableLabel, table, tc, issues);
+            analyzeTimeSeriesDrifts(tableLabel, schema, config, table, tc, tableFks, hardRuleOwners, issues);
+            analyzeCategoricalDependencies(tableLabel, schema, config, table, tc, tableFks, issues);
         }
 
         return issues;
@@ -223,17 +232,26 @@ public final class RuleConflictAnalyzer {
         // Precedence warning when hard rule or deterministic formula owns the column
         String owner = hardRuleOwners.get(colUpper);
         if (owner != null && isCurve) {
-            String note = owner.startsWith("Exact Total Split")
-                    ? owner + " controls the final sum — your curve will be used as relative weights scaled proportionally to the exact total."
-                    : owner + " takes precedence over statistical curves and will overwrite generated values.";
-            issues.add(ValidationIssue.warning(
-                    "CURVE_OVERRIDDEN_BY_HARD_RULE", tableLabel, colName, "STAT_CURVE",
-                    "Statistical curve on " + tableLabel + "." + colName + " overlaps with " + owner + ".",
-                    note,
-                    new ValidationIssue.QuickFix("REMOVE_OVERRIDDEN_CURVE", "Remove curve settings",
-                            "Resets " + colName + " back to default Uniform so only " + owner + " applies.",
-                            Map.of("tableKey", tableKey, "columnKey", colKey))
-            ));
+            if (owner.startsWith("Time-Series Drift")) {
+                issues.add(ValidationIssue.warning(
+                        "CURVE_SEEDS_TIME_SERIES_DRIFT", tableLabel, colName, "STAT_CURVE",
+                        "Statistical curve on " + tableLabel + "." + colName + " is paired with " + owner + ".",
+                        "The curve is used to seed initial values and the mean-reversion anchor, while Time-Series Drift governs step-to-step evolution.",
+                        null
+                ));
+            } else {
+                String note = owner.startsWith("Exact Total Split")
+                        ? owner + " controls the final sum — your curve will be used as relative weights scaled proportionally to the exact total."
+                        : owner + " takes precedence over statistical curves and will overwrite generated values.";
+                issues.add(ValidationIssue.warning(
+                        "CURVE_OVERRIDDEN_BY_HARD_RULE", tableLabel, colName, "STAT_CURVE",
+                        "Statistical curve on " + tableLabel + "." + colName + " overlaps with " + owner + ".",
+                        note,
+                        new ValidationIssue.QuickFix("REMOVE_OVERRIDDEN_CURVE", "Remove curve settings",
+                                "Resets " + colName + " back to default Uniform so only " + owner + " applies.",
+                                Map.of("tableKey", tableKey, "columnKey", colKey))
+                ));
+            }
         } else if (isCurve && (rule.getType() == GeneratorType.COMPUTED
                 || rule.getType() == GeneratorType.CONSTANT
                 || rule.getType() == GeneratorType.SEQUENCE)) {
@@ -296,6 +314,85 @@ public final class RuleConflictAnalyzer {
                         "Median (" + rule.getMedian() + ") is greater than P90 (" + rule.getP90() + ") on " + tableLabel + "." + colName + "."
                 ));
             }
+            if ("POISSON".equals(dist) && rule.getMean() != null && rule.getMean().signum() <= 0) {
+                issues.add(ValidationIssue.error(
+                        "INVALID_POISSON_MEAN", tableLabel, colName, "STAT_CURVE",
+                        "Poisson mean on " + tableLabel + "." + colName + " must be strictly positive (> 0)."
+                ));
+            }
+            if ("NEGATIVE_BINOMIAL".equals(dist)) {
+                if (rule.getMean() != null && rule.getMean().signum() <= 0) {
+                    issues.add(ValidationIssue.error(
+                            "INVALID_NEGBIN_MEAN", tableLabel, colName, "STAT_CURVE",
+                            "Negative Binomial mean on " + tableLabel + "." + colName + " must be strictly positive (> 0)."
+                    ));
+                }
+                if (rule.getDispersion() != null && (!Double.isFinite(rule.getDispersion()) || rule.getDispersion() <= 0.05)) {
+                    issues.add(ValidationIssue.error(
+                            "INVALID_NEGBIN_DISPERSION", tableLabel, colName, "STAT_CURVE",
+                            "Negative Binomial dispersion (r) on " + tableLabel + "." + colName + " must be > 0.05."
+                    ));
+                }
+            }
+            if ("BETA".equals(dist)) {
+                if (rule.getAlpha() != null && (!Double.isFinite(rule.getAlpha()) || rule.getAlpha() <= 0.0)) {
+                    issues.add(ValidationIssue.error(
+                            "INVALID_BETA_ALPHA", tableLabel, colName, "STAT_CURVE",
+                            "Beta alpha (α) on " + tableLabel + "." + colName + " must be > 0."
+                    ));
+                }
+                if (rule.getBeta() != null && (!Double.isFinite(rule.getBeta()) || rule.getBeta() <= 0.0)) {
+                    issues.add(ValidationIssue.error(
+                            "INVALID_BETA_BETA", tableLabel, colName, "STAT_CURVE",
+                            "Beta beta (β) on " + tableLabel + "." + colName + " must be > 0."
+                    ));
+                }
+                if ((rule.getAlpha() != null) != (rule.getBeta() != null)) {
+                    issues.add(ValidationIssue.warning(
+                            "BETA_PARTIAL_PARAMS", tableLabel, colName, "STAT_CURVE",
+                            "Only one of alpha/beta is set on Beta curve " + tableLabel + "." + colName + ".",
+                            "Provide both alpha (α) and beta (β) together, or leave both blank to infer from mean/stdDev.",
+                            null
+                    ));
+                }
+            }
+            if ("PARETO".equals(dist) && rule.getAlpha() != null
+                    && (!Double.isFinite(rule.getAlpha()) || rule.getAlpha() <= 0.1)) {
+                issues.add(ValidationIssue.error(
+                        "INVALID_PARETO_ALPHA", tableLabel, colName, "STAT_CURVE",
+                        "Pareto shape alpha (α) on " + tableLabel + "." + colName + " must be > 0.1."
+                ));
+            }
+            if (rule.getWhatIf() != null && rule.getWhatIf().isEnabled()) {
+                ColumnRuleConfig.WhatIfOverlay ov = rule.getWhatIf();
+                if (ov.getShiftPct() != null && (!Double.isFinite(ov.getShiftPct()) || ov.getShiftPct() < -0.95 || ov.getShiftPct() > 10.0)) {
+                    issues.add(ValidationIssue.error(
+                            "INVALID_WHATIF_SHIFT", tableLabel, colName, "STAT_CURVE",
+                            "What-If shiftPct on " + tableLabel + "." + colName + " must be between -0.95 (-95%) and 10.0 (+1000%)."
+                    ));
+                }
+                if (ov.getSpreadMultiplier() != null && (!Double.isFinite(ov.getSpreadMultiplier()) || ov.getSpreadMultiplier() <= 0.05)) {
+                    issues.add(ValidationIssue.error(
+                            "INVALID_WHATIF_SPREAD", tableLabel, colName, "STAT_CURVE",
+                            "What-If spreadMultiplier on " + tableLabel + "." + colName + " must be > 0.05."
+                    ));
+                }
+                if (ov.getOutlierRate() != null && (!Double.isFinite(ov.getOutlierRate()) || ov.getOutlierRate() < 0.0 || ov.getOutlierRate() > 0.5)) {
+                    issues.add(ValidationIssue.error(
+                            "INVALID_WHATIF_OUTLIER_RATE", tableLabel, colName, "STAT_CURVE",
+                            "What-If outlierRate on " + tableLabel + "." + colName + " must be between 0.0 and 0.5 (0%–50%)."
+                    ));
+                }
+                double outLo = ov.getOutlierMinMultiplier() != null ? ov.getOutlierMinMultiplier() : 4.0;
+                double outHi = ov.getOutlierMaxMultiplier() != null ? ov.getOutlierMaxMultiplier() : 10.0;
+                if (!Double.isFinite(outLo) || !Double.isFinite(outHi) || outLo <= 0.0 || outHi < outLo) {
+                    issues.add(ValidationIssue.error(
+                            "INVALID_WHATIF_OUTLIER_BOUNDS", tableLabel, colName, "STAT_CURVE",
+                            "What-If outlier multipliers on " + tableLabel + "." + colName + " must satisfy 0 < min <= max."
+                    ));
+                }
+            }
+
             if ("EMPIRICAL".equals(dist)) {
                 List<ColumnRuleConfig.QuantilePoint> qs = rule.getQuantiles();
                 if (qs == null || qs.size() < 2) {
@@ -419,6 +516,17 @@ public final class RuleConflictAnalyzer {
             }
         }
 
+        // RELATIVE_DATE curved day-gap validation
+        if (rule.getType() == GeneratorType.RELATIVE_DATE && rule.getDistribution() != null && !rule.getDistribution().isBlank()) {
+            int minDays = rule.getMinDays() != null ? rule.getMinDays() : 1;
+            int maxDays = rule.getMaxDays() != null ? Math.max(minDays, rule.getMaxDays()) : minDays + 30;
+            validateDayGapCurve(tableLabel, colName, "RELATIVE_DATE " + colName,
+                    minDays, maxDays, rule.getDistribution(),
+                    rule.getMedian() != null ? rule.getMedian().doubleValue() : null,
+                    rule.getP90() != null ? rule.getP90().doubleValue() : null,
+                    issues);
+        }
+
         // Duplicate CONDITIONAL branch conditions
         if (rule.getType() == GeneratorType.CONDITIONAL && rule.getCases() != null && rule.getCases().size() > 1) {
             Set<String> seen = new HashSet<>();
@@ -481,6 +589,15 @@ public final class RuleConflictAnalyzer {
                         "Linked Columns rule '" + label + "' on " + tableLabel
                                 + " needs at least 2 columns (or a parent column, or a sibling consistency > 0)."
                 ));
+            }
+            if (g.getTailDegreesOfFreedom() != null) {
+                double df = g.getTailDegreesOfFreedom();
+                if (!Double.isFinite(df) || df <= 2.0) {
+                    issues.add(ValidationIssue.error(
+                            "LINKED_INVALID_TAIL_DF", tableLabel, null, "LINKED_COLUMNS",
+                            "Linked Columns '" + label + "' tailDegreesOfFreedom must be > 2.0 (e.g. 3 for heavy crash tails, 6 for moderate)."
+                    ));
+                }
             }
             if (g.getWithinParentConsistency() != null) {
                 double rho = g.getWithinParentConsistency();
@@ -714,7 +831,406 @@ public final class RuleConflictAnalyzer {
             if (tc.getScd2().getEffectiveDateColumn() != null) owners.putIfAbsent(tc.getScd2().getEffectiveDateColumn().toUpperCase(Locale.ROOT), "SCD Type 2");
             if (tc.getScd2().getExpirationDateColumn() != null) owners.putIfAbsent(tc.getScd2().getExpirationDateColumn().toUpperCase(Locale.ROOT), "SCD Type 2");
         }
+        for (TimeSeriesDriftConfig ts : tc.getTimeSeriesDrifts()) {
+            if (ts != null && ts.getColumn() != null && !ts.getColumn().isBlank()) {
+                String lbl = (ts.getName() != null && !ts.getName().isBlank()) ? "Time-Series Drift '" + ts.getName() + "'" : "Time-Series Drift";
+                owners.putIfAbsent(ts.getColumn().toUpperCase(Locale.ROOT), lbl);
+            }
+        }
+        for (CategoricalDependencyConfig cd : tc.getCategoricalDependencies()) {
+            if (cd != null && cd.getTargetColumn() != null && !cd.getTargetColumn().isBlank()) {
+                String lbl = (cd.getName() != null && !cd.getName().isBlank()) ? "Conditional Category '" + cd.getName() + "'" : "Conditional Category";
+                owners.putIfAbsent(cd.getTargetColumn().toUpperCase(Locale.ROOT), lbl);
+            }
+        }
         return owners;
+    }
+
+    private static void analyzeCardinalityAndDayGaps(String tableLabel, TableConfig tc, List<ValidationIssue> issues) {
+        validateCountDistribution(tableLabel, tableLabel,
+                tc.getCardinalityDistribution(), tc.getCardinalityMean(), tc.getCardinalityDispersion(), issues);
+        List<ParentCardinalityRuleConfig> pcrRules = tc.getParentCardinalityRules();
+        for (int i = 0; i < pcrRules.size(); i++) {
+            ParentCardinalityRuleConfig r = pcrRules.get(i);
+            if (r == null) continue;
+            String lbl = "Conditional Child Count '" + (r.getName() != null && !r.getName().isBlank() ? r.getName() : "#" + (i + 1)) + "' on " + tableLabel;
+            validateCountDistribution(tableLabel, lbl,
+                    r.getCardinalityDistribution(), r.getCardinalityMean(), r.getCardinalityDispersion(), issues);
+        }
+        if (tc.getLifecycleChain() != null) {
+            List<LifecycleChainConfig.LifecycleStepConfig> steps = tc.getLifecycleChain().getSteps();
+            for (int i = 0; i < steps.size(); i++) {
+                var st = steps.get(i);
+                if (st.getDayGapDistribution() != null && !st.getDayGapDistribution().isBlank()) {
+                    String lbl = "Lifecycle step '" + (st.getName() != null ? st.getName() : "#" + (i + 1)) + "'";
+                    validateDayGapCurve(tableLabel, tc.getLifecycleChain().getDateColumn(), lbl,
+                            Math.max(0, st.getDayGapMin()), Math.max(Math.max(0, st.getDayGapMin()), st.getDayGapMax()),
+                            st.getDayGapDistribution(), st.getDayGapMedian(), st.getDayGapP90(), issues);
+                }
+            }
+        }
+        if (tc.getStateMachine() != null) {
+            List<StateMachineConfig.StateConfig> states = tc.getStateMachine().getStates();
+            for (int i = 0; i < states.size(); i++) {
+                var st = states.get(i);
+                if (st.getDayGapDistribution() != null && !st.getDayGapDistribution().isBlank()) {
+                    String lbl = "State '" + (st.getName() != null ? st.getName() : "#" + (i + 1)) + "'";
+                    validateDayGapCurve(tableLabel, tc.getStateMachine().getDateColumn(), lbl,
+                            st.getDayGapMin(), Math.max(st.getDayGapMin(), st.getDayGapMax()),
+                            st.getDayGapDistribution(), st.getDayGapMedian(), st.getDayGapP90(), issues);
+                }
+            }
+        }
+    }
+
+    private static void validateCountDistribution(
+            String tableLabel, String subject, String rawDist, Double mean, Double dispersion, List<ValidationIssue> issues
+    ) {
+        if (rawDist == null || rawDist.isBlank()) return;
+        String cd = DistributionFactory.normalizeName(rawDist);
+        if (!"UNIFORM".equals(cd) && !"POISSON".equals(cd) && !"NEGATIVE_BINOMIAL".equals(cd)) {
+            issues.add(ValidationIssue.error(
+                    "INVALID_CARDINALITY_DISTRIBUTION", tableLabel, null, "CARDINALITY",
+                    "cardinalityDistribution for " + subject + " must be UNIFORM, POISSON, or NEGATIVE_BINOMIAL (got '"
+                            + rawDist + "')."
+            ));
+        }
+        if (mean != null && (!Double.isFinite(mean) || mean <= 0.0)) {
+            issues.add(ValidationIssue.error(
+                    "INVALID_CARDINALITY_MEAN", tableLabel, null, "CARDINALITY",
+                    "cardinalityMean for " + subject + " must be > 0."
+            ));
+        }
+        if (dispersion != null && (!Double.isFinite(dispersion) || dispersion <= 0.05)) {
+            issues.add(ValidationIssue.error(
+                    "INVALID_CARDINALITY_DISPERSION", tableLabel, null, "CARDINALITY",
+                    "cardinalityDispersion for " + subject + " must be > 0.05."
+            ));
+        }
+    }
+
+    private static void validateDayGapCurve(
+            String tableLabel, String colName, String label, int minDays, int maxDays,
+            String rawDist, Double median, Double p90, List<ValidationIssue> issues
+    ) {
+        String d = DistributionFactory.normalizeName(rawDist);
+        if (!"UNIFORM".equals(d) && !"EXPONENTIAL".equals(d) && !"LOG_NORMAL".equals(d) && !"NORMAL".equals(d)) {
+            issues.add(ValidationIssue.error(
+                    "INVALID_DAY_GAP_DISTRIBUTION", tableLabel, colName, "SEASONAL_CURVE",
+                    label + " on " + tableLabel + " has unsupported day-gap curve '" + rawDist
+                            + "' (use UNIFORM, EXPONENTIAL, LOG_NORMAL, or NORMAL)."
+            ));
+        }
+        if (median != null && (!Double.isFinite(median) || median < minDays || median > maxDays)) {
+            issues.add(ValidationIssue.error(
+                    "INVALID_DAY_GAP_MEDIAN", tableLabel, colName, "SEASONAL_CURVE",
+                    label + " on " + tableLabel + " has day-gap median (" + median
+                            + ") outside [" + minDays + ", " + maxDays + "]."
+            ));
+        }
+        if (p90 != null && (!Double.isFinite(p90) || p90 < minDays || p90 > maxDays)) {
+            issues.add(ValidationIssue.error(
+                    "INVALID_DAY_GAP_P90", tableLabel, colName, "SEASONAL_CURVE",
+                    label + " on " + tableLabel + " has day-gap P90 (" + p90
+                            + ") outside [" + minDays + ", " + maxDays + "]."
+            ));
+        }
+        if (median != null && p90 != null && p90 < median) {
+            issues.add(ValidationIssue.error(
+                    "INVALID_DAY_GAP_ORDER", tableLabel, colName, "SEASONAL_CURVE",
+                    label + " on " + tableLabel + " has day-gap P90 (" + p90 + ") below median (" + median + ")."
+            ));
+        }
+    }
+
+    private static void analyzeNullGroups(String tableLabel, TableDef table, TableConfig tc, List<ValidationIssue> issues) {
+        List<NullGroupConfig> groups = tc.getNullGroups();
+        if (groups.isEmpty()) return;
+
+        Set<String> xorColsUpper = new HashSet<>();
+        for (ExclusiveGroupConfig eg : tc.getExclusiveGroups()) {
+            for (String c : eg.getColumns()) xorColsUpper.add(c.toUpperCase(Locale.ROOT));
+        }
+        Map<String, Integer> ownerByColUpper = new HashMap<>();
+
+        for (int i = 0; i < groups.size(); i++) {
+            NullGroupConfig ng = groups.get(i);
+            String label = (ng.getName() != null && !ng.getName().isBlank()) ? ng.getName() : "Blank Together #" + (i + 1);
+            List<String> cols = ng.getColumns();
+            if (cols.size() < 2) {
+                issues.add(ValidationIssue.error(
+                        "NULL_GROUP_TOO_FEW_COLS", tableLabel, null, "NULL_GROUP",
+                        "Blank Together rule '" + label + "' on " + tableLabel + " requires at least 2 nullable columns."
+                ));
+            }
+            if (ng.getNullRate() != null && (!Double.isFinite(ng.getNullRate()) || ng.getNullRate() < 0.0 || ng.getNullRate() > 1.0)) {
+                issues.add(ValidationIssue.error(
+                        "NULL_GROUP_INVALID_RATE", tableLabel, null, "NULL_GROUP",
+                        "Blank Together rule '" + label + "' nullRate must be between 0.0 and 1.0."
+                ));
+            }
+            if (ng.getWhen() != null && !ng.getWhen().isBlank()) {
+                SpelExpressionEvaluator.SHARED.validateSyntax(ng.getWhen()).ifPresent(err ->
+                        issues.add(ValidationIssue.error(
+                                "NULL_GROUP_INVALID_WHEN", tableLabel, null, "NULL_GROUP",
+                                "Blank Together rule '" + label + "' has invalid condition expression: " + err
+                        )));
+            }
+            for (String rawCol : cols) {
+                Optional<ColumnDef> maybeCol = table.findColumn(rawCol);
+                if (maybeCol.isEmpty()) {
+                    issues.add(ValidationIssue.error(
+                            "NULL_GROUP_COL_NOT_FOUND", tableLabel, rawCol, "NULL_GROUP",
+                            "Blank Together rule '" + label + "' references missing column " + tableLabel + "." + rawCol + "."
+                    ));
+                    continue;
+                }
+                ColumnDef col = maybeCol.get();
+                if (!col.nullable()) {
+                    issues.add(ValidationIssue.error(
+                            "NULL_GROUP_NOT_NULL_COL", tableLabel, col.name(), "NULL_GROUP",
+                            "Blank Together rule '" + label + "' includes NOT NULL column " + tableLabel + "." + col.name() + "."
+                    ));
+                }
+                String upper = col.name().toUpperCase(Locale.ROOT);
+                Integer prev = ownerByColUpper.putIfAbsent(upper, i);
+                if (prev != null && prev != i) {
+                    issues.add(ValidationIssue.error(
+                            "NULL_GROUP_OVERLAP", tableLabel, col.name(), "NULL_GROUP",
+                            "Column " + tableLabel + "." + col.name() + " appears in two Blank Together rules (#"
+                                    + (prev + 1) + " and #" + (i + 1) + ")."
+                    ));
+                }
+                if (xorColsUpper.contains(upper)) {
+                    issues.add(ValidationIssue.error(
+                            "NULL_GROUP_XOR_CONFLICT", tableLabel, col.name(), "NULL_GROUP",
+                            "Column " + tableLabel + "." + col.name() + " cannot belong to both a Blank Together rule ('"
+                                    + label + "') and an Either / Or (XOR) rule."
+                    ));
+                }
+            }
+        }
+    }
+
+    private static void analyzeTimeSeriesDrifts(
+            String tableLabel, SchemaModel schema, ProjectConfig config, TableDef table, TableConfig tc,
+            List<ForeignKeyDef> tableFks, Map<String, String> hardRuleOwners, List<ValidationIssue> issues
+    ) {
+        List<TimeSeriesDriftConfig> drifts = tc.getTimeSeriesDrifts();
+        if (drifts.isEmpty()) return;
+        ForeignKeyDef drivingFk = resolveDrivingFk(table, tc, tableFks);
+        Map<String, Integer> ownerByColUpper = new HashMap<>();
+
+        for (int i = 0; i < drifts.size(); i++) {
+            TimeSeriesDriftConfig ts = drifts.get(i);
+            String label = (ts.getName() != null && !ts.getName().isBlank()) ? ts.getName() : "Time-Series Drift #" + (i + 1);
+            if (ts.getColumn() == null || ts.getColumn().isBlank()) {
+                issues.add(ValidationIssue.error(
+                        "TS_DRIFT_MISSING_COL", tableLabel, null, "TIME_SERIES",
+                        "Time-Series Drift '" + label + "' on " + tableLabel + " must select a numeric column."
+                ));
+                continue;
+            }
+            Optional<ColumnDef> maybeCol = table.findColumn(ts.getColumn());
+            if (maybeCol.isEmpty()) {
+                issues.add(ValidationIssue.error(
+                        "TS_DRIFT_COL_NOT_FOUND", tableLabel, ts.getColumn(), "TIME_SERIES",
+                        "Time-Series Drift '" + label + "' references missing column " + tableLabel + "." + ts.getColumn() + "."
+                ));
+            } else {
+                ColumnDef col = maybeCol.get();
+                if (!DistributionFactory.isNumericType(col.logicalType())) {
+                    issues.add(ValidationIssue.error(
+                            "TS_DRIFT_WRONG_TYPE", tableLabel, col.name(), "TIME_SERIES",
+                            "Time-Series Drift '" + label + "' target " + tableLabel + "." + col.name()
+                                    + " has type " + col.logicalType() + " — only numeric columns are supported."
+                    ));
+                }
+                String upper = col.name().toUpperCase(Locale.ROOT);
+                Integer prev = ownerByColUpper.putIfAbsent(upper, i);
+                if (prev != null && prev != i) {
+                    issues.add(ValidationIssue.error(
+                            "TS_DRIFT_DUPLICATE_COL", tableLabel, col.name(), "TIME_SERIES",
+                            "Column " + tableLabel + "." + col.name() + " is targeted by multiple Time-Series Drift rules."
+                    ));
+                }
+                String hardOwner = hardRuleOwners.get(upper);
+                if (hardOwner != null && !hardOwner.startsWith("Time-Series Drift")) {
+                    issues.add(ValidationIssue.warning(
+                            "TS_DRIFT_OVERRIDDEN", tableLabel, col.name(), "TIME_SERIES",
+                            "Time-Series Drift '" + label + "' on " + tableLabel + "." + col.name() + " overlaps with " + hardOwner + ".",
+                            hardOwner + " takes precedence over Time-Series Drift.",
+                            null
+                    ));
+                }
+            }
+            double phi = ts.getAutocorrelation();
+            if (!Double.isFinite(phi) || phi < -0.99 || phi > 1.0) {
+                issues.add(ValidationIssue.error(
+                        "TS_DRIFT_INVALID_PHI", tableLabel, ts.getColumn(), "TIME_SERIES",
+                        "Time-Series Drift '" + label + "' autocorrelation must be in [-0.99, 1.0]."
+                ));
+            }
+            if (ts.getShockStdDev() != null && (!Double.isFinite(ts.getShockStdDev()) || ts.getShockStdDev() <= 0.0)) {
+                issues.add(ValidationIssue.error(
+                        "TS_DRIFT_INVALID_SHOCK", tableLabel, ts.getColumn(), "TIME_SERIES",
+                        "Time-Series Drift '" + label + "' shockStdDev must be > 0."
+                ));
+            }
+            if (ts.getMin() != null && ts.getMax() != null && ts.getMin() > ts.getMax()) {
+                issues.add(ValidationIssue.error(
+                        "TS_DRIFT_INVALID_BOUNDS", tableLabel, ts.getColumn(), "TIME_SERIES",
+                        "Time-Series Drift '" + label + "' min (" + ts.getMin() + ") exceeds max (" + ts.getMax() + ")."
+                ));
+            }
+            if (ts.getInitialExpression() != null && !ts.getInitialExpression().isBlank()) {
+                SpelExpressionEvaluator.SHARED.validateSyntax(ts.getInitialExpression()).ifPresent(err ->
+                        issues.add(ValidationIssue.error(
+                                "TS_DRIFT_INVALID_INIT_EXPR", tableLabel, ts.getColumn(), "TIME_SERIES",
+                                "Time-Series Drift '" + label + "' has invalid initialExpression: " + err
+                        )));
+            }
+            if (ts.getPartitionBy() != null && !ts.getPartitionBy().isBlank()) {
+                String pb = ts.getPartitionBy().trim();
+                boolean isParentRef = pb.toLowerCase(Locale.ROOT).startsWith("parent.") || pb.toLowerCase(Locale.ROOT).startsWith("fk.");
+                boolean ok = isParentRef
+                        ? resolveParentColumn(schema, config, table, tableFks, drivingFk, pb).isPresent()
+                        : table.findColumn(pb).isPresent();
+                if (!ok) {
+                    issues.add(ValidationIssue.error(
+                            "TS_DRIFT_INVALID_PARTITION", tableLabel, pb, "TIME_SERIES",
+                            "Time-Series Drift '" + label + "' partitionBy column '" + pb + "' was not found."
+                    ));
+                }
+            }
+        }
+    }
+
+    private static void analyzeCategoricalDependencies(
+            String tableLabel, SchemaModel schema, ProjectConfig config, TableDef table, TableConfig tc,
+            List<ForeignKeyDef> tableFks, List<ValidationIssue> issues
+    ) {
+        List<CategoricalDependencyConfig> deps = tc.getCategoricalDependencies();
+        if (deps.isEmpty()) return;
+        ForeignKeyDef drivingFk = resolveDrivingFk(table, tc, tableFks);
+        Map<String, Integer> ownerByTargetUpper = new HashMap<>();
+        Map<String, Set<String>> localAdj = new HashMap<>(); // givenUpper -> targetUppers
+
+        for (int i = 0; i < deps.size(); i++) {
+            CategoricalDependencyConfig cd = deps.get(i);
+            String label = (cd.getName() != null && !cd.getName().isBlank()) ? cd.getName() : "Conditional Category #" + (i + 1);
+            String target = cd.getTargetColumn();
+            String targetUpper = null;
+            if (target == null || target.isBlank()) {
+                issues.add(ValidationIssue.error(
+                        "CAT_DEP_MISSING_TARGET", tableLabel, null, "CATEGORICAL_DEP",
+                        "Conditional Category '" + label + "' on " + tableLabel + " must pick a target column."
+                ));
+            } else if (table.findColumn(target).isEmpty()) {
+                issues.add(ValidationIssue.error(
+                        "CAT_DEP_TARGET_NOT_FOUND", tableLabel, target, "CATEGORICAL_DEP",
+                        "Conditional Category '" + label + "' target column " + tableLabel + "." + target + " does not exist."
+                ));
+            } else {
+                targetUpper = table.findColumn(target).get().name().toUpperCase(Locale.ROOT);
+                Integer prev = ownerByTargetUpper.putIfAbsent(targetUpper, i);
+                if (prev != null && prev != i) {
+                    issues.add(ValidationIssue.error(
+                            "CAT_DEP_DUPLICATE_TARGET", tableLabel, target, "CATEGORICAL_DEP",
+                            "Column " + tableLabel + "." + target + " is targeted by multiple Conditional Category rules."
+                    ));
+                }
+            }
+
+            List<String> givens = cd.getGivenColumns();
+            if (givens.isEmpty()) {
+                issues.add(ValidationIssue.error(
+                        "CAT_DEP_NO_GIVENS", tableLabel, target, "CATEGORICAL_DEP",
+                        "Conditional Category '" + label + "' must specify at least one conditioning ('given') column."
+                ));
+            } else {
+                for (String g : givens) {
+                    if (g == null || g.isBlank()) continue;
+                    String trimmed = g.trim();
+                    String lower = trimmed.toLowerCase(Locale.ROOT);
+                    if (lower.startsWith("parent.") || lower.startsWith("fk.")) {
+                        if (resolveParentColumn(schema, config, table, tableFks, drivingFk, trimmed).isEmpty()) {
+                            issues.add(ValidationIssue.error(
+                                    "CAT_DEP_GIVEN_NOT_FOUND", tableLabel, trimmed, "CATEGORICAL_DEP",
+                                    "Conditional Category '" + label + "' conditioning column '" + trimmed + "' could not be resolved."
+                            ));
+                        }
+                    } else {
+                        Optional<ColumnDef> maybeG = table.findColumn(trimmed);
+                        if (maybeG.isEmpty()) {
+                            issues.add(ValidationIssue.error(
+                                    "CAT_DEP_GIVEN_NOT_FOUND", tableLabel, trimmed, "CATEGORICAL_DEP",
+                                    "Conditional Category '" + label + "' conditioning column " + tableLabel + "." + trimmed + " does not exist."
+                            ));
+                        } else {
+                            String gUpper = maybeG.get().name().toUpperCase(Locale.ROOT);
+                            if (gUpper.equals(targetUpper)) {
+                                issues.add(ValidationIssue.error(
+                                        "CAT_DEP_SELF_REF", tableLabel, target, "CATEGORICAL_DEP",
+                                        "Conditional Category '" + label + "' cannot condition " + target + " on itself."
+                                ));
+                            } else if (targetUpper != null) {
+                                localAdj.computeIfAbsent(gUpper, _ -> new HashSet<>()).add(targetUpper);
+                            }
+                        }
+                    }
+                }
+            }
+
+            Map<String, List<ColumnRuleConfig.WeightedValue>> dists = cd.getDistributions();
+            if (dists.isEmpty()) {
+                issues.add(ValidationIssue.error(
+                        "CAT_DEP_EMPTY_DISTRIBUTIONS", tableLabel, target, "CATEGORICAL_DEP",
+                        "Conditional Category '" + label + "' must define at least one outcome row in distributions."
+                ));
+            } else {
+                for (var e : dists.entrySet()) {
+                    List<ColumnRuleConfig.WeightedValue> list = e.getValue();
+                    int sum = 0;
+                    if (list != null) {
+                        for (var wv : list) {
+                            if (wv != null && wv.getWeight() > 0) sum += wv.getWeight();
+                        }
+                    }
+                    if (sum <= 0) {
+                        issues.add(ValidationIssue.error(
+                                "CAT_DEP_ZERO_WEIGHT", tableLabel, target, "CATEGORICAL_DEP",
+                                "Conditional Category '" + label + "' key '" + e.getKey() + "' has no positive-weight outcomes."
+                        ));
+                    }
+                }
+            }
+        }
+
+        // Cycle detection across local given -> target dependencies via 3-color DFS
+        if (!localAdj.isEmpty()) {
+            Map<String, Integer> color = new HashMap<>(); // 1=visiting, 2=done
+            for (String node : localAdj.keySet()) {
+                if (color.getOrDefault(node, 0) == 0 && hasCycle(node, localAdj, color)) {
+                    issues.add(ValidationIssue.error(
+                            "CAT_DEP_CYCLE", tableLabel, null, "CATEGORICAL_DEP",
+                            "Conditional Category rules on " + tableLabel + " contain a circular dependency involving " + node + "."
+                    ));
+                    break;
+                }
+            }
+        }
+    }
+
+    private static boolean hasCycle(String node, Map<String, Set<String>> adj, Map<String, Integer> color) {
+        color.put(node, 1);
+        for (String next : adj.getOrDefault(node, Set.of())) {
+            int c = color.getOrDefault(next, 0);
+            if (c == 1) return true;
+            if (c == 0 && hasCycle(next, adj, color)) return true;
+        }
+        color.put(node, 2);
+        return false;
     }
 
     private static boolean isSingleColumnUnique(TableDef table, ColumnDef col, ColumnRuleConfig rule) {

@@ -19,6 +19,9 @@ public class TableConfig {
     private String parentTable;
     private Integer minPerParent;
     private Integer maxPerParent;
+    private String cardinalityDistribution; // UNIFORM (default), POISSON, NEGATIVE_BINOMIAL
+    private Double cardinalityMean;
+    private Double cardinalityDispersion;
     private String fkDistribution = "UNIFORM"; // UNIFORM or ZIPF (80/20 Pareto skew)
     private String seedFile;
     private List<CorrelatedGroupConfig> correlatedGroups = new ArrayList<>();
@@ -39,6 +42,9 @@ public class TableConfig {
     private StateMachineConfig stateMachine;
     private List<NonOverlappingRangeConfig> nonOverlappingRanges = new ArrayList<>();
     private List<LinkedColumnsConfig> linkedColumns = new ArrayList<>();
+    private List<NullGroupConfig> nullGroups = new ArrayList<>();
+    private List<TimeSeriesDriftConfig> timeSeriesDrifts = new ArrayList<>();
+    private List<CategoricalDependencyConfig> categoricalDependencies = new ArrayList<>();
     private Map<String, ColumnRuleConfig> columns = new LinkedHashMap<>();
 
     /**
@@ -214,6 +220,12 @@ public class TableConfig {
     public void setMinPerParent(Integer minPerParent) { this.minPerParent = minPerParent; }
     public Integer getMaxPerParent() { return maxPerParent; }
     public void setMaxPerParent(Integer maxPerParent) { this.maxPerParent = maxPerParent; }
+    public String getCardinalityDistribution() { return cardinalityDistribution; }
+    public void setCardinalityDistribution(String cardinalityDistribution) { this.cardinalityDistribution = cardinalityDistribution; }
+    public Double getCardinalityMean() { return cardinalityMean; }
+    public void setCardinalityMean(Double cardinalityMean) { this.cardinalityMean = cardinalityMean; }
+    public Double getCardinalityDispersion() { return cardinalityDispersion; }
+    public void setCardinalityDispersion(Double cardinalityDispersion) { this.cardinalityDispersion = cardinalityDispersion; }
     public String getFkDistribution() { return fkDistribution == null || fkDistribution.isBlank() ? "UNIFORM" : fkDistribution; }
     public void setFkDistribution(String fkDistribution) { this.fkDistribution = fkDistribution; }
     public String getSeedFile() { return seedFile; }
@@ -287,6 +299,24 @@ public class TableConfig {
     }
     public void setLinkedColumns(List<LinkedColumnsConfig> linkedColumns) {
         this.linkedColumns = linkedColumns == null ? new ArrayList<>() : new ArrayList<>(linkedColumns);
+    }
+    public List<NullGroupConfig> getNullGroups() {
+        return nullGroups == null ? List.of() : nullGroups;
+    }
+    public void setNullGroups(List<NullGroupConfig> nullGroups) {
+        this.nullGroups = nullGroups == null ? new ArrayList<>() : new ArrayList<>(nullGroups);
+    }
+    public List<TimeSeriesDriftConfig> getTimeSeriesDrifts() {
+        return timeSeriesDrifts == null ? List.of() : timeSeriesDrifts;
+    }
+    public void setTimeSeriesDrifts(List<TimeSeriesDriftConfig> timeSeriesDrifts) {
+        this.timeSeriesDrifts = timeSeriesDrifts == null ? new ArrayList<>() : new ArrayList<>(timeSeriesDrifts);
+    }
+    public List<CategoricalDependencyConfig> getCategoricalDependencies() {
+        return categoricalDependencies == null ? List.of() : categoricalDependencies;
+    }
+    public void setCategoricalDependencies(List<CategoricalDependencyConfig> categoricalDependencies) {
+        this.categoricalDependencies = categoricalDependencies == null ? new ArrayList<>() : new ArrayList<>(categoricalDependencies);
     }
     public Map<String, ColumnRuleConfig> getColumns() { return columns; }
     public void setColumns(Map<String, ColumnRuleConfig> columns) { this.columns = columns; }

@@ -1111,12 +1111,36 @@ export function RunPanel({
                           </Stack>
                         )}
 
-                        {selectedRun.qualityReport.statisticalFidelity &&
-                          (selectedRun.qualityReport.statisticalFidelity.columnCurves.length > 0 ||
-                            selectedRun.qualityReport.statisticalFidelity.correlations.length > 0 ||
-                            selectedRun.qualityReport.statisticalFidelity.diagnostics.length > 0) && (
+                        {(() => {
+                          const sf = selectedRun.qualityReport.statisticalFidelity;
+                          if (!sf) return null;
+                          const cats = sf.categoricals ?? [];
+                          const seas = sf.seasonals ?? [];
+                          const rules = sf.rules ?? [];
+                          const hasLowSample =
+                            sf.columnCurves.some((c) => c.status === 'LOW_SAMPLE') ||
+                            sf.correlations.some((c) => c.status === 'LOW_SAMPLE') ||
+                            cats.some((c) => c.status === 'LOW_SAMPLE') ||
+                            seas.some((c) => c.status === 'LOW_SAMPLE') ||
+                            rules.some((r) => r.status === 'LOW_SAMPLE');
+                          const totalMetrics =
+                            sf.columnCurves.length + sf.correlations.length + cats.length + seas.length + rules.length;
+                          if (totalMetrics === 0 && sf.diagnostics.length === 0) return null;
+                          const RULE_TYPE_META: Record<string, { label: string; color: string }> = {
+                            NULL_GROUP: { label: 'Blank Together', color: 'gray' },
+                            TIME_SERIES: { label: 'Time Drift', color: 'cyan' },
+                            CAT_DEP: { label: 'Category CPT', color: 'grape' },
+                            CARDINALITY: { label: 'Count Curve', color: 'indigo' },
+                            DAY_LAG: { label: 'Date Lag', color: 'teal' },
+                            XOR_SPLIT: { label: 'Either / Or', color: 'orange' },
+                            COND_CARDINALITY: { label: 'Child Count', color: 'indigo' },
+                            LIFECYCLE: { label: 'Step History', color: 'teal' },
+                            STATE_MACHINE: { label: 'Branching Flow', color: 'lime' },
+                            SIBLING_SPLIT: { label: 'Exact Total', color: 'violet' },
+                          };
+                          return (
                             <Stack gap={6}>
-                              <Group justify="space-between">
+                              <Group justify="space-between" align="center">
                                 <Text size="xs" fw={700} tt="uppercase" c="dimmed">
                                   Statistical Fidelity
                                 </Text>
@@ -1124,28 +1148,89 @@ export function RunPanel({
                                   size="xs"
                                   variant="filled"
                                   color={
-                                    selectedRun.qualityReport.statisticalFidelity.overallScorePct == null
-                                      ? selectedRun.qualityReport.statisticalFidelity.columnCurves.length === 0 &&
-                                        selectedRun.qualityReport.statisticalFidelity.correlations.length === 0
-                                        ? 'yellow'
-                                        : 'gray'
-                                      : selectedRun.qualityReport.statisticalFidelity.overallScorePct >= 90
+                                    sf.overallScorePct == null
+                                      ? hasLowSample
+                                        ? 'gray'
+                                        : rules.length > 0
+                                          ? 'blue'
+                                          : 'yellow'
+                                      : sf.overallScorePct >= 90
                                         ? 'teal'
-                                        : selectedRun.qualityReport.statisticalFidelity.overallScorePct >= 75
+                                        : sf.overallScorePct >= 75
                                           ? 'yellow'
                                           : 'orange'
                                   }
                                 >
-                                  {selectedRun.qualityReport.statisticalFidelity.overallScorePct != null
-                                    ? `${selectedRun.qualityReport.statisticalFidelity.overallScorePct.toFixed(1)}% Match`
-                                    : selectedRun.qualityReport.statisticalFidelity.columnCurves.length === 0 &&
-                                        selectedRun.qualityReport.statisticalFidelity.correlations.length === 0
-                                      ? 'Diagnostics'
-                                      : 'Low Sample'}
+                                  {sf.overallScorePct != null
+                                    ? `${sf.overallScorePct.toFixed(1)}% Match`
+                                    : hasLowSample
+                                      ? 'Low Sample'
+                                      : rules.length > 0
+                                        ? 'Rule Summary'
+                                        : 'Diagnostics'}
                                 </Badge>
                               </Group>
+                              <Text size="11px" c="dimmed">
+                                Measures how closely generated rows match curves, linked correlations, and business rules.
+                                Strict 0-violation invariant checks appear under Quality-Gate Assertions above.
+                              </Text>
 
-                              {selectedRun.qualityReport.statisticalFidelity.columnCurves.length > 0 && (
+                              {rules.length > 0 && (
+                                <Table striped withTableBorder fz="xs">
+                                  <Table.Thead>
+                                    <Table.Tr>
+                                      <Table.Th>Business Rule</Table.Th>
+                                      <Table.Th>Type</Table.Th>
+                                      <Table.Th>Target</Table.Th>
+                                      <Table.Th>Actual</Table.Th>
+                                      <Table.Th>Match</Table.Th>
+                                    </Table.Tr>
+                                  </Table.Thead>
+                                  <Table.Tbody>
+                                    {rules.map((rf, i) => {
+                                      const meta = RULE_TYPE_META[rf.ruleType] ?? { label: rf.ruleType, color: 'gray' };
+                                      return (
+                                        <Table.Tr key={i}>
+                                          <Table.Td>
+                                            <Text size="xs" fw={600}>{rf.ruleName}</Text>
+                                            <Text size="10px" ff="monospace" c="dimmed">{rf.table}</Text>
+                                          </Table.Td>
+                                          <Table.Td>
+                                            <Badge size="xs" variant="light" color={meta.color}>
+                                              {meta.label}
+                                            </Badge>
+                                          </Table.Td>
+                                          <Table.Td>{rf.targetSummary}</Table.Td>
+                                          <Table.Td fw={500}>{rf.observedSummary}</Table.Td>
+                                          <Table.Td>
+                                            <Badge
+                                              size="xs"
+                                              variant="light"
+                                              color={
+                                                rf.status === 'PASS'
+                                                  ? 'teal'
+                                                  : rf.status === 'DRIFT'
+                                                    ? 'orange'
+                                                    : rf.status === 'INFO'
+                                                      ? 'blue'
+                                                      : 'gray'
+                                              }
+                                            >
+                                              {rf.status === 'INFO'
+                                                ? 'Info'
+                                                : rf.status === 'LOW_SAMPLE'
+                                                  ? `n=${rf.sampleCount}`
+                                                  : `${(rf.fidelityScorePct ?? 0).toFixed(1)}%`}
+                                            </Badge>
+                                          </Table.Td>
+                                        </Table.Tr>
+                                      );
+                                    })}
+                                  </Table.Tbody>
+                                </Table>
+                              )}
+
+                              {sf.columnCurves.length > 0 && (
                                 <Table striped withTableBorder fz="xs">
                                   <Table.Thead>
                                     <Table.Tr>
@@ -1157,7 +1242,7 @@ export function RunPanel({
                                     </Table.Tr>
                                   </Table.Thead>
                                   <Table.Tbody>
-                                    {selectedRun.qualityReport.statisticalFidelity.columnCurves.map((cf, i) => (
+                                    {sf.columnCurves.map((cf, i) => (
                                       <Table.Tr key={i}>
                                         <Table.Td ff="monospace">
                                           {cf.table}.{cf.column}
@@ -1184,7 +1269,7 @@ export function RunPanel({
                                 </Table>
                               )}
 
-                              {selectedRun.qualityReport.statisticalFidelity.correlations.length > 0 && (
+                              {sf.correlations.length > 0 && (
                                 <Table striped withTableBorder fz="xs">
                                   <Table.Thead>
                                     <Table.Tr>
@@ -1195,10 +1280,24 @@ export function RunPanel({
                                     </Table.Tr>
                                   </Table.Thead>
                                   <Table.Tbody>
-                                    {selectedRun.qualityReport.statisticalFidelity.correlations.map((cr, i) => (
+                                    {sf.correlations.map((cr, i) => (
                                       <Table.Tr key={i}>
-                                        <Table.Td ff="monospace">
-                                          {cr.table}: {cr.columnA} ↔ {cr.columnB}
+                                        <Table.Td>
+                                          <Text size="xs" ff="monospace">
+                                            {cr.table}: {cr.columnA} ↔ {cr.columnB}
+                                          </Text>
+                                          {cr.tailDegreesOfFreedom != null && (
+                                            <Group gap={4} mt={2}>
+                                              <Badge size="xs" variant="light" color="grape">
+                                                Student-t df={cr.tailDegreesOfFreedom}
+                                              </Badge>
+                                              {cr.observedJointTailPct != null && (
+                                                <Text size="10px" c="dimmed">
+                                                  top-10% joint: {cr.observedJointTailPct.toFixed(1)}%
+                                                </Text>
+                                              )}
+                                            </Group>
+                                          )}
                                         </Table.Td>
                                         <Table.Td>{cr.targetR.toFixed(2)}</Table.Td>
                                         <Table.Td fw={600}>{cr.observedR.toFixed(2)}</Table.Td>
@@ -1217,13 +1316,82 @@ export function RunPanel({
                                 </Table>
                               )}
 
-                              {selectedRun.qualityReport.statisticalFidelity.diagnostics.map((d, i) => (
+                              {cats.length > 0 && (
+                                <Table striped withTableBorder fz="xs">
+                                  <Table.Thead>
+                                    <Table.Tr>
+                                      <Table.Th>Categorical Column</Table.Th>
+                                      <Table.Th>Top Expected</Table.Th>
+                                      <Table.Th>Top Actual</Table.Th>
+                                      <Table.Th>TVD</Table.Th>
+                                      <Table.Th>Match</Table.Th>
+                                    </Table.Tr>
+                                  </Table.Thead>
+                                  <Table.Tbody>
+                                    {cats.map((ct, i) => (
+                                      <Table.Tr key={i}>
+                                        <Table.Td ff="monospace">
+                                          {ct.table}.{ct.column}
+                                        </Table.Td>
+                                        <Table.Td>{ct.topExpected}</Table.Td>
+                                        <Table.Td fw={600}>{ct.topObserved}</Table.Td>
+                                        <Table.Td>{ct.totalVariationDistance.toFixed(3)}</Table.Td>
+                                        <Table.Td>
+                                          <Badge
+                                            size="xs"
+                                            variant="light"
+                                            color={ct.status === 'PASS' ? 'teal' : ct.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
+                                          >
+                                            {ct.status === 'LOW_SAMPLE' ? `n=${ct.sampleCount}` : `${ct.fidelityScorePct.toFixed(1)}%`}
+                                          </Badge>
+                                        </Table.Td>
+                                      </Table.Tr>
+                                    ))}
+                                  </Table.Tbody>
+                                </Table>
+                              )}
+
+                              {seas.length > 0 && (
+                                <Table striped withTableBorder fz="xs">
+                                  <Table.Thead>
+                                    <Table.Tr>
+                                      <Table.Th>Seasonal Date Column</Table.Th>
+                                      <Table.Th>Pattern</Table.Th>
+                                      <Table.Th>TVD</Table.Th>
+                                      <Table.Th>Match</Table.Th>
+                                    </Table.Tr>
+                                  </Table.Thead>
+                                  <Table.Tbody>
+                                    {seas.map((sc, i) => (
+                                      <Table.Tr key={i}>
+                                        <Table.Td ff="monospace">
+                                          {sc.table}.{sc.column}
+                                        </Table.Td>
+                                        <Table.Td>{sc.distribution}</Table.Td>
+                                        <Table.Td>{sc.totalVariationDistance.toFixed(3)}</Table.Td>
+                                        <Table.Td>
+                                          <Badge
+                                            size="xs"
+                                            variant="light"
+                                            color={sc.status === 'PASS' ? 'teal' : sc.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
+                                          >
+                                            {sc.status === 'LOW_SAMPLE' ? `n=${sc.sampleCount}` : `${sc.fidelityScorePct.toFixed(1)}%`}
+                                          </Badge>
+                                        </Table.Td>
+                                      </Table.Tr>
+                                    ))}
+                                  </Table.Tbody>
+                                </Table>
+                              )}
+
+                              {sf.diagnostics.map((d, i) => (
                                 <Text key={i} size="xs" c="orange">
                                   • {d}
                                 </Text>
                               ))}
                             </Stack>
-                          )}
+                          );
+                        })()}
 
                         {selectedRun.postLoadCounts && Object.keys(selectedRun.postLoadCounts).length > 0 && (
                           <Alert color="teal" variant="light" py={8} icon={<CheckCircle2 size={16} />}>

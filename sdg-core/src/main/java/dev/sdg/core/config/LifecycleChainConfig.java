@@ -29,6 +29,9 @@ public class LifecycleChainConfig {
         private Double probability;
         private Integer dayGapMin = 0;
         private Integer dayGapMax = 30;
+        private String dayGapDistribution; // UNIFORM (default), LOG_NORMAL, EXPONENTIAL, NORMAL
+        private Double dayGapMedian;
+        private Double dayGapP90;
         private Map<String, ColumnRuleConfig> columnOverrides = new LinkedHashMap<>();
 
         public LifecycleStepConfig() {}
@@ -55,6 +58,12 @@ public class LifecycleChainConfig {
         public void setDayGapMin(Integer dayGapMin) { this.dayGapMin = dayGapMin; }
         public int getDayGapMax() { return dayGapMax == null ? 30 : dayGapMax; }
         public void setDayGapMax(Integer dayGapMax) { this.dayGapMax = dayGapMax; }
+        public String getDayGapDistribution() { return dayGapDistribution; }
+        public void setDayGapDistribution(String dayGapDistribution) { this.dayGapDistribution = dayGapDistribution; }
+        public Double getDayGapMedian() { return dayGapMedian; }
+        public void setDayGapMedian(Double dayGapMedian) { this.dayGapMedian = dayGapMedian; }
+        public Double getDayGapP90() { return dayGapP90; }
+        public void setDayGapP90(Double dayGapP90) { this.dayGapP90 = dayGapP90; }
         public Map<String, ColumnRuleConfig> getColumnOverrides() {
             return columnOverrides == null ? Map.of() : columnOverrides;
         }

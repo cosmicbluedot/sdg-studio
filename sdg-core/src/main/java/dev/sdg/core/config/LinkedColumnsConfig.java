@@ -29,6 +29,8 @@ public class LinkedColumnsConfig {
     private List<CorrelationPair> correlations = new ArrayList<>();
     /** Optional sibling-to-sibling consistency (intraclass correlation in {@code [0.0, 0.99]}). */
     private Double withinParentConsistency;
+    /** Optional Student-<em>t</em> degrees of freedom (&gt; 2.0) enabling heavy joint tail dependence (null = Gaussian). */
+    private Double tailDegreesOfFreedom;
     /** When {@code true}, non-PSD correlation matrices emit a WARNING and auto-project to the nearest valid matrix. */
     private Boolean autoRepairMatrix;
 
@@ -101,6 +103,8 @@ public class LinkedColumnsConfig {
     }
     public Double getWithinParentConsistency() { return withinParentConsistency; }
     public void setWithinParentConsistency(Double withinParentConsistency) { this.withinParentConsistency = withinParentConsistency; }
+    public Double getTailDegreesOfFreedom() { return tailDegreesOfFreedom; }
+    public void setTailDegreesOfFreedom(Double tailDegreesOfFreedom) { this.tailDegreesOfFreedom = tailDegreesOfFreedom; }
     public Boolean getAutoRepairMatrix() { return autoRepairMatrix; }
     public void setAutoRepairMatrix(Boolean autoRepairMatrix) { this.autoRepairMatrix = autoRepairMatrix; }
 }

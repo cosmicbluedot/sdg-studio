@@ -72,6 +72,9 @@ public class StateMachineConfig {
         private Boolean terminal;
         private Integer dayGapMin;
         private Integer dayGapMax;
+        private String dayGapDistribution; // UNIFORM (default), LOG_NORMAL, EXPONENTIAL, NORMAL
+        private Double dayGapMedian;
+        private Double dayGapP90;
         private Map<String, ColumnRuleConfig> columnOverrides = new LinkedHashMap<>();
         private List<TransitionConfig> transitions = new ArrayList<>();
 
@@ -99,6 +102,12 @@ public class StateMachineConfig {
 
         public int getDayGapMax() { return dayGapMax == null ? Math.max(getDayGapMin(), 7) : Math.max(getDayGapMin(), dayGapMax); }
         public void setDayGapMax(Integer dayGapMax) { this.dayGapMax = dayGapMax; }
+        public String getDayGapDistribution() { return dayGapDistribution; }
+        public void setDayGapDistribution(String dayGapDistribution) { this.dayGapDistribution = dayGapDistribution; }
+        public Double getDayGapMedian() { return dayGapMedian; }
+        public void setDayGapMedian(Double dayGapMedian) { this.dayGapMedian = dayGapMedian; }
+        public Double getDayGapP90() { return dayGapP90; }
+        public void setDayGapP90(Double dayGapP90) { this.dayGapP90 = dayGapP90; }
 
         public Map<String, ColumnRuleConfig> getColumnOverrides() {
             return columnOverrides == null ? Map.of() : columnOverrides;

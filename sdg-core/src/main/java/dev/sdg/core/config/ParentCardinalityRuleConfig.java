@@ -20,6 +20,9 @@ public class ParentCardinalityRuleConfig {
     private String when;
     private Integer minPerParent = 0;
     private Integer maxPerParent = 0;
+    private String cardinalityDistribution; // UNIFORM (default), POISSON, NEGATIVE_BINOMIAL
+    private Double cardinalityMean;
+    private Double cardinalityDispersion;
     private Map<String, ColumnRuleConfig> columnOverrides = new LinkedHashMap<>();
 
     public ParentCardinalityRuleConfig() {}
@@ -41,6 +44,12 @@ public class ParentCardinalityRuleConfig {
     public void setMinPerParent(Integer minPerParent) { this.minPerParent = minPerParent; }
     public int getMaxPerParent() { return maxPerParent == null ? 0 : maxPerParent; }
     public void setMaxPerParent(Integer maxPerParent) { this.maxPerParent = maxPerParent; }
+    public String getCardinalityDistribution() { return cardinalityDistribution; }
+    public void setCardinalityDistribution(String cardinalityDistribution) { this.cardinalityDistribution = cardinalityDistribution; }
+    public Double getCardinalityMean() { return cardinalityMean; }
+    public void setCardinalityMean(Double cardinalityMean) { this.cardinalityMean = cardinalityMean; }
+    public Double getCardinalityDispersion() { return cardinalityDispersion; }
+    public void setCardinalityDispersion(Double cardinalityDispersion) { this.cardinalityDispersion = cardinalityDispersion; }
     public Map<String, ColumnRuleConfig> getColumnOverrides() {
         return columnOverrides == null ? Map.of() : columnOverrides;
     }

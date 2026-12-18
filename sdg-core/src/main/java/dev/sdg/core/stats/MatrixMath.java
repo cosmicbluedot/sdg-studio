@@ -27,8 +27,13 @@ public final class MatrixMath {
 
     public record ConditionalGaussianFactor(
             double[][] regressionMatrix, // k x m: B = Sigma_12 * Sigma_22^-1
-            double[][] residualCholesky  // k x k: L such that L * L^T = Sigma_11 - B * Sigma_21
-    ) {}
+            double[][] residualCholesky, // k x k: L such that L * L^T = Sigma_11 - B * Sigma_21
+            double[][] parentPrecision   // m x m: Sigma_22^-1 (used for exact conditional Student-t scale)
+    ) {
+        public ConditionalGaussianFactor(double[][] regressionMatrix, double[][] residualCholesky) {
+            this(regressionMatrix, residualCholesky, new double[0][0]);
+        }
+    }
 
     public static double[][] copy(double[][] a) {
         double[][] out = new double[a.length][];
@@ -328,7 +333,7 @@ public final class MatrixMath {
             }
         }
 
-        return new ConditionalGaussianFactor(b, choleskyOrJitter(schur));
+        return new ConditionalGaussianFactor(b, choleskyOrJitter(schur), s22Inv);
     }
 
     private static double[][] choleskyOrJitter(double[][] a) {
