@@ -75,6 +75,7 @@ import {
   type ParentColumnSource,
 } from './VisualConditionBuilder';
 import { BUSINESS_RULE_GUIDES, RuleExamplePopover } from './RuleExamplePopover';
+import { LinkedColumnsEditor } from './LinkedColumnsEditor';
 
 export type BusinessRuleSectionId =
   | 'cardinality'
@@ -86,6 +87,7 @@ export type BusinessRuleSectionId =
   | 'xor'
   | 'unique'
   | 'row-rules'
+  | 'linked-columns'
   | 'hierarchy';
 
 interface BusinessRulesPanelProps {
@@ -224,6 +226,7 @@ export function BusinessRulesPanel({
   const exclusiveGroups = tableConfig.exclusiveGroups ?? [];
   const logicalUniques = tableConfig.logicalUniqueKeys ?? [];
   const rowInvariants = tableConfig.rowInvariants ?? [];
+  const linkedColumns = tableConfig.linkedColumns ?? [];
   const selfRef = tableConfig.selfRefHierarchy;
 
   // Controlled accordion state so clicking "Edit on Table" from overview focuses the exact rule section!
@@ -239,6 +242,7 @@ export function BusinessRulesPanel({
     if (exclusiveGroups.length > 0) open.push('xor');
     if (logicalUniques.length > 0) open.push('unique');
     if (rowInvariants.length > 0) open.push('row-rules');
+    if (linkedColumns.length > 0) open.push('linked-columns');
     if (selfRef != null) open.push('hierarchy');
     if (open.length === 0) open.push(hasParentFks ? 'cardinality' : 'unique');
     return open;
@@ -2436,6 +2440,31 @@ export function BusinessRulesPanel({
             </Stack>
           </Accordion.Panel>
         </Accordion.Item>
+
+        {/* 6b. Linked Columns (Same-Table & Cross-Table Conditional Gaussian Copula) */}
+        {(numericColumnOptions.length + dateColumnOptions.length >= 2 ||
+          (hasParentFks && numericColumnOptions.length + dateColumnOptions.length >= 1) ||
+          linkedColumns.length > 0) && (
+          <Accordion.Item value="linked-columns">
+            <Accordion.Control icon={<Link2 size={16} />}>
+              <Group gap="xs">
+                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['linked-columns'].title}</Text>
+                <RuleExamplePopover ruleId="linked-columns" />
+                {linkedColumns.length > 0 && <Badge size="xs" color="indigo">{linkedColumns.length}</Badge>}
+              </Group>
+            </Accordion.Control>
+            <Accordion.Panel>
+              <LinkedColumnsEditor
+                table={table}
+                allTables={allTables}
+                projectConfig={projectConfig}
+                tableConfig={tableConfig}
+                canEdit={canEdit}
+                onUpdate={(next) => onUpdateTableConfig({ linkedColumns: next })}
+              />
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
 
         {/* 7. Self-Referencing Hierarchy Depth Limit */}
         {hasSelfRefFk && (

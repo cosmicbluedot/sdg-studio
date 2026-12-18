@@ -47,7 +47,6 @@ import {
   Moon,
   Play,
   Plus,
-  RefreshCw,
   RotateCcw,
   Save,
   Search,
@@ -76,6 +75,7 @@ import { ProjectSettingsView, type SettingsViewTab } from './components/ProjectS
 import { RunPanel } from './components/RunPanel';
 import { TableScopePicker } from './components/TableScopePicker';
 import { TemplatesView } from './components/TemplatesView';
+import { ValidationIssuesBanner } from './components/ValidationIssuesBanner';
 import { YamlCiCdView, type YamlViewTab } from './components/YamlCiCdView';
 import { AccessControlModal, roleBadgeColor } from './components/modals/AccessControlModal';
 import { CommandPaletteModal } from './components/modals/CommandPaletteModal';
@@ -91,6 +91,8 @@ import {
   type RuleSuggestion,
   type SchemaDiff,
   type SchemaResponse,
+  type ValidationIssue,
+  type ValidationQuickFix,
   type WorkspaceSummary,
 } from './types';
 
@@ -181,6 +183,7 @@ export function App() {
   const [yamlText, setYamlText] = useState('');
   const [savedYamlText, setSavedYamlText] = useState('');
   const [projectRunCount, setProjectRunCount] = useState(0);
+  const [liveValidationIssues, setLiveValidationIssues] = useState<ValidationIssue[]>([]);
   const [scopeModalOpen, setScopeModalOpen] = useState(false);
   const [scopeDraft, setScopeDraft] = useState<string[]>([]);
   const [savingScope, setSavingScope] = useState(false);
@@ -336,6 +339,49 @@ export function App() {
     if (prev.table !== undefined) setSelectedTable(prev.table);
     setFocusRuleSection(null);
     setSection(prev.section);
+  }
+
+  // Live debounced draft validation (surfaces blocking ERRORs and advisory WARNINGs + 1-click fixes)
+  useEffect(() => {
+    if (!activeWs || !config) {
+      setLiveValidationIssues([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await api.validateDraft(activeWs, config, controller.signal);
+        if (!controller.signal.aborted) setLiveValidationIssues(res);
+      } catch {
+        if (!controller.signal.aborted && schema?.detailedValidationIssues) {
+          setLiveValidationIssues(schema.detailedValidationIssues);
+        }
+      }
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeWs, config, schema]);
+
+  async function handleApplyValidationFix(fix: ValidationQuickFix) {
+    if (!activeWs || !config) return;
+    try {
+      const res = await api.applyValidationFix(activeWs, config, fix);
+      setConfig(res.config);
+      setLiveValidationIssues(res.issues);
+      notifications.show({
+        color: 'teal',
+        title: 'Fix applied to draft',
+        message: `${fix.label} — click Save to persist changes.`,
+      });
+    } catch (e) {
+      notifications.show({
+        color: 'red',
+        title: 'Could not apply fix',
+        message: String(e),
+      });
+    }
   }
 
   // Sync active project, section, and selected table to the URL hash (supports Refresh & browser Back/Forward!)
@@ -1433,26 +1479,15 @@ export function App() {
           </Group>
         )}
 
-        {schema && schema.validationIssues.length > 0 && (
-          <Alert
-            color="orange"
-            icon={<AlertTriangle size={16} />}
-            title="Configuration Validation Warnings"
-            mb="md"
-          >
-            <Group justify="space-between" align="flex-start">
-              <Stack gap={2}>
-                {schema.validationIssues.map((iss, i) => (
-                  <Text key={i} size="xs">
-                    • {iss}
-                  </Text>
-                ))}
-              </Stack>
-              <Button size="compact-xs" variant="white" color="orange" leftSection={<RefreshCw size={12} />} onClick={handleReloadFromDdls}>
-                Reload from DDLs
-              </Button>
-            </Group>
-          </Alert>
+        {liveValidationIssues.length > 0 && (
+          <div style={{ marginBottom: 12 }}>
+            <ValidationIssuesBanner
+              canEdit={canEditActive}
+              issues={liveValidationIssues}
+              onApplyFix={handleApplyValidationFix}
+              onReloadDdls={handleReloadFromDdls}
+            />
+          </div>
         )}
 
         {activeWs && authMe && authMe.authMode !== 'none' && !canEditActive && (
@@ -1595,6 +1630,8 @@ export function App() {
                   isDirty={isConfigDirty}
                   canEdit={canEditActive}
                   focusRuleSection={focusRuleSection}
+                  validationIssues={liveValidationIssues}
+                  onApplyFix={handleApplyValidationFix}
                   onConfigChange={setConfig}
                   onSaveConfig={handleSaveConfig}
                   onRevertConfig={handleRevertConfig}
@@ -1635,6 +1672,11 @@ export function App() {
                 tables={schema.tables}
                 projectTables={config.projectTables}
                 canRun={canRunActive}
+                canEdit={canEditActive}
+                hasUnsavedChanges={isConfigDirty}
+                onSaveDraft={() => handleSaveConfig(config)}
+                validationIssues={liveValidationIssues}
+                onApplyFix={handleApplyValidationFix}
                 onRunCountChange={setProjectRunCount}
               />
             )}

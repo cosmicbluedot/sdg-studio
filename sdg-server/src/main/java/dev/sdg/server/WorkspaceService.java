@@ -3,7 +3,9 @@ package dev.sdg.server;
 import dev.sdg.core.config.DataSourceConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
+import dev.sdg.core.config.RuleConflictFixer;
 import dev.sdg.core.config.SmartRuleSuggester;
+import dev.sdg.core.config.ValidationIssue;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.DataMasker;
@@ -840,10 +842,44 @@ public class WorkspaceService {
         }
     }
 
+    public List<ValidationIssue> validateConfig(String name, ProjectConfig draftOverride) throws IOException {
+        String safe = sanitizeWorkspaceName(name);
+        authz.requirePermission(safe, Permission.PROJECT_READ);
+        ProjectConfig saved = configLoader.parseYaml(store.readConfigYaml(safe));
+        ProjectConfig cfg = draftOverride != null ? draftOverride : saved;
+        ProjectConfig schemaCfg = (draftOverride != null
+                && draftOverride.getDdlFiles().isEmpty()
+                && draftOverride.getDataSources().isEmpty()) ? saved : cfg;
+        SchemaModel schema = resolveSchema(safe, schemaCfg);
+        return configLoader.validateDetailed(schema, cfg);
+    }
+
+    public record ApplyFixResult(ProjectConfig config, List<ValidationIssue> issues) {}
+
+    public ApplyFixResult applyValidationFix(
+            String name, ProjectConfig draftOverride, ValidationIssue.QuickFix quickFix
+    ) throws IOException {
+        String safe = sanitizeWorkspaceName(name);
+        authz.requirePermission(safe, Permission.PROJECT_EDIT);
+        ProjectConfig saved = configLoader.parseYaml(store.readConfigYaml(safe));
+        ProjectConfig base = draftOverride != null ? draftOverride : saved;
+        ProjectConfig schemaCfg = (draftOverride != null
+                && draftOverride.getDdlFiles().isEmpty()
+                && draftOverride.getDataSources().isEmpty()) ? saved : base;
+        SchemaModel schema = resolveSchema(safe, schemaCfg);
+        ProjectConfig updated = RuleConflictFixer.applyFix(schema, base, quickFix);
+        List<ValidationIssue> issues = configLoader.validateDetailed(schema, updated);
+        return new ApplyFixResult(updated, issues);
+    }
+
     private ApiDtos.SchemaResponse buildSchemaResponse(
             String workspace, SchemaModel schema, ProjectConfig cfg, SchemaDiff diff
     ) {
-        List<String> issues = configLoader.validate(schema, cfg);
+        List<ValidationIssue> detailed = configLoader.validateDetailed(schema, cfg);
+        List<String> issues = detailed.stream()
+                .filter(i -> i.severity() == ValidationIssue.Severity.ERROR)
+                .map(ValidationIssue::message)
+                .toList();
         GenerationPlan plan = schema.tableCount() > 0
                 ? planner.plan(schema, cfg)
                 : new GenerationPlan(List.of(), List.of(), List.of());
@@ -857,6 +893,7 @@ public class WorkspaceService {
                 enrichedTables.isEmpty() ? schema.allTables() : enrichedTables,
                 plan,
                 issues,
+                detailed,
                 diff
         );
     }

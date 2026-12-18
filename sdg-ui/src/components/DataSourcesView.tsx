@@ -127,6 +127,9 @@ function getTableRuleBadges(t: TableDef, config: ProjectConfig): TableRuleBadge[
   if ((tc.rowInvariants?.length ?? 0) > 0) {
     tags.push({ label: `Row Check (${tc.rowInvariants!.length})`, color: 'pink', section: 'row-rules' });
   }
+  if ((tc.linkedColumns?.length ?? 0) > 0) {
+    tags.push({ label: `Linked Stats (${tc.linkedColumns!.length})`, color: 'indigo', section: 'linked-columns' });
+  }
   if (tc.selfRefHierarchy != null) {
     tags.push({ label: `Tree ≤ ${tc.selfRefHierarchy.maxDepth ?? 5}`, color: 'blue', section: 'hierarchy' });
   }

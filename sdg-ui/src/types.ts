@@ -126,7 +126,26 @@ export interface SchemaResponse {
     deferredCycleUpdates: ForeignKeyDef[];
   };
   validationIssues: string[];
+  detailedValidationIssues?: ValidationIssue[];
   diff: SchemaDiff | null;
+}
+
+export interface ValidationQuickFix {
+  action: string;
+  label: string;
+  description: string;
+  params: Record<string, unknown>;
+}
+
+export interface ValidationIssue {
+  severity: 'ERROR' | 'WARNING';
+  code: string;
+  table: string | null;
+  column: string | null;
+  ruleType: string;
+  message: string;
+  precedenceNote: string | null;
+  quickFix: ValidationQuickFix | null;
 }
 
 export type ProjectRole = 'VIEWER' | 'RUNNER' | 'EDITOR' | 'PROJECT_ADMIN';
@@ -386,6 +405,51 @@ export interface WeightedValue {
   weight: number;
 }
 
+export interface QuantilePoint {
+  p: number;
+  value: number;
+}
+
+export interface AnomalyWindowConfig {
+  label?: string;
+  startDate: string;
+  endDate: string;
+  multiplier?: number;
+}
+
+export type SeasonalPreset =
+  | 'CUSTOM'
+  | 'BUSINESS_HOURS'
+  | 'MONTH_END_SURGE'
+  | 'Q4_RETAIL'
+  | 'WEEKEND_HEAVY'
+  | 'GROWTH_TREND';
+
+export interface SeasonalPatternConfig {
+  preset?: SeasonalPreset;
+  dayOfWeekWeights?: number[];
+  hourOfDayWeights?: number[];
+  monthOfYearWeights?: number[];
+  trendPerYear?: number;
+  monthEndBoost?: number;
+  anomalyWindows?: AnomalyWindowConfig[];
+}
+
+export interface CorrelationPairConfig {
+  columnA: string;
+  columnB: string;
+  r: number;
+}
+
+export interface LinkedColumnsConfig {
+  name?: string;
+  columns: string[];
+  parentColumns?: string[];
+  correlations: CorrelationPairConfig[];
+  withinParentConsistency?: number;
+  autoRepairMatrix?: boolean;
+}
+
 export interface ColumnRuleConfig {
   template?: string;
   type?: GeneratorType;
@@ -404,9 +468,15 @@ export interface ColumnRuleConfig {
   min?: number;
   max?: number;
   scale?: number;
-  distribution?: 'UNIFORM' | 'NORMAL' | 'LOG_NORMAL' | 'RECENT_WEIGHTED';
+  distribution?: 'UNIFORM' | 'NORMAL' | 'LOG_NORMAL' | 'EMPIRICAL' | 'RECENT_WEIGHTED' | 'SEASONAL';
   mean?: number;
   stdDev?: number;
+  median?: number;
+  p10?: number;
+  p90?: number;
+  zeroRate?: number;
+  quantiles?: QuantilePoint[];
+  seasonalPattern?: SeasonalPatternConfig;
   startDate?: string;
   endDate?: string;
   businessDaysOnly?: boolean;
@@ -675,6 +745,7 @@ export interface TableConfig {
   scopedForeignKeys?: ScopedForeignKeyConfig[];
   stateMachine?: StateMachineConfig;
   nonOverlappingRanges?: NonOverlappingRangeConfig[];
+  linkedColumns?: LinkedColumnsConfig[];
   columns?: Record<string, ColumnRuleConfig>;
 }
 
@@ -739,6 +810,42 @@ export interface QualityReport {
   }[];
   assertions?: AssertionResult[];
   allAssertionsPassed?: boolean;
+  statisticalFidelity?: StatisticalFidelitySummary | null;
+}
+
+export interface ColumnFidelity {
+  table: string;
+  column: string;
+  distribution: string;
+  sampleCount: number;
+  targetMedian: number;
+  observedMedian: number;
+  targetP10: number;
+  observedP10: number;
+  targetP90: number;
+  observedP90: number;
+  ksDistance: number;
+  fidelityScorePct: number;
+  status: 'PASS' | 'DRIFT' | 'LOW_SAMPLE';
+}
+
+export interface CorrelationFidelity {
+  table: string;
+  ruleName: string;
+  columnA: string;
+  columnB: string;
+  pairCount: number;
+  targetR: number;
+  observedR: number;
+  fidelityScorePct: number;
+  status: 'PASS' | 'DRIFT' | 'LOW_SAMPLE';
+}
+
+export interface StatisticalFidelitySummary {
+  overallScorePct: number | null;
+  columnCurves: ColumnFidelity[];
+  correlations: CorrelationFidelity[];
+  diagnostics: string[];
 }
 
 export interface AssertionResult {

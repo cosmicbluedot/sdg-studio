@@ -4,6 +4,9 @@ import dev.sdg.core.config.ColumnRuleConfig;
 import dev.sdg.core.schema.CheckConstraintDef;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.LogicalType;
+import dev.sdg.core.config.SeasonalPatternConfig;
+import dev.sdg.core.stats.DistributionFactory;
+import dev.sdg.core.stats.SeasonalTemporalDistribution;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -25,28 +28,49 @@ final class DistributionSampler {
     static final LocalDate DEFAULT_START_DATE = LocalDate.of(2020, 1, 1);
     static final LocalDate DEFAULT_END_DATE = LocalDate.of(2026, 12, 31);
 
+    private static final java.util.Map<String, SeasonalTemporalDistribution> SEASONAL_CACHE =
+            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, SeasonalTemporalDistribution> eldest) {
+                    return size() > 64;
+                }
+            });
+
     private DistributionSampler() {}
+
+    static SeasonalTemporalDistribution getOrBuildSeasonal(
+            LocalDate start, LocalDate end, SeasonalPatternConfig cfg, boolean businessDaysOnly, LocalDate refDate
+    ) {
+        String key = buildSeasonalKey(start, end, cfg, businessDaysOnly, refDate);
+        SeasonalTemporalDistribution cached = SEASONAL_CACHE.get(key);
+        if (cached != null) return cached;
+        SeasonalTemporalDistribution built = SeasonalTemporalDistribution.create(start, end, cfg, businessDaysOnly, refDate);
+        SEASONAL_CACHE.put(key, built);
+        return built;
+    }
+
+    private static String buildSeasonalKey(
+            LocalDate start, LocalDate end, SeasonalPatternConfig cfg, boolean businessDaysOnly, LocalDate refDate
+    ) {
+        StringBuilder sb = new StringBuilder(128);
+        sb.append(start).append('|').append(end).append('|').append(businessDaysOnly).append('|').append(refDate);
+        if (cfg != null) {
+            sb.append('|').append(cfg.getPreset())
+              .append('|').append(cfg.getDayOfWeekWeights())
+              .append('|').append(cfg.getHourOfDayWeights())
+              .append('|').append(cfg.getMonthOfYearWeights())
+              .append('|').append(cfg.getTrendPerYear())
+              .append('|').append(cfg.getMonthEndBoost());
+            for (SeasonalPatternConfig.AnomalyWindow aw : cfg.getAnomalyWindows()) {
+                sb.append('|').append(aw.getStartDate()).append('~').append(aw.getEndDate()).append('x').append(aw.getMultiplier());
+            }
+        }
+        return sb.toString();
+    }
 
     static double sampleNumericInRange(double min, double max, ColumnRuleConfig rule, RandomGenerator rng) {
         if (min >= max) return min;
-        String dist = rule != null && rule.getDistribution() != null
-                ? rule.getDistribution().trim().toUpperCase(Locale.ROOT)
-                : "UNIFORM";
-        return switch (dist) {
-            case "NORMAL", "GAUSSIAN" -> {
-                double mean = (rule.getMean() != null) ? rule.getMean().doubleValue() : (min + max) / 2.0;
-                double std = (rule.getStdDev() != null && rule.getStdDev().doubleValue() > 0)
-                        ? rule.getStdDev().doubleValue()
-                        : Math.max(1e-6, (max - min) / 6.0);
-                yield Math.clamp(mean + rng.nextGaussian() * std, min, max);
-            }
-            case "LOG_NORMAL", "LOGNORMAL", "SKEWED" -> {
-                double g = rng.nextGaussian() * 0.65;
-                double frac = Math.min(1.0, Math.exp(g - 1.2));
-                yield Math.clamp(min + frac * (max - min), min, max);
-            }
-            default -> min + rng.nextDouble() * (max - min);
-        };
+        return DistributionFactory.fromRule(rule, min, max).sample(rng);
     }
 
     static LocalDate sampleDateInRange(
@@ -56,6 +80,22 @@ final class DistributionSampler {
             boolean businessDaysOnly,
             RandomGenerator rng
     ) {
+        return sampleDateInRange(start, end, distribution, null, businessDaysOnly, LocalDate.now(), rng);
+    }
+
+    static LocalDate sampleDateInRange(
+            LocalDate start,
+            LocalDate end,
+            String distribution,
+            ColumnRuleConfig rule,
+            boolean businessDaysOnly,
+            LocalDate refDate,
+            RandomGenerator rng
+    ) {
+        if ("SEASONAL".equalsIgnoreCase(distribution)) {
+            return getOrBuildSeasonal(start, end, rule != null ? rule.getSeasonalPattern() : null, businessDaysOnly, refDate)
+                    .sampleDate(rng);
+        }
         long span = Math.max(1L, ChronoUnit.DAYS.between(start, end) + 1L);
         long offset;
         if ("RECENT_WEIGHTED".equalsIgnoreCase(distribution) && span > 1) {
@@ -67,6 +107,23 @@ final class DistributionSampler {
         }
         LocalDate picked = start.plusDays(offset);
         return businessDaysOnly ? snapToBusinessDay(picked, start, end) : picked;
+    }
+
+    static LocalDateTime sampleDateTimeInRange(
+            LocalDate start,
+            LocalDate end,
+            String distribution,
+            ColumnRuleConfig rule,
+            boolean businessDaysOnly,
+            LocalDate refDate,
+            RandomGenerator rng
+    ) {
+        if ("SEASONAL".equalsIgnoreCase(distribution)) {
+            return getOrBuildSeasonal(start, end, rule != null ? rule.getSeasonalPattern() : null, businessDaysOnly, refDate)
+                    .sampleDateTime(rng);
+        }
+        LocalDate picked = sampleDateInRange(start, end, distribution, rule, businessDaysOnly, refDate, rng);
+        return LocalDateTime.of(picked, LocalTime.of(rng.nextInt(24), rng.nextInt(60), rng.nextInt(60)));
     }
 
     static LocalDate snapToBusinessDay(LocalDate d, LocalDate min, LocalDate max) {

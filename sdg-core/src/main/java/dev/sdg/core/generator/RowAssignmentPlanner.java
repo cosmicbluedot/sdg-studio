@@ -7,6 +7,8 @@ import dev.sdg.core.schema.ForeignKeyDef;
 import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
+import dev.sdg.core.stats.DistributionFactory;
+import dev.sdg.core.stats.UnivariateDistribution;
 
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
@@ -164,7 +166,7 @@ final class RowAssignmentPlanner {
                 }
             }
 
-            applySiblingSplitsToGroup(table, parentRow, parentGroup, splits, rng);
+            applySiblingSplitsToGroup(table, parentRow, parentGroup, splits, tc, rng);
             for (MutableRowAssignment m : parentGroup) {
                 all.add(m.toImmutable());
             }
@@ -227,7 +229,7 @@ final class RowAssignmentPlanner {
                 parentGroup.add(new MutableRowAssignment(
                         driverFk, parentRow, new LinkedHashMap<>(), overrides, Map.of()));
             }
-            applySiblingSplitsToGroup(table, parentRow, parentGroup, splits, rng);
+            applySiblingSplitsToGroup(table, parentRow, parentGroup, splits, tc, rng);
             for (MutableRowAssignment m : parentGroup) {
                 all.add(m.toImmutable());
             }
@@ -281,7 +283,7 @@ final class RowAssignmentPlanner {
             for (int i = 0; i < count; i++) {
                 group.add(new MutableRowAssignment(driverFk, parentRow, new LinkedHashMap<>(), Map.of(), Map.of()));
             }
-            applySiblingSplitsToGroup(table, parentRow, group, splits, rng);
+            applySiblingSplitsToGroup(table, parentRow, group, splits, tc, rng);
             for (MutableRowAssignment m : group) {
                 all.add(m.toImmutable());
             }
@@ -320,7 +322,7 @@ final class RowAssignmentPlanner {
         for (Map.Entry<Integer, List<MutableRowAssignment>> entry : grouped.entrySet()) {
             Map<String, Object> parentRow = eligibleParents.get(entry.getKey());
             List<MutableRowAssignment> group = entry.getValue();
-            applySiblingSplitsToGroup(table, parentRow, group, splits, rng);
+            applySiblingSplitsToGroup(table, parentRow, group, splits, tc, rng);
             for (MutableRowAssignment m : group) {
                 all.add(m.toImmutable());
             }
@@ -333,6 +335,17 @@ final class RowAssignmentPlanner {
             Map<String, Object> parentRow,
             List<MutableRowAssignment> group,
             List<SiblingSplitConfig> splits,
+            RandomGenerator rng
+    ) {
+        applySiblingSplitsToGroup(table, parentRow, group, splits, null, rng);
+    }
+
+    static void applySiblingSplitsToGroup(
+            TableDef table,
+            Map<String, Object> parentRow,
+            List<MutableRowAssignment> group,
+            List<SiblingSplitConfig> splits,
+            TableConfig tc,
             RandomGenerator rng
     ) {
         if (splits == null || splits.isEmpty() || group.isEmpty()) return;
@@ -360,14 +373,32 @@ final class RowAssignmentPlanner {
                 }
             } else {
                 if (targetTotal == null) continue;
+                java.util.function.DoubleSupplier weightSupplier = buildCurveWeightSupplier(table, targetCol, tc, rng);
                 List<BigDecimal> shares = SiblingSplitPlanner.partitionExact(
-                        targetTotal, group.size(), scale, split.getMinShare(), rng);
+                        targetTotal, group.size(), scale, split.getMinShare(), weightSupplier, rng);
                 for (int i = 0; i < group.size(); i++) {
                     group.get(i).prePopulatedValues.put(
                             targetCol.name(), SiblingSplitPlanner.coerceNumeric(shares.get(i), targetCol));
                 }
             }
         }
+    }
+
+    private static java.util.function.DoubleSupplier buildCurveWeightSupplier(
+            TableDef table, ColumnDef targetCol, TableConfig tc, RandomGenerator rng
+    ) {
+        if (tc == null || tc.getColumns() == null) return null;
+        ColumnRuleConfig rule = null;
+        for (Map.Entry<String, ColumnRuleConfig> e : tc.getColumns().entrySet()) {
+            if (e.getKey().equalsIgnoreCase(targetCol.name())) {
+                rule = e.getValue();
+                break;
+            }
+        }
+        if (rule == null || !DistributionFactory.isStatisticalNumericCurve(rule)) return null;
+        double[] bounds = DistributionFactory.resolveEffectiveNumericBounds(table, targetCol, rule);
+        UnivariateDistribution dist = DistributionFactory.fromRule(rule, bounds[0], bounds[1]);
+        return () -> dist.sample(rng);
     }
 
     private static BigDecimal resolveSplitTotal(SiblingSplitConfig split, ParentContext parentCtx) {

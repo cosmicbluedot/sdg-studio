@@ -1,0 +1,397 @@
+import { useEffect, useId, useMemo, useState } from 'react';
+import { Badge, Box, Group, Loader, Paper, Stack, Text } from '@mantine/core';
+import { api } from '../api';
+import type { ColumnRuleConfig } from '../types';
+
+interface CurvePreviewChartProps {
+  rule: ColumnRuleConfig;
+  min?: number;
+  max?: number;
+  logicalType: string;
+}
+
+function fmtShort(v: number): string {
+  const av = Math.abs(v);
+  if (av >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (av >= 10_000) return `${(v / 1_000).toFixed(1)}k`;
+  if (Math.abs(v - Math.round(v)) < 1e-4) return String(Math.round(v));
+  return av >= 100 ? v.toFixed(1) : v.toFixed(2);
+}
+
+/**
+ * Live, accessible SVG density/pattern preview backed directly by the server's
+ * {@code /api/stats/preview-curve} engine so the visualization never drifts from
+ * generated values.
+ */
+export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewChartProps) {
+  const gradId = useId();
+  const [loading, setLoading] = useState(false);
+  const [data, setData] = useState<{
+    distribution: string;
+    temporal: boolean;
+    points: { x: number; label: string; density: number }[];
+    samples: string[];
+    summary: {
+      min: number;
+      p10: number;
+      median: number;
+      p90: number;
+      max: number;
+      zeroRate: number;
+    } | null;
+  } | null>(null);
+
+  const payloadKey = useMemo(
+    () =>
+      JSON.stringify({
+        distribution: rule.distribution,
+        min: min ?? rule.min,
+        max: max ?? rule.max,
+        mean: rule.mean,
+        stdDev: rule.stdDev,
+        median: rule.median,
+        p10: rule.p10,
+        p90: rule.p90,
+        zeroRate: rule.zeroRate,
+        quantiles: rule.quantiles,
+        seasonalPattern: rule.seasonalPattern,
+        startDate: rule.startDate,
+        endDate: rule.endDate,
+        businessDaysOnly: rule.businessDaysOnly,
+        logicalType,
+      }),
+    [rule, min, max, logicalType]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setLoading(true);
+      try {
+        const res = await api.previewCurve(
+          {
+            rule,
+            min,
+            max,
+            logicalType,
+            buckets: 28,
+            sampleCount: 5,
+            seed: 42,
+          },
+          controller.signal
+        );
+        if (!controller.signal.aborted) setData(res);
+      } catch {
+        // Ignore aborted or transient preview failures during partial edits
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 180);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [payloadKey]);
+
+  const width = 360;
+  const height = 86;
+  const padX = 8;
+  const padTop = 8;
+  const padBottom = 16;
+  const plotW = width - padX * 2;
+  const plotH = height - padTop - padBottom;
+
+  const pts = data?.points ?? [];
+  const summary = data?.summary ?? null;
+  const firstLabel = pts.length > 0 ? pts[0].label : '';
+  const lastLabel = pts.length > 0 ? pts[pts.length - 1].label : '';
+
+  const markerX = (val: number | undefined): number | null => {
+    if (val == null || !summary || summary.max <= summary.min) return null;
+    const frac = Math.min(1, Math.max(0, (val - summary.min) / (summary.max - summary.min)));
+    return padX + frac * plotW;
+  };
+
+  const linePath = useMemo(() => {
+    if (pts.length === 0) return '';
+    return pts
+      .map((p, i) => {
+        const x = padX + (pts.length === 1 ? plotW / 2 : (i / (pts.length - 1)) * plotW);
+        const y = padTop + plotH * (1 - Math.min(1, Math.max(0, p.density)));
+        return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(' ');
+  }, [pts, plotW, plotH]);
+
+  const areaPath = linePath
+    ? `${linePath} L${(padX + plotW).toFixed(1)},${(padTop + plotH).toFixed(1)} L${padX},${(padTop + plotH).toFixed(1)} Z`
+    : '';
+
+  const medX = markerX(summary?.median);
+  const p10X = markerX(summary?.p10);
+  const p90X = markerX(summary?.p90);
+
+  return (
+    <Paper withBorder p="xs" radius="sm" bg="var(--mantine-color-body)">
+      <Stack gap={6}>
+        <Group justify="space-between" gap="xs">
+          <Group gap={6}>
+            <Text size="xs" fw={600} c="dimmed">
+              Live Shape Preview
+            </Text>
+            {data && (
+              <Badge size="xs" variant="light" color="indigo">
+                {data.distribution}
+              </Badge>
+            )}
+            {summary && summary.zeroRate > 0 && (
+              <Badge size="xs" variant="light" color="teal">
+                {Math.round(summary.zeroRate * 100)}% exact 0
+              </Badge>
+            )}
+          </Group>
+          {loading && <Loader size={12} />}
+        </Group>
+
+        <Box>
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            width="100%"
+            height={height}
+            role="img"
+            aria-label={`Preview of ${data?.distribution ?? 'distribution'} shape from ${firstLabel} to ${lastLabel}`}
+            style={{ display: 'block', overflow: 'visible' }}
+          >
+            <defs>
+              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="var(--mantine-color-indigo-5)" stopOpacity="0.38" />
+                <stop offset="100%" stopColor="var(--mantine-color-indigo-5)" stopOpacity="0.04" />
+              </linearGradient>
+            </defs>
+
+            <line
+              x1={padX}
+              y1={padTop + plotH}
+              x2={padX + plotW}
+              y2={padTop + plotH}
+              stroke="var(--mantine-color-gray-4)"
+              strokeWidth="1"
+            />
+
+            {data?.temporal ? (
+              pts.map((p, i) => {
+                const bw = Math.max(2, plotW / Math.max(1, pts.length) - 2);
+                const x = padX + (i * plotW) / Math.max(1, pts.length) + 1;
+                const bh = Math.max(1, plotH * Math.min(1, Math.max(0, p.density)));
+                return (
+                  <rect
+                    key={i}
+                    x={x}
+                    y={padTop + plotH - bh}
+                    width={bw}
+                    height={bh}
+                    rx={1.5}
+                    fill="var(--mantine-color-indigo-5)"
+                    fillOpacity={0.78}
+                  />
+                );
+              })
+            ) : (
+              <>
+                {areaPath && <path d={areaPath} fill={`url(#${gradId})`} />}
+                {linePath && (
+                  <path
+                    d={linePath}
+                    fill="none"
+                    stroke="var(--mantine-color-indigo-6)"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                  />
+                )}
+              </>
+            )}
+
+            {p10X != null && (
+              <line
+                x1={p10X}
+                y1={padTop}
+                x2={p10X}
+                y2={padTop + plotH}
+                stroke="var(--mantine-color-gray-5)"
+                strokeDasharray="2 2"
+                strokeWidth="1"
+              />
+            )}
+            {p90X != null && (
+              <line
+                x1={p90X}
+                y1={padTop}
+                x2={p90X}
+                y2={padTop + plotH}
+                stroke="var(--mantine-color-gray-5)"
+                strokeDasharray="2 2"
+                strokeWidth="1"
+              />
+            )}
+            {medX != null && (
+              <line
+                x1={medX}
+                y1={padTop}
+                x2={medX}
+                y2={padTop + plotH}
+                stroke="var(--mantine-color-teal-6)"
+                strokeDasharray="3 2"
+                strokeWidth="1.5"
+              />
+            )}
+
+            <text x={padX} y={height - 2} fontSize="9" fill="var(--mantine-color-dimmed)">
+              {firstLabel}
+            </text>
+            <text x={padX + plotW} y={height - 2} fontSize="9" textAnchor="end" fill="var(--mantine-color-dimmed)">
+              {lastLabel}
+            </text>
+          </svg>
+        </Box>
+
+        {summary && (
+          <Group gap="sm" wrap="wrap">
+            <Text size="11px" c="dimmed">
+              P10: <Text span fw={600} c="var(--mantine-color-text)">{fmtShort(summary.p10)}</Text>
+            </Text>
+            <Text size="11px" c="teal">
+              Median: <Text span fw={700}>{fmtShort(summary.median)}</Text>
+            </Text>
+            <Text size="11px" c="dimmed">
+              P90: <Text span fw={600} c="var(--mantine-color-text)">{fmtShort(summary.p90)}</Text>
+            </Text>
+          </Group>
+        )}
+
+        {data && data.samples.length > 0 && (
+          <Group gap={4} wrap="wrap">
+            <Text size="10px" c="dimmed" mr={2}>
+              Samples:
+            </Text>
+            {data.samples.map((s, i) => (
+              <Badge key={i} size="xs" variant="outline" color="gray" ff="monospace">
+                {s}
+              </Badge>
+            ))}
+          </Group>
+        )}
+      </Stack>
+    </Paper>
+  );
+}
+
+interface ScatterPreviewChartProps {
+  labelX: string;
+  labelY: string;
+  ruleX?: ColumnRuleConfig;
+  ruleY?: ColumnRuleConfig;
+  r: number;
+}
+
+/**
+ * Compact 2D scatter-plot preview showing how two columns move together under a
+ * Gaussian Copula at correlation {@code r}.
+ */
+export function ScatterPreviewChart({ labelX, labelY, ruleX, ruleY, r }: ScatterPreviewChartProps) {
+  const [pts, setPts] = useState<{ x: number; y: number }[]>([]);
+  const [obsR, setObsR] = useState<number | null>(null);
+
+  const key = useMemo(
+    () =>
+      JSON.stringify({
+        r: Math.round(r * 100) / 100,
+        dx: ruleX?.distribution,
+        dy: ruleY?.distribution,
+        mx: ruleX?.min,
+        xx: ruleX?.max,
+        my: ruleY?.min,
+        xy: ruleY?.max,
+      }),
+    [r, ruleX, ruleY]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await api.previewScatter({ ruleX, ruleY, r, count: 110, seed: 1337 }, controller.signal);
+        if (!controller.signal.aborted) {
+          setPts(res.points);
+          setObsR(res.observedR);
+        }
+      } catch {
+        // ignore transient preview error
+      }
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [key]);
+
+  const width = 220;
+  const height = 110;
+  const pad = 14;
+
+  const { minX, maxX, minY, maxY } = useMemo(() => {
+    if (pts.length === 0) return { minX: 0, maxX: 1, minY: 0, maxY: 1 };
+    let loX = Infinity;
+    let hiX = -Infinity;
+    let loY = Infinity;
+    let hiY = -Infinity;
+    for (const p of pts) {
+      if (p.x < loX) loX = p.x;
+      if (p.x > hiX) hiX = p.x;
+      if (p.y < loY) loY = p.y;
+      if (p.y > hiY) hiY = p.y;
+    }
+    return {
+      minX: loX,
+      maxX: hiX === loX ? loX + 1 : hiX,
+      minY: loY,
+      maxY: hiY === loY ? loY + 1 : hiY,
+    };
+  }, [pts]);
+
+  const color =
+    r >= 0.25
+      ? 'var(--mantine-color-teal-6)'
+      : r <= -0.25
+        ? 'var(--mantine-color-orange-6)'
+        : 'var(--mantine-color-indigo-5)';
+
+  return (
+    <Paper withBorder p={6} radius="sm" bg="var(--mantine-color-body)">
+      <Group justify="space-between" mb={2}>
+        <Text size="10px" fw={600} c="dimmed" truncate maw={140}>
+          {labelX} ↔ {labelY}
+        </Text>
+        <Badge size="xs" variant="light" color={r >= 0.25 ? 'teal' : r <= -0.25 ? 'orange' : 'gray'}>
+          r = {r.toFixed(2)}
+          {obsR != null ? ` (sample ${obsR.toFixed(2)})` : ''}
+        </Badge>
+      </Group>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        width="100%"
+        height={height}
+        role="img"
+        aria-label={`Scatter plot of ${labelX} versus ${labelY} at correlation ${r.toFixed(2)}`}
+      >
+        <line x1={pad} y1={height - pad} x2={width - 6} y2={height - pad} stroke="var(--mantine-color-gray-4)" strokeWidth="1" />
+        <line x1={pad} y1={6} x2={pad} y2={height - pad} stroke="var(--mantine-color-gray-4)" strokeWidth="1" />
+        {pts.map((p, i) => {
+          const cx = pad + ((p.x - minX) / (maxX - minX)) * (width - pad - 10);
+          const cy = height - pad - ((p.y - minY) / (maxY - minY)) * (height - pad - 10);
+          return <circle key={i} cx={cx} cy={cy} r={2.2} fill={color} fillOpacity={0.7} />;
+        })}
+      </svg>
+    </Paper>
+  );
+}

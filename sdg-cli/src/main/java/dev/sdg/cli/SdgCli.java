@@ -148,20 +148,36 @@ public final class SdgCli implements Runnable {
         @Option(names = "--password") String password;
         @Option(names = "--schema") List<String> schemas;
         @Option(names = "--drivers-dir") Path driversDir;
+        @Option(names = "--strict", description = "Also fail (exit 1) when advisory WARNINGs are present") boolean strict;
 
         @Override
         public Integer call() throws Exception {
             ProjectConfigLoader loader = new ProjectConfigLoader();
             ProjectConfig cfg = loader.load(projectFile);
             SchemaModel schema = loadSchema(projectFile, ddlFiles, cfg.getDialect(), jdbcUrl, user, password, schemas, driversDir);
-            List<String> issues = loader.validate(schema, cfg);
-            if (issues.isEmpty()) {
+            List<dev.sdg.core.config.ValidationIssue> detailed = loader.validateDetailed(schema, cfg);
+            List<dev.sdg.core.config.ValidationIssue> errors = detailed.stream()
+                    .filter(i -> i.severity() == dev.sdg.core.config.ValidationIssue.Severity.ERROR).toList();
+            List<dev.sdg.core.config.ValidationIssue> warnings = detailed.stream()
+                    .filter(i -> i.severity() == dev.sdg.core.config.ValidationIssue.Severity.WARNING).toList();
+            if (detailed.isEmpty()) {
                 System.out.println("VALID: No configuration issues found (" + schema.tableCount() + " tables).");
                 return 0;
             }
-            System.err.println("INVALID: Found " + issues.size() + " issue(s):");
-            issues.forEach(i -> System.err.println("  - " + i));
-            return 1;
+            for (var e : errors) {
+                System.err.println("  [ERROR] " + e.message());
+            }
+            for (var w : warnings) {
+                System.out.println("  [WARN]  " + w.message()
+                        + (w.precedenceNote() != null ? " — " + w.precedenceNote() : ""));
+            }
+            if (!errors.isEmpty() || (strict && !warnings.isEmpty())) {
+                System.err.printf("INVALID: %d error(s), %d warning(s).%n", errors.size(), warnings.size());
+                return 1;
+            }
+            System.out.printf("VALID WITH WARNINGS: 0 error(s), %d warning(s) (%d tables).%n",
+                    warnings.size(), schema.tableCount());
+            return 0;
         }
     }
 

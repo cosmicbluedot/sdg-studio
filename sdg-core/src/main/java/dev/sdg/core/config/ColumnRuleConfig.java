@@ -39,9 +39,15 @@ public class ColumnRuleConfig {
     private BigDecimal min;
     private BigDecimal max;
     private Integer scale;
-    private String distribution; // UNIFORM (default), NORMAL, LOG_NORMAL, RECENT_WEIGHTED
+    private String distribution; // UNIFORM (default), NORMAL, LOG_NORMAL, EMPIRICAL, RECENT_WEIGHTED, SEASONAL
     private BigDecimal mean;
     private BigDecimal stdDev;
+    private BigDecimal median;
+    private BigDecimal p10;
+    private BigDecimal p90;
+    private Double zeroRate;
+    private List<QuantilePoint> quantiles;
+    private SeasonalPatternConfig seasonalPattern;
     private String startDate;
     private String endDate;
     private Boolean businessDaysOnly;
@@ -116,6 +122,24 @@ public class ColumnRuleConfig {
         public void setRule(ColumnRuleConfig rule) { this.rule = rule; }
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class QuantilePoint {
+        private double p;
+        private double value;
+
+        public QuantilePoint() {}
+
+        public QuantilePoint(double p, double value) {
+            this.p = p;
+            this.value = value;
+        }
+
+        public double getP() { return p; }
+        public void setP(double p) { this.p = p; }
+        public double getValue() { return value; }
+        public void setValue(double value) { this.value = value; }
+    }
+
     public static class WeightedValue {
         private String value;
         private int weight = 1;
@@ -158,6 +182,12 @@ public class ColumnRuleConfig {
         merged.distribution = this.distribution != null ? this.distribution : base.distribution;
         merged.mean = this.mean != null ? this.mean : base.mean;
         merged.stdDev = this.stdDev != null ? this.stdDev : base.stdDev;
+        merged.median = this.median != null ? this.median : base.median;
+        merged.p10 = this.p10 != null ? this.p10 : base.p10;
+        merged.p90 = this.p90 != null ? this.p90 : base.p90;
+        merged.zeroRate = this.zeroRate != null ? this.zeroRate : base.zeroRate;
+        merged.quantiles = this.quantiles != null ? new ArrayList<>(this.quantiles) : base.quantiles;
+        merged.seasonalPattern = this.seasonalPattern != null ? this.seasonalPattern : base.seasonalPattern;
         merged.startDate = this.startDate != null ? this.startDate : base.startDate;
         merged.endDate = this.endDate != null ? this.endDate : base.endDate;
         merged.businessDaysOnly = this.businessDaysOnly != null ? this.businessDaysOnly : base.businessDaysOnly;
@@ -218,6 +248,20 @@ public class ColumnRuleConfig {
     public void setMean(BigDecimal mean) { this.mean = mean; }
     public BigDecimal getStdDev() { return stdDev; }
     public void setStdDev(BigDecimal stdDev) { this.stdDev = stdDev; }
+    public BigDecimal getMedian() { return median; }
+    public void setMedian(BigDecimal median) { this.median = median; }
+    public BigDecimal getP10() { return p10; }
+    public void setP10(BigDecimal p10) { this.p10 = p10; }
+    public BigDecimal getP90() { return p90; }
+    public void setP90(BigDecimal p90) { this.p90 = p90; }
+    public Double getZeroRate() { return zeroRate; }
+    public void setZeroRate(Double zeroRate) { this.zeroRate = zeroRate; }
+    public List<QuantilePoint> getQuantiles() { return quantiles; }
+    public void setQuantiles(List<QuantilePoint> quantiles) {
+        this.quantiles = quantiles == null ? null : new ArrayList<>(quantiles);
+    }
+    public SeasonalPatternConfig getSeasonalPattern() { return seasonalPattern; }
+    public void setSeasonalPattern(SeasonalPatternConfig seasonalPattern) { this.seasonalPattern = seasonalPattern; }
     public String getStartDate() { return startDate; }
     public void setStartDate(String startDate) { this.startDate = startDate; }
     public String getEndDate() { return endDate; }

@@ -71,8 +71,11 @@ import {
   type JdbcTargetSpec,
   type RunStatusResponse,
   type TableDef,
+  type ValidationIssue,
+  type ValidationQuickFix,
 } from '../types';
 import { dataSourceColor } from './DataSourcesView';
+import { ValidationIssuesBanner } from './ValidationIssuesBanner';
 
 const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
   { value: 'SQL', label: 'SQL Script' },
@@ -110,6 +113,11 @@ interface RunPanelProps {
   tables: TableDef[];
   projectTables?: string[];
   canRun?: boolean;
+  canEdit?: boolean;
+  hasUnsavedChanges?: boolean;
+  onSaveDraft?: () => Promise<void>;
+  validationIssues?: ValidationIssue[];
+  onApplyFix?: (fix: ValidationQuickFix) => Promise<void>;
   onRunCountChange?: (count: number) => void;
 }
 
@@ -147,7 +155,22 @@ function buildInitialTargets(workspace: string, dataSources: DataSourceConfig[])
   return result;
 }
 
-export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectTables, canRun = true, onRunCountChange }: RunPanelProps) {
+export function RunPanel({
+  workspace,
+  defaultSeed,
+  dataSources,
+  tables,
+  projectTables,
+  canRun = true,
+  canEdit = false,
+  hasUnsavedChanges = false,
+  onSaveDraft,
+  validationIssues = [],
+  onApplyFix,
+  onRunCountChange,
+}: RunPanelProps) {
+  const hasBlockingErrors = validationIssues.some((i) => i.severity === 'ERROR');
+  const [savingDraft, setSavingDraft] = useState(false);
   const projectScope = useMemo(() => resolveProjectScope(tables, projectTables), [tables, projectTables]);
   const [formats, setFormats] = useState<ExportFormat[]>(['SQL']);
   const [seedOverride, setSeedOverride] = useState<number | undefined>(defaultSeed);
@@ -532,14 +555,20 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
                 Preview Graph
               </Button>
               <Tooltip
-                label={canRun ? 'Launch synthetic data generation' : 'Read-only access (VIEWER) — requires RUNNER role or higher'}
-                disabled={canRun}
+                label={
+                  !canRun
+                    ? 'Read-only access (VIEWER) — requires RUNNER role or higher'
+                    : hasBlockingErrors
+                      ? 'Resolve blocking configuration conflicts below before running'
+                      : 'Launch synthetic data generation'
+                }
+                disabled={canRun && !hasBlockingErrors}
               >
                 <Button
                   size="sm"
                   leftSection={<Play size={15} />}
                   loading={launching}
-                  disabled={!canRun}
+                  disabled={!canRun || hasBlockingErrors}
                   onClick={handleStartRun}
                 >
                   Run Generator
@@ -547,6 +576,43 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
               </Tooltip>
             </Group>
           </Group>
+
+          {hasUnsavedChanges && (
+            <Alert color="yellow" variant="light" py={8}>
+              <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+                <Text size="xs">
+                  You have unsaved rule changes. Save them before running so your latest curves and rules are included.
+                </Text>
+                {canEdit && onSaveDraft && (
+                  <Button
+                    size="compact-xs"
+                    variant="light"
+                    color="yellow"
+                    loading={savingDraft}
+                    onClick={async () => {
+                      setSavingDraft(true);
+                      try {
+                        await onSaveDraft();
+                      } finally {
+                        setSavingDraft(false);
+                      }
+                    }}
+                  >
+                    Save Changes
+                  </Button>
+                )}
+              </Group>
+            </Alert>
+          )}
+
+          {validationIssues.length > 0 && (
+            <ValidationIssuesBanner
+              compact
+              canEdit={canEdit}
+              issues={validationIssues}
+              onApplyFix={onApplyFix}
+            />
+          )}
 
           <Group justify="space-between" wrap="wrap" gap="sm">
             <Chip.Group multiple value={formats} onChange={(v) => setFormats(v as ExportFormat[])}>
@@ -1044,6 +1110,120 @@ export function RunPanel({ workspace, defaultSeed, dataSources, tables, projectT
                             ))}
                           </Stack>
                         )}
+
+                        {selectedRun.qualityReport.statisticalFidelity &&
+                          (selectedRun.qualityReport.statisticalFidelity.columnCurves.length > 0 ||
+                            selectedRun.qualityReport.statisticalFidelity.correlations.length > 0 ||
+                            selectedRun.qualityReport.statisticalFidelity.diagnostics.length > 0) && (
+                            <Stack gap={6}>
+                              <Group justify="space-between">
+                                <Text size="xs" fw={700} tt="uppercase" c="dimmed">
+                                  Statistical Fidelity
+                                </Text>
+                                <Badge
+                                  size="xs"
+                                  variant="filled"
+                                  color={
+                                    selectedRun.qualityReport.statisticalFidelity.overallScorePct == null
+                                      ? selectedRun.qualityReport.statisticalFidelity.columnCurves.length === 0 &&
+                                        selectedRun.qualityReport.statisticalFidelity.correlations.length === 0
+                                        ? 'yellow'
+                                        : 'gray'
+                                      : selectedRun.qualityReport.statisticalFidelity.overallScorePct >= 90
+                                        ? 'teal'
+                                        : selectedRun.qualityReport.statisticalFidelity.overallScorePct >= 75
+                                          ? 'yellow'
+                                          : 'orange'
+                                  }
+                                >
+                                  {selectedRun.qualityReport.statisticalFidelity.overallScorePct != null
+                                    ? `${selectedRun.qualityReport.statisticalFidelity.overallScorePct.toFixed(1)}% Match`
+                                    : selectedRun.qualityReport.statisticalFidelity.columnCurves.length === 0 &&
+                                        selectedRun.qualityReport.statisticalFidelity.correlations.length === 0
+                                      ? 'Diagnostics'
+                                      : 'Low Sample'}
+                                </Badge>
+                              </Group>
+
+                              {selectedRun.qualityReport.statisticalFidelity.columnCurves.length > 0 && (
+                                <Table striped withTableBorder fz="xs">
+                                  <Table.Thead>
+                                    <Table.Tr>
+                                      <Table.Th>Column</Table.Th>
+                                      <Table.Th>Curve</Table.Th>
+                                      <Table.Th>Median (Target / Actual)</Table.Th>
+                                      <Table.Th>P10–P90 (Actual)</Table.Th>
+                                      <Table.Th>Match</Table.Th>
+                                    </Table.Tr>
+                                  </Table.Thead>
+                                  <Table.Tbody>
+                                    {selectedRun.qualityReport.statisticalFidelity.columnCurves.map((cf, i) => (
+                                      <Table.Tr key={i}>
+                                        <Table.Td ff="monospace">
+                                          {cf.table}.{cf.column}
+                                        </Table.Td>
+                                        <Table.Td>{cf.distribution}</Table.Td>
+                                        <Table.Td>
+                                          {cf.targetMedian} / <Text span fw={600}>{cf.observedMedian}</Text>
+                                        </Table.Td>
+                                        <Table.Td>
+                                          {cf.observedP10} – {cf.observedP90}
+                                        </Table.Td>
+                                        <Table.Td>
+                                          <Badge
+                                            size="xs"
+                                            variant="light"
+                                            color={cf.status === 'PASS' ? 'teal' : cf.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
+                                          >
+                                            {cf.status === 'LOW_SAMPLE' ? `n=${cf.sampleCount}` : `${cf.fidelityScorePct.toFixed(1)}%`}
+                                          </Badge>
+                                        </Table.Td>
+                                      </Table.Tr>
+                                    ))}
+                                  </Table.Tbody>
+                                </Table>
+                              )}
+
+                              {selectedRun.qualityReport.statisticalFidelity.correlations.length > 0 && (
+                                <Table striped withTableBorder fz="xs">
+                                  <Table.Thead>
+                                    <Table.Tr>
+                                      <Table.Th>Linked Pair</Table.Th>
+                                      <Table.Th>Target r</Table.Th>
+                                      <Table.Th>Actual r</Table.Th>
+                                      <Table.Th>Match</Table.Th>
+                                    </Table.Tr>
+                                  </Table.Thead>
+                                  <Table.Tbody>
+                                    {selectedRun.qualityReport.statisticalFidelity.correlations.map((cr, i) => (
+                                      <Table.Tr key={i}>
+                                        <Table.Td ff="monospace">
+                                          {cr.table}: {cr.columnA} ↔ {cr.columnB}
+                                        </Table.Td>
+                                        <Table.Td>{cr.targetR.toFixed(2)}</Table.Td>
+                                        <Table.Td fw={600}>{cr.observedR.toFixed(2)}</Table.Td>
+                                        <Table.Td>
+                                          <Badge
+                                            size="xs"
+                                            variant="light"
+                                            color={cr.status === 'PASS' ? 'teal' : cr.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
+                                          >
+                                            {cr.status === 'LOW_SAMPLE' ? `n=${cr.pairCount}` : `${cr.fidelityScorePct.toFixed(1)}%`}
+                                          </Badge>
+                                        </Table.Td>
+                                      </Table.Tr>
+                                    ))}
+                                  </Table.Tbody>
+                                </Table>
+                              )}
+
+                              {selectedRun.qualityReport.statisticalFidelity.diagnostics.map((d, i) => (
+                                <Text key={i} size="xs" c="orange">
+                                  • {d}
+                                </Text>
+                              ))}
+                            </Stack>
+                          )}
 
                         {selectedRun.postLoadCounts && Object.keys(selectedRun.postLoadCounts).length > 0 && (
                           <Alert color="teal" variant="light" py={8} icon={<CheckCircle2 size={16} />}>

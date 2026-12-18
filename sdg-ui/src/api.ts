@@ -7,8 +7,10 @@ import type {
   ApiTokenRecord,
   AuditEvent,
   AuthMeResponse,
+  ColumnRuleConfig,
   CopyMaskDryRunPreview,
   CopyMaskResponse,
+  CorrelationPairConfig,
   CreatedApiToken,
   DetectedPiiColumn,
   DialectType,
@@ -32,6 +34,8 @@ import type {
   TeamDetailPageResponse,
   TeamRecord,
   TeamSummaryRecord,
+  ValidationIssue,
+  ValidationQuickFix,
   WorkspaceSummary,
 } from './types';
 
@@ -676,6 +680,94 @@ export const api = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
+      }
+    ),
+
+  previewCurve: (
+    payload: {
+      rule: ColumnRuleConfig;
+      min?: number;
+      max?: number;
+      logicalType?: string;
+      buckets?: number;
+      sampleCount?: number;
+      seed?: number;
+    },
+    signal?: AbortSignal
+  ) =>
+    request<{
+      distribution: string;
+      temporal: boolean;
+      points: { x: number; label: string; density: number }[];
+      samples: string[];
+      summary: {
+        min: number;
+        p10: number;
+        median: number;
+        p90: number;
+        max: number;
+        mean: number;
+        stdDev: number;
+        zeroRate: number;
+      } | null;
+    }>('/api/stats/preview-curve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    }),
+
+  previewScatter: (
+    payload: {
+      ruleX?: ColumnRuleConfig;
+      minX?: number;
+      maxX?: number;
+      ruleY?: ColumnRuleConfig;
+      minY?: number;
+      maxY?: number;
+      r: number;
+      count?: number;
+      seed?: number;
+    },
+    signal?: AbortSignal
+  ) =>
+    request<{
+      points: { x: number; y: number }[];
+      targetR: number;
+      observedR: number;
+    }>('/api/stats/preview-scatter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    }),
+
+  repairCorrelationMatrix: (variables: string[], correlations: CorrelationPairConfig[]) =>
+    request<{
+      wasModified: boolean;
+      maxDelta: number;
+      correlations: CorrelationPairConfig[];
+    }>('/api/stats/repair-matrix', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ variables, correlations }),
+    }),
+
+  validateDraft: (name: string, config?: ProjectConfig, signal?: AbortSignal) =>
+    request<ValidationIssue[]>(`/api/workspaces/${encodeURIComponent(name)}/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(config ?? null),
+      signal,
+    }),
+
+  applyValidationFix: (name: string, config: ProjectConfig, quickFix: ValidationQuickFix) =>
+    request<{ config: ProjectConfig; issues: ValidationIssue[] }>(
+      `/api/workspaces/${encodeURIComponent(name)}/validate/apply-fix`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ config, quickFix }),
       }
     ),
 };

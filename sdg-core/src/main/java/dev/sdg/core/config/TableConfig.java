@@ -38,6 +38,7 @@ public class TableConfig {
     private List<ScopedForeignKeyConfig> scopedForeignKeys = new ArrayList<>();
     private StateMachineConfig stateMachine;
     private List<NonOverlappingRangeConfig> nonOverlappingRanges = new ArrayList<>();
+    private List<LinkedColumnsConfig> linkedColumns = new ArrayList<>();
     private Map<String, ColumnRuleConfig> columns = new LinkedHashMap<>();
 
     /**
@@ -280,6 +281,12 @@ public class TableConfig {
     }
     public void setNonOverlappingRanges(List<NonOverlappingRangeConfig> nonOverlappingRanges) {
         this.nonOverlappingRanges = nonOverlappingRanges == null ? new ArrayList<>() : new ArrayList<>(nonOverlappingRanges);
+    }
+    public List<LinkedColumnsConfig> getLinkedColumns() {
+        return linkedColumns == null ? List.of() : linkedColumns;
+    }
+    public void setLinkedColumns(List<LinkedColumnsConfig> linkedColumns) {
+        this.linkedColumns = linkedColumns == null ? new ArrayList<>() : new ArrayList<>(linkedColumns);
     }
     public Map<String, ColumnRuleConfig> getColumns() { return columns; }
     public void setColumns(Map<String, ColumnRuleConfig> columns) { this.columns = columns; }

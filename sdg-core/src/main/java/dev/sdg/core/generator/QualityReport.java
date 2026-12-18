@@ -2,6 +2,7 @@ package dev.sdg.core.generator;
 
 import dev.sdg.core.config.TableMode;
 import dev.sdg.core.schema.TableId;
+import dev.sdg.core.stats.StatisticalFidelityMonitor;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -22,7 +23,8 @@ public record QualityReport(
         boolean allForeignKeysVerified,
         List<TableQualityStats> tables,
         List<AssertionResult> assertions,
-        boolean allAssertionsPassed
+        boolean allAssertionsPassed,
+        StatisticalFidelityMonitor.FidelitySummary statisticalFidelity
 ) {
     public QualityReport(
             String projectName,
@@ -35,7 +37,23 @@ public record QualityReport(
             List<TableQualityStats> tables
     ) {
         this(projectName, seed, startedAt, durationMs, totalRowsGenerated, rowsPerSecond,
-                allForeignKeysVerified, tables, List.of(), true);
+                allForeignKeysVerified, tables, List.of(), true, null);
+    }
+
+    public QualityReport(
+            String projectName,
+            long seed,
+            Instant startedAt,
+            long durationMs,
+            long totalRowsGenerated,
+            double rowsPerSecond,
+            boolean allForeignKeysVerified,
+            List<TableQualityStats> tables,
+            List<AssertionResult> assertions,
+            boolean allAssertionsPassed
+    ) {
+        this(projectName, seed, startedAt, durationMs, totalRowsGenerated, rowsPerSecond,
+                allForeignKeysVerified, tables, assertions, allAssertionsPassed, null);
     }
 
     public QualityReport {
@@ -102,6 +120,41 @@ public record QualityReport(
                 sb.append("- [").append(ar.passed() ? "x" : " ").append("] **")
                         .append(ar.name()).append("** (`").append(ar.table()).append("`): ")
                         .append(ar.details()).append('\n');
+            }
+        }
+        if (statisticalFidelity != null && !statisticalFidelity.isEmpty()) {
+            String scoreLabel = statisticalFidelity.overallScorePct() != null
+                    ? String.format(Locale.ROOT, "%.1f%%", statisticalFidelity.overallScorePct())
+                    : (statisticalFidelity.columnCurves().isEmpty() && statisticalFidelity.correlations().isEmpty()
+                            ? "DIAGNOSTICS"
+                            : "LOW SAMPLE");
+            sb.append("\n## Statistical Fidelity (").append(scoreLabel).append(")\n\n");
+            if (!statisticalFidelity.columnCurves().isEmpty()) {
+                sb.append("| Table.Column | Curve | Target Median | Observed Median | Target P10–P90 | Observed P10–P90 | Fidelity | Status |\n");
+                sb.append("|---|---|---:|---:|---|---|---:|---|\n");
+                for (var cf : statisticalFidelity.columnCurves()) {
+                    sb.append(String.format(Locale.ROOT,
+                            "| `%s.%s` | %s | %.2f | %.2f | %.2f–%.2f | %.2f–%.2f | %.1f%% | %s |%n",
+                            cf.table(), cf.column(), cf.distribution(), cf.targetMedian(), cf.observedMedian(),
+                            cf.targetP10(), cf.targetP90(), cf.observedP10(), cf.observedP90(),
+                            cf.fidelityScorePct(), cf.status()));
+                }
+            }
+            if (!statisticalFidelity.correlations().isEmpty()) {
+                sb.append("\n| Table | Rule | Pair | Target r | Observed r | Fidelity | Status |\n");
+                sb.append("|---|---|---|---:|---:|---:|---|\n");
+                for (var cr : statisticalFidelity.correlations()) {
+                    sb.append(String.format(Locale.ROOT,
+                            "| `%s` | %s | `%s` ↔ `%s` | %.2f | %.2f | %.1f%% | %s |%n",
+                            cr.table(), cr.ruleName(), cr.columnA(), cr.columnB(),
+                            cr.targetR(), cr.observedR(), cr.fidelityScorePct(), cr.status()));
+                }
+            }
+            if (!statisticalFidelity.diagnostics().isEmpty()) {
+                sb.append("\n### Diagnostics\n\n");
+                for (String d : statisticalFidelity.diagnostics()) {
+                    sb.append("- ").append(d).append('\n');
+                }
             }
         }
         return sb.toString();

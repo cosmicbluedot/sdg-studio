@@ -159,7 +159,7 @@ final class StateMachinePlanner {
                 current = nextState;
             }
 
-            RowAssignmentPlanner.applySiblingSplitsToGroup(table, parentRow, parentGroup, splits, rng);
+            RowAssignmentPlanner.applySiblingSplitsToGroup(table, parentRow, parentGroup, splits, tc, rng);
             for (RowAssignmentPlanner.MutableRowAssignment m : parentGroup) {
                 all.add(m.toImmutable());
             }

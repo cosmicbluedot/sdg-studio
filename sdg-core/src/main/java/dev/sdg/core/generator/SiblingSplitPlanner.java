@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.DoubleSupplier;
 import java.util.random.RandomGenerator;
 
 /**
@@ -31,6 +32,22 @@ final class SiblingSplitPlanner {
             int count,
             int scale,
             BigDecimal minShare,
+            RandomGenerator rng
+    ) {
+        return partitionExact(targetTotal, count, scale, minShare, null, rng);
+    }
+
+    /**
+     * Partitions {@code targetTotal} into {@code count} deterministic shares whose exact sum
+     * equals {@code targetTotal}, optionally using {@code weightSupplier} (e.g. a configured
+     * statistical curve) so both the relative shape and exact sum hold simultaneously.
+     */
+    static List<BigDecimal> partitionExact(
+            BigDecimal targetTotal,
+            int count,
+            int scale,
+            BigDecimal minShare,
+            DoubleSupplier weightSupplier,
             RandomGenerator rng
     ) {
         if (count <= 0) return List.of();
@@ -62,9 +79,10 @@ final class SiblingSplitPlanner {
             double[] weights = new double[count];
             double weightSum = 0.0;
             for (int i = 0; i < count; i++) {
-                // Positive random weight in [0.15, 1.15) for realistic varied splits
-                weights[i] = 0.15 + rng.nextDouble();
-                weightSum += weights[i];
+                double w = (weightSupplier != null) ? Math.abs(weightSupplier.getAsDouble()) : (0.15 + rng.nextDouble());
+                if (!Double.isFinite(w) || w <= 1e-6) w = 0.01;
+                weights[i] = w;
+                weightSum += w;
             }
 
             long distributed = 0L;

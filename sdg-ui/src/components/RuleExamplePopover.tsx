@@ -24,6 +24,7 @@ export type RuleGuideId =
   | 'xor'
   | 'unique'
   | 'row-rules'
+  | 'linked-columns'
   | 'hierarchy';
 
 export interface RuleScenarioTable {
@@ -271,6 +272,31 @@ export const BUSINESS_RULE_GUIDES: Record<RuleGuideId, BusinessRuleGuide> = {
       { label: 'Every Generated Row Must Satisfy', sample: 'amount > 0', why: 'Condition verified on every row during generation.' },
     ],
     result: '100% of generated settlement rows satisfy amount > 0 with 0 violations.',
+  },
+  'linked-columns': {
+    id: 'linked-columns',
+    title: 'Linked Columns (Move Together)',
+    shortBadge: 'Linked Stats',
+    color: 'indigo',
+    summary:
+      'Keep numeric or date columns moving together realistically — within the same table or linked to a parent table — while preserving each column’s own curve shape.',
+    exampleTitle: 'Scenario: Customer Income, Credit Score & Loan Interest Rate',
+    scenario:
+      'Higher-income customers tend to place larger loans, and borrowers with higher credit scores get lower interest rates. Repeat orders from the same customer also stay near their personal spending habit.',
+    tables: [
+      { name: 'customers', cols: 'customer_id, annual_income (skewed)', role: 'Parent table (optional)' },
+      { name: 'loans', cols: 'loan_id, customer_id, credit_score (bell), interest_rate (skewed)', role: 'Child table (add rule here)' },
+    ],
+    problem:
+      'If each column uses its own curve independently, SDG can generate an 820 credit score paying 24% interest, or a $25k income customer taking a $500k loan.',
+    fields: [
+      { label: 'Rule Name', sample: 'Credit vs Rate & Income', why: 'Label shown in the rules overview & Statistical Fidelity report.' },
+      { label: 'Columns on This Table', sample: 'credit_score, interest_rate', why: 'Local numeric or date columns sampled together.' },
+      { label: 'Parent Columns (optional)', sample: 'customers.annual_income', why: 'Already-generated parent columns that influence this table’s values.' },
+      { label: 'How Strongly They Move Together', sample: 'credit_score ↔ interest_rate = -0.75', why: '+1 = always high together, 0 = independent, -1 = opposite.' },
+      { label: 'Repeat-Customer Consistency (opt)', sample: '60%', why: 'Keeps multiple rows for the same parent clustered near a consistent habit.' },
+    ],
+    result: 'Every column keeps its exact curve, credit_score and interest_rate move cleanly opposite (-0.75), and wealthier customers get larger loans — automatically verified in the Quality Report.',
   },
   hierarchy: {
     id: 'hierarchy',

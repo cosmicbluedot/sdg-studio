@@ -148,6 +148,18 @@ final class ParentProjectionAnalyzer {
                 scanExpression(nr.getAnchorDateExpression(), tp, nrFk, retained, lastConsumer, stepIdx);
             }
 
+            // 5d. Linked Columns (Conditional Gaussian Copula parent conditioning & sibling consistency)
+            for (LinkedColumnsConfig lcGroup : tc.getLinkedColumns()) {
+                for (String pRef : lcGroup.effectiveParentColumns()) {
+                    scanPathRef(pRef, tp, drivingFk, retained, lastConsumer, stepIdx);
+                }
+                if (lcGroup.getWithinParentConsistency() != null && lcGroup.getWithinParentConsistency() > 0.0
+                        && drivingFk != null) {
+                    addRetained(retained, drivingFk.targetTable(), drivingFk.targetColumns());
+                    markConsumer(lastConsumer, drivingFk.targetTable(), stepIdx);
+                }
+            }
+
             // 6. Sibling splits (targetTotalExpression)
             for (SiblingSplitConfig split : tc.getSiblingSplits()) {
                 ForeignKeyDef splitFk = resolveDrivingFk(tp, split.getParentTable(), tc.getParentTable());

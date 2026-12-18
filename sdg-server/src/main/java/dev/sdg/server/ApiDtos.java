@@ -2,6 +2,7 @@ package dev.sdg.server;
 
 import dev.sdg.core.config.DataSourceConfig;
 import dev.sdg.core.config.ProjectConfig;
+import dev.sdg.core.config.ValidationIssue;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.QualityReport;
 import dev.sdg.core.planner.GenerationPlan;
@@ -56,8 +57,21 @@ public final class ApiDtos {
             List<TableDef> tables,
             GenerationPlan plan,
             List<String> validationIssues,
+            List<ValidationIssue> detailedValidationIssues,
             SchemaDiff diff
-    ) {}
+    ) {
+        public SchemaResponse(
+                String workspace,
+                DialectType dialect,
+                List<DataSourceConfig> dataSources,
+                List<TableDef> tables,
+                GenerationPlan plan,
+                List<String> validationIssues,
+                SchemaDiff diff
+        ) {
+            this(workspace, dialect, dataSources, tables, plan, validationIssues, List.of(), diff);
+        }
+    }
 
     public record DbConnectionRequest(
             String jdbcUrl,

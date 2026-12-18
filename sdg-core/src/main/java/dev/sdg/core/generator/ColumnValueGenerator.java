@@ -250,12 +250,12 @@ public final class ColumnValueGenerator {
             if (start.isAfter(end)) {
                 LocalDate tmp = start; start = end; end = tmp;
             }
-            LocalDate picked = DistributionSampler.sampleDateInRange(
-                    start, end, rule.getDistribution(), Boolean.TRUE.equals(rule.getBusinessDaysOnly()), rng);
             if (column.logicalType() == LogicalType.TIMESTAMP) {
-                return LocalDateTime.of(picked, LocalTime.of(rng.nextInt(24), rng.nextInt(60), rng.nextInt(60)));
+                return DistributionSampler.sampleDateTimeInRange(
+                        start, end, rule.getDistribution(), rule, Boolean.TRUE.equals(rule.getBusinessDaysOnly()), refDate, rng);
             }
-            return picked;
+            return DistributionSampler.sampleDateInRange(
+                    start, end, rule.getDistribution(), rule, Boolean.TRUE.equals(rule.getBusinessDaysOnly()), refDate, rng);
         }
 
         List<CheckConstraintDef> checks = ctx.table() != null ? ctx.table().checkConstraintsForColumn(column.name()) : List.of();
@@ -324,7 +324,7 @@ public final class ColumnValueGenerator {
             LocalDate tmp = start; start = end; end = tmp;
         }
         LocalDate date = DistributionSampler.sampleDateInRange(
-                start, end, rule.getDistribution(), Boolean.TRUE.equals(rule.getBusinessDaysOnly()), ctx.rng());
+                start, end, rule.getDistribution(), rule, Boolean.TRUE.equals(rule.getBusinessDaysOnly()), refDate, ctx.rng());
         String pattern = (rule.getFormat() != null && !rule.getFormat().isBlank()) ? rule.getFormat() : "yyyyMMdd";
         String formatted = DateTimeFormatter.ofPattern(pattern).format(date);
 

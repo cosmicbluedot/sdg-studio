@@ -113,6 +113,7 @@ export function countProjectBusinessRules(config: ProjectConfig | null): number 
     total += (tc.exclusiveGroups ?? []).length;
     total += (tc.logicalUniqueKeys ?? []).length;
     total += (tc.rowInvariants ?? []).length;
+    total += (tc.linkedColumns ?? []).length;
     if (tc.selfRefHierarchy != null) total += 1;
   }
   return total;
@@ -675,6 +676,35 @@ export function BusinessRulesOverview({
         });
       });
 
+      (tc.linkedColumns ?? []).forEach((lc, idx) => {
+        const pairSummary = (lc.correlations ?? [])
+          .map((p) => `${p.columnA} ↔ ${p.columnB} (${p.r >= 0 ? '+' : ''}${p.r.toFixed(2)})`)
+          .join(', ');
+        out.push({
+          id: `${fq}::linked::${idx}`,
+          tableKey: fq,
+          configKey,
+          tableLabel: label,
+          sectionId: 'linked-columns',
+          category: BUSINESS_RULE_GUIDES['linked-columns'].shortBadge,
+          badgeColor: 'indigo',
+          summary: lc.name || `Linked: ${lc.columns.join(', ')}`,
+          detail:
+            pairSummary ||
+            ((lc.withinParentConsistency ?? 0) > 0
+              ? `Repeat-parent consistency ${Math.round((lc.withinParentConsistency ?? 0) * 100)}%`
+              : `Columns: ${lc.columns.join(', ')}`),
+          verified: true,
+          onDelete: () =>
+            deleteWithUndo(
+              `Removed "${lc.name || 'Linked Columns'}" on ${label}`,
+              makeUpdatedConfig({
+                linkedColumns: (tc.linkedColumns ?? []).filter((_, i) => i !== idx),
+              })
+            ),
+        });
+      });
+
       if (tc.selfRefHierarchy) {
         out.push({
           id: `${fq}::tree`,
@@ -1157,6 +1187,34 @@ export function BusinessRulesOverview({
                 Prevent duplicate combinations — across all rows or only under a filter (e.g., 1 ACTIVE per org).
               </Text>
             </Card>
+            <Card
+              withBorder
+              padding="sm"
+              style={{ cursor: 'pointer' }}
+              onClick={() => {
+                const eligible =
+                  schema.tables.find(
+                    (t) =>
+                      t.columns.filter((c) =>
+                        ['INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE', 'DATE', 'TIMESTAMP'].includes(c.logicalType)
+                      ).length >= 2
+                  ) ?? schema.tables[0];
+                if (eligible) {
+                  setDrawerTarget({ tableKey: formatTableId(eligible.id), sectionId: 'linked-columns' });
+                }
+              }}
+            >
+              <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
+                <Group gap="xs" wrap="nowrap">
+                  <ThemeIcon size="sm" variant="light" color="indigo"><Link2 size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES['linked-columns'].title}</Text>
+                </Group>
+                <RuleExamplePopover ruleId="linked-columns" />
+              </Group>
+              <Text size="11px" c="dimmed">
+                Link numeric or date curves together (same table or parent → child, e.g., income ↔ order amount).
+              </Text>
+            </Card>
           </SimpleGrid>
         </div>
       )}
@@ -1537,9 +1595,24 @@ export function BusinessRulesOverview({
                     <ThemeIcon size="sm" variant="light" color="indigo">
                       <ShieldCheck size={14} />
                     </ThemeIcon>
-                    <Text fw={700} size="sm">
-                      {drawerLabel}
-                    </Text>
+                    {drawerTarget?.sectionId === 'linked-columns' ? (
+                      <Select
+                        size="xs"
+                        w={220}
+                        aria-label="Target table"
+                        data={schema.tables.map((t) => ({
+                          value: formatTableId(t.id),
+                          label: formatSqlTableName(t.id),
+                        }))}
+                        value={drawerTarget.tableKey}
+                        onChange={(v) => v && setDrawerTarget({ tableKey: v, sectionId: 'linked-columns' })}
+                        searchable
+                      />
+                    ) : (
+                      <Text fw={700} size="sm">
+                        {drawerLabel}
+                      </Text>
+                    )}
                     <Badge size="xs" variant="light" color="indigo">
                       Business Rules
                     </Badge>

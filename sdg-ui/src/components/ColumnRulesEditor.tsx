@@ -48,6 +48,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { BusinessRulesPanel, type BusinessRuleSectionId } from './BusinessRulesPanel';
+import { NumericCurveEditor, SeasonalDateEditor } from './StatisticalRangeEditor';
+import { ValidationIssuesBanner } from './ValidationIssuesBanner';
 import { formatSpelToPlainEnglish, VisualConditionBuilder } from './VisualConditionBuilder';
 import {
   formatSqlTableName,
@@ -62,6 +64,8 @@ import {
   type TableConfig,
   type TableDef,
   type TableMode,
+  type ValidationIssue,
+  type ValidationQuickFix,
   type WeightedValue,
   type WeightedVariantConfig,
 } from '../types';
@@ -206,6 +210,8 @@ interface ColumnRulesEditorProps {
   onRevertConfig: () => void;
   focusRuleSection?: BusinessRuleSectionId | null;
   onJumpToTable?: (tableKey: string, focusSection?: BusinessRuleSectionId) => void;
+  validationIssues?: ValidationIssue[];
+  onApplyFix?: (fix: ValidationQuickFix) => Promise<void>;
 }
 
 type ColFilter = 'all' | 'custom' | 'keys' | 'constrained';
@@ -222,6 +228,8 @@ export function ColumnRulesEditor({
   onRevertConfig,
   focusRuleSection,
   onJumpToTable,
+  validationIssues = [],
+  onApplyFix,
 }: ColumnRulesEditorProps) {
   const tableKey = formatTableId(table.id);
   const existingCfg =
@@ -732,30 +740,11 @@ export function ColumnRulesEditor({
                   </Group>
                 </Stack>
               </SimpleGrid>
-              <Group justify="space-between" wrap="wrap" gap="sm">
-                <Select
-                  size="xs"
-                  label="Date Distribution"
-                  w={200}
-                  data={[
-                    { value: 'UNIFORM', label: 'Uniform across range' },
-                    { value: 'RECENT_WEIGHTED', label: 'Recent-weighted (more near end)' },
-                  ]}
-                  value={rule.distribution ?? 'UNIFORM'}
-                  onChange={(v) =>
-                    updateColumnRule(col.name, {
-                      distribution: (v as ColumnRuleConfig['distribution']) ?? 'UNIFORM',
-                    })
-                  }
-                />
-                <Switch
-                  size="xs"
-                  mt="md"
-                  label="Business days only (Mon–Fri)"
-                  checked={Boolean(rule.businessDaysOnly)}
-                  onChange={(e) => updateColumnRule(col.name, { businessDaysOnly: e.currentTarget.checked })}
-                />
-              </Group>
+              <SeasonalDateEditor
+                col={col}
+                rule={rule}
+                onPatch={(patch) => updateColumnRule(col.name, patch)}
+              />
               <Text size="xs" c="dimmed">
                 Supports fixed dates (<code>2025-01-01</code>) or dynamic offsets like <code>TODAY-1d</code>,{' '}
                 <code>TODAY-5m</code>, <code>TODAY+30d</code>, <code>NOW-24h</code>, <code>START_OF_MONTH-3m</code>.
@@ -764,62 +753,11 @@ export function ColumnRulesEditor({
           );
         }
         return (
-          <Stack gap="sm">
-            <SimpleGrid cols={3}>
-              <NumberInput
-                label="Min"
-                value={rule.min ?? 0}
-                onChange={(v) => updateColumnRule(col.name, { min: Number(v) })}
-              />
-              <NumberInput
-                label="Max"
-                value={rule.max ?? 1000}
-                onChange={(v) => updateColumnRule(col.name, { max: Number(v) })}
-              />
-              <NumberInput
-                label="Decimals"
-                min={0}
-                max={6}
-                value={rule.scale ?? col.scale ?? 2}
-                onChange={(v) => updateColumnRule(col.name, { scale: Number(v) })}
-              />
-            </SimpleGrid>
-            <SimpleGrid cols={rule.distribution === 'NORMAL' ? 3 : 1}>
-              <Select
-                size="xs"
-                label="Numeric Distribution"
-                data={[
-                  { value: 'UNIFORM', label: 'Uniform (flat)' },
-                  { value: 'NORMAL', label: 'Normal (Bell curve)' },
-                  { value: 'LOG_NORMAL', label: 'Log-Normal (Right-skewed amounts)' },
-                ]}
-                value={rule.distribution ?? 'UNIFORM'}
-                onChange={(v) =>
-                  updateColumnRule(col.name, {
-                    distribution: (v as ColumnRuleConfig['distribution']) ?? 'UNIFORM',
-                  })
-                }
-              />
-              {rule.distribution === 'NORMAL' && (
-                <>
-                  <NumberInput
-                    size="xs"
-                    label="Mean (optional)"
-                    placeholder="Midpoint"
-                    value={rule.mean ?? ''}
-                    onChange={(v) => updateColumnRule(col.name, { mean: v === '' ? undefined : Number(v) })}
-                  />
-                  <NumberInput
-                    size="xs"
-                    label="Std Dev (optional)"
-                    placeholder="(Max-Min)/6"
-                    value={rule.stdDev ?? ''}
-                    onChange={(v) => updateColumnRule(col.name, { stdDev: v === '' ? undefined : Number(v) })}
-                  />
-                </>
-              )}
-            </SimpleGrid>
-          </Stack>
+          <NumericCurveEditor
+            col={col}
+            rule={rule}
+            onPatch={(patch) => updateColumnRule(col.name, patch)}
+          />
         );
       case 'RELATIVE_DATE':
         return (
@@ -1494,6 +1432,7 @@ export function ColumnRulesEditor({
             (tableCfg.exclusiveGroups?.length ?? 0) > 0 ||
             (tableCfg.logicalUniqueKeys?.length ?? 0) > 0 ||
             (tableCfg.rowInvariants?.length ?? 0) > 0 ||
+            (tableCfg.linkedColumns?.length ?? 0) > 0 ||
             tableCfg.selfRefHierarchy != null) && (
             <Group
               justify="space-between"
@@ -1540,6 +1479,11 @@ export function ColumnRulesEditor({
                 {(tableCfg.nonOverlappingRanges?.length ?? 0) > 0 && (
                   <Badge size="xs" color="yellow" variant="filled">
                     No Overlap ({tableCfg.nonOverlappingRanges!.length})
+                  </Badge>
+                )}
+                {(tableCfg.linkedColumns?.length ?? 0) > 0 && (
+                  <Badge size="xs" color="indigo" variant="filled">
+                    Linked Stats ({tableCfg.linkedColumns!.length})
                   </Badge>
                 )}
                 {(tableCfg.exclusiveGroups?.length ?? 0) > 0 && (
@@ -1748,6 +1692,7 @@ export function ColumnRulesEditor({
                 (tableCfg.exclusiveGroups ?? []).length +
                 (tableCfg.logicalUniqueKeys ?? []).length +
                 (tableCfg.rowInvariants ?? []).length +
+                (tableCfg.linkedColumns ?? []).length +
                 (tableCfg.selfRefHierarchy != null ? 1 : 0)}
               )
             </Tabs.Tab>
@@ -2696,6 +2641,19 @@ export function ColumnRulesEditor({
       >
         {editingCol && (
           <Stack gap="md">
+            <ValidationIssuesBanner
+              compact
+              canEdit={canEdit}
+              onApplyFix={onApplyFix}
+              issues={validationIssues.filter(
+                (i) =>
+                  i.column != null &&
+                  i.column.toLowerCase() === editingCol.name.toLowerCase() &&
+                  (i.table == null ||
+                    i.table.toLowerCase() === tableKey.toLowerCase() ||
+                    i.table.toLowerCase() === formatSqlTableName(table.id).toLowerCase())
+              )}
+            />
             {templateNames.length > 0 && (
               <Select
                 label="Reusable Rule Template (optional)"
@@ -2784,6 +2742,9 @@ export function ColumnRulesEditor({
               }
               if ((tableCfg.logicalUniqueKeys ?? []).some((u) => u.columns.some((c) => c.toLowerCase() === colLower))) {
                 linkedBadges.push({ label: 'No Duplicates', color: 'cyan' });
+              }
+              if ((tableCfg.linkedColumns ?? []).some((l) => l.columns.some((c) => c.toLowerCase() === colLower))) {
+                linkedBadges.push({ label: 'Linked Stats', color: 'indigo' });
               }
               const generatedCols = table.columns.filter((c) => !c.systemManaged).map((c) => c.name);
               const hasDbManagedCols = table.columns.some((c) => c.systemManaged);

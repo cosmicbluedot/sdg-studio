@@ -5,6 +5,8 @@ import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.planner.TablePlan;
 import dev.sdg.core.schema.*;
+import dev.sdg.core.stats.ConditionalGaussianCopula;
+import dev.sdg.core.stats.StatisticalFidelityMonitor;
 import net.datafaker.Faker;
 
 import java.io.IOException;
@@ -58,6 +60,8 @@ public final class SyntheticDataGenerator {
         Map<TableId, Set<String>> retainedColumnsByTable = projectionPlan.retainedColumnsByTable();
         RollupTracker rollupTracker = new RollupTracker(plan, config, retainedColumnsByTable);
         InvariantEvaluator invariantEvaluator = new InvariantEvaluator(plan, config);
+        StatisticalFidelityMonitor fidelityMonitor = new StatisticalFidelityMonitor(config.getSeed());
+        Map<TableId, Map<String, ConditionalGaussianCopula.MarginalAdapter>> marginalsByTable = new HashMap<>();
 
         Map<TableId, List<Map<String, Object>>> parentPools = new LinkedHashMap<>();
         Map<TableId, QualityReport.Accumulator> reportAccumulators = new LinkedHashMap<>();
@@ -88,8 +92,8 @@ public final class SyntheticDataGenerator {
             } else {
                 totalRows += generateTableRows(
                         tp, tc, config, workspaceDir, runReferenceTime,
-                        retainedColumnsByTable, parentPools, deferredRowsByTable,
-                        rollupTracker, invariantEvaluator, sink, acc);
+                        retainedColumnsByTable, parentPools, marginalsByTable, deferredRowsByTable,
+                        rollupTracker, invariantEvaluator, fidelityMonitor, sink, acc);
             }
 
             // Free parent pools whose final consumer table has now completed (bounded RAM on 50–1,000+ tables)
@@ -109,6 +113,7 @@ public final class SyntheticDataGenerator {
                 QualityAssertionEvaluator.evaluate(config.getAssertions(), tableStats));
         assertionResults.addAll(invariantEvaluator.evaluate());
         boolean allAssertionsPassed = assertionResults.stream().allMatch(QualityReport.AssertionResult::passed);
+        StatisticalFidelityMonitor.FidelitySummary fidelitySummary = fidelityMonitor.summarize();
 
         return new QualityReport(
                 config.getName(),
@@ -120,7 +125,8 @@ public final class SyntheticDataGenerator {
                 true,
                 tableStats,
                 List.copyOf(assertionResults),
-                allAssertionsPassed
+                allAssertionsPassed,
+                fidelitySummary.isEmpty() ? null : fidelitySummary
         );
     }
 
@@ -192,9 +198,11 @@ public final class SyntheticDataGenerator {
             LocalDateTime runReferenceTime,
             Map<TableId, Set<String>> retainedColumnsByTable,
             Map<TableId, List<Map<String, Object>>> parentPools,
+            Map<TableId, Map<String, ConditionalGaussianCopula.MarginalAdapter>> marginalsByTable,
             Map<TableId, List<DeferredRowRef>> deferredRowsByTable,
             RollupTracker rollupTracker,
             InvariantEvaluator invariantEvaluator,
+            StatisticalFidelityMonitor fidelityMonitor,
             RowSink sink,
             QualityReport.Accumulator acc
     ) throws IOException {
@@ -214,6 +222,9 @@ public final class SyntheticDataGenerator {
         ScopedForeignKeyIndex scopedFkIndex = ScopedForeignKeyIndex.build(tp, tc, parentPools);
         IntervalSchedulePlanner intervalPlanner = IntervalSchedulePlanner.create(table, tc.getNonOverlappingRanges());
         Set<String> intervalPartitionColsUpper = intervalPlanner.requiredPartitionColumnsUpper();
+        TableCopulaRuntime copulaRuntime = TableCopulaRuntime.build(
+                tp, tc, config, runReferenceTime, parentPools, marginalsByTable, fidelityMonitor);
+        marginalsByTable.put(table.id(), copulaRuntime.explicitMarginals());
 
         Set<String> retained = retainedColumnsByTable.getOrDefault(table.id(), Set.of());
         boolean keepOwnPool = !retained.isEmpty() || !tp.selfReferencingForeignKeys().isEmpty();
@@ -242,8 +253,10 @@ public final class SyntheticDataGenerator {
             ParentContext finalParentCtx = ParentContext.EMPTY;
             IntervalSchedulePlanner.PendingSlots finalPendingIntervals = IntervalSchedulePlanner.PendingSlots.EMPTY;
             int chosenSelfParentIdx = -1;
+            int attemptsUsed = 0;
 
             for (int attempt = 0; attempt <= maxRetries; attempt++) {
+                attemptsUsed = attempt + 1;
                 rowValues.clear();
                 edgeCols.clear();
                 chosenSelfParentIdx = -1;
@@ -394,6 +407,13 @@ public final class SyntheticDataGenerator {
                     finalPendingIntervals = intervalPlanner.previewForRow(rowValues, parentCtx, runReferenceTime, attemptRng);
                 }
 
+                // 4c. Sample linked numeric/date columns via unified same-table & cross-table Conditional Gaussian Copula
+                if (copulaRuntime.hasCopulas()) {
+                    copulaRuntime.populateRow(
+                            rowValues, parentCtx, assignment, activeScenario,
+                            xorSelection, fkBoundCols, tableSeed, attemptRng);
+                }
+
                 // 5. Generate remaining columns in dependency order with ParentContext
                 for (ColumnDef col : orderedCols) {
                     if (rowValues.containsKey(col.name()) || fkBoundCols.contains(col.name().toUpperCase(Locale.ROOT))) {
@@ -458,6 +478,8 @@ public final class SyntheticDataGenerator {
             }
             rollupTracker.recordRow(table, rowValues);
             invariantEvaluator.recordRow(table, rowValues, finalParentCtx);
+            copulaRuntime.recordRowForFidelity(rowValues, finalParentCtx, fidelityMonitor);
+            fidelityMonitor.recordRowAttempts(table.id().qualifiedName(), attemptsUsed);
         }
 
         parentPools.put(table.id(), ownPool);

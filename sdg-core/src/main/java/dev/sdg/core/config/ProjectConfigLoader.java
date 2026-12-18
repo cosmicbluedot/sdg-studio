@@ -43,10 +43,52 @@ public final class ProjectConfigLoader {
     }
 
     /**
-     * Pre-flight validation catching incompatible column rules (e.g. pattern longer than VARCHAR(9),
-     * unknown templates, nullRate > 0 on NOT NULL columns, unknown table/column references).
+     * Structured pre-flight validation returning both blocking {@link ValidationIssue.Severity#ERROR}s
+     * and advisory {@link ValidationIssue.Severity#WARNING}s (including rule-conflict diagnostics,
+     * precedence notes, and explicit 1-click {@link ValidationIssue.QuickFix} actions).
+     */
+    public List<ValidationIssue> validateDetailed(SchemaModel schema, ProjectConfig config) {
+        List<String> legacyErrors = validateLegacy(schema, config);
+        List<ValidationIssue> conflictIssues = RuleConflictAnalyzer.analyze(schema, config);
+        Map<String, ValidationIssue> nullRateByCol = new LinkedHashMap<>();
+        for (ValidationIssue vi : conflictIssues) {
+            if ("NULL_RATE_ON_NOT_NULL".equals(vi.code()) && vi.table() != null && vi.column() != null) {
+                nullRateByCol.put((vi.table() + "." + vi.column()).toLowerCase(Locale.ROOT), vi);
+            }
+        }
+        Set<ValidationIssue> emittedInPlace = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<ValidationIssue> all = new ArrayList<>(legacyErrors.size() + conflictIssues.size());
+        for (String msg : legacyErrors) {
+            if (msg.startsWith("Non-zero nullRate configured on NOT NULL column:")) {
+                String tail = msg.substring(msg.indexOf(':') + 1).trim().toLowerCase(Locale.ROOT);
+                ValidationIssue replacement = nullRateByCol.get(tail);
+                if (replacement != null && emittedInPlace.add(replacement)) {
+                    all.add(replacement);
+                    continue;
+                }
+            }
+            all.add(ValidationIssue.error("CONFIG_VALIDATION", null, null, "CONFIG", msg));
+        }
+        for (ValidationIssue vi : conflictIssues) {
+            if (!emittedInPlace.contains(vi)) {
+                all.add(vi);
+            }
+        }
+        return all;
+    }
+
+    /**
+     * Pre-flight validation catching incompatible column rules and blocking rule conflicts.
+     * Returns only {@link ValidationIssue.Severity#ERROR} messages for backwards compatibility.
      */
     public List<String> validate(SchemaModel schema, ProjectConfig config) {
+        return validateDetailed(schema, config).stream()
+                .filter(i -> i.severity() == ValidationIssue.Severity.ERROR)
+                .map(ValidationIssue::message)
+                .toList();
+    }
+
+    private List<String> validateLegacy(SchemaModel schema, ProjectConfig config) {
         List<String> issues = new ArrayList<>();
 
         if (config.getReferenceDate() != null && !config.getReferenceDate().isBlank()

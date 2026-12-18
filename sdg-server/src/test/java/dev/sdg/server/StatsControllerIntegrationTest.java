@@ -1,0 +1,181 @@
+package dev.sdg.server;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.nio.file.Path;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class StatsControllerIntegrationTest {
+
+    @TempDir
+    static Path tempRoot;
+
+    @DynamicPropertySource
+    static void registerProps(DynamicPropertyRegistry registry) {
+        registry.add("sdg.workspaces-dir", () -> tempRoot.resolve("workspaces").toString());
+        registry.add("sdg.output-dir", () -> tempRoot.resolve("output").toString());
+        registry.add("sdg.runs-dir", () -> tempRoot.resolve("runs").toString());
+        registry.add("sdg.examples-dir", () -> Path.of("../examples").toAbsolutePath().normalize().toString());
+    }
+
+    @Autowired
+    MockMvc mvc;
+
+    private final JsonMapper mapper = JsonMapper.builder().build();
+
+    @Test
+    void previewsCurvesScattersAndRepairsMatrices() throws Exception {
+        mvc.perform(post("/api/stats/preview-curve")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "logicalType": "DECIMAL",
+                                  "min": 0,
+                                  "max": 10000,
+                                  "buckets": 24,
+                                  "sampleCount": 5,
+                                  "rule": { "type": "RANGE", "distribution": "LOG_NORMAL", "median": 500, "p90": 2500, "zeroRate": 0.2 }
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.distribution").value("LOG_NORMAL"))
+                .andExpect(jsonPath("$.temporal").value(false))
+                .andExpect(jsonPath("$.points.length()").value(24))
+                .andExpect(jsonPath("$.samples.length()").value(5))
+                .andExpect(jsonPath("$.summary.zeroRate").value(0.2));
+
+        mvc.perform(post("/api/stats/preview-curve")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "logicalType": "DATE",
+                                  "buckets": 12,
+                                  "sampleCount": 4,
+                                  "rule": {
+                                    "type": "RANGE",
+                                    "startDate": "2025-01-01",
+                                    "endDate": "2025-12-31",
+                                    "distribution": "SEASONAL",
+                                    "seasonalPattern": { "preset": "Q4_RETAIL" }
+                                  }
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.distribution").value("SEASONAL"))
+                .andExpect(jsonPath("$.temporal").value(true))
+                .andExpect(jsonPath("$.points.length()").value(12));
+
+        String scatterBody = mvc.perform(post("/api/stats/preview-scatter")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "minX": 300, "maxX": 850,
+                                  "minY": 3, "maxY": 24,
+                                  "r": -0.80,
+                                  "count": 150,
+                                  "seed": 42
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.points.length()").value(150))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(mapper.readTree(scatterBody).get("observedR").asDouble()).isLessThan(-0.55);
+
+        mvc.perform(post("/api/stats/repair-matrix")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "variables": ["a", "b", "c"],
+                                  "correlations": [
+                                    { "columnA": "a", "columnB": "b", "r": 0.95 },
+                                    { "columnA": "b", "columnB": "c", "r": 0.95 },
+                                    { "columnA": "a", "columnB": "c", "r": -0.95 }
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.wasModified").value(true))
+                .andExpect(jsonPath("$.correlations.length()").value(3));
+    }
+
+    @Test
+    void validatesDraftAndAppliesQuickFixWithoutMutatingSavedProject() throws Exception {
+        mvc.perform(post("/api/workspaces")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"stats-fix-ws\",\"dialect\":\"POSTGRESQL\",\"seed\":7,\"defaultRows\":20}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/api/workspaces/stats-fix-ws/ddls/text")
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("CREATE TABLE acct (id BIGINT PRIMARY KEY, score INT NOT NULL CHECK (score BETWEEN 300 AND 850));"))
+                .andExpect(status().isOk());
+
+        ObjectNode draft = mapper.createObjectNode();
+        draft.put("name", "stats-fix-ws");
+        draft.put("dialect", "POSTGRESQL");
+        draft.put("seed", 7);
+        draft.put("defaultRows", 20);
+        ObjectNode tables = draft.putObject("tables");
+        ObjectNode acct = tables.putObject("acct");
+        ObjectNode cols = acct.putObject("columns");
+        ObjectNode score = cols.putObject("score");
+        score.put("type", "RANGE");
+        score.put("min", 900);
+        score.put("max", 1000);
+        score.put("nullRate", 0.25);
+
+        String valResp = mvc.perform(post("/api/workspaces/stats-fix-ws/validate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(draft)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode issues = mapper.readTree(valResp);
+        assertThat(issues.size()).isGreaterThanOrEqualTo(2);
+
+        JsonNode nullFix = null;
+        for (JsonNode iss : issues) {
+            if ("NULL_RATE_ON_NOT_NULL".equals(iss.get("code").asText())) {
+                nullFix = iss.get("quickFix");
+            }
+        }
+        assertThat(nullFix).isNotNull();
+
+        ObjectNode fixReq = mapper.createObjectNode();
+        fixReq.set("config", draft);
+        fixReq.set("quickFix", nullFix);
+
+        String fixedResp = mvc.perform(post("/api/workspaces/stats-fix-ws/validate/apply-fix")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(fixReq)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode fixedNode = mapper.readTree(fixedResp);
+        assertThat(fixedNode.at("/config/tables/acct/columns/score/nullRate").asDouble()).isEqualTo(0.0);
+        assertThat(fixedNode.get("issues").toString()).doesNotContain("NULL_RATE_ON_NOT_NULL");
+
+        // Verify saved project on disk was NOT mutated by draft quick-fix
+        String savedBody = mvc.perform(get("/api/workspaces/stats-fix-ws/config"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(savedBody).doesNotContain("\"nullRate\"");
+    }
+}
