@@ -326,26 +326,26 @@ export function DataVendingTab({ workspace, tables, canEdit, canRun }: DataVendi
   const sampleSlug = scenarios[0]?.scenario.slug ?? 'my-scenario';
 
   const curlSnippet = `# 1. Stateless on-demand vend (unique seed per call, optional Idempotency-Key):
-curl -sS -X POST "${origin}/api/v1/vend/${workspace}" \\
+curl -sS -X POST "${origin}/api/v1/projects/${workspace}/vend" \\
   -H "X-SDG-API-Key: sdg_pat_YOUR_TOKEN" \\
   -H "Content-Type: application/json" \\
   -H "Idempotency-Key: run-001" \\
   -d '{"rowsPerTable": 1, "format": "JSON", "includeChildTables": true}'
 
 # 2. Atomic exclusive checkout from a saved pool:
-curl -sS -X POST "${origin}/api/v1/vend/${workspace}/scenarios/${sampleSlug}/checkout" \\
+curl -sS -X POST "${origin}/api/v1/projects/${workspace}/scenarios/${sampleSlug}/checkout" \\
   -H "X-SDG-API-Key: sdg_pat_YOUR_TOKEN" \\
   -H "Content-Type: application/json" \\
   -d '{"holder": "ci-worker-1", "ttlSeconds": 900}'
 
 # 3. Release (or pass ephemeral targetJdbc to trigger surgical rollback):
-curl -sS -X POST "${origin}/api/v1/vend/${workspace}/leases/<LEASE_ID>/release" \\
+curl -sS -X POST "${origin}/api/v1/projects/${workspace}/leases/<LEASE_ID>/release" \\
   -H "X-SDG-API-Key: sdg_pat_YOUR_TOKEN" \\
   -H "Content-Type: application/json" -d '{}'`;
 
   const playwrightSnippet = `import { test, expect } from '@playwright/test';
 
-const API = '${origin}/api/v1/vend/${workspace}';
+const API = '${origin}/api/v1/projects/${workspace}';
 const HEADERS = { 'X-SDG-API-Key': process.env.SDG_API_KEY!, 'Content-Type': 'application/json' };
 
 test('uses an exclusive vended dataset', async ({ request }, info) => {
@@ -363,7 +363,7 @@ test('uses an exclusive vended dataset', async ({ request }, info) => {
 });`;
 
   const junitSnippet = `var client = HttpClient.newHttpClient();
-var req = HttpRequest.newBuilder(URI.create("${origin}/api/v1/vend/${workspace}"))
+var req = HttpRequest.newBuilder(URI.create("${origin}/api/v1/projects/${workspace}/vend"))
     .header("X-SDG-API-Key", System.getenv("SDG_API_KEY"))
     .header("Content-Type", "application/json")
     .header("Idempotency-Key", "junit-order-test-1")
@@ -397,20 +397,20 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
           </Group>
           <Text size="xs" c="dimmed">
             Serve referentially intact synthetic mini-graphs on demand (JSON / SQL / CSV) or via atomic TTL-leased pools
-            for parallel CI and QA suites. Authenticate with scoped API tokens (Settings &amp; Access → Access &amp; Tokens).
+            for parallel CI and QA suites. Authenticate with scoped API tokens (Admin Portal → CI/CD API Tokens).
           </Text>
         </div>
         <Group gap="xs">
           <Button
             component="a"
-            href={`/api/v1/vend/${encodeURIComponent(workspace)}/openapi.json`}
+            href="/api/v1/openapi.json"
             target="_blank"
             rel="noreferrer"
             size="xs"
             variant="default"
             leftSection={<ExternalLink size={12} />}
           >
-            OpenAPI 3.1
+            OpenAPI 3.1 JSON
           </Button>
           <Button size="xs" variant="default" leftSection={<RefreshCw size={12} />} loading={loading} onClick={() => void loadAll()}>
             Refresh
@@ -655,7 +655,7 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
             <Paper withBorder p="sm" radius="md">
               <Stack gap="xs">
                 <Text size="xs" fw={700}>
-                  Interactive Stateless Vend (POST /api/v1/vend/{workspace})
+                  Interactive Stateless Vend (POST /api/v1/projects/{workspace}/vend)
                 </Text>
                 <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
                   <NumberInput size="xs" label="Rows / Table" min={1} max={1000} value={vendRows} onChange={(v) => setVendRows(typeof v === 'number' ? v : 1)} />

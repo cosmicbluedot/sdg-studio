@@ -43,10 +43,10 @@ Synthetic Data Generator (**SDG Studio**) is engineered for enterprise Dev/QA en
 
 When hosting SDG Studio for a team (e.g., on internal Kubernetes / OpenShift / Podman):
 1. Terminate TLS (HTTPS) at your ingress/reverse proxy and place SDG behind your corporate SSO / OIDC proxy (e.g., OAuth2 Proxy, Envoy, or Ping/Okta gateway).
-2. Set `SDG_ALLOW_PROJECT_DELETE=false`, `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false`, and leave `SDG_ALLOW_DRIVER_UPLOAD` unset (defaults `false` in `oidc` mode; pre-mount vetted JDBC driver JARs read-only into `/app/drivers:ro`). Keep `SDG_ALLOW_MYSQL_LOCAL_INFILE=false` unless required.
+2. Set `SDG_ALLOW_PROJECT_DELETE=false`, `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false`, and leave `SDG_ALLOW_DRIVER_UPLOAD` unset (defaults `false` in `oidc` mode; pre-mount vetted JDBC driver JARs read-only into `/app/ext-drivers:ro`). Keep `SDG_ALLOW_MYSQL_LOCAL_INFILE=false` unless required.
 3. Configure `SDG_CORS_ALLOWED_ORIGINS` strictly to your deployed UI origin(s), enable structured JSON logging (`SDG_LOG_FORMAT=ecs` or `logstash`), and restrict Prometheus scraping of `/actuator/prometheus` and `/actuator/metrics` to `ROLE_APP_ADMIN` (probes `/actuator/health/liveness` and `/actuator/health/readiness` remain unauthenticated).
-3. Provide a dedicated `SDG_MASK_SECRET` environment variable from your secrets manager (Vault / AWS Secrets Manager / Kubernetes Secret) for production-to-QA Copy & Mask pipelines.
-4. Use dedicated **read-only** database accounts for Source connections and **non-production** Dev/QA accounts for Target connections.
+4. Provide a dedicated `SDG_MASK_SECRET` environment variable from your secrets manager (Vault / AWS Secrets Manager / Kubernetes Secret) for production-to-QA Copy & Mask pipelines and HMAC-SHA256 signed compliance attestations.
+5. Use dedicated **read-only** database accounts for Source connections and **non-production** Dev/QA accounts for Target connections.
 
 ---
 

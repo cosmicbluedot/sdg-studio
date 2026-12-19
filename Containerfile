@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
-# Stage 1: Build React + TypeScript + Mantine + React Flow Web UI (Node 22 LTS)
-FROM node:22-alpine AS ui-builder
+# Stage 1: Build React + TypeScript + Mantine + React Flow Web UI (Node 26 Active LTS)
+FROM node:26-alpine AS ui-builder
 WORKDIR /ui
 COPY sdg-ui/package.json sdg-ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund

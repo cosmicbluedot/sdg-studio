@@ -495,14 +495,14 @@ export function RunPanel({
       {/* Compact Run Launcher */}
       <Card withBorder shadow="xs" padding="md">
         <Stack gap="md">
-          <Group justify="space-between" align="center" wrap="nowrap" gap="md">
-            <div style={{ flex: 1, minWidth: 0 }}>
+          <Group justify="space-between" align="center" wrap="wrap" gap="md">
+            <div style={{ flex: '1 1 280px', minWidth: 240 }}>
               <Title order={4}>Generate Data for {workspace}</Title>
               <Text size="xs" c="dimmed">
                 Choose output formats and optionally scope this run to a subset of tables + their FK dependencies.
               </Text>
             </div>
-            <Group gap="xs" align="center" wrap="nowrap" style={{ flexShrink: 0 }}>
+            <Group gap="xs" align="center" wrap="wrap" style={{ flexShrink: 0 }}>
               <NumberInput
                 size="sm"
                 aria-label="Deterministic Seed"

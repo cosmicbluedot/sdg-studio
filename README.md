@@ -24,8 +24,8 @@ An open-source (Apache 2.0 licensed), container-first synthetic data generator a
   - **15 Typed Column Generators** in both the Web UI and `sdg-project.yaml`: `PATTERN` (`#########`, `ACC-####-??`), `REGEX`, `SEQUENCE` (`%09d`), `STRING`, `CODE_SET` (weighted enums), `RANGE`, `RELATIVE_DATE`, `LEGACY_DATE` (`yyyyMMdd` integers/strings with numeric leading-zero guidance), `PAYLOAD` (JSON/XML templates), `FAKER` (Datafaker 3), **Multi-Branch `CONDITIONAL` (`If / Else If / Else` via `cases[]`)**, **`WEIGHTED_MIX` (`variants[]`, e.g., 80% normal + 20% outliers)**, `COMPUTED` (sandboxed SpEL), and `CONSTANT`.
   - **Extra Checks & Linked Business Rules inside the Column Drawer** (add column-vs-value or column-vs-column checks right on a column, 100% synced with Business Rules & Quality Reports), Reusable **Column Templates**, **Correlated Column Groups** (`US_ADDRESS`, `PERSON_EMAIL`), **Named QA Scenarios/Personas**, and **Edge-Case / Boundary Injection**.
 - **Modern Visual Web Studio**:
-  - **Data Sources & Tables Hub** with Cards/List explorer, table scope filtering, plain-English rule pills, and cross-DB logical key mappings.
-  - **Business Rules & Lifecycles Hub** with **8 plain-English pattern cards**, click-to-open **blue `(i)` Scenario & Field-by-Field Example Popovers** on every rule, inline Quality Check switches, a **Slide-Over Rule Editor Drawer**, and live **`Test & Preview Rows`** against unsaved drafts.
+  - **`Schema` Hub** with Cards/List explorer, table scope filtering, plain-English rule pills, and cross-DB logical key mappings.
+  - **`Rules` Hub** with **12 plain-English pattern cards**, click-to-open **`(i)` Scenario & Field-by-Field Example Popovers** on every rule, inline Quality Check switches, a **Slide-Over Rule Editor Drawer**, and live **`Test & Preview Rows`** against unsaved drafts.
   - **Top-Level Table Tabs**, breadcrumb back navigation with instant table switcher, clean **History API routing** (`/projects/<name>/...`, `/admin`, with automatic upgrade from legacy `#/p/...` bookmarks), **CodeMirror 6 YAML editor**, 25-step draft undo (`⌘Z` / `Ctrl+Z`), pre-save diff review, and a sticky `⌘S` save bar.
   - **Monochrome Slate/Ink + Indigo Design System** with light/dark mode, Inter & JetBrains Mono variable fonts, hover-only destructive actions, and sticky first-column sample previews.
 - **Statistical Modeling, Zero-PII Profiling & Smart Subsetting**:
@@ -130,7 +130,7 @@ source <(sdg generate-completion)
 
 ## Enterprise JDBC Drivers (DB2 z/OS, SQL Server, Oracle)
 
-PostgreSQL and MySQL drivers are bundled out of the box. For internal or licensed JDBC driver JARs (e.g., IBM DB2 `jcc-*.jar` and `db2jcc_license_cisuz.jar`, Microsoft `mssql-jdbc-*.jar`, Oracle `ojdbc11.jar`), upload them in the Web UI under **Settings & Access → JDBC Drivers** (persisted in the `sdg-drivers` named volume, or `SDG_DRIVERS_DIR` when running bare-metal). SDG loads them dynamically at runtime via `DriverLoader` without rebuilding any container image.
+PostgreSQL and MySQL drivers are bundled out of the box. For internal or licensed JDBC driver JARs (e.g., IBM DB2 `jcc-*.jar` and `db2jcc_license_cisuz.jar`, Microsoft `mssql-jdbc-*.jar`, Oracle `ojdbc11.jar`), upload them in the Web UI under **Settings → JDBC Drivers** (persisted in the `sdg-drivers` named volume, or `SDG_DRIVERS_DIR` when running bare-metal; mount vetted JARs read-only into `/app/ext-drivers:ro` in hardened production). SDG loads them dynamically at runtime via `DriverLoader` without rebuilding any container image.
 
 ---
 
@@ -140,8 +140,8 @@ PostgreSQL and MySQL drivers are bundled out of the box. For internal or license
 # Full Java 25 Maven build & test suite
 podman compose --profile dev run --rm maven-dev mvn -B test
 
-# Frontend TypeScript & Vite production build
-podman run --rm -v ./sdg-ui:/ui -w /ui node:26-alpine sh -c "npm install && npm run build"
+# Frontend lint, Vitest, TypeScript & Vite production build + bundle budget check (Node 26 Active LTS)
+podman run --rm -v ./sdg-ui:/ui -w /ui node:26-alpine sh -c "npm ci --no-audit --no-fund && npm run lint && npm test && npm run build && npm run check:budget"
 ```
 
 ## License
