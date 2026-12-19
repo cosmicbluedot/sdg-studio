@@ -48,65 +48,65 @@ const darkSlate: MantineColorsTuple = [
   '#0a0b0e',
 ];
 
-// Primary accent: Electric Indigo (#4F46E5) — strictly for primary CTA, focus, and active states
+// Primary accent: Electric Indigo (#4F46E5) — WCAG 2.1 AA >= 4.5:1 across Light & Dark filled/light states
 const indigoAccent: MantineColorsTuple = [
   '#eef2ff',
   '#e0e7ff',
   '#c7d2fe',
   '#a5b4fc',
   '#818cf8',
-  '#6366f1',
+  '#5548e8',
   '#4f46e5',
   '#4338ca',
   '#3730a3',
   '#312e81',
 ];
 
-// Semantic Success / Verified / Live: Emerald (#10B981)
+// Semantic Success / Verified / Live: Emerald (shade 6 #047857 gives 4.78:1 light badge & 5.48:1 filled)
 const emerald: MantineColorsTuple = [
   '#ecfdf5',
   '#d1fae5',
   '#a7f3d0',
   '#6ee7b7',
   '#34d399',
-  '#10b981',
   '#059669',
   '#047857',
   '#065f46',
   '#064e3b',
+  '#022c22',
 ];
 
-// Semantic Warning / Draft / PII / Pending: Amber (#D97706)
+// Semantic Warning / Draft / PII / Pending: Amber (shade 6 #a14908 gives 5.23:1 light badge & 6.05:1 filled)
 const amber: MantineColorsTuple = [
   '#fffbeb',
   '#fef3c7',
   '#fde68a',
   '#fcd34d',
   '#fbbf24',
-  '#f59e0b',
   '#d97706',
-  '#b45309',
+  '#a14908',
   '#92400e',
   '#78350f',
+  '#451a03',
 ];
 
-// Semantic Danger / Error / Destructive: Rose (#E11D48)
+// Semantic Danger / Error / Destructive: Rose (shade 6 #be123c gives 5.28:1 light badge & 6.29:1 filled)
 const rose: MantineColorsTuple = [
   '#fff1f2',
   '#ffe4e6',
   '#fecdd3',
   '#fda4af',
   '#fb7185',
-  '#f43f5e',
   '#e11d48',
   '#be123c',
   '#9f1239',
   '#881337',
+  '#4c0519',
 ];
 
 const theme = createTheme({
   primaryColor: 'indigo',
-  primaryShade: { light: 6, dark: 5 },
+  primaryShade: { light: 6, dark: 6 },
   defaultRadius: 'md',
   colors: {
     gray: zinc,

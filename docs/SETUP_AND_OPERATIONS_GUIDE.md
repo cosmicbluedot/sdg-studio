@@ -44,7 +44,7 @@ flowchart TB
         PEP["AuthorizationService\n(12 Permissions · PII Separation of Duties)"]
         API["Platform API v1 (37 Endpoints · RFC 9457)\nOpenAPI 3.1 · Zero-JS Docs · Attestations"]
         Engine["Generate, Copy/Mask, FPE & Subsetting\n(Columnar Pools · Parallel DAG · Bulk Loaders)"]
-        Coord["SSE Broadcaster (PG LISTEN/NOTIFY)\nVending Pools · Idempotency · Dist Locks"]
+        Coord["SSE Broadcaster (PG LISTEN/NOTIFY or Redis Pub/Sub)\nVending Pools · Idempotency · Dist Locks"]
         Drivers["JDBC Drivers\n(/app/ext-drivers + /app/drivers)"]
     end
 
@@ -125,6 +125,8 @@ Every property in [application.yml](../sdg-server/src/main/resources/application
 | `SDG_RATE_LIMIT_RPM` | `sdg.rate-limit.requests-per-minute` | `600` | General `/api/**` lane requests/minute per caller (`<1` → `600`). |
 | `SDG_RATE_LIMIT_VEND_RPM` | `sdg.rate-limit.vend-requests-per-minute` | `1200` | Higher-throughput lane requests/minute for `/vend`, `/scenarios/**`, and `/leases/**` (`<1` → `1200`). |
 | `SDG_MASK_SECRET` | *(process env)* | *(unset)* | Optional secret salt mixed into HMAC-SHA256 PII masking & FPE (`DataMasker`) AND upgrades PII Compliance Attestation signatures from `SHA-256` to **`HMAC-SHA256`**. |
+| `SDG_ENCRYPTION_KEY` | `sdg.secrets.encryption-key` | *(unset)* | **Recommended in production.** Enables **AES-256-GCM envelope encryption** (with authenticated project/webhook AAD and random 96-bit IVs) for webhook `signing_secret` values at rest in `sdg_webhooks` / filesystem storage. Accepts a raw passphrase (PBKDF2/SHA-256 derived), `base64:<32-bytes>`, or any server secret ref (`env:`, `file:`, `vault:`, `aws-sm:`). |
+| `SDG_REDIS_URL` | `sdg.redis-url` | *(unset)* | Optional Redis / Valkey URL (`redis://[:pass@]host[:port][/db]` or TLS `rediss://...`) activating SDG's zero-dependency pure-Java **RESP2 Pub/Sub SSE relay** (`sdg:run_events`) so cross-replica live run SSE works identically on **Oracle, DB2, SQL Server, and MySQL** metadata DBs (as well as PostgreSQL). |
 | `SDG_URL` / `SDG_API_KEY` | *(CLI / Starter / SDK env)* | *(unset)* | Default server URL and API key for `sdg vend`/`checkout`/`release`, `@SdgVend` (after `-Dsdg.server.url`/`-Dsdg.api.key`), and TS/Python SDK examples. |
 | `NO_COLOR` | *(CLI env)* | *(unset)* | Standard terminal convention disabling ANSI colors in `sdg-cli`. |
 
@@ -198,7 +200,7 @@ Avoid pasting raw database passwords or masking secrets into browser sessions or
 |---|---|---|
 | `env:SDG_DB_PROD_PASS` | Server environment variable | Enabled by default (`SDG_SECRETS_ENV_ENABLED=true`). Restricted to allowlisted prefixes via **`SDG_SECRETS_ALLOWED_ENV_PREFIXES`** (default: `SDG_SECRET_,SDG_DB_`) so arbitrary server secrets (e.g. `SDG_OIDC_CLIENT_SECRET`) can never be referenced or exfiltrated. |
 | `file:qa-db/password` | Kubernetes CSI / mounted secret file | Enabled by default (`SDG_SECRETS_FILE_ENABLED=true`). Confined via realpath resolution under **`SDG_SECRET_FILES_DIR`** (default: `/run/secrets`, 64 KB cap; rejects `..` traversal and escaping symlinks). |
-| `vault:secret/data/sdg/qa#db_pass` | HashiCorp Vault KV v2 HTTP API | Activated when **`SDG_VAULT_ADDR`** (or `VAULT_ADDR`) + **`SDG_VAULT_TOKEN`** (or `VAULT_TOKEN`) are configured. Optional `SDG_VAULT_NAMESPACE` (`VAULT_NAMESPACE`) and `SDG_VAULT_MOUNT` (default `secret`). |
+| `vault:secret/data/sdg/qa#db_pass` | HashiCorp Vault KV v2 HTTP API | Activated when **`SDG_VAULT_ADDR`** (or `VAULT_ADDR`) is configured with either a static **`SDG_VAULT_TOKEN`** (`VAULT_TOKEN`) **or** Kubernetes ServiceAccount JWT login via **`SDG_VAULT_K8S_ROLE`** (posts the projected JWT from `SDG_VAULT_K8S_TOKEN_PATH`, default `/var/run/secrets/kubernetes.io/serviceaccount/token`, to `/v1/auth/<SDG_VAULT_K8S_AUTH_MOUNT>/login`, default mount `kubernetes`, with automatic token caching and `403` lease-expiry refresh). Optional `SDG_VAULT_NAMESPACE` (`VAULT_NAMESPACE`) and `SDG_VAULT_MOUNT` (default `secret`). |
 | `aws-sm:prod/sdg/db#password` | AWS Secrets Manager (SigV4) | Activated when **`SDG_AWS_SECRETS_ENABLED=true`**. Uses `SDG_AWS_SECRETS_REGION` (`AWS_REGION`, default `us-east-1`), `SDG_AWS_SECRETS_ENDPOINT` (optional), and AWS credentials (`SDG_AWS_ACCESS_KEY` / `AWS_ACCESS_KEY_ID`, `SDG_AWS_SECRET_KEY` / `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`). |
 
 ---
@@ -420,7 +422,7 @@ curl -fsS -X POST "https://sdg.company.com/api/v1/projects/ecommerce-postgres/ru
 
 ### Outbound HMAC-SHA256 Webhooks
 * **Events (`WebhookModels`):** `run.completed`, `run.failed`, `schema.drift_detected`, `lease.expired_pending_rollback` (plus synchronous `webhook.test` ping). Limit: 25 webhooks/project.
-* **Delivery & Verification:** Virtual-thread dispatch (`5s` connect timeout, `10s` read timeout, redirects disabled, SSRF-validated via `JdbcSecurityValidator.validateHost`), 3 exponential-backoff retries (`1s`, `4s`, `16s`). Headers: `X-SDG-Event`, `X-SDG-Delivery`, `X-SDG-Timestamp`, `X-SDG-Signature: sha256=<hex>`. Verify by computing `HMAC-SHA256(signingSecret, timestamp + "." + rawBody)` with constant-time comparison and rejecting timestamps outside your replay window.
+* **Delivery & Verification:** Virtual-thread dispatch (`5s` connect timeout, `10s` read timeout, redirects disabled, SSRF-validated via `JdbcSecurityValidator.validateHost`), 3 exponential-backoff retries (`1s`, `4s`, `16s`). Headers: `X-SDG-Event`, `X-SDG-Delivery`, `X-SDG-Timestamp`, `X-SDG-Signature: sha256=<hex>`. Verify by computing `HMAC-SHA256(signingSecret, timestamp + "." + rawBody)` with constant-time comparison and rejecting timestamps outside your replay window. Set `SDG_ENCRYPTION_KEY` to envelope-encrypt stored `signing_secret` rows at rest with **AES-256-GCM** (`enc:v1:...`).
 
 ### Data Vending Pool Coordination & Compliance Attestations
 * **Atomic Checkout:** Uses `SELECT ... FOR UPDATE SKIP LOCKED` on PostgreSQL and MySQL, and a portable optimistic CAS loop on SQL Server, DB2, Oracle, and H2. Background expiry sweep runs every **30 seconds**; pool replenishment coordinates across replicas via **`sdg_dist_locks`** (`60s` TTL).
@@ -462,10 +464,13 @@ curl -fsS -X POST "https://sdg.company.com/api/v1/projects/ecommerce-postgres/ru
 * Enable JSON logs for Elasticsearch/Datadog/Splunk via `SDG_LOG_FORMAT=ecs`, `logstash`, or `gelf`.
 
 ### Multi-Replica Architecture & Operational Notes
-* **Cross-Replica SSE (`RunEventBroadcaster`):** When metadata storage is **PostgreSQL**, SDG automatically opens a dedicated virtual thread (`sdg-pg-sse-listener`) running `LISTEN sdg_run_events` and publishes status transitions via `pg_notify('sdg_run_events', ...)`. Streams hold open for 30 minutes with 15-second `:keepalive` comments and honor `Last-Event-ID` reconnects. *(On non-PostgreSQL metadata DBs, enable ingress sticky sessions or poll `GET /api/v1/runs/{runId}`.)*
+* **Cross-Replica SSE (`RunEventBroadcaster`):**
+  * **Redis / Valkey Relay (All Metadata DBs — Oracle, DB2, SQL Server, MySQL, PostgreSQL):** Set `SDG_REDIS_URL=redis://...` (or TLS `rediss://...`) to activate SDG's zero-dependency pure-Java RESP2 Pub/Sub relay (`RedisRunEventRelay` subscribing to `sdg:run_events` with automatic backoff reconnect). Every replica receives instant push run events regardless of metadata DB dialect.
+  * **PostgreSQL Native `LISTEN/NOTIFY` (Zero External Infra):** When `SDG_REDIS_URL` is unset and metadata storage is **PostgreSQL**, SDG automatically opens a dedicated virtual thread (`sdg-pg-sse-listener`) running `LISTEN sdg_run_events` and publishes status transitions via `pg_notify('sdg_run_events', ...)`.
+  * Streams hold open for 30 minutes with 15-second `:keepalive` comments and honor `Last-Event-ID` reconnects. *(If neither Redis nor PostgreSQL is used, enable ingress sticky sessions or poll `GET /api/v1/runs/{runId}`.)*
 * **Heartbeat, Cross-Replica Cancellation & Crash Recovery:** Every **15 seconds**, `GenerationJobService` updates `sdg_runs.heartbeat_at` / `rows_emitted`, checks `isCancelledExternally(runId)` so a cancel issued on replica B stops a run executing on replica A, marks stale runs (`heartbeat_at < now - SDG_RUN_STALE_TIMEOUT_SECONDS`) as `INTERRUPTED`, and purges expired `sdg_idempotency_keys` (24-hour TTL for runs; 5-minute TTL for stateless vending). On boot, each replica safely recovers only its own prior hostname's or stale runs.
 * **Shared Storage & Session Affinity:**
-  * Mount shared RWX storage (NFS/EFS/Azure Files) on `/app/runs` and `/app/output` when running `replicas > 1` so downloads and rollback manifests created on replica A are accessible from replica B.
+  * Use **`SDG_ARTIFACTS_BACKEND=s3`** (Section 3.5) for fully stateless multi-replica pods without shared volumes, or mount shared RWX storage (NFS/EFS/Azure Files) on `/app/runs` and `/app/output` when running `filesystem` backend with `replicas > 1`.
   * For browser OIDC BFF sessions across `replicas > 1`, enable Ingress cookie affinity on `JSESSIONID` (or add `spring-session-jdbc` against the metadata DB).
   * Note that `RateLimitFilter` enforces a bounded 10,000-bucket token bucket **per replica** (divide your target global RPM by replica count, or pair with an ingress/API-gateway rate limiter).
 
@@ -680,7 +685,7 @@ spec:
 - [ ] **HTTPS / TLS** terminated at ingress with `SERVER_SERVLET_SESSION_COOKIE_SECURE=true` (forwarded headers strategy `framework` is enabled by default).
 - [ ] **DBA Least-Privilege DB Account:** DML-only runtime user (`SELECT, INSERT, UPDATE, DELETE`) with `SDG_META_DB_MIGRATION_MODE=validate`.
 - [ ] **Locked-Down Guardrails:** `SDG_ALLOW_PROJECT_DELETE=false`, `SDG_ALLOW_MYSQL_LOCAL_INFILE=false`, `SDG_ALLOW_DRIVER_UPLOAD` unset (`false` in `oidc`), `SDG_CORS_ALLOWED_ORIGINS` locked to your exact UI origin(s), and `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false` in multi-tenant environments.
-- [ ] **Cryptographic Masking & Attestation Key:** Inject a high-entropy `SDG_MASK_SECRET` from Vault / K8s Secret to key HMAC-SHA256 / FPE masking and sign Compliance Attestations with HMAC-SHA256.
+- [ ] **Cryptographic Masking, Webhook Encryption & Attestation Keys:** Inject a high-entropy `SDG_MASK_SECRET` (HMAC-SHA256 / FPE masking + signed Compliance Attestations) and `SDG_ENCRYPTION_KEY` (AES-256-GCM at-rest encryption for webhook signing secrets) via Vault (`SDG_VAULT_K8S_ROLE` Kubernetes JWT auth) or Kubernetes Secrets.
 - [ ] **Non-Root & Observability:** Run as `USER 10001`, wire `/actuator/health/liveness` & `/actuator/health/readiness`, enable `SDG_LOG_FORMAT=ecs` (or `logstash`), and scrape `/actuator/prometheus` with `ROLE_APP_ADMIN` credentials.
 - [ ] **Separation of Duties:** `EDITOR`/`PROJECT_ADMIN` authors saved PII masking policies; automated CI jobs run as `RUNNER` using scoped `sdg_pat_...` tokens.
 

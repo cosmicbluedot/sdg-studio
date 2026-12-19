@@ -206,14 +206,16 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
                         onClick={() => void openUserDrawer(u.userId)}
                       >
                         <Table.Td>
-                          <Text size="xs" fw={600}>
-                            {u.displayName}{' '}
+                          <Group gap={6} wrap="nowrap">
+                            <Text size="xs" fw={600}>
+                              {u.displayName}
+                            </Text>
                             {isSelf && (
                               <Badge size="xs" variant="dot" color="teal">
                                 You
                               </Badge>
                             )}
-                          </Text>
+                          </Group>
                           <Text size="11px" ff="monospace" c="dimmed">
                             {u.email}
                           </Text>
