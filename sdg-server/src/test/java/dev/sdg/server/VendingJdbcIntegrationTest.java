@@ -50,17 +50,17 @@ class VendingJdbcIntegrationTest {
         assertThat(MetaSchemaDdlExporter.REQUIRED_TABLES)
                 .contains("sdg_vend_scenarios", "sdg_vend_leases");
 
-        mvc.perform(post("/api/workspaces")
+        mvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"vend-db-ws\",\"dialect\":\"POSTGRESQL\",\"seed\":7,\"defaultRows\":4}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isCreated());
 
-        mvc.perform(post("/api/workspaces/vend-db-ws/ddls/text?filename=s.sql")
+        mvc.perform(post("/api/v1/projects/vend-db-ws/ddls/text?filename=s.sql")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(60));"))
                 .andExpect(status().isOk());
 
-        mvc.perform(post("/api/v1/vend/vend-db-ws/scenarios")
+        mvc.perform(post("/api/v1/projects/vend-db-ws/scenarios")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -72,9 +72,9 @@ class VendingJdbcIntegrationTest {
                                   "autoReplenish": false
                                 }
                                 """))
-                .andExpect(status().isOk());
+                .andExpect(status().isCreated());
 
-        mvc.perform(post("/api/v1/vend/vend-db-ws/scenarios/burn-user/refill")
+        mvc.perform(post("/api/v1/projects/vend-db-ws/scenarios/burn-user/refill")
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.added").value(6));
@@ -87,7 +87,7 @@ class VendingJdbcIntegrationTest {
                 final int idx = i;
                 futures.add(exec.submit(() -> {
                     gate.await();
-                    String body = mvc.perform(post("/api/v1/vend/vend-db-ws/scenarios/burn-user/checkout")
+                    String body = mvc.perform(post("/api/v1/projects/vend-db-ws/scenarios/burn-user/checkout")
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content("{\"holder\":\"jdbc-w-" + idx + "\"}"))
                             .andExpect(status().isOk())
@@ -104,18 +104,18 @@ class VendingJdbcIntegrationTest {
         assertThat(claimed).hasSize(6);
 
         // Pool now empty -> 409
-        mvc.perform(post("/api/v1/vend/vend-db-ws/scenarios/burn-user/checkout")
+        mvc.perform(post("/api/v1/projects/vend-db-ws/scenarios/burn-user/checkout")
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isConflict());
 
         // Release honors burnAfterUse=true -> CONSUMED
         String firstLease = claimed.iterator().next();
-        mvc.perform(post("/api/v1/vend/vend-db-ws/leases/" + firstLease + "/release")
+        mvc.perform(post("/api/v1/projects/vend-db-ws/leases/" + firstLease + "/release")
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lease.status").value("CONSUMED"));
 
-        mvc.perform(get("/api/v1/vend/vend-db-ws/scenarios"))
+        mvc.perform(get("/api/v1/projects/vend-db-ws/scenarios"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].counts.checkedOut").value(5))
                 .andExpect(jsonPath("$[0].counts.consumed").value(1));

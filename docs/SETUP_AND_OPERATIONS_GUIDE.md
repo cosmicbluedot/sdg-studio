@@ -39,7 +39,7 @@ flowchart TB
     Prom["Prometheus / Probes\n(/actuator/health/* · /prometheus)"]
 
     subgraph Server["SDG Studio Server (Java 25 · Spring Boot 4 · Non-Root USER 10001)"]
-        Edge["RequestIdFilter · SecurityHeadersFilter\nLegacyApiDeprecationFilter · RateLimitFilter"]
+        Edge["RequestIdFilter · SecurityHeadersFilter\nRateLimitFilter"]
         Auth["OIDC BFF (HttpOnly Cookie + CSRF)\nAPI Token Filter (SHA-256) · Bearer JWT"]
         PEP["AuthorizationService\n(12 Permissions · PII Separation of Duties)"]
         API["Platform API v1 (37 Endpoints · RFC 9457)\nOpenAPI 3.1 · Zero-JS Docs · Attestations"]
@@ -409,7 +409,7 @@ Inspect the complete machine-readable OpenAPI 3.1.0 spec at `GET /api/v1/openapi
 
 #### Standard Error Contract (RFC 9457 `ProblemDetail`) & Legacy Deprecation
 * Every error returns `application/problem+json` with `type: urn:sdg:error:<code>`, `title`, `status`, `detail` (sanitized via `JdbcSecurityValidator.sanitizeErrorMessage`), `instance`, `code`, `timestamp`, and `requestId`. Bean Validation errors return HTTP **`422`** with `fieldErrors` (redacting `password`, `secret`, `token`, and `key` values to `***`).
-* Legacy `/api/workspaces/**`, `/api/runs/**`, and `/api/v1/vend/**` routes remain active for backward compatibility and emit RFC 8594 headers (`Deprecation: true`, `Sunset: Wed, 31 Dec 2027 23:59:59 GMT`, `Link: </api/v1/...>; rel="successor-version"`).
+* All project, run, copy-mask, profiling, vending, webhook, and compliance endpoints are unified cleanly under **`/api/v1/projects/**`** and **`/api/v1/runs/**`** with zero legacy deprecation shims.
 
 #### Example Headless CI/CD Call (API v1)
 ```bash

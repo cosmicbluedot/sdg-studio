@@ -8,13 +8,18 @@ import dev.sdg.server.GenerationJobService;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
 import dev.sdg.server.api.ApiV1Dtos.*;
+import dev.sdg.server.storage.ArtifactStore;
 import dev.sdg.server.storage.ProjectRevision;
 import dev.sdg.server.vending.VendingModels.*;
 import dev.sdg.server.vending.VendingService;
 import dev.sdg.server.webhooks.WebhookModels.WebhookTestResult;
 import dev.sdg.server.webhooks.WebhookModels.WebhookView;
 import dev.sdg.server.webhooks.WebhookService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -161,6 +166,12 @@ public class ProjectV1Controller {
         return CursorPage.slice(workspaceService.listRevisions(project), cursor, limit);
     }
 
+    @GetMapping("/projects/{project}/revisions/{revNo}")
+    public ProjectRevision getRevision(@PathVariable String project, @PathVariable int revNo) {
+        return workspaceService.getRevision(project, revNo)
+                .orElseThrow(() -> new NoSuchElementException("Revision v" + revNo + " not found"));
+    }
+
     @PostMapping("/projects/{project}/revisions/{revNo}/restore")
     public ResponseEntity<ProjectConfig> restoreRevision(
             @PathVariable String project,
@@ -246,6 +257,32 @@ public class ProjectV1Controller {
             @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId
     ) {
         return jobService.subscribe(runId, lastEventId);
+    }
+
+    @GetMapping("/runs/{runId}/download-zip")
+    public void downloadRunZip(@PathVariable String runId, HttpServletResponse response) throws IOException {
+        ApiDtos.RunStatusResponse run = jobService.getRun(runId);
+        response.setContentType("application/zip");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+                "attachment; filename=\"" + run.workspace() + "-" + runId + ".zip\"");
+        jobService.streamRunZip(runId, response.getOutputStream());
+    }
+
+    @GetMapping("/runs/{runId}/files/**")
+    public ResponseEntity<Resource> downloadArtifact(
+            @PathVariable String runId,
+            HttpServletRequest request
+    ) throws IOException {
+        String prefix = "/api/v1/runs/" + runId + "/files/";
+        String relPath = request.getRequestURI().substring(request.getRequestURI().indexOf(prefix) + prefix.length());
+        ArtifactStore.ArtifactStream artifact = jobService.openArtifact(runId, relPath);
+        ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + artifact.filename() + "\"")
+                .contentType(MediaType.APPLICATION_OCTET_STREAM);
+        if (artifact.contentLength() >= 0) {
+            builder.contentLength(artifact.contentLength());
+        }
+        return builder.body(new InputStreamResource(artifact.inputStream()));
     }
 
     @GetMapping("/runs/{runId}/attestation")

@@ -676,7 +676,7 @@ Serve referentially intact synthetic mini-graphs on demand (JSON, SQL, or CSV) o
 
 * **Scenarios & Pools:** Define reusable scenarios (`Subset Tables`, `Rows/Table`, `JSON`/`SQL`/`CSV`, `Seed Mode` [`SEQUENTIAL`/`RANDOM`/`FIXED`], `Default TTL` `30–86400s`, `Pool Target Size` `0–200`, `Burn after use`, `Auto-replenish`) with 1-click **`Refill`** and **`Checkout`**.
 * **Leases & Pool Items:** Track `AVAILABLE`, `CHECKED_OUT`, `CONSUMED`, and `EXPIRED_PENDING_ROLLBACK` leases (30-second background reaper), **`Renew`** active leases, or **`Release / Rollback`** DB-seeded leases by supplying ephemeral one-time target credentials.
-* **Canonical API v1 vs. Legacy Alias:** Canonical Platform API v1 paths are `POST /api/v1/projects/{project}/vend`, `/api/v1/projects/{project}/scenarios/{slug}/checkout`, and `/api/v1/projects/{project}/leases/{leaseId}/release` (legacy `/api/v1/vend/{project}/...` aliases remain active with `Deprecation`/`Sunset` headers through Dec 31, 2027).
+* **Platform API v1 Paths:** All data vending endpoints live cleanly under `POST /api/v1/projects/{project}/vend`, `/api/v1/projects/{project}/scenarios/{slug}/checkout`, and `/api/v1/projects/{project}/leases/{leaseId}/release` (unified with every other project and run endpoint in `/api/v1/openapi.json`).
 
 #### Tab 4 — `Webhooks` (Signed Outbound HMAC-SHA256)
 Register up to 25 HTTPS/HTTP endpoints per project for **`run.completed`**, **`run.failed`**, **`schema.drift_detected`**, and **`lease.expired_pending_rollback`**:

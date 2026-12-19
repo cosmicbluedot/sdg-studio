@@ -33,6 +33,10 @@ import { BulkLoadReportCard } from '../BulkLoadReportCard';
 
 interface CopyMaskStep4ExecutionProps {
   sourceUrl: string;
+  targetUrl: string;
+  needsTargetJdbc: boolean;
+  maskedColumnCount: number;
+  dryRunVerified: boolean | null;
   launching: boolean;
   rollingBack: boolean;
   canRun?: boolean;
@@ -40,6 +44,7 @@ interface CopyMaskStep4ExecutionProps {
   cliSnippet: string;
   inspectArtifact: { path: string; content: string; truncated: boolean } | null;
   inspectLoading: string | null;
+  onJumpToStep: (step: number) => void;
   onStartMigration: () => void;
   onResetRun: () => void;
   onRollback: () => void;
@@ -50,6 +55,10 @@ interface CopyMaskStep4ExecutionProps {
 
 export function CopyMaskStep4Execution({
   sourceUrl,
+  targetUrl,
+  needsTargetJdbc,
+  maskedColumnCount,
+  dryRunVerified,
   launching,
   rollingBack,
   canRun = true,
@@ -57,6 +66,7 @@ export function CopyMaskStep4Execution({
   cliSnippet,
   inspectArtifact,
   inspectLoading,
+  onJumpToStep,
   onStartMigration,
   onResetRun,
   onRollback,
@@ -64,6 +74,10 @@ export function CopyMaskStep4Execution({
   onCloseInspect,
   onBack,
 }: CopyMaskStep4ExecutionProps) {
+  const missingSource = !sourceUrl.trim();
+  const missingTarget = needsTargetJdbc && !targetUrl.trim();
+  const blocked = missingSource || missingTarget;
+
   return (
     <>
       <Stack gap="md">
@@ -87,7 +101,7 @@ export function CopyMaskStep4Execution({
               size="sm"
               leftSection={activeRun?.status === 'COMPLETED' ? <CheckCircle2 size={15} /> : <Play size={15} />}
               loading={launching || activeRun?.status === 'RUNNING'}
-              disabled={!canRun || activeRun?.status === 'COMPLETED' || !sourceUrl.trim()}
+              disabled={!canRun || activeRun?.status === 'COMPLETED' || blocked}
               onClick={onStartMigration}
             >
               {activeRun?.status === 'COMPLETED' ? 'Migration Completed' : canRun ? 'Start Migration' : 'Read-Only (VIEWER)'}
@@ -95,10 +109,67 @@ export function CopyMaskStep4Execution({
           </Group>
         </Group>
 
-        {!sourceUrl.trim() && (
+        {/* Pre-flight readiness strip with 1-click jump back to incomplete steps */}
+        <Paper withBorder p="xs" radius="md">
+          <Group gap="xs" wrap="wrap" justify="space-between">
+            <Group gap="xs" wrap="wrap">
+              <Text size="xs" fw={600} c="dimmed">
+                Pre-Flight:
+              </Text>
+              <Badge
+                size="sm"
+                variant="light"
+                color={missingSource ? 'orange' : 'teal'}
+                style={{ cursor: missingSource ? 'pointer' : 'default' }}
+                onClick={missingSource ? () => onJumpToStep(0) : undefined}
+              >
+                {missingSource ? 'Source DB missing (Step 1)' : 'Source DB ready'}
+              </Badge>
+              <Badge
+                size="sm"
+                variant="light"
+                color={missingTarget ? 'orange' : needsTargetJdbc ? 'teal' : 'gray'}
+                style={{ cursor: missingTarget ? 'pointer' : 'default' }}
+                onClick={missingTarget ? () => onJumpToStep(0) : undefined}
+              >
+                {missingTarget ? 'Target DB missing (Step 1)' : needsTargetJdbc ? 'Target DB ready' : 'File export only'}
+              </Badge>
+              <Badge
+                size="sm"
+                variant="light"
+                color={maskedColumnCount > 0 ? 'teal' : 'orange'}
+                style={{ cursor: 'pointer' }}
+                onClick={() => onJumpToStep(1)}
+              >
+                {maskedColumnCount > 0
+                  ? `${maskedColumnCount} PII col${maskedColumnCount === 1 ? '' : 's'} masked`
+                  : '0 PII cols masked (Step 2)'}
+              </Badge>
+              <Badge
+                size="sm"
+                variant="light"
+                color={dryRunVerified === true ? 'teal' : dryRunVerified === false ? 'orange' : 'gray'}
+                style={{ cursor: 'pointer' }}
+                onClick={() => onJumpToStep(2)}
+              >
+                {dryRunVerified === true
+                  ? 'Dry-Run verified (0 leaks)'
+                  : dryRunVerified === false
+                    ? 'Dry-Run warning (Step 3)'
+                    : 'Dry-Run skipped (Step 3)'}
+              </Badge>
+            </Group>
+          </Group>
+        </Paper>
+
+        {blocked && (
           <Alert color="orange" variant="light" py={8}>
             <Text size="xs">
-              Enter a <b>Source JDBC URL</b> in <b>Step 1</b> before starting a migration.
+              {missingSource && missingTarget
+                ? 'Enter Source and Target JDBC URLs in Step 1 (or disable Direct DB format) before starting a migration.'
+                : missingSource
+                  ? 'Enter a Source JDBC URL in Step 1 before starting a migration.'
+                  : 'Enter a Target JDBC URL in Step 1 (or uncheck Direct DB format) before starting a migration.'}
             </Text>
           </Alert>
         )}
@@ -148,7 +219,7 @@ export function CopyMaskStep4Execution({
                   {activeRun.exportedFiles.length > 0 && (
                     <Button
                       component="a"
-                      href={`/api/runs/${encodeURIComponent(activeRun.runId)}/download-zip`}
+                      href={`/api/v1/runs/${encodeURIComponent(activeRun.runId)}/download-zip`}
                       size="xs"
                       variant="light"
                       leftSection={<FileArchive size={13} />}
@@ -301,7 +372,7 @@ export function CopyMaskStep4Execution({
                                 )}
                                 <Button
                                   component="a"
-                                  href={`/api/runs/${encodeURIComponent(activeRun.runId)}/files/${path}`}
+                                  href={`/api/v1/runs/${encodeURIComponent(activeRun.runId)}/files/${path}`}
                                   size="compact-xs"
                                   variant="light"
                                   leftSection={<Download size={11} />}

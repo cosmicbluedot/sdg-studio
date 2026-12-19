@@ -6,7 +6,7 @@ import type { GlobalPermission, ProjectPermission, ProjectRole } from '../types'
  * Capability-Based Authorization (PBAC) context for SDG Studio.
  *
  * The backend ({@code AuthorizationService} + {@code ProjectRole}) is the single authoritative
- * source of permissions: {@code GET /api/workspaces} returns {@code myPermissions[]} per project
+ * source of permissions: {@code GET /api/v1/projects} returns {@code myPermissions[]} per project
  * and {@code GET /api/auth/me} returns {@code globalPermissions[]}.
  *
  * UI components NEVER branch on role names ({@code role === 'VIEWER'}). Instead, they declare

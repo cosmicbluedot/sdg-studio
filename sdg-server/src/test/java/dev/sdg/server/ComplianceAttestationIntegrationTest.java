@@ -55,7 +55,7 @@ class ComplianceAttestationIntegrationTest {
                         .content("{\"name\":\"att-demo\",\"dialect\":\"POSTGRESQL\",\"defaultRows\":3}"))
                 .andExpect(status().isCreated());
 
-        mvc.perform(post("/api/workspaces/att-demo/ddls/text?filename=s.sql")
+        mvc.perform(post("/api/v1/projects/att-demo/ddls/text?filename=s.sql")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("CREATE TABLE users (id INT PRIMARY KEY, email VARCHAR(80));"))

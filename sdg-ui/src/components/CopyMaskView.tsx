@@ -264,7 +264,7 @@ export function CopyMaskView({
   async function handleInspectRunFile(runId: string, relPath: string) {
     setInspectLoading(relPath);
     try {
-      const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/files/${relPath}`);
+      const res = await fetch(`/api/v1/runs/${encodeURIComponent(runId)}/files/${relPath}`);
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
       const full = await res.text();
       const lines = full.split('\n');
@@ -708,6 +708,10 @@ export function CopyMaskView({
         {step === 3 && (
           <CopyMaskStep4Execution
             sourceUrl={creds.sourceUrl}
+            targetUrl={creds.targetUrl}
+            needsTargetJdbc={formats.includes('JDBC')}
+            maskedColumnCount={totalConfiguredPiiCols}
+            dryRunVerified={previewData ? previewData.zeroPiiLeakVerified : null}
             launching={launching}
             rollingBack={rollingBack}
             canRun={canRun}
@@ -715,6 +719,7 @@ export function CopyMaskView({
             cliSnippet={cliSnippet}
             inspectArtifact={inspectArtifact}
             inspectLoading={inspectLoading}
+            onJumpToStep={setStep}
             onStartMigration={handleStartMigration}
             onResetRun={() => setActiveRun(null)}
             onRollback={handleRollbackMigration}

@@ -354,7 +354,7 @@ export function ProjectSettingsView({
               size="xs"
               variant="default"
               component="a"
-              href={`/api/workspaces/${encodeURIComponent(workspace)}/export-zip`}
+              href={`/api/v1/projects/${encodeURIComponent(workspace)}/export-zip`}
               leftSection={<Download size={13} />}
             >
               Export (.zip)

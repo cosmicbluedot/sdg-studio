@@ -34,7 +34,7 @@ import java.util.*;
  * silently overwriting saved workspace YAML unless {@code save=true} is explicitly passed).
  */
 @RestController
-@RequestMapping("/api/workspaces/{name}")
+@RequestMapping("/api/v1/projects/{name}")
 public class ProfilerController {
 
     private final WorkspaceService workspaceService;

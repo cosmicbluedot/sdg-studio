@@ -138,12 +138,12 @@ class StatsControllerIntegrationTest {
 
     @Test
     void validatesDraftAndAppliesQuickFixWithoutMutatingSavedProject() throws Exception {
-        mvc.perform(post("/api/workspaces")
+        mvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"stats-fix-ws\",\"dialect\":\"POSTGRESQL\",\"seed\":7,\"defaultRows\":20}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isCreated());
 
-        mvc.perform(post("/api/workspaces/stats-fix-ws/ddls/text")
+        mvc.perform(post("/api/v1/projects/stats-fix-ws/ddls/text")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("CREATE TABLE acct (id BIGINT PRIMARY KEY, score INT NOT NULL CHECK (score BETWEEN 300 AND 850));"))
                 .andExpect(status().isOk());
@@ -162,7 +162,7 @@ class StatsControllerIntegrationTest {
         score.put("max", 1000);
         score.put("nullRate", 0.25);
 
-        String valResp = mvc.perform(post("/api/workspaces/stats-fix-ws/validate")
+        String valResp = mvc.perform(post("/api/v1/projects/stats-fix-ws/validate")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(draft)))
                 .andExpect(status().isOk())
@@ -183,7 +183,7 @@ class StatsControllerIntegrationTest {
         fixReq.set("config", draft);
         fixReq.set("quickFix", nullFix);
 
-        String fixedResp = mvc.perform(post("/api/workspaces/stats-fix-ws/validate/apply-fix")
+        String fixedResp = mvc.perform(post("/api/v1/projects/stats-fix-ws/validate/apply-fix")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(fixReq)))
                 .andExpect(status().isOk())
@@ -194,7 +194,7 @@ class StatsControllerIntegrationTest {
         assertThat(fixedNode.get("issues").toString()).doesNotContain("NULL_RATE_ON_NOT_NULL");
 
         // Verify saved project on disk was NOT mutated by draft quick-fix
-        String savedBody = mvc.perform(get("/api/workspaces/stats-fix-ws/config"))
+        String savedBody = mvc.perform(get("/api/v1/projects/stats-fix-ws/config"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(savedBody).doesNotContain("\"nullRate\"");

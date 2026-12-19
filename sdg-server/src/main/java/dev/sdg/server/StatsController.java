@@ -292,7 +292,7 @@ public class StatsController {
         return new RepairMatrixResponse(true, Math.round(res.maxDelta() * 1000.0) / 1000.0, out);
     }
 
-    @PostMapping("/workspaces/{name}/validate")
+    @PostMapping("/v1/projects/{name}/validate")
     public List<ValidationIssue> validateWorkspace(
             @PathVariable String name,
             @RequestBody(required = false) ProjectConfig draftConfig
@@ -300,7 +300,7 @@ public class StatsController {
         return workspaceService.validateConfig(name, draftConfig);
     }
 
-    @PostMapping("/workspaces/{name}/validate/apply-fix")
+    @PostMapping("/v1/projects/{name}/validate/apply-fix")
     public WorkspaceService.ApplyFixResult applyValidationFix(
             @PathVariable String name,
             @RequestBody ApplyFixRequest req

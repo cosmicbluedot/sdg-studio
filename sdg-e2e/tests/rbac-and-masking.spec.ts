@@ -123,13 +123,13 @@ test.describe('Copy & Mask Wizard & RBAC Negative Security Boundaries', () => {
       const activeProject = await page.getByRole('textbox', { name: 'Active project' }).inputValue();
       const projectSlug = activeProject.replace(/\s*\(Sample\)\s*$/i, '').trim();
 
-      const viewerSaveStatus = await apiWriteStatus(page, 'PUT', `/api/workspaces/${encodeURIComponent(projectSlug)}/config`, {
+      const viewerSaveStatus = await apiWriteStatus(page, 'PUT', `/api/v1/projects/${encodeURIComponent(projectSlug)}/config`, {
         name: projectSlug,
         dialect: 'POSTGRESQL',
       });
       expect(viewerSaveStatus).toBe(403);
 
-      const viewerRunStatus = await apiWriteStatus(page, 'POST', `/api/workspaces/${encodeURIComponent(projectSlug)}/generate`, {
+      const viewerRunStatus = await apiWriteStatus(page, 'POST', `/api/v1/projects/${encodeURIComponent(projectSlug)}/runs`, {
         formats: ['SQL'],
       });
       expect(viewerRunStatus).toBe(403);
@@ -145,12 +145,12 @@ test.describe('Copy & Mask Wizard & RBAC Negative Security Boundaries', () => {
         .trim();
 
       const runnerRunsStatus = await page.evaluate(
-        async (p) => (await fetch(`/api/workspaces/${encodeURIComponent(p)}/runs`)).status,
+        async (p) => (await fetch(`/api/v1/projects/${encodeURIComponent(p)}/runs`)).status,
         runnerProject
       );
       expect(runnerRunsStatus).toBe(200);
 
-      const runnerSaveStatus = await apiWriteStatus(page, 'PUT', `/api/workspaces/${encodeURIComponent(runnerProject)}/config`, {
+      const runnerSaveStatus = await apiWriteStatus(page, 'PUT', `/api/v1/projects/${encodeURIComponent(runnerProject)}/config`, {
         name: runnerProject,
         dialect: 'POSTGRESQL',
       });

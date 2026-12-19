@@ -342,7 +342,7 @@ export function AccessControlModal({
                     </CopyButton>
                   </Group>
                   <Text size="11px" ff="monospace" c="dimmed">
-                    curl -H &quot;X-SDG-API-Key: {justCreatedToken.plaintextSecret}&quot; http://localhost:8080/api/workspaces
+                    curl -H &quot;X-SDG-API-Key: {justCreatedToken.plaintextSecret}&quot; http://localhost:8080/api/v1/projects
                   </Text>
                 </Stack>
               </Alert>

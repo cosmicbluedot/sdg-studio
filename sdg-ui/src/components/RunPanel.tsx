@@ -216,7 +216,7 @@ export function RunPanel({
   async function handleInspectArtifact(runId: string, path: string) {
     setPreviewLoadingPath(path);
     try {
-      const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/files/${path}`);
+      const res = await fetch(`/api/v1/runs/${encodeURIComponent(runId)}/files/${path}`);
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
       const fullText = await res.text();
       const lines = fullText.split('\n');

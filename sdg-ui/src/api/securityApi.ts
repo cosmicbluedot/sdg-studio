@@ -35,13 +35,13 @@ export const securityApi = {
   logout: () => request<{ loggedOut: boolean; endSessionUrl?: string }>('/api/auth/logout', { method: 'POST' }),
 
   listMemberships: (name: string) =>
-    request<ProjectMembershipsResponse>(`/api/workspaces/${encodeURIComponent(name)}/memberships`),
+    request<ProjectMembershipsResponse>(`/api/v1/projects/${encodeURIComponent(name)}/memberships`),
 
   grantMembership: (
     name: string,
     payload: { principalType: 'USER' | 'GROUP'; principalId: string; role: ProjectRole }
   ) =>
-    request<MembershipRecord>(`/api/workspaces/${encodeURIComponent(name)}/memberships`, {
+    request<MembershipRecord>(`/api/v1/projects/${encodeURIComponent(name)}/memberships`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -49,7 +49,7 @@ export const securityApi = {
 
   revokeMembership: (name: string, membershipId: string) =>
     request<void>(
-      `/api/workspaces/${encodeURIComponent(name)}/memberships/${encodeURIComponent(membershipId)}`,
+      `/api/v1/projects/${encodeURIComponent(name)}/memberships/${encodeURIComponent(membershipId)}`,
       { method: 'DELETE' }
     ),
 

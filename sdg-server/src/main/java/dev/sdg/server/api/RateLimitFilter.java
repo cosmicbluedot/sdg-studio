@@ -97,8 +97,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private static boolean isVendingUri(String uri) {
-        return uri.startsWith("/api/v1/vend/")
-                || uri.endsWith("/vend")
+        return uri.endsWith("/vend")
                 || uri.contains("/scenarios/")
                 || uri.contains("/leases");
     }

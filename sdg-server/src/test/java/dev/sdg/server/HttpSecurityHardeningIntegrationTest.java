@@ -30,6 +30,7 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -70,7 +71,7 @@ class HttpSecurityHardeningIntegrationTest {
         assertThat(advices.values().iterator().next()).isInstanceOf(GlobalExceptionHandler.class);
 
         // Generated request ID + RFC 9457 fields on 404
-        mvc.perform(get("/api/workspaces/does-not-exist-w1/config")
+        mvc.perform(get("/api/v1/projects/does-not-exist-w1/config")
                         .header(DevPersonaFilter.HEADER_NAME, "admin"))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
@@ -85,15 +86,22 @@ class HttpSecurityHardeningIntegrationTest {
                 .andExpect(jsonPath("$.requestId", startsWith("req_")))
                 .andExpect(jsonPath("$.timestamp").isNotEmpty());
 
+        // Missing project summary also returns 404 ProblemDetail
+        mvc.perform(get("/api/v1/projects/does-not-exist-w1")
+                        .header(DevPersonaFilter.HEADER_NAME, "admin"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("not_found"));
+
         // Unsupported HTTP method returns 405 Method Not Allowed (not 500)
-        mvc.perform(get("/api/workspaces/does-not-exist-w1")
+        mvc.perform(put("/api/v1/projects/does-not-exist-w1")
                         .header(DevPersonaFilter.HEADER_NAME, "admin"))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("method_not_allowed"));
 
         // Safe inbound X-Request-Id echoed verbatim
-        mvc.perform(get("/api/workspaces/does-not-exist-w1/config")
+        mvc.perform(get("/api/v1/projects/does-not-exist-w1/config")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .header(RequestIdFilter.HEADER_NAME, "trace-abc-123"))
                 .andExpect(status().isNotFound())
@@ -101,7 +109,7 @@ class HttpSecurityHardeningIntegrationTest {
                 .andExpect(jsonPath("$.requestId").value("trace-abc-123"));
 
         // Unsafe inbound X-Request-Id replaced
-        mvc.perform(get("/api/workspaces/does-not-exist-w1/config")
+        mvc.perform(get("/api/v1/projects/does-not-exist-w1/config")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .header(RequestIdFilter.HEADER_NAME, "bad value! <script>"))
                 .andExpect(status().isNotFound())
@@ -125,14 +133,14 @@ class HttpSecurityHardeningIntegrationTest {
 
     @Test
     void enforcesConfiguredCorsWithPatchAndExposedHeaders() throws Exception {
-        mvc.perform(options("/api/workspaces")
+        mvc.perform(options("/api/v1/projects")
                         .header(HttpHeaders.ORIGIN, "http://localhost:5173")
                         .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PATCH"))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:5173"))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, containsString("PATCH")));
 
-        mvc.perform(options("/api/workspaces")
+        mvc.perform(options("/api/v1/projects")
                         .header(HttpHeaders.ORIGIN, "https://evil.example")
                         .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
                 .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
@@ -140,20 +148,20 @@ class HttpSecurityHardeningIntegrationTest {
 
     @Test
     void blocksMysqlLocalInfileByDefaultAndPersistsTriggeredBy() throws Exception {
-        mvc.perform(post("/api/workspaces")
+        mvc.perform(post("/api/v1/projects")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"w1-sec\",\"dialect\":\"POSTGRESQL\",\"seed\":7,\"defaultRows\":2}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isCreated());
 
-        mvc.perform(post("/api/workspaces/w1-sec/ddls/text?filename=schema.sql")
+        mvc.perform(post("/api/v1/projects/w1-sec/ddls/text?filename=schema.sql")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("CREATE TABLE items (id INT PRIMARY KEY, label VARCHAR(40));"))
                 .andExpect(status().isOk());
 
         // Generate with allowLocalInfile=true rejected synchronously with 403 ProblemDetail
-        mvc.perform(post("/api/workspaces/w1-sec/generate")
+        mvc.perform(post("/api/v1/projects/w1-sec/runs")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"formats\":[\"SQL\"],\"allowLocalInfile\":true}"))
@@ -163,7 +171,7 @@ class HttpSecurityHardeningIntegrationTest {
                 .andExpect(jsonPath("$.detail", containsString("LOCAL INFILE")));
 
         // Copy-mask with allowLocalInfile=true rejected synchronously with 403
-        mvc.perform(post("/api/workspaces/w1-sec/copy-mask/start")
+        mvc.perform(post("/api/v1/projects/w1-sec/copy-mask")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -177,7 +185,7 @@ class HttpSecurityHardeningIntegrationTest {
                 .andExpect(jsonPath("$.detail", containsString("LOCAL INFILE")));
 
         // Copy-mask with blocked URL-encoded JDBC param & embedded password never echoes password
-        mvc.perform(post("/api/workspaces/w1-sec/copy-mask/start")
+        mvc.perform(post("/api/v1/projects/w1-sec/copy-mask")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -191,19 +199,19 @@ class HttpSecurityHardeningIntegrationTest {
                 .andExpect(content().string(not(containsString("AlsoSecret888"))));
 
         // Vending checkout with allowLocalInfile=true rejected without consuming pool item
-        mvc.perform(post("/api/v1/vend/w1-sec/scenarios")
+        mvc.perform(post("/api/v1/projects/w1-sec/scenarios")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"slug\":\"s1\",\"name\":\"S1\",\"rowsPerTable\":1,\"poolTargetSize\":1,\"autoReplenish\":false}"))
-                .andExpect(status().isOk());
+                        .content("{\"slug\":\"s1\",\"displayName\":\"S1\",\"rowsPerTable\":1,\"poolTargetSize\":1,\"autoReplenish\":false}"))
+                .andExpect(status().isCreated());
 
-        mvc.perform(post("/api/v1/vend/w1-sec/scenarios/s1/refill")
+        mvc.perform(post("/api/v1/projects/w1-sec/scenarios/s1/refill")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"count\":1}"))
                 .andExpect(status().isOk());
 
-        mvc.perform(post("/api/v1/vend/w1-sec/scenarios/s1/checkout")
+        mvc.perform(post("/api/v1/projects/w1-sec/scenarios/s1/checkout")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -218,7 +226,7 @@ class HttpSecurityHardeningIntegrationTest {
                 .andExpect(jsonPath("$.detail", containsString("LOCAL INFILE")));
 
         // Valid checkout proves pool item was not consumed
-        mvc.perform(post("/api/v1/vend/w1-sec/scenarios/s1/checkout")
+        mvc.perform(post("/api/v1/projects/w1-sec/scenarios/s1/checkout")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
@@ -226,11 +234,11 @@ class HttpSecurityHardeningIntegrationTest {
                 .andExpect(jsonPath("$.servedFromPool").value(true));
 
         // Real generation run stores caller's actorLabel in sdg_runs.triggered_by (not hardcoded "local-user")
-        MvcResult startRes = mvc.perform(post("/api/workspaces/w1-sec/generate")
+        MvcResult startRes = mvc.perform(post("/api/v1/projects/w1-sec/runs")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"formats\":[\"SQL\"]}"))
-                .andExpect(status().isOk())
+                .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.triggeredBy").value("admin@sdg.local"))
                 .andReturn();
         String runId = mapper.readTree(startRes.getResponse().getContentAsString()).get("runId").asText();
@@ -245,7 +253,7 @@ class HttpSecurityHardeningIntegrationTest {
         // Wait briefly for async run to settle before @TempDir cleanup
         long deadline = System.currentTimeMillis() + 10_000L;
         while (System.currentTimeMillis() < deadline) {
-            String body = mvc.perform(get("/api/runs/" + runId)
+            String body = mvc.perform(get("/api/v1/runs/" + runId)
                             .header(DevPersonaFilter.HEADER_NAME, "admin"))
                     .andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();

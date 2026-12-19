@@ -27,7 +27,7 @@ public class WebConfig implements WebMvcConfigurer {
                 .allowedOriginPatterns(origins.toArray(String[]::new))
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
-                .exposedHeaders("ETag", "X-SDG-Version", "X-Request-Id", "Location", "Deprecation", "Sunset", "Link")
+                .exposedHeaders("ETag", "X-SDG-Version", "X-Request-Id", "Location")
                 .allowCredentials(true);
     }
 }

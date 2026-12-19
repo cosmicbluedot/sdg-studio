@@ -641,7 +641,7 @@ public class SecurityController {
         return updated;
     }
 
-    @GetMapping("/workspaces/{name}/memberships")
+    @GetMapping("/v1/projects/{name}/memberships")
     public Map<String, Object> listProjectMemberships(@PathVariable String name) {
         String safe = WorkspaceService.sanitizeWorkspaceName(name);
         authz.requirePermission(safe, Permission.PROJECT_READ);
@@ -656,7 +656,7 @@ public class SecurityController {
         );
     }
 
-    @PostMapping("/workspaces/{name}/memberships")
+    @PostMapping("/v1/projects/{name}/memberships")
     public SecurityRepository.MembershipRecord grantMembership(
             @PathVariable String name,
             @RequestBody UpsertMembershipRequest req
@@ -693,7 +693,7 @@ public class SecurityController {
         return saved;
     }
 
-    @DeleteMapping("/workspaces/{name}/memberships/{membershipId}")
+    @DeleteMapping("/v1/projects/{name}/memberships/{membershipId}")
     public void revokeMembership(@PathVariable String name, @PathVariable String membershipId) {
         String safe = WorkspaceService.sanitizeWorkspaceName(name);
         authz.requirePermission(safe, Permission.MEMBERSHIP_MANAGE);

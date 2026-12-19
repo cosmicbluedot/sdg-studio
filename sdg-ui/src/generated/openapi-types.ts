@@ -511,6 +511,14 @@ export interface ApiPaths {
       };
     };
   };
+  '/api/v1/runs/{runId}/download-zip': {
+    get: {
+      pathParams: { runId: string };
+      responses: {
+        200: unknown;
+      };
+    };
+  };
   '/api/v1/runs/{runId}/events': {
     get: {
       pathParams: { runId: string };

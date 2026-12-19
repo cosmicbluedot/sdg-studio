@@ -3,8 +3,8 @@ import type {
   BulkLoadMode,
   ColumnRuleConfig,
   CopyMaskDryRunPreview,
-  CopyMaskResponse,
   CorrelationPairConfig,
+  CursorPage,
   DetectedPiiColumn,
   DialectType,
   ExportFormat,
@@ -28,9 +28,13 @@ import type {
 } from '../types';
 import { request } from './http';
 
+function projectPath(name: string, suffix: string): string {
+  return `/api/v1/projects/${encodeURIComponent(name)}${suffix}`;
+}
+
 export const runsApi = {
   previewTable: (name: string, table: string, sampleSize = 10, configOverride?: ProjectConfig) =>
-    request<PreviewResponse>(`/api/workspaces/${encodeURIComponent(name)}/preview`, {
+    request<PreviewResponse>(projectPath(name, '/preview'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ table, sampleSize, configOverride }),
@@ -40,14 +44,14 @@ export const runsApi = {
     name: string,
     payload: { rowsPerTable?: number; subsetTables?: string[]; includeChildTables?: boolean } = {}
   ) =>
-    request<GraphPreviewResponse>(`/api/workspaces/${encodeURIComponent(name)}/preview-graph`, {
+    request<GraphPreviewResponse>(projectPath(name, '/preview-graph'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
 
   detectPii: (name: string) =>
-    request<DetectedPiiColumn[]>(`/api/workspaces/${encodeURIComponent(name)}/detect-pii`),
+    request<DetectedPiiColumn[]>(projectPath(name, '/detect-pii')),
 
   previewCopyAndMask: (
     name: string,
@@ -71,7 +75,7 @@ export const runsApi = {
       fpeOptions?: Record<string, Record<string, FpeColumnConfig>>;
     }
   ) =>
-    request<CopyMaskDryRunPreview>(`/api/workspaces/${encodeURIComponent(name)}/copy-mask/preview`, {
+    request<CopyMaskDryRunPreview>(projectPath(name, '/copy-mask/preview'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -111,42 +115,7 @@ export const runsApi = {
       generateBulkScripts?: boolean;
     }
   ) =>
-    request<RunStatusResponse>(`/api/workspaces/${encodeURIComponent(name)}/copy-mask/start`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
-
-  runCopyAndMask: (
-    name: string,
-    payload: {
-      sourceDataSourceId?: string;
-      sourceJdbcUrl: string;
-      sourceUsername: string;
-      sourcePassword: string;
-      sourceDialect?: DialectType;
-      targetJdbcUrl?: string;
-      targetUsername?: string;
-      targetPassword?: string;
-      targetLoadMode?: 'APPEND' | 'CLEAN_AND_LOAD';
-      allowProdOverride?: boolean;
-      allowSameDatabase?: boolean;
-      fkMode?: FkHandlingMode;
-      revalidateConstraints?: boolean;
-      preserveSourceIds?: boolean;
-      formats: ExportFormat[];
-      seed?: number;
-      maskSecret?: string;
-      maxRowsPerTable?: number;
-      batchCommitSize?: number;
-      parallelism?: number;
-      includedTables?: string[];
-      tableWhereClauses?: Record<string, string>;
-      tableRowLimits?: Record<string, number>;
-      masksByTable?: Record<string, Record<string, MaskStrategy>>;
-    }
-  ) =>
-    request<CopyMaskResponse>(`/api/workspaces/${encodeURIComponent(name)}/copy-mask`, {
+    request<RunStatusResponse>(projectPath(name, '/copy-mask'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -170,18 +139,22 @@ export const runsApi = {
       generateBulkScripts?: boolean;
     }
   ) =>
-    request<RunStatusResponse>(`/api/workspaces/${encodeURIComponent(name)}/generate`, {
+    request<RunStatusResponse>(projectPath(name, '/runs'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
 
   /** Strictly fetches runs belonging ONLY to the specified project. */
-  listWorkspaceRuns: (name: string) =>
-    request<RunStatusResponse[]>(`/api/workspaces/${encodeURIComponent(name)}/runs`),
+  listWorkspaceRuns: async (name: string): Promise<RunStatusResponse[]> => {
+    const res = await request<CursorPage<RunStatusResponse> | RunStatusResponse[]>(
+      projectPath(name, '/runs?limit=200')
+    );
+    return Array.isArray(res) ? res : res.data;
+  },
 
   cancelRun: (runId: string) =>
-    request<RunStatusResponse>(`/api/runs/${encodeURIComponent(runId)}/cancel`, {
+    request<RunStatusResponse>(`/api/v1/runs/${encodeURIComponent(runId)}/cancel`, {
       method: 'POST',
     }),
 
@@ -196,7 +169,7 @@ export const runsApi = {
     }
   ) =>
     request<{ runId: string; totalDeleted: number; deletedByTable: Record<string, number> }>(
-      `/api/runs/${encodeURIComponent(runId)}/rollback`,
+      `/api/v1/runs/${encodeURIComponent(runId)}/rollback`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -335,7 +308,7 @@ export const runsApi = {
     },
     signal?: AbortSignal
   ) =>
-    request<ProfileResponse>(`/api/workspaces/${encodeURIComponent(name)}/profile/jdbc`, {
+    request<ProfileResponse>(projectPath(name, '/profile/jdbc'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -353,11 +326,11 @@ export const runsApi = {
   ) => {
     const fd = new FormData();
     for (const f of files) fd.append('files', f);
-    if (table && table.trim()) fd.append('table', table.trim());
+    if (table?.trim()) fd.append('table', table.trim());
     fd.append('privacy', JSON.stringify(privacy));
     fd.append('options', JSON.stringify(options));
     if (configOverride) fd.append('config', JSON.stringify(configOverride));
-    return request<ProfileResponse>(`/api/workspaces/${encodeURIComponent(name)}/profile/csv`, {
+    return request<ProfileResponse>(projectPath(name, '/profile/csv'), {
       method: 'POST',
       body: fd,
       signal,
@@ -373,7 +346,7 @@ export const runsApi = {
     },
     signal?: AbortSignal
   ) =>
-    request<ProfileResponse>(`/api/workspaces/${encodeURIComponent(name)}/profile/import`, {
+    request<ProfileResponse>(projectPath(name, '/profile/import'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -381,7 +354,7 @@ export const runsApi = {
     }),
 
   scanPii: (name: string, signal?: AbortSignal) =>
-    request<{ findings: PiiFinding[] }>(`/api/workspaces/${encodeURIComponent(name)}/pii/scan`, {
+    request<{ findings: PiiFinding[] }>(projectPath(name, '/pii/scan'), {
       method: 'POST',
       signal,
     }),
@@ -396,7 +369,7 @@ export const runsApi = {
       overwriteExisting: boolean;
     }
   ) =>
-    request<AutoPiiResponse>(`/api/workspaces/${encodeURIComponent(name)}/pii/apply`, {
+    request<AutoPiiResponse>(projectPath(name, '/pii/apply'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -407,7 +380,7 @@ export const runsApi = {
     payload: { subset: SubsetConfig; dataSourceId?: string; configOverride?: ProjectConfig | null },
     signal?: AbortSignal
   ) =>
-    request<StaticSubsetPlan>(`/api/workspaces/${encodeURIComponent(name)}/subset/plan`, {
+    request<StaticSubsetPlan>(projectPath(name, '/subset/plan'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -428,7 +401,7 @@ export const runsApi = {
     },
     signal?: AbortSignal
   ) =>
-    request<SubsetEstimate>(`/api/workspaces/${encodeURIComponent(name)}/subset/estimate`, {
+    request<SubsetEstimate>(projectPath(name, '/subset/estimate'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -446,7 +419,7 @@ export const runsApi = {
     },
     signal?: AbortSignal
   ) =>
-    request<FpePreviewResponse>(`/api/workspaces/${encodeURIComponent(name)}/mask/fpe-preview`, {
+    request<FpePreviewResponse>(projectPath(name, '/mask/fpe-preview'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

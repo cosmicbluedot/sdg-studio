@@ -46,7 +46,7 @@ export const vendingAndWebhooksApi = {
     idempotencyKey?: string
   ) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (idempotencyKey && idempotencyKey.trim()) headers['Idempotency-Key'] = idempotencyKey.trim();
+    if (idempotencyKey?.trim()) headers['Idempotency-Key'] = idempotencyKey.trim();
     return request<VendResponse>(buildApiPath('/api/v1/projects/{project}/vend', { project: workspace }), {
       method: 'POST',
       headers,
@@ -101,7 +101,7 @@ export const vendingAndWebhooksApi = {
     idempotencyKey?: string
   ) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (idempotencyKey && idempotencyKey.trim()) headers['Idempotency-Key'] = idempotencyKey.trim();
+    if (idempotencyKey?.trim()) headers['Idempotency-Key'] = idempotencyKey.trim();
     return request<VendCheckoutResponse>(
       buildApiPath('/api/v1/projects/{project}/scenarios/{slug}/checkout', { project: workspace, slug }),
       {

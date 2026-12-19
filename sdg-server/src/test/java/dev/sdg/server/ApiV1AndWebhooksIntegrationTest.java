@@ -64,7 +64,7 @@ class ApiV1AndWebhooksIntegrationTest {
     private final JsonMapper mapper = JsonMapper.builder().build();
 
     @Test
-    void supportsCanonicalV1LifecycleValidation422AndLegacyDeprecationHeaders() throws Exception {
+    void supportsCanonicalV1LifecycleValidation422AndDocs() throws Exception {
         // 422 ProblemDetail with fieldErrors on invalid project name
         mvc.perform(post("/api/v1/projects")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
@@ -93,13 +93,12 @@ class ApiV1AndWebhooksIntegrationTest {
                 .andExpect(jsonPath("$.data").isArray())
                 .andExpect(jsonPath("$.total", greaterThanOrEqualTo(1)));
 
-        // Legacy route returns Deprecation + Sunset + Link headers
-        mvc.perform(get("/api/workspaces")
+        // Canonical GET single project summary
+        mvc.perform(get("/api/v1/projects/orders-v1")
                         .header(DevPersonaFilter.HEADER_NAME, "admin"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Deprecation", "true"))
-                .andExpect(header().exists("Sunset"))
-                .andExpect(header().string("Link", "</api/v1/projects>; rel=\"successor-version\""));
+                .andExpect(jsonPath("$.name").value("orders-v1"))
+                .andExpect(jsonPath("$.dialect").value("POSTGRESQL"));
 
         // PATCH rename
         mvc.perform(patch("/api/v1/projects/orders-v1")
@@ -121,10 +120,16 @@ class ApiV1AndWebhooksIntegrationTest {
                         .header(DevPersonaFilter.HEADER_NAME, "admin"))
                 .andExpect(status().isNoContent());
 
-        // 204 Delete project
+        // 204 Delete project, then 404 on subsequent GET
         mvc.perform(delete("/api/v1/projects/orders-renamed")
                         .header(DevPersonaFilter.HEADER_NAME, "admin"))
                 .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/v1/projects/orders-renamed")
+                        .header(DevPersonaFilter.HEADER_NAME, "admin"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("not_found"));
 
         // OpenAPI 3.1 + zero-JS docs
         mvc.perform(get("/api/v1/openapi.json"))
@@ -147,7 +152,7 @@ class ApiV1AndWebhooksIntegrationTest {
                         .content("{\"name\":\"wh-proj\",\"dialect\":\"POSTGRESQL\",\"defaultRows\":2}"))
                 .andExpect(status().isCreated());
 
-        mvc.perform(post("/api/workspaces/wh-proj/ddls/text?filename=init.sql")
+        mvc.perform(post("/api/v1/projects/wh-proj/ddls/text?filename=init.sql")
                         .header(DevPersonaFilter.HEADER_NAME, "admin")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("CREATE TABLE accounts (id INT PRIMARY KEY, code VARCHAR(20));"))

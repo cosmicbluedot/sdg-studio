@@ -83,35 +83,35 @@ class PlatformObservabilityAndScaleIntegrationTest {
 
     @Test
     void persistsIdempotencyKeysAcrossGenerateAndVendAndRejectsPayloadMismatch() throws Exception {
-        mvc.perform(post("/api/workspaces")
+        mvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"plat-idem\",\"dialect\":\"POSTGRESQL\",\"seed\":11,\"defaultRows\":2}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isCreated());
 
-        mvc.perform(post("/api/workspaces/plat-idem/ddls/text?filename=schema.sql")
+        mvc.perform(post("/api/v1/projects/plat-idem/ddls/text?filename=schema.sql")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("CREATE TABLE orders (id INT PRIMARY KEY, note VARCHAR(50));"))
                 .andExpect(status().isOk());
 
         // Async generate idempotency replay
-        String g1 = mvc.perform(post("/api/workspaces/plat-idem/generate")
+        String g1 = mvc.perform(post("/api/v1/projects/plat-idem/runs")
                         .header("Idempotency-Key", "gen-key-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"formats\":[\"SQL\"]}"))
-                .andExpect(status().isOk())
+                .andExpect(status().isAccepted())
                 .andReturn().getResponse().getContentAsString();
         String runId1 = mapper.readTree(g1).get("runId").asText();
 
-        String g2 = mvc.perform(post("/api/workspaces/plat-idem/generate")
+        String g2 = mvc.perform(post("/api/v1/projects/plat-idem/runs")
                         .header("Idempotency-Key", "gen-key-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"formats\":[\"SQL\"]}"))
-                .andExpect(status().isOk())
+                .andExpect(status().isAccepted())
                 .andReturn().getResponse().getContentAsString();
         assertThat(mapper.readTree(g2).get("runId").asText()).isEqualTo(runId1);
 
         // Same key with different payload -> 409 Conflict
-        mvc.perform(post("/api/workspaces/plat-idem/generate")
+        mvc.perform(post("/api/v1/projects/plat-idem/runs")
                         .header("Idempotency-Key", "gen-key-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"formats\":[\"CSV\"]}"))
@@ -119,7 +119,7 @@ class PlatformObservabilityAndScaleIntegrationTest {
                 .andExpect(jsonPath("$.code").value("conflict"));
 
         // Stateless vend persistent idempotency + in-memory SQL/CSV formatting
-        String v1 = mvc.perform(post("/api/v1/vend/plat-idem")
+        String v1 = mvc.perform(post("/api/v1/projects/plat-idem/vend")
                         .header("Idempotency-Key", "vend-key-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"rowsPerTable\":2,\"format\":\"SQL\"}"))
@@ -129,7 +129,7 @@ class PlatformObservabilityAndScaleIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         String vendId1 = mapper.readTree(v1).get("vendId").asText();
 
-        mvc.perform(post("/api/v1/vend/plat-idem")
+        mvc.perform(post("/api/v1/projects/plat-idem/vend")
                         .header("Idempotency-Key", "vend-key-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"rowsPerTable\":2,\"format\":\"SQL\"}"))
@@ -137,14 +137,14 @@ class PlatformObservabilityAndScaleIntegrationTest {
                 .andExpect(jsonPath("$.vendId").value(vendId1))
                 .andExpect(jsonPath("$.replayedFromIdempotencyKey").value(true));
 
-        mvc.perform(post("/api/v1/vend/plat-idem")
+        mvc.perform(post("/api/v1/projects/plat-idem/vend")
                         .header("Idempotency-Key", "vend-key-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"rowsPerTable\":3,\"format\":\"SQL\"}"))
                 .andExpect(status().isConflict());
 
         // CSV in-memory vending
-        String csvResp = mvc.perform(post("/api/v1/vend/plat-idem")
+        String csvResp = mvc.perform(post("/api/v1/projects/plat-idem/vend")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"rowsPerTable\":1,\"format\":\"CSV\"}"))
                 .andExpect(status().isOk())
@@ -161,7 +161,7 @@ class PlatformObservabilityAndScaleIntegrationTest {
         // Wait for runId1 to settle
         long deadline = System.currentTimeMillis() + 10_000L;
         while (System.currentTimeMillis() < deadline) {
-            String st = mapper.readTree(mvc.perform(get("/api/runs/" + runId1))
+            String st = mapper.readTree(mvc.perform(get("/api/v1/runs/" + runId1))
                     .andReturn().getResponse().getContentAsString()).get("status").asText();
             if (!"PENDING".equals(st) && !"RUNNING".equals(st)) break;
             Thread.sleep(40);
@@ -169,35 +169,39 @@ class PlatformObservabilityAndScaleIntegrationTest {
     }
 
     @Test
-    void supportsOptInCursorPaginationAndPreservesLegacyArrayDefault() throws Exception {
-        // Legacy unpaginated array
-        String rawArr = mvc.perform(get("/api/workspaces"))
+    void supportsCursorPaginationOnCanonicalProjectsEndpoint() throws Exception {
+        // Canonical v1 list returns CursorPage {data, nextCursor, hasMore, total}
+        String allStr = mvc.perform(get("/api/v1/projects"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isArray())
                 .andReturn().getResponse().getContentAsString();
-        JsonNode arrNode = mapper.readTree(rawArr);
-        assertThat(arrNode.isArray()).isTrue();
-        assertThat(arrNode.size()).isGreaterThanOrEqualTo(3);
+        JsonNode allPage = mapper.readTree(allStr);
+        JsonNode allItems = allPage.get("data");
+        assertThat(allItems.isArray()).isTrue();
+        assertThat(allItems.size()).isGreaterThanOrEqualTo(3);
+        assertThat(allPage.get("total").asInt()).isEqualTo(allItems.size());
 
         // Paginated slice 1
-        String p1Str = mvc.perform(get("/api/workspaces?limit=2"))
+        String p1Str = mvc.perform(get("/api/v1/projects?limit=2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(2))
                 .andExpect(jsonPath("$.hasMore").value(true))
                 .andExpect(jsonPath("$.nextCursor").isNotEmpty())
+                .andExpect(jsonPath("$.total").value(allItems.size()))
                 .andReturn().getResponse().getContentAsString();
         JsonNode p1 = mapper.readTree(p1Str);
         String cursor = p1.get("nextCursor").asText();
 
         // Paginated slice 2 starts where slice 1 ended
-        String p2Str = mvc.perform(get("/api/workspaces?limit=2&cursor=" + cursor))
+        String p2Str = mvc.perform(get("/api/v1/projects?limit=2&cursor=" + cursor))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         JsonNode p2 = mapper.readTree(p2Str);
         assertThat(p2.get("data").get(0).get("name").asText())
-                .isEqualTo(arrNode.get(2).get("name").asText());
+                .isEqualTo(allItems.get(2).get("name").asText());
 
         // Invalid cursor -> 400 ProblemDetail
-        mvc.perform(get("/api/workspaces?cursor=not-a-valid-cursor"))
+        mvc.perform(get("/api/v1/projects?cursor=not-a-valid-cursor"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("bad_request"));
     }
@@ -214,15 +218,15 @@ class PlatformObservabilityAndScaleIntegrationTest {
         lockStore.release("refill:s1", "replica-b");
 
         // Cancel endpoint transitions a PENDING run to CANCELLED
-        mvc.perform(post("/api/workspaces")
+        mvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"plat-cancel\",\"dialect\":\"POSTGRESQL\",\"seed\":1,\"defaultRows\":1}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isCreated());
         RunRecord pending = new RunRecord("run-cancel-1", "plat-cancel", List.of(ExportFormat.SQL),
                 runStore.allocateOutputDir("plat-cancel", "run-cancel-1"));
         runStore.register(pending);
 
-        mvc.perform(post("/api/runs/run-cancel-1/cancel"))
+        mvc.perform(post("/api/v1/runs/run-cancel-1/cancel"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 

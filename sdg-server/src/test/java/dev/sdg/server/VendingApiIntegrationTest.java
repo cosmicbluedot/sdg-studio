@@ -47,12 +47,12 @@ class VendingApiIntegrationTest {
 
     @Test
     void exercisesStatelessVendConcurrentPoolCheckoutOpenApiDriversAndBulkScripts() throws Exception {
-        mvc.perform(post("/api/workspaces")
+        mvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"phase4-ws\",\"dialect\":\"POSTGRESQL\",\"seed\":42,\"defaultRows\":5}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isCreated());
 
-        mvc.perform(post("/api/workspaces/phase4-ws/ddls/text?filename=schema.sql")
+        mvc.perform(post("/api/v1/projects/phase4-ws/ddls/text?filename=schema.sql")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("""
                                 CREATE TABLE customers (id INT PRIMARY KEY, email VARCHAR(120));
@@ -61,7 +61,7 @@ class VendingApiIntegrationTest {
                 .andExpect(status().isOk());
 
         // 1. Stateless JSON vend + idempotency replay
-        String v1Body = mvc.perform(post("/api/v1/vend/phase4-ws")
+        String v1Body = mvc.perform(post("/api/v1/projects/phase4-ws/vend")
                         .header("Idempotency-Key", "idem-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"rowsPerTable\":2,\"format\":\"JSON\"}"))
@@ -71,7 +71,7 @@ class VendingApiIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         JsonNode v1 = mapper.readTree(v1Body);
 
-        mvc.perform(post("/api/v1/vend/phase4-ws")
+        mvc.perform(post("/api/v1/projects/phase4-ws/vend")
                         .header("Idempotency-Key", "idem-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"rowsPerTable\":2,\"format\":\"JSON\"}"))
@@ -81,13 +81,13 @@ class VendingApiIntegrationTest {
                 .andExpect(jsonPath("$.replayedFromIdempotencyKey").value(true));
 
         // 2. Stateless SQL & CSV formats
-        mvc.perform(post("/api/v1/vend/phase4-ws")
+        mvc.perform(post("/api/v1/projects/phase4-ws/vend")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"rowsPerTable\":1,\"format\":\"SQL\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.formattedText").value(org.hamcrest.Matchers.containsString("INSERT INTO")));
 
-        String csvBody = mvc.perform(post("/api/v1/vend/phase4-ws")
+        String csvBody = mvc.perform(post("/api/v1/projects/phase4-ws/vend")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"rowsPerTable\":1,\"format\":\"CSV\"}"))
                 .andExpect(status().isOk())
@@ -108,17 +108,17 @@ class VendingApiIntegrationTest {
                   "autoReplenish": false
                 }
                 """;
-        mvc.perform(post("/api/v1/vend/phase4-ws/scenarios")
+        mvc.perform(post("/api/v1/projects/phase4-ws/scenarios")
                         .contentType(MediaType.APPLICATION_JSON).content(scenJson))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.scenario.slug").value("fresh-buyer"));
 
-        mvc.perform(post("/api/v1/vend/phase4-ws/scenarios")
+        mvc.perform(post("/api/v1/projects/phase4-ws/scenarios")
                         .contentType(MediaType.APPLICATION_JSON).content(scenJson))
                 .andExpect(status().isBadRequest());
 
         // 4. Refill pool to 8
-        mvc.perform(post("/api/v1/vend/phase4-ws/scenarios/fresh-buyer/refill")
+        mvc.perform(post("/api/v1/projects/phase4-ws/scenarios/fresh-buyer/refill")
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.added").value(8))
@@ -135,7 +135,7 @@ class VendingApiIntegrationTest {
                 final int idx = i;
                 futures.add(exec.submit(() -> {
                     startGate.await();
-                    MvcResult res = mvc.perform(post("/api/v1/vend/phase4-ws/scenarios/fresh-buyer/checkout")
+                    MvcResult res = mvc.perform(post("/api/v1/projects/phase4-ws/scenarios/fresh-buyer/checkout")
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content("{\"holder\":\"worker-" + idx + "\"}"))
                             .andReturn();
@@ -159,29 +159,29 @@ class VendingApiIntegrationTest {
 
         // 6. Renew & release back to AVAILABLE, plus burn release -> CONSUMED
         List<String> leasedList = new ArrayList<>(leaseIds);
-        mvc.perform(post("/api/v1/vend/phase4-ws/leases/" + leasedList.get(0) + "/renew")
+        mvc.perform(post("/api/v1/projects/phase4-ws/leases/" + leasedList.get(0) + "/renew")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"ttlSeconds\":600}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CHECKED_OUT"));
 
-        mvc.perform(post("/api/v1/vend/phase4-ws/leases/" + leasedList.get(0) + "/release")
+        mvc.perform(post("/api/v1/projects/phase4-ws/leases/" + leasedList.get(0) + "/release")
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lease.status").value("AVAILABLE"));
 
-        mvc.perform(post("/api/v1/vend/phase4-ws/leases/" + leasedList.get(1) + "/release")
+        mvc.perform(post("/api/v1/projects/phase4-ws/leases/" + leasedList.get(1) + "/release")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"burn\":true}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lease.status").value("CONSUMED"));
 
         // 7. Checkout idempotency replay
-        String co1 = mvc.perform(post("/api/v1/vend/phase4-ws/scenarios/fresh-buyer/checkout")
+        String co1 = mvc.perform(post("/api/v1/projects/phase4-ws/scenarios/fresh-buyer/checkout")
                         .header("Idempotency-Key", "co-idem-1")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"holder\":\"retry-worker\"}"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String expectedLeaseId = mapper.readTree(co1).get("lease").get("leaseId").asText();
-        mvc.perform(post("/api/v1/vend/phase4-ws/scenarios/fresh-buyer/checkout")
+        mvc.perform(post("/api/v1/projects/phase4-ws/scenarios/fresh-buyer/checkout")
                         .header("Idempotency-Key", "co-idem-1")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"holder\":\"retry-worker\"}"))
                 .andExpect(status().isOk())
@@ -194,7 +194,7 @@ class VendingApiIntegrationTest {
         vendingService.reapExpiredLeases();
 
         // 9. OpenAPI 3.1 + Drivers bulkLoaderCapability
-        mvc.perform(get("/api/v1/vend/phase4-ws/openapi.json"))
+        mvc.perform(get("/api/v1/openapi.json"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.openapi").value("3.1.0"));
 
@@ -203,15 +203,15 @@ class VendingApiIntegrationTest {
                 .andExpect(jsonPath("$.dialects[0].bulkLoaderCapability").isNotEmpty());
 
         // 10. CSV generation with generateBulkScripts=true emits bulk-loaders script
-        String runBody = mvc.perform(post("/api/workspaces/phase4-ws/generate")
+        String runBody = mvc.perform(post("/api/v1/projects/phase4-ws/runs")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"formats\":[\"CSV\"],\"generateBulkScripts\":true}"))
-                .andExpect(status().isOk())
+                .andExpect(status().isAccepted())
                 .andReturn().getResponse().getContentAsString();
         String runId = mapper.readTree(runBody).get("runId").asText();
         JsonNode finalRun = null;
         for (int i = 0; i < 40; i++) {
-            String poll = mvc.perform(get("/api/runs/" + runId)).andReturn().getResponse().getContentAsString();
+            String poll = mvc.perform(get("/api/v1/runs/" + runId)).andReturn().getResponse().getContentAsString();
             finalRun = mapper.readTree(poll);
             if ("COMPLETED".equals(finalRun.get("status").asText())) break;
             Thread.sleep(100);

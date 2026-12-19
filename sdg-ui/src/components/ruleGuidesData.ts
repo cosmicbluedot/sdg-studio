@@ -759,7 +759,7 @@ export const BUSINESS_RULE_GUIDES: Record<RuleGuideId, BusinessRuleGuide> = {
       'Fetch a fresh, referentially intact mini-graph (parent + children, honoring every curve, copula, FPE, and business invariant) in one synchronous HTTP call — returning JSON, SQL, or CSV with zero leftover disk artifacts.',
     exampleTitle: 'Scenario: Playwright E2E Test Needs 1 Fresh Customer + Orders',
     scenario:
-      'Before each checkout test, Playwright calls POST /api/v1/vend/my-shop with an API token (sdg_pat_...) and gets a brand-new valid customer, address, and order graph with a unique seed.',
+      'Before each checkout test, Playwright calls POST /api/v1/projects/my-shop/vend with an API token (sdg_pat_...) and gets a brand-new valid customer, address, and order graph with a unique seed.',
     tables: [
       { name: 'customers → orders → items', cols: '1 customer + linked children', role: 'Generated in memory in parent-first FK order' },
     ],
@@ -795,7 +795,7 @@ export const BUSINESS_RULE_GUIDES: Record<RuleGuideId, BusinessRuleGuide> = {
       'Without exclusive leases, parallel QA workers race on the same synthetic records — and generating large graphs synchronously inside every test slows CI suites down.',
     problemLabel: 'Problem without this:',
     fields: [
-      { label: 'Slug & Display Name', sample: 'enterprise-customer', why: 'URL identifier used in POST /api/v1/vend/{ws}/scenarios/{slug}/checkout.' },
+      { label: 'Slug & Display Name', sample: 'enterprise-customer', why: 'URL identifier used in POST /api/v1/projects/{project}/scenarios/{slug}/checkout.' },
       { label: 'Seed Mode', sample: 'SEQUENTIAL (recommended)', why: 'Advances atomically by a large prime stride (1,000,003) so pre-warmed slices never share identical rows.' },
       { label: 'Pool Target Size & Auto-Replenish', sample: '20 · ON', why: 'Keeps 20 slices warm in the background on virtual threads; checkout still works on demand if empty.' },
       { label: 'Default TTL (seconds)', sample: '900 (15 min)', why: 'Overdue leases are automatically reaped every 30s back to AVAILABLE, CONSUMED, or EXPIRED_PENDING_ROLLBACK.' },

@@ -24,7 +24,7 @@ import java.util.*;
  * row-count estimate returning zero raw PKs/rows) and in-memory deterministic FPE round-trip preview.
  */
 @RestController
-@RequestMapping("/api/workspaces/{name}")
+@RequestMapping("/api/v1/projects/{name}")
 public class SubsetAndFpeController {
 
     private static final int MAX_PREVIEW_SAMPLES = 50;

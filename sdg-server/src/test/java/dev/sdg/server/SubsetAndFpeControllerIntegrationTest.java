@@ -36,12 +36,12 @@ class SubsetAndFpeControllerIntegrationTest {
 
     @Test
     void plansSubsetOfflineAndPreviewsFpeRoundTrip() throws Exception {
-        mvc.perform(post("/api/workspaces")
+        mvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"phase3-ws\",\"dialect\":\"POSTGRESQL\",\"seed\":42,\"defaultRows\":20}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isCreated());
 
-        mvc.perform(post("/api/workspaces/phase3-ws/ddls/text?filename=schema.sql")
+        mvc.perform(post("/api/v1/projects/phase3-ws/ddls/text?filename=schema.sql")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("""
                                 CREATE TABLE countries (code VARCHAR(2) PRIMARY KEY);
@@ -52,7 +52,7 @@ class SubsetAndFpeControllerIntegrationTest {
                 .andExpect(status().isOk());
 
         // 1. Offline static subset plan
-        mvc.perform(post("/api/workspaces/phase3-ws/subset/plan")
+        mvc.perform(post("/api/v1/projects/phase3-ws/subset/plan")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -72,7 +72,7 @@ class SubsetAndFpeControllerIntegrationTest {
                 .andExpect(jsonPath("$.tables.length()").value(4));
 
         // 2. FPE credit card preview (BIN + Luhn + round-trip)
-        mvc.perform(post("/api/workspaces/phase3-ws/mask/fpe-preview")
+        mvc.perform(post("/api/v1/projects/phase3-ws/mask/fpe-preview")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -92,7 +92,7 @@ class SubsetAndFpeControllerIntegrationTest {
                 .andExpect(jsonPath("$.rows[0].formatPreserved").value(true));
 
         // 3. FPE IBAN preview (mod-97 + round-trip)
-        mvc.perform(post("/api/workspaces/phase3-ws/mask/fpe-preview")
+        mvc.perform(post("/api/v1/projects/phase3-ws/mask/fpe-preview")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {

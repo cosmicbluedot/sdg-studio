@@ -542,12 +542,6 @@ public class VendingService {
         return new ReleaseResponse(next.toView(slug), rolledBack, message);
     }
 
-    public Map<String, Object> buildOpenApiSpec(String workspace) {
-        String safeWs = WorkspaceService.sanitizeWorkspaceName(workspace);
-        authz.requirePermission(safeWs, Permission.PROJECT_READ);
-        return VendingOpenApiBuilder.buildSpec(safeWs, vendingStore.listScenarios(safeWs));
-    }
-
     public void deleteForWorkspace(String workspace) {
         if (workspace != null) {
             String safeWs = WorkspaceService.sanitizeWorkspaceName(workspace);

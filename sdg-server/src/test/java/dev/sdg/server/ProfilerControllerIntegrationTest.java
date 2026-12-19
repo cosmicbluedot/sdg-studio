@@ -43,12 +43,12 @@ class ProfilerControllerIntegrationTest {
 
     @Test
     void profilesCsvImportsProfileScansPiiAndHealsDriftWithoutMutatingSavedWorkspace() throws Exception {
-        mvc.perform(post("/api/workspaces")
+        mvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"phase2-ws\",\"dialect\":\"POSTGRESQL\",\"seed\":42,\"defaultRows\":20}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isCreated());
 
-        mvc.perform(post("/api/workspaces/phase2-ws/ddls/text?filename=schema.sql")
+        mvc.perform(post("/api/v1/projects/phase2-ws/ddls/text?filename=schema.sql")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("""
                                 CREATE TABLE customers (
@@ -61,7 +61,7 @@ class ProfilerControllerIntegrationTest {
                                 """))
                 .andExpect(status().isOk());
 
-        String initialConfig = mvc.perform(get("/api/workspaces/phase2-ws/config"))
+        String initialConfig = mvc.perform(get("/api/v1/projects/phase2-ws/config"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
@@ -77,7 +77,7 @@ class ProfilerControllerIntegrationTest {
         MockMultipartFile file = new MockMultipartFile(
                 "files", "customers.csv", "text/csv", csv.toString().getBytes(StandardCharsets.UTF_8)
         );
-        String csvResp = mvc.perform(multipart("/api/workspaces/phase2-ws/profile/csv")
+        String csvResp = mvc.perform(multipart("/api/v1/projects/phase2-ws/profile/csv")
                         .file(file)
                         .param("privacy", "{\"differentialPrivacyEnabled\":true,\"epsilon\":2.0,\"kAnonymityThreshold\":5,\"maxEnumCardinality\":25,\"maxSampleRowsPerTable\":1000,\"suppressPiiHistograms\":true,\"seed\":42}"))
                 .andExpect(status().isOk())
@@ -108,7 +108,7 @@ class ProfilerControllerIntegrationTest {
         opts.put("applyMaskingPolicy", true);
         opts.put("overwriteExisting", false);
 
-        mvc.perform(post("/api/workspaces/phase2-ws/profile/import")
+        mvc.perform(post("/api/v1/projects/phase2-ws/profile/import")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(importReq)))
                 .andExpect(status().isOk())
@@ -116,7 +116,7 @@ class ProfilerControllerIntegrationTest {
                 .andExpect(jsonPath("$.applyResult.updatedConfig.tables['public.customers'].columns.ssn.provider").value("id.testSsn"));
 
         // 3. Auto-PII scan & draft-only apply
-        String scanResp = mvc.perform(post("/api/workspaces/phase2-ws/pii/scan"))
+        String scanResp = mvc.perform(post("/api/v1/projects/phase2-ws/pii/scan"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.findings.length()").value(2))
                 .andReturn().getResponse().getContentAsString();
@@ -127,7 +127,7 @@ class ProfilerControllerIntegrationTest {
         applyPii.put("applyMaskingPolicy", true);
         applyPii.put("overwriteExisting", false);
 
-        mvc.perform(post("/api/workspaces/phase2-ws/pii/apply")
+        mvc.perform(post("/api/v1/projects/phase2-ws/pii/apply")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(applyPii)))
                 .andExpect(status().isOk())
@@ -165,7 +165,7 @@ class ProfilerControllerIntegrationTest {
                   }
                 }
                 """;
-        mvc.perform(post("/api/workspaces/phase2-ws/schema/drift-impact")
+        mvc.perform(post("/api/v1/projects/phase2-ws/schema/drift-impact")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(impactBody))
                 .andExpect(status().isOk())
@@ -188,7 +188,7 @@ class ProfilerControllerIntegrationTest {
                   }
                 }
                 """;
-        mvc.perform(post("/api/workspaces/phase2-ws/schema/drift-heal")
+        mvc.perform(post("/api/v1/projects/phase2-ws/schema/drift-heal")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(healBody))
                 .andExpect(status().isOk())
@@ -198,7 +198,7 @@ class ProfilerControllerIntegrationTest {
                 .andExpect(jsonPath("$.healedConfig.tables['public.customers'].columns.tier.nullRate").value(0.0));
 
         // 5. Verify saved workspace config was NEVER mutated by any draft call above
-        String afterConfig = mvc.perform(get("/api/workspaces/phase2-ws/config"))
+        String afterConfig = mvc.perform(get("/api/v1/projects/phase2-ws/config"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(afterConfig).isEqualTo(initialConfig);

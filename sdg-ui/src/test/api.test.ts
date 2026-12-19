@@ -77,13 +77,14 @@ describe('api client', () => {
 
   it('parses structured +json responses and dispatches sdg:unauthorized on 401', async () => {
     fetchMock.mockResolvedValueOnce(
-      jsonResponse([{ name: 'alpha', dialect: 'POSTGRESQL' }], 200, {
+      jsonResponse({ data: [{ name: 'alpha', dialect: 'POSTGRESQL' }], nextCursor: null, hasMore: false, total: 1 }, 200, {
         'content-type': 'application/vnd.sdg+json',
       })
     );
     const list = await api.listWorkspaces();
     expect(list).toHaveLength(1);
     expect(list[0].name).toBe('alpha');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/projects?limit=200');
 
     const listener = vi.fn();
     window.addEventListener('sdg:unauthorized', listener);

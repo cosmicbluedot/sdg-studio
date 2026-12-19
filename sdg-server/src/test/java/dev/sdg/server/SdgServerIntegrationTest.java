@@ -44,46 +44,46 @@ class SdgServerIntegrationTest {
                 .andExpect(jsonPath("$.appName").value("SDG Studio"));
 
         // 1. Seeded example workspaces are immediately listed
-        mvc.perform(get("/api/workspaces"))
+        mvc.perform(get("/api/v1/projects"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.name=='banking-db2-zos')]").exists());
+                .andExpect(jsonPath("$.data[?(@.name=='banking-db2-zos')]").exists());
 
         // 2. Schema + JGraphT plan returned for DB2 z/OS workspace
-        mvc.perform(get("/api/workspaces/banking-db2-zos/schema"))
+        mvc.perform(get("/api/v1/projects/banking-db2-zos/schema"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.dialect").value("DB2_ZOS"))
                 .andExpect(jsonPath("$.tables.length()").value(4));
 
         // 3. Instant in-memory preview works
-        mvc.perform(post("/api/workspaces/banking-db2-zos/preview")
+        mvc.perform(post("/api/v1/projects/banking-db2-zos/preview")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"table\":\"CORE.MEMBER\",\"sampleSize\":5}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rows.length()").value(5));
 
         // 4. Create custom workspace, upload DDL, refresh DDL & verify SchemaDiff
-        mvc.perform(post("/api/workspaces")
+        mvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"custom-demo\",\"dialect\":\"POSTGRESQL\",\"seed\":7,\"defaultRows\":15}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isCreated());
 
-        mvc.perform(post("/api/workspaces/custom-demo/ddls/text?filename=schema.sql")
+        mvc.perform(post("/api/v1/projects/custom-demo/ddls/text?filename=schema.sql")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("CREATE TABLE demo.item (id INT PRIMARY KEY, code VARCHAR(12) NOT NULL);"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tables.length()").value(1));
 
-        mvc.perform(post("/api/workspaces/custom-demo/ddls/text?filename=schema.sql")
+        mvc.perform(post("/api/v1/projects/custom-demo/ddls/text?filename=schema.sql")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("CREATE TABLE demo.item (id INT PRIMARY KEY, code VARCHAR(9) NOT NULL, label VARCHAR(40));"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.diff.hasBreakingChanges").value(true));
 
         // 5. Launch async generation on Virtual Thread and poll until COMPLETED
-        String genBody = mvc.perform(post("/api/workspaces/custom-demo/generate")
+        String genBody = mvc.perform(post("/api/v1/projects/custom-demo/runs")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"formats\":[\"SQL\",\"CSV\",\"PARQUET\"]}"))
-                .andExpect(status().isOk())
+                .andExpect(status().isAccepted())
                 .andReturn().getResponse().getContentAsString();
 
         JsonNode created = JsonMapper.builder().build().readTree(genBody);
@@ -92,7 +92,7 @@ class SdgServerIntegrationTest {
 
         JsonNode finalStatus = null;
         for (int i = 0; i < 150; i++) {
-            String poll = mvc.perform(get("/api/runs/" + runId))
+            String poll = mvc.perform(get("/api/v1/runs/" + runId))
                     .andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             finalStatus = JsonMapper.builder().build().readTree(poll);
@@ -105,29 +105,29 @@ class SdgServerIntegrationTest {
         assertThat(finalStatus.get("exportedFiles").toString()).contains("sql/seed.sql", "csv/demo.item.csv", "parquet/demo.item.parquet");
 
         // 6. Runs are strictly scoped per project
-        mvc.perform(get("/api/workspaces/custom-demo/runs"))
+        mvc.perform(get("/api/v1/projects/custom-demo/runs"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1));
-        mvc.perform(get("/api/workspaces/banking-db2-zos/runs"))
+                .andExpect(jsonPath("$.data.length()").value(1));
+        mvc.perform(get("/api/v1/projects/banking-db2-zos/runs"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(jsonPath("$.data.length()").value(0));
 
         // 7. One-click ZIP download works
-        mvc.perform(get("/api/runs/" + runId + "/download-zip"))
+        mvc.perform(get("/api/v1/runs/" + runId + "/download-zip"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", "application/zip"));
 
         // 8. Multi-datasource example workspace loads both DB2 z/OS and SQL Server data sources
-        mvc.perform(get("/api/workspaces/enterprise-multi-db/schema"))
+        mvc.perform(get("/api/v1/projects/enterprise-multi-db/schema"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.dataSources.length()").value(2))
                 .andExpect(jsonPath("$.tables.length()").value(3));
 
         // 9. Delete workspace cleans up project and its runs
-        mvc.perform(delete("/api/workspaces/custom-demo"))
-                .andExpect(status().isOk());
-        mvc.perform(get("/api/workspaces/custom-demo/runs"))
+        mvc.perform(delete("/api/v1/projects/custom-demo"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/projects/custom-demo/runs"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(jsonPath("$.data.length()").value(0));
     }
 }

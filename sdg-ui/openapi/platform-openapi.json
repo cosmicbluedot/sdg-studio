@@ -2210,6 +2210,29 @@
         ]
       }
     },
+    "/api/v1/runs/{runId}/download-zip": {
+      "get": {
+        "tags": [
+          "Runs"
+        ],
+        "summary": "Stream all generated artifacts for a run as a ZIP archive",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "application/zip"
+          }
+        }
+      }
+    },
     "/api/v1/runs/{runId}/rollback": {
       "post": {
         "parameters": [

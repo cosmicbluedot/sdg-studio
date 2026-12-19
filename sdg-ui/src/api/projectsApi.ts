@@ -1,5 +1,6 @@
 import type {
   AuditEvent,
+  CursorPage,
   DialectType,
   DriftHealResult,
   DriversResponse,
@@ -16,33 +17,40 @@ import type {
 } from '../types';
 import { request, requestWithVersion } from './http';
 
+function projectPath(name: string, suffix = ''): string {
+  return `/api/v1/projects/${encodeURIComponent(name)}${suffix}`;
+}
+
 export const projectsApi = {
   getMetadata: () =>
     request<{ allowProjectDelete: boolean; storageMode?: string; storageEngine?: string; authMode?: string }>(
       '/api/metadata'
     ),
 
-  listWorkspaces: () => request<WorkspaceSummary[]>('/api/workspaces'),
+  listWorkspaces: async (): Promise<WorkspaceSummary[]> => {
+    const res = await request<CursorPage<WorkspaceSummary> | WorkspaceSummary[]>('/api/v1/projects?limit=200');
+    return Array.isArray(res) ? res : res.data;
+  },
 
   createWorkspace: (payload: { name: string; dialect: DialectType; seed?: number; defaultRows?: number }) =>
-    request<WorkspaceSummary>('/api/workspaces', {
+    request<WorkspaceSummary>('/api/v1/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
 
   deleteWorkspace: (name: string) =>
-    request<void>(`/api/workspaces/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+    request<void>(projectPath(name), { method: 'DELETE' }),
 
   renameWorkspace: (name: string, newName: string) =>
-    request<WorkspaceSummary>(`/api/workspaces/${encodeURIComponent(name)}/rename`, {
-      method: 'POST',
+    request<WorkspaceSummary>(projectPath(name), {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ newName }),
+      body: JSON.stringify({ name: newName }),
     }),
 
   cloneWorkspace: (name: string, targetName: string) =>
-    request<WorkspaceSummary>(`/api/workspaces/${encodeURIComponent(name)}/clone`, {
+    request<WorkspaceSummary>(projectPath(name, '/clone'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ targetName }),
@@ -52,7 +60,7 @@ export const projectsApi = {
     const fd = new FormData();
     fd.append('file', file);
     const qs = name ? `?name=${encodeURIComponent(name)}` : '';
-    return request<WorkspaceSummary>(`/api/workspaces/import-zip${qs}`, {
+    return request<WorkspaceSummary>(`/api/v1/projects/import-zip${qs}`, {
       method: 'POST',
       body: fd,
     });
@@ -70,44 +78,42 @@ export const projectsApi = {
   },
 
   addDataSource: (name: string, payload: { id: string; name: string; dialect: DialectType }) =>
-    request<SchemaResponse>(`/api/workspaces/${encodeURIComponent(name)}/datasources`, {
+    request<SchemaResponse>(projectPath(name, '/datasources'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
 
   removeDataSource: (name: string, dsId: string) =>
-    request<SchemaResponse>(
-      `/api/workspaces/${encodeURIComponent(name)}/datasources/${encodeURIComponent(dsId)}`,
-      { method: 'DELETE' }
-    ),
+    request<SchemaResponse>(projectPath(name, `/datasources/${encodeURIComponent(dsId)}`), {
+      method: 'DELETE',
+    }),
 
   addMapping: (name: string, mapping: LogicalForeignKeyConfig) =>
-    request<SchemaResponse>(`/api/workspaces/${encodeURIComponent(name)}/mappings`, {
+    request<SchemaResponse>(projectPath(name, '/mappings'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(mapping),
     }),
 
   removeMapping: (name: string, mappingName: string) =>
-    request<SchemaResponse>(
-      `/api/workspaces/${encodeURIComponent(name)}/mappings/${encodeURIComponent(mappingName)}`,
-      { method: 'DELETE' }
-    ),
+    request<SchemaResponse>(projectPath(name, `/mappings/${encodeURIComponent(mappingName)}`), {
+      method: 'DELETE',
+    }),
 
   getSchema: (name: string) =>
-    request<SchemaResponse>(`/api/workspaces/${encodeURIComponent(name)}/schema`),
+    request<SchemaResponse>(projectPath(name, '/schema')),
 
   reloadFromDdls: (name: string) =>
-    request<SchemaResponse>(`/api/workspaces/${encodeURIComponent(name)}/schema/reload-ddls`, {
+    request<SchemaResponse>(projectPath(name, '/schema/reload-ddls'), {
       method: 'POST',
     }),
 
   getConfig: (name: string) =>
-    request<ProjectConfig>(`/api/workspaces/${encodeURIComponent(name)}/config`),
+    request<ProjectConfig>(projectPath(name, '/config')),
 
   getConfigWithVersion: (name: string) =>
-    requestWithVersion<ProjectConfig>(`/api/workspaces/${encodeURIComponent(name)}/config`),
+    requestWithVersion<ProjectConfig>(projectPath(name, '/config')),
 
   saveConfig: (name: string, config: ProjectConfig, expectedVersion?: number | null, summary?: string) => {
     const qs = summary ? `?summary=${encodeURIComponent(summary)}` : '';
@@ -115,7 +121,7 @@ export const projectsApi = {
     if (expectedVersion != null && expectedVersion > 0) {
       headers['If-Match'] = `"v${expectedVersion}"`;
     }
-    return requestWithVersion<ProjectConfig>(`/api/workspaces/${encodeURIComponent(name)}/config${qs}`, {
+    return requestWithVersion<ProjectConfig>(projectPath(name, `/config${qs}`), {
       method: 'PUT',
       headers,
       body: JSON.stringify(config),
@@ -123,7 +129,7 @@ export const projectsApi = {
   },
 
   getConfigYaml: (name: string) =>
-    request<string>(`/api/workspaces/${encodeURIComponent(name)}/config/yaml`),
+    request<string>(projectPath(name, '/config/yaml')),
 
   saveConfigYaml: (name: string, yaml: string, expectedVersion?: number | null, summary?: string) => {
     const qs = summary ? `?summary=${encodeURIComponent(summary)}` : '';
@@ -131,32 +137,36 @@ export const projectsApi = {
     if (expectedVersion != null && expectedVersion > 0) {
       headers['If-Match'] = `"v${expectedVersion}"`;
     }
-    return requestWithVersion<ProjectConfig>(`/api/workspaces/${encodeURIComponent(name)}/config/yaml${qs}`, {
+    return requestWithVersion<ProjectConfig>(projectPath(name, `/config/yaml${qs}`), {
       method: 'PUT',
       headers,
       body: yaml,
     });
   },
 
-  listRevisions: (name: string) =>
-    request<ProjectRevision[]>(`/api/workspaces/${encodeURIComponent(name)}/revisions`),
+  listRevisions: async (name: string): Promise<ProjectRevision[]> => {
+    const res = await request<CursorPage<ProjectRevision> | ProjectRevision[]>(
+      projectPath(name, '/revisions?limit=200')
+    );
+    return Array.isArray(res) ? res : res.data;
+  },
 
   getRevision: (name: string, revNo: number) =>
-    request<ProjectRevision>(`/api/workspaces/${encodeURIComponent(name)}/revisions/${revNo}`),
+    request<ProjectRevision>(projectPath(name, `/revisions/${revNo}`)),
 
   restoreRevision: (name: string, revNo: number) =>
-    requestWithVersion<ProjectConfig>(`/api/workspaces/${encodeURIComponent(name)}/revisions/${revNo}/restore`, {
+    requestWithVersion<ProjectConfig>(projectPath(name, `/revisions/${revNo}/restore`), {
       method: 'POST',
     }),
 
   listWorkspaceAudit: (name: string, limit = 50) =>
-    request<AuditEvent[]>(`/api/workspaces/${encodeURIComponent(name)}/audit?limit=${limit}`),
+    request<AuditEvent[]>(projectPath(name, `/audit?limit=${limit}`)),
 
   uploadDdlFile: (name: string, file: File, dataSourceId?: string) => {
     const fd = new FormData();
     fd.append('file', file);
     const qs = dataSourceId ? `?dataSourceId=${encodeURIComponent(dataSourceId)}` : '';
-    return request<SchemaResponse>(`/api/workspaces/${encodeURIComponent(name)}/ddls${qs}`, {
+    return request<SchemaResponse>(projectPath(name, `/ddls${qs}`), {
       method: 'POST',
       body: fd,
     });
@@ -165,26 +175,20 @@ export const projectsApi = {
   uploadDdlText: (name: string, filename: string, sql: string, dataSourceId?: string) => {
     const qs = new URLSearchParams({ filename });
     if (dataSourceId) qs.set('dataSourceId', dataSourceId);
-    return request<SchemaResponse>(
-      `/api/workspaces/${encodeURIComponent(name)}/ddls/text?${qs.toString()}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain' },
-        body: sql,
-      }
-    );
+    return request<SchemaResponse>(projectPath(name, `/ddls/text?${qs.toString()}`), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: sql,
+    });
   },
 
   uploadSeedFile: (name: string, file: File) => {
     const fd = new FormData();
     fd.append('file', file);
-    return request<{ seedFile: string; headers?: string[] }>(
-      `/api/workspaces/${encodeURIComponent(name)}/seed-files`,
-      {
-        method: 'POST',
-        body: fd,
-      }
-    );
+    return request<{ seedFile: string; headers?: string[] }>(projectPath(name, '/seed-files'), {
+      method: 'POST',
+      body: fd,
+    });
   },
 
   testDb: (payload: { jdbcUrl: string; username: string; password: string; dialect?: DialectType }) =>
@@ -253,7 +257,7 @@ export const projectsApi = {
       includeTables?: string[];
     }
   ) =>
-    request<SchemaResponse>(`/api/workspaces/${encodeURIComponent(name)}/introspect`, {
+    request<SchemaResponse>(projectPath(name, '/introspect'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -271,20 +275,19 @@ export const projectsApi = {
       includeTables?: string[];
     }
   ) =>
-    request<ProjectConfig>(`/api/workspaces/${encodeURIComponent(name)}/profile`, {
+    request<ProjectConfig>(projectPath(name, '/profile'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
 
   suggestSmartRules: (name: string, apply = false) =>
-    request<SmartRuleSuggestionResult>(
-      `/api/workspaces/${encodeURIComponent(name)}/suggest-rules?apply=${apply}`,
-      { method: 'POST' }
-    ),
+    request<SmartRuleSuggestionResult>(projectPath(name, `/suggest-rules?apply=${apply}`), {
+      method: 'POST',
+    }),
 
   validateDraft: (name: string, config?: ProjectConfig, signal?: AbortSignal) =>
-    request<ValidationIssue[]>(`/api/workspaces/${encodeURIComponent(name)}/validate`, {
+    request<ValidationIssue[]>(projectPath(name, '/validate'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(config ?? null),
@@ -292,14 +295,11 @@ export const projectsApi = {
     }),
 
   applyValidationFix: (name: string, config: ProjectConfig, quickFix: ValidationQuickFix) =>
-    request<{ config: ProjectConfig; issues: ValidationIssue[] }>(
-      `/api/workspaces/${encodeURIComponent(name)}/validate/apply-fix`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ config, quickFix }),
-      }
-    ),
+    request<{ config: ProjectConfig; issues: ValidationIssue[] }>(projectPath(name, '/validate/apply-fix'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config, quickFix }),
+    }),
 
   analyzeDriftImpact: (
     name: string,
@@ -307,7 +307,7 @@ export const projectsApi = {
     config?: ProjectConfig | null,
     signal?: AbortSignal
   ) =>
-    request<ImpactedRule[]>(`/api/workspaces/${encodeURIComponent(name)}/schema/drift-impact`, {
+    request<ImpactedRule[]>(projectPath(name, '/schema/drift-impact'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ diff, config: config ?? null }),
@@ -315,7 +315,7 @@ export const projectsApi = {
     }),
 
   autoHealDrift: (name: string, config?: ProjectConfig | null) =>
-    request<DriftHealResult>(`/api/workspaces/${encodeURIComponent(name)}/schema/drift-heal`, {
+    request<DriftHealResult>(projectPath(name, '/schema/drift-heal'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ config: config ?? null }),

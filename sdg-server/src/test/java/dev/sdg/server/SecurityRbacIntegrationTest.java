@@ -89,54 +89,54 @@ class SecurityRbacIntegrationTest {
                 .andExpect(jsonPath("$.user.globalPermissions.length()").value(0));
 
         // 2. 100% DB-driven differentiated project visibility + server-issued myPermissions[]
-        mvc.perform(get("/api/workspaces").header(DevPersonaFilter.HEADER_NAME, "auditor@sdg.local"))
+        mvc.perform(get("/api/v1/projects").header(DevPersonaFilter.HEADER_NAME, "auditor@sdg.local"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].name", hasItem("banking-db2-zos")))
-                .andExpect(jsonPath("$[*].name", hasItem("live-pg-mysql-multi-db")))
-                .andExpect(jsonPath("$[*].name", not(hasItem("ecommerce-postgres"))))
-                .andExpect(jsonPath("$[?(@.name=='banking-db2-zos')].myPermissions[0]", hasItem("PROJECT_READ")))
-                .andExpect(jsonPath("$[?(@.name=='banking-db2-zos')].myPermissions[0]", not(hasItem("PROJECT_EDIT"))));
+                .andExpect(jsonPath("$.data[*].name", hasItem("banking-db2-zos")))
+                .andExpect(jsonPath("$.data[*].name", hasItem("live-pg-mysql-multi-db")))
+                .andExpect(jsonPath("$.data[*].name", not(hasItem("ecommerce-postgres"))))
+                .andExpect(jsonPath("$.data[?(@.name=='banking-db2-zos')].myPermissions[0]", hasItem("PROJECT_READ")))
+                .andExpect(jsonPath("$.data[?(@.name=='banking-db2-zos')].myPermissions[0]", not(hasItem("PROJECT_EDIT"))));
 
         // VIEWER (auditor@sdg.local) CAN read assigned project, gets 403 on unassigned project, CANNOT run/create
-        mvc.perform(get("/api/workspaces/banking-db2-zos/schema")
+        mvc.perform(get("/api/v1/projects/banking-db2-zos/schema")
                         .header(DevPersonaFilter.HEADER_NAME, "auditor@sdg.local"))
                 .andExpect(status().isOk());
 
-        mvc.perform(get("/api/workspaces/ecommerce-postgres/schema")
+        mvc.perform(get("/api/v1/projects/ecommerce-postgres/schema")
                         .header(DevPersonaFilter.HEADER_NAME, "auditor@sdg.local"))
                 .andExpect(status().isForbidden());
 
-        mvc.perform(post("/api/workspaces/banking-db2-zos/generate")
+        mvc.perform(post("/api/v1/projects/banking-db2-zos/runs")
                         .header(DevPersonaFilter.HEADER_NAME, "auditor@sdg.local")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"formats\":[\"SQL\"]}"))
                 .andExpect(status().isForbidden());
 
-        mvc.perform(post("/api/workspaces")
+        mvc.perform(post("/api/v1/projects")
                         .header(DevPersonaFilter.HEADER_NAME, "auditor@sdg.local")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"auditor-blocked\",\"dialect\":\"POSTGRESQL\"}"))
                 .andExpect(status().isForbidden());
 
         // 3. RUNNER (qa@sdg.local) CAN run generation on assigned project, CANNOT edit YAML or manage members
-        mvc.perform(post("/api/workspaces/ecommerce-postgres/generate")
+        mvc.perform(post("/api/v1/projects/ecommerce-postgres/runs")
                         .header(DevPersonaFilter.HEADER_NAME, "qa@sdg.local")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"formats\":[\"SQL\"]}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isAccepted());
 
-        String currentYaml = mvc.perform(get("/api/workspaces/ecommerce-postgres/config/yaml")
+        String currentYaml = mvc.perform(get("/api/v1/projects/ecommerce-postgres/config/yaml")
                         .header(DevPersonaFilter.HEADER_NAME, "dev@sdg.local"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        mvc.perform(put("/api/workspaces/ecommerce-postgres/config/yaml")
+        mvc.perform(put("/api/v1/projects/ecommerce-postgres/config/yaml")
                         .header(DevPersonaFilter.HEADER_NAME, "qa@sdg.local")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content(currentYaml))
                 .andExpect(status().isForbidden());
 
-        mvc.perform(post("/api/workspaces/ecommerce-postgres/memberships")
+        mvc.perform(post("/api/v1/projects/ecommerce-postgres/memberships")
                         .header(DevPersonaFilter.HEADER_NAME, "qa@sdg.local")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"principalType\":\"USER\",\"principalId\":\"rogue@sdg.local\",\"role\":\"PROJECT_ADMIN\"}"))
@@ -144,14 +144,14 @@ class SecurityRbacIntegrationTest {
 
         // 4. EDITOR (dev@sdg.local) saves a mandatory PII masking policy on shop.customers.email
         String piiYaml = currentYaml + "\nmasking:\n  fkMode: FK_COHERENT\n  tables:\n    shop.customers:\n      email: EMAIL\n      first_name: FIRST_NAME\n";
-        mvc.perform(put("/api/workspaces/ecommerce-postgres/config/yaml")
+        mvc.perform(put("/api/v1/projects/ecommerce-postgres/config/yaml")
                         .header(DevPersonaFilter.HEADER_NAME, "dev@sdg.local")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content(piiYaml))
                 .andExpect(status().isOk());
 
         // 5. PII Separation of Duties: RUNNER trying to omit 'email' mask is BLOCKED with 403 and audited!
-        mvc.perform(post("/api/workspaces/ecommerce-postgres/copy-mask/preview")
+        mvc.perform(post("/api/v1/projects/ecommerce-postgres/copy-mask/preview")
                         .header(DevPersonaFilter.HEADER_NAME, "qa@sdg.local")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -167,7 +167,7 @@ class SecurityRbacIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message", containsString("PII Separation of Duties")));
 
-        mvc.perform(get("/api/workspaces/ecommerce-postgres/audit")
+        mvc.perform(get("/api/v1/projects/ecommerce-postgres/audit")
                         .header(DevPersonaFilter.HEADER_NAME, "lead@sdg.local"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.action=='PII_POLICY_VIOLATION_BLOCKED')]").exists());
@@ -205,7 +205,7 @@ class SecurityRbacIntegrationTest {
                 .andExpect(status().isBadRequest());
 
         // 7. PROJECT_ADMIN can appoint a co-PROJECT_ADMIN, and Last-Admin guard blocks removing the final admin
-        String coAdminBody = mvc.perform(post("/api/workspaces/ecommerce-postgres/memberships")
+        String coAdminBody = mvc.perform(post("/api/v1/projects/ecommerce-postgres/memberships")
                         .header(DevPersonaFilter.HEADER_NAME, "lead@sdg.local")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"principalType\":\"USER\",\"principalId\":\"co-lead@sdg.local\",\"role\":\"PROJECT_ADMIN\"}"))
@@ -214,12 +214,12 @@ class SecurityRbacIntegrationTest {
         String coAdminMembershipId = mapper.readTree(coAdminBody).get("membershipId").asString();
 
         // Removing the co-admin succeeds because sdg-project-leads is still PROJECT_ADMIN
-        mvc.perform(delete("/api/workspaces/ecommerce-postgres/memberships/" + coAdminMembershipId)
+        mvc.perform(delete("/api/v1/projects/ecommerce-postgres/memberships/" + coAdminMembershipId)
                         .header(DevPersonaFilter.HEADER_NAME, "lead@sdg.local"))
                 .andExpect(status().isOk());
 
         // Trying to remove the LAST PROJECT_ADMIN (sdg-project-leads) is blocked with 400!
-        String memListBody = mvc.perform(get("/api/workspaces/ecommerce-postgres/memberships")
+        String memListBody = mvc.perform(get("/api/v1/projects/ecommerce-postgres/memberships")
                         .header(DevPersonaFilter.HEADER_NAME, "lead@sdg.local"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
@@ -230,39 +230,39 @@ class SecurityRbacIntegrationTest {
             }
         }
         assertThat(lastAdminId).isNotNull();
-        mvc.perform(delete("/api/workspaces/ecommerce-postgres/memberships/" + lastAdminId)
+        mvc.perform(delete("/api/v1/projects/ecommerce-postgres/memberships/" + lastAdminId)
                         .header(DevPersonaFilter.HEADER_NAME, "lead@sdg.local"))
                 .andExpect(status().isBadRequest());
 
         // 8. Clone & Rename RBAC: EDITOR cannot rename, PROJECT_ADMIN can clone + rename + delete
-        mvc.perform(post("/api/workspaces/ecommerce-postgres/rename")
+        mvc.perform(patch("/api/v1/projects/ecommerce-postgres")
                         .header(DevPersonaFilter.HEADER_NAME, "dev@sdg.local")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"newName\":\"hacked-name\"}"))
+                        .content("{\"name\":\"hacked-name\"}"))
                 .andExpect(status().isForbidden());
 
-        mvc.perform(post("/api/workspaces/ecommerce-postgres/clone")
+        mvc.perform(post("/api/v1/projects/ecommerce-postgres/clone")
                         .header(DevPersonaFilter.HEADER_NAME, "lead@sdg.local")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"targetName\":\"ecom-sandbox\"}"))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("ecom-sandbox"));
 
-        mvc.perform(post("/api/workspaces/ecom-sandbox/rename")
+        mvc.perform(patch("/api/v1/projects/ecom-sandbox")
                         .header(DevPersonaFilter.HEADER_NAME, "lead@sdg.local")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"newName\":\"ecom-sandbox-v2\"}"))
+                        .content("{\"name\":\"ecom-sandbox-v2\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("ecom-sandbox-v2"));
 
         // Verify cloned+renamed project is private to lead@sdg.local (auditor gets 403!)
-        mvc.perform(get("/api/workspaces/ecom-sandbox-v2/schema")
+        mvc.perform(get("/api/v1/projects/ecom-sandbox-v2/schema")
                         .header(DevPersonaFilter.HEADER_NAME, "auditor@sdg.local"))
                 .andExpect(status().isForbidden());
 
-        mvc.perform(delete("/api/workspaces/ecom-sandbox-v2")
+        mvc.perform(delete("/api/v1/projects/ecom-sandbox-v2")
                         .header(DevPersonaFilter.HEADER_NAME, "lead@sdg.local"))
-                .andExpect(status().isOk());
+                .andExpect(status().isNoContent());
 
         // 9. Scoped API Token: mint RUNNER token scoped ONLY to ecommerce-postgres
         String tokBody = mvc.perform(post("/api/tokens")
@@ -277,15 +277,15 @@ class SecurityRbacIntegrationTest {
         assertThat(rawSecret).startsWith("sdg_pat_");
 
         // Token can read ecommerce-postgres, CANNOT read banking-db2-zos, CANNOT edit ecommerce-postgres
-        mvc.perform(get("/api/workspaces/ecommerce-postgres/schema")
+        mvc.perform(get("/api/v1/projects/ecommerce-postgres/schema")
                         .header(ApiTokenAuthenticationFilter.API_KEY_HEADER, rawSecret))
                 .andExpect(status().isOk());
 
-        mvc.perform(get("/api/workspaces/banking-db2-zos/schema")
+        mvc.perform(get("/api/v1/projects/banking-db2-zos/schema")
                         .header(ApiTokenAuthenticationFilter.API_KEY_HEADER, rawSecret))
                 .andExpect(status().isForbidden());
 
-        mvc.perform(put("/api/workspaces/ecommerce-postgres/config/yaml")
+        mvc.perform(put("/api/v1/projects/ecommerce-postgres/config/yaml")
                         .header(ApiTokenAuthenticationFilter.API_KEY_HEADER, rawSecret)
                         .contentType(MediaType.TEXT_PLAIN)
                         .content(currentYaml))
@@ -299,7 +299,7 @@ class SecurityRbacIntegrationTest {
         // 10. DB-Managed Teams (zero IdP group claims required!):
         // auditor@sdg.local currently has 403 on orders-sqlserver. Create DB team 'payments-team',
         // add auditor@sdg.local to it, grant payments-team EDITOR on orders-sqlserver -> immediate access!
-        mvc.perform(get("/api/workspaces/orders-sqlserver/schema")
+        mvc.perform(get("/api/v1/projects/orders-sqlserver/schema")
                         .header(DevPersonaFilter.HEADER_NAME, "auditor@sdg.local"))
                 .andExpect(status().isForbidden());
 
@@ -323,14 +323,14 @@ class SecurityRbacIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.members", hasItem("auditor@sdg.local")));
 
-        mvc.perform(post("/api/workspaces/orders-sqlserver/memberships")
+        mvc.perform(post("/api/v1/projects/orders-sqlserver/memberships")
                         .header(DevPersonaFilter.HEADER_NAME, "admin@sdg.local")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"principalType\":\"GROUP\",\"principalId\":\"payments-team\",\"role\":\"EDITOR\"}"))
                 .andExpect(status().isOk());
 
         // auditor@sdg.local now gets EDITOR on orders-sqlserver purely from sdg_team_members!
-        mvc.perform(get("/api/workspaces/orders-sqlserver/schema")
+        mvc.perform(get("/api/v1/projects/orders-sqlserver/schema")
                         .header(DevPersonaFilter.HEADER_NAME, "auditor@sdg.local"))
                 .andExpect(status().isOk());
 
@@ -347,7 +347,7 @@ class SecurityRbacIntegrationTest {
                         .header(DevPersonaFilter.HEADER_NAME, "admin@sdg.local"))
                 .andExpect(status().isOk());
 
-        mvc.perform(get("/api/workspaces/orders-sqlserver/schema")
+        mvc.perform(get("/api/v1/projects/orders-sqlserver/schema")
                         .header(DevPersonaFilter.HEADER_NAME, "auditor@sdg.local"))
                 .andExpect(status().isForbidden());
 

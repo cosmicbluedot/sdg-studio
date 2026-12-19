@@ -27,7 +27,7 @@ export function useRunStream(resetKey?: string) {
   const subscribe = useCallback(
     (runId: string, { onUpdate, onTerminal }: SubscribeOptions) => {
       closeStream();
-      const es = new EventSource(`/api/runs/${encodeURIComponent(runId)}/events`);
+      const es = new EventSource(`/api/v1/runs/${encodeURIComponent(runId)}/events`);
       esRef.current = es;
 
       es.addEventListener('status', (ev) => {

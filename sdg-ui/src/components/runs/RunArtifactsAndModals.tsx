@@ -78,7 +78,7 @@ export function RunHeaderActionButtons({ run }: { run: RunStatusResponse }) {
       {run.exportedFiles.length > 0 && (
         <Button
           component="a"
-          href={`/api/runs/${encodeURIComponent(run.runId)}/download-zip`}
+          href={`/api/v1/runs/${encodeURIComponent(run.runId)}/download-zip`}
           size="xs"
           leftSection={<FileArchive size={14} />}
         >
@@ -151,7 +151,7 @@ export function RunDownloadsPanel({ run, previewLoadingPath, onInspectArtifact }
                     )}
                     <Button
                       component="a"
-                      href={`/api/runs/${encodeURIComponent(run.runId)}/files/${file.path}`}
+                      href={`/api/v1/runs/${encodeURIComponent(run.runId)}/files/${file.path}`}
                       size="compact-xs"
                       variant="light"
                       leftSection={<Download size={12} />}

@@ -126,6 +126,10 @@ public final class PlatformOpenApiBuilder {
                 "get", op("Runs", "Subscribe to Server-Sent Events (SSE) progress updates", List.of(pathParam("runId")), null,
                         Map.of("200", Map.of("description", "text/event-stream")))
         ));
+        paths.put("/api/v1/runs/{runId}/download-zip", Map.of(
+                "get", op("Runs", "Stream all generated artifacts for a run as a ZIP archive", List.of(pathParam("runId")), null,
+                        Map.of("200", Map.of("description", "application/zip")))
+        ));
         paths.put("/api/v1/runs/{runId}/attestation", Map.of(
                 "get", op("Runs", "Download integrity-hashed PII compliance attestation (format=json|markdown|html)", List.of(pathParam("runId")), null,
                         Map.of("200", jsonResp("Attestation certificate", ref("ComplianceAttestation"))))
