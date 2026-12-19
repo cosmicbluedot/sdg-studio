@@ -46,12 +46,12 @@ describe('shared UI primitives', () => {
     const svg = container.querySelector('svg');
     expect(svg).not.toBeNull();
     expect(svg?.getAttribute('height')).toBe('32');
-    expect(svg?.getAttribute('width')).toBe('43');
+    expect(svg?.getAttribute('width')).toBe('50');
 
-    const { container: heroContainer } = render(<BrandMark size={112} />);
+    const { container: heroContainer } = render(<BrandMark size={76} />);
     const heroImg = heroContainer.querySelector('img');
     expect(heroImg).not.toBeNull();
     expect(heroImg?.getAttribute('src')).toBe('/talapatra-logo.png');
-    expect(heroImg?.getAttribute('height')).toBe('112');
+    expect(heroImg?.getAttribute('height')).toBe('76');
   });
 });

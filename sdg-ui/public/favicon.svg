@@ -9,18 +9,22 @@
       <stop offset="50%" stop-color="#C89B54" stop-opacity="0.34"/>
       <stop offset="100%" stop-color="#F6D99F" stop-opacity="0.60"/>
     </linearGradient>
-    <linearGradient id="leafTop" x1="8" y1="18" x2="56" y2="38" gradientUnits="userSpaceOnUse">
+    <linearGradient id="leafTop" x1="8" y1="15" x2="56" y2="35" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#F8E2B4"/>
       <stop offset="50%" stop-color="#E2B974"/>
       <stop offset="100%" stop-color="#C6944A"/>
     </linearGradient>
-    <linearGradient id="leafMid" x1="8" y1="30" x2="56" y2="48" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#BA873E"/>
-      <stop offset="100%" stop-color="#8A5C22"/>
+    <linearGradient id="leafL2" x1="8" y1="28" x2="56" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C69247"/>
+      <stop offset="100%" stop-color="#9A6B2A"/>
     </linearGradient>
-    <linearGradient id="leafBot" x1="8" y1="36" x2="56" y2="54" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#8A5C22"/>
-      <stop offset="100%" stop-color="#583711"/>
+    <linearGradient id="leafL3" x1="8" y1="34" x2="56" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9E6E2B"/>
+      <stop offset="100%" stop-color="#704917"/>
+    </linearGradient>
+    <linearGradient id="leafBot" x1="8" y1="40" x2="56" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#784F19"/>
+      <stop offset="100%" stop-color="#4A2D0B"/>
     </linearGradient>
   </defs>
 
@@ -28,35 +32,40 @@
   <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)"/>
   <rect x="4" y="4" width="56" height="56" rx="12" stroke="url(#rim)" stroke-width="1.5"/>
 
-  <!-- Tilted stacked Talapatra bundle with uniform optical breathing room inside rim -->
-  <g transform="translate(32 32) scale(0.89) rotate(-22) translate(-32 -32)">
-    <rect x="8" y="27.5" width="48" height="17" rx="3.4" fill="url(#leafBot)"/>
-    <rect x="8" y="23.5" width="48" height="17" rx="3.4" fill="url(#leafMid)"/>
-    <rect x="8" y="20.4" width="48" height="17" rx="3.4" fill="#42280B" fill-opacity="0.58"/>
-    <rect x="8" y="19" width="48" height="17" rx="3.4" fill="url(#leafTop)" stroke="#FFF5DE" stroke-opacity="0.4" stroke-width="0.8"/>
+  <!-- Straight horizontal thick-stacked Talapatra manuscript bundle -->
+  <g>
+    <!-- 4 thick stacked palm-leaf layers with crisp dark crevices -->
+    <rect x="9.5" y="31.5" width="45" height="17" rx="3.4" fill="url(#leafBot)"/>
+    <rect x="9.5" y="28.3" width="45" height="17" rx="3.4" fill="#321C06" fill-opacity="0.72"/>
+    <rect x="9.5" y="27" width="45" height="17" rx="3.4" fill="url(#leafL3)"/>
+    <rect x="9.5" y="23.8" width="45" height="17" rx="3.4" fill="#321C06" fill-opacity="0.72"/>
+    <rect x="9.5" y="22.5" width="45" height="17" rx="3.4" fill="url(#leafL2)"/>
+    <rect x="9.5" y="19.3" width="45" height="17" rx="3.4" fill="#321C06" fill-opacity="0.68"/>
+    <!-- Top manuscript leaf -->
+    <rect x="9.5" y="17.8" width="45" height="17.2" rx="3.4" fill="url(#leafTop)" stroke="#FFF5DE" stroke-opacity="0.42" stroke-width="0.8"/>
 
     <!-- Twin circular binding holes strictly outside the text area -->
-    <circle cx="14" cy="27.5" r="2.25" fill="#231407"/>
-    <circle cx="50" cy="27.5" r="2.25" fill="#231407"/>
+    <circle cx="15.2" cy="26.4" r="2.2" fill="#231407"/>
+    <circle cx="48.8" cy="26.4" r="2.2" fill="#231407"/>
 
-    <!-- Braided binding cords wrapping cleanly around the full stack -->
-    <path d="M13.8 27.5 H7.2 C6.4 27.5 6.4 28.5 6.4 30 V41.2 C6.4 42.6 7.3 43.3 8.8 43.3" stroke="#9C612B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M13.6 27.5 H7.4 C6.9 27.5 6.8 28.4 6.8 29.8 V39.5" stroke="#E9BE7E" stroke-width="0.95" stroke-linecap="round"/>
+    <!-- Braided binding cords wrapping cleanly around the full thick stack -->
+    <path d="M15 26.4 H8.6 C7.8 26.4 7.8 27.4 7.8 29 V45.4 C7.8 46.8 8.7 47.6 10.2 47.6" stroke="#9C612B" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M14.8 26.4 H8.8 C8.3 26.4 8.2 27.3 8.2 28.8 V43.5" stroke="#E9BE7E" stroke-width="0.9" stroke-linecap="round"/>
 
-    <path d="M50.2 27.5 H56.8 C57.6 27.5 57.6 28.5 57.6 30 V41.2 C57.6 42.6 56.7 43.3 55.2 43.3" stroke="#9C612B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M50.4 27.5 H56.6 C57.1 27.5 57.2 28.4 57.2 29.8 V39.5" stroke="#E9BE7E" stroke-width="0.95" stroke-linecap="round"/>
+    <path d="M49 26.4 H55.4 C56.2 26.4 56.2 27.4 56.2 29 V45.4 C56.2 46.8 55.3 47.6 53.8 47.6" stroke="#9C612B" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M49.2 26.4 H55.2 C55.7 26.4 55.8 27.3 55.8 28.8 V43.5" stroke="#E9BE7E" stroke-width="0.9" stroke-linecap="round"/>
 
-    <!-- Column-aligned symmetric carved binary: 0 1 0 1 / 1 0 1 0 -->
+    <!-- Pixel-aligned horizontal carved binary: 0 1 0 1 / 1 0 1 0 -->
     <g stroke="#241506" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none">
-      <rect x="21" y="22.1" width="3.5" height="4.4" rx="1.65"/>
-      <path d="M27.85 23.0 L28.95 22.1 V26.5"/>
-      <rect x="33.4" y="22.1" width="3.5" height="4.4" rx="1.65"/>
-      <path d="M40.25 23.0 L41.35 22.1 V26.5"/>
+      <rect x="21.4" y="21.0" width="3.4" height="4.4" rx="1.6"/>
+      <path d="M28.1 21.9 L29.2 21.0 V25.4"/>
+      <rect x="33.4" y="21.0" width="3.4" height="4.4" rx="1.6"/>
+      <path d="M40.1 21.9 L41.2 21.0 V25.4"/>
 
-      <path d="M21.65 29.6 L22.75 28.7 V33.1"/>
-      <rect x="27.2" y="28.7" width="3.5" height="4.4" rx="1.65"/>
-      <path d="M34.05 29.6 L35.15 28.7 V33.1"/>
-      <rect x="39.6" y="28.7" width="3.5" height="4.4" rx="1.65"/>
+      <path d="M22.0 28.5 L23.1 27.6 V32.0"/>
+      <rect x="27.4" y="27.6" width="3.4" height="4.4" rx="1.6"/>
+      <path d="M34.0 28.5 L35.1 27.6 V32.0"/>
+      <rect x="39.4" y="27.6" width="3.4" height="4.4" rx="1.6"/>
     </g>
   </g>
 </svg>
