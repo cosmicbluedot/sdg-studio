@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 # Stage 1: Build React + TypeScript + Mantine + React Flow Web UI (Node 26 Active LTS)
-FROM node:26-alpine AS ui-builder
+FROM --platform=$BUILDPLATFORM node:26-alpine AS ui-builder
 WORKDIR /ui
 COPY sdg-ui/package.json sdg-ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -9,7 +9,7 @@ COPY sdg-ui ./
 RUN npm run check:api-types && npm run lint && npm test && npm run build && npm run check:budget
 
 # Stage 2: Build & Test Java 25 + Spring Boot 4 Multi-Module Maven Project
-FROM maven:3.9-eclipse-temurin-25 AS java-builder
+FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-25 AS java-builder
 WORKDIR /workspace
 
 COPY pom.xml ./
