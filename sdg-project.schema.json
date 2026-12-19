@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdg-studio.dev/schemas/sdg-project.schema.json",
+  "title": "SDG Studio Project Configuration",
+  "description": "Schema for sdg-project.yaml — validated by the SDG Studio Web UI, REST API v1, CLI, and IDE YAML language servers.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$",
+      "description": "Canonical project slug."
+    },
+    "dialect": {
+      "type": "string",
+      "enum": ["POSTGRESQL", "MYSQL", "SQL_SERVER", "DB2_ZOS", "DB2_LUW", "ORACLE", "GENERIC"],
+      "description": "Primary SQL dialect."
+    },
+    "seed": { "type": "integer", "description": "Deterministic PRNG root seed." },
+    "locale": { "type": "string", "default": "en-US", "description": "BCP-47 locale for Datafaker 3 generators." },
+    "defaultRows": { "type": "integer", "minimum": 0, "default": 50 },
+    "edgeCaseRate": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+    "chunkCommitSize": { "type": "integer", "minimum": 1, "default": 2000 },
+    "referenceDate": { "type": "string", "description": "Optional anchor ISO date or offset (e.g. 2026-01-01, TODAY-30d)." },
+    "ddlFiles": { "type": "array", "items": { "type": "string" } },
+    "projectTables": { "type": "array", "items": { "type": "string" }, "description": "Core table scope for large schemas." },
+    "protectedHostPatterns": { "type": "array", "items": { "type": "string" }, "description": "Regex patterns blocked from writes by ProductionGuard." },
+    "dataSources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "dialect"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "dialect": { "type": "string", "enum": ["POSTGRESQL", "MYSQL", "SQL_SERVER", "DB2_ZOS", "DB2_LUW", "ORACLE", "GENERIC"] },
+          "ddlFiles": { "type": "array", "items": { "type": "string" } },
+          "jdbcUrl": { "type": "string" }
+        }
+      }
+    },
+    "logicalForeignKeys": { "type": "array", "items": { "type": "object" } },
+    "templates": { "type": "object", "additionalProperties": { "type": "object" } },
+    "tables": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "mode": { "type": "string", "enum": ["GENERATE", "SKIP", "EXISTING_DB", "SEED_FILE"] },
+          "rows": { "type": "integer", "minimum": 0 },
+          "seedFile": { "type": "string" },
+          "parentTable": { "type": "string" },
+          "columns": { "type": "object", "additionalProperties": { "type": "object" } },
+          "parentCardinalityRules": { "type": "array", "items": { "type": "object" } },
+          "lifecycleChain": { "type": "object" },
+          "stateMachine": { "type": "object" },
+          "siblingSplits": { "type": "array", "items": { "type": "object" } },
+          "scopedForeignKeys": { "type": "array", "items": { "type": "object" } },
+          "nonOverlappingRanges": { "type": "array", "items": { "type": "object" } },
+          "exclusiveGroups": { "type": "array", "items": { "type": "object" } },
+          "logicalUniqueKeys": { "type": "array", "items": { "type": "object" } },
+          "rowInvariants": { "type": "array", "items": { "type": "object" } },
+          "linkedColumns": { "type": "array", "items": { "type": "object" } },
+          "nullGroups": { "type": "array", "items": { "type": "object" } },
+          "timeSeriesDrifts": { "type": "array", "items": { "type": "object" } },
+          "categoricalDependencies": { "type": "array", "items": { "type": "object" } },
+          "selfRefHierarchy": { "type": "object" },
+          "rollups": { "type": "array", "items": { "type": "object" } },
+          "scd2": { "type": "object" },
+          "scenarios": { "type": "array", "items": { "type": "object" } }
+        }
+      }
+    },
+    "masking": {
+      "type": "object",
+      "properties": {
+        "fkMode": { "type": "string", "enum": ["FK_COHERENT", "DISABLE_TARGET_FKS", "IGNORE_FKS"] },
+        "seed": { "type": "integer" },
+        "defaultMaxRowsPerTable": { "type": "integer", "minimum": 0 },
+        "batchCommitSize": { "type": "integer", "minimum": 1 },
+        "parallelism": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "tables": { "type": "object" },
+        "fpeOptions": { "type": "object" },
+        "subset": { "type": "object" }
+      }
+    },
+    "assertions": { "type": "array", "items": { "type": "object" } },
+    "invariants": { "type": "array", "items": { "type": "object" } }
+  }
+}

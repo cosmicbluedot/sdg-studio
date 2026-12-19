@@ -16,6 +16,9 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.BooleanSupplier;
 import java.util.random.RandomGenerator;
 
@@ -29,6 +32,7 @@ import java.util.random.RandomGenerator;
 public final class SyntheticDataGenerator {
 
     private static final int MAX_UNIQUE_RETRIES = 25;
+    private static final int MAX_PARALLEL_WAVE_ROWS = 50_000;
 
     private final DependencyPlanner planner = new DependencyPlanner();
     private final ColumnValueGenerator valueGenerator = new ColumnValueGenerator();
@@ -82,38 +86,54 @@ public final class SyntheticDataGenerator {
         long totalRows = 0;
 
         List<TablePlan> insertOrder = plan.insertOrder();
-        for (int stepIdx = 0; stepIdx < insertOrder.size(); stepIdx++) {
+        List<DagWavePlanner.Wave> waves = DagWavePlanner.partition(insertOrder, config);
+        for (DagWavePlanner.Wave wave : waves) {
             if (isCancelled.getAsBoolean()) {
                 throw new RunCancelledException();
             }
-            TablePlan tp = insertOrder.get(stepIdx);
-            TableDef table = tp.table();
-            TableConfig tc = config.findTableConfig(table.id()).orElse(new TableConfig());
-            QualityReport.Accumulator acc = new QualityReport.Accumulator(table.id(), tp.mode());
-            reportAccumulators.put(table.id(), acc);
-
-            sink.onTableStart(table, tp.mode());
-
-            if (tp.mode() == TableMode.SKIP) {
-                sink.onTableEnd(table, 0);
-            } else if (tp.mode() == TableMode.EXISTING_DB) {
-                Set<String> needed = retainedColumnsByTable.getOrDefault(table.id(), Set.copyOf(table.primaryKeyColumns()));
-                List<Map<String, Object>> existing = existingKeyProvider.loadExistingKeys(table, needed);
-                parentPools.put(table.id(), new ArrayList<>(existing));
-                sink.onTableEnd(table, 0);
-            } else if (tp.mode() == TableMode.SEED_FILE) {
-                totalRows += streamSeedFileTable(
-                        table, tc, workspaceDir, retainedColumnsByTable, sink, acc, parentPools,
-                        rollupTracker, invariantEvaluator, isCancelled);
+            if (canParallelizeWave(wave, config, rollupTracker)) {
+                totalRows += executeParallelWave(
+                        wave, config, workspaceDir, runReferenceTime, retainedColumnsByTable,
+                        parentPools, marginalsByTable, deferredRowsByTable, rollupTracker,
+                        invariantEvaluator, sink, reportAccumulators, isCancelled);
             } else {
-                totalRows += generateTableRows(
-                        tp, tc, config, workspaceDir, runReferenceTime,
-                        retainedColumnsByTable, parentPools, marginalsByTable, deferredRowsByTable,
-                        rollupTracker, invariantEvaluator, fidelityMonitor, sink, acc, isCancelled);
-            }
+                for (int i = 0; i < wave.tables().size(); i++) {
+                    if (isCancelled.getAsBoolean()) {
+                        throw new RunCancelledException();
+                    }
+                    TablePlan tp = wave.tables().get(i);
+                    TableDef table = tp.table();
+                    TableConfig tc = config.findTableConfig(table.id()).orElse(new TableConfig());
+                    QualityReport.Accumulator acc = new QualityReport.Accumulator(table.id(), tp.mode());
+                    reportAccumulators.put(table.id(), acc);
 
-            // Free parent pools whose final consumer table has now completed (bounded RAM on 50–1,000+ tables)
-            evictFinishedParentPools(parentPools, projectionPlan, stepIdx);
+                    sink.onTableStart(table, tp.mode());
+
+                    if (tp.mode() == TableMode.SKIP) {
+                        sink.onTableEnd(table, 0);
+                    } else if (tp.mode() == TableMode.EXISTING_DB) {
+                        Set<String> needed = retainedColumnsByTable.getOrDefault(table.id(), Set.copyOf(table.primaryKeyColumns()));
+                        List<Map<String, Object>> existing = existingKeyProvider.loadExistingKeys(table, needed);
+                        ColumnarRowPool existingPool = new ColumnarRowPool(table, needed);
+                        for (Map<String, Object> row : existing) existingPool.addProjected(row);
+                        parentPools.put(table.id(), existingPool);
+                        sink.onTableEnd(table, 0);
+                    } else if (tp.mode() == TableMode.SEED_FILE) {
+                        totalRows += streamSeedFileTable(
+                                table, tc, workspaceDir, retainedColumnsByTable, sink, acc, parentPools,
+                                rollupTracker, invariantEvaluator, isCancelled);
+                    } else {
+                        totalRows += generateTableRows(
+                                tp, tc, config, workspaceDir, runReferenceTime,
+                                retainedColumnsByTable, parentPools, marginalsByTable, deferredRowsByTable,
+                                rollupTracker, invariantEvaluator, fidelityMonitor, sink, acc, isCancelled);
+                    }
+
+                    // Free parent pools whose final consumer table has now completed (bounded RAM on 50–1,000+ tables)
+                    evictFinishedParentPools(parentPools, projectionPlan, wave.startStepIndex() + i);
+                }
+            }
+            evictFinishedParentPools(parentPools, projectionPlan, wave.startStepIndex() + wave.tables().size() - 1);
         }
 
         applyDeferredCycleUpdates(plan, config, parentPools, deferredRowsByTable, sink, reportAccumulators);
@@ -163,6 +183,124 @@ public final class SyntheticDataGenerator {
         return rows.size() <= sampleSize ? rows : rows.subList(0, sampleSize);
     }
 
+    private static boolean canParallelizeWave(
+            DagWavePlanner.Wave wave,
+            ProjectConfig config,
+            RollupTracker rollupTracker
+    ) {
+        if (wave.tables().size() < 2) return false;
+        if (config.getInvariants() != null && !config.getInvariants().isEmpty()) return false;
+        long totalRows = 0;
+        for (TablePlan tp : wave.tables()) {
+            if (tp.mode() != TableMode.GENERATE || !tp.deferredForeignKeys().isEmpty()) return false;
+            if (rollupTracker.isInvolved(tp.table().id())) return false;
+            TableConfig tc = config.findTableConfig(tp.table().id()).orElse(null);
+            if (tc != null) {
+                if (!tc.getLinkedColumns().isEmpty()
+                        || !tc.getNullGroups().isEmpty()
+                        || !tc.getTimeSeriesDrifts().isEmpty()
+                        || !tc.getCategoricalDependencies().isEmpty()
+                        || !tc.getExclusiveGroups().isEmpty()
+                        || !tc.getParentCardinalityRules().isEmpty()
+                        || !tc.getRowInvariants().isEmpty()
+                        || tc.getLifecycleChain() != null
+                        || tc.getStateMachine() != null) {
+                    return false;
+                }
+            }
+            totalRows += Math.max(0, tp.targetRows());
+            if (totalRows > MAX_PARALLEL_WAVE_ROWS) return false;
+        }
+        return totalRows > 0;
+    }
+
+    private record ParallelTableResult(
+            TablePlan plan,
+            long emitted,
+            QualityReport.Accumulator accumulator,
+            List<GeneratedRow> rows,
+            List<Map<String, Object>> ownPool,
+            Map<String, ConditionalGaussianCopula.MarginalAdapter> marginals
+    ) {}
+
+    private long executeParallelWave(
+            DagWavePlanner.Wave wave,
+            ProjectConfig config,
+            Path workspaceDir,
+            LocalDateTime runReferenceTime,
+            Map<TableId, Set<String>> retainedColumnsByTable,
+            Map<TableId, List<Map<String, Object>>> parentPools,
+            Map<TableId, Map<String, ConditionalGaussianCopula.MarginalAdapter>> marginalsByTable,
+            Map<TableId, List<DeferredRowRef>> deferredRowsByTable,
+            RollupTracker rollupTracker,
+            InvariantEvaluator invariantEvaluator,
+            RowSink sink,
+            Map<TableId, QualityReport.Accumulator> reportAccumulators,
+            BooleanSupplier isCancelled
+    ) throws IOException {
+        Map<TableId, List<Map<String, Object>>> parentsSnapshot = Map.copyOf(parentPools);
+        Map<TableId, Map<String, ConditionalGaussianCopula.MarginalAdapter>> marginalsSnapshot = Map.copyOf(marginalsByTable);
+        List<Future<ParallelTableResult>> futures = new ArrayList<>(wave.tables().size());
+
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (TablePlan tp : wave.tables()) {
+                futures.add(pool.submit(() -> {
+                    TableDef table = tp.table();
+                    TableConfig tc = config.findTableConfig(table.id()).orElse(new TableConfig());
+                    QualityReport.Accumulator acc = new QualityReport.Accumulator(table.id(), tp.mode());
+                    RowSink.InMemory buffer = new RowSink.InMemory();
+                    buffer.onTableStart(table, tp.mode());
+                    Map<TableId, List<Map<String, Object>>> localParents = new HashMap<>(parentsSnapshot);
+                    Map<TableId, Map<String, ConditionalGaussianCopula.MarginalAdapter>> localMarginals = new HashMap<>(marginalsSnapshot);
+                    Map<TableId, List<DeferredRowRef>> localDeferred = new HashMap<>();
+                    StatisticalFidelityMonitor localFidelity = new StatisticalFidelityMonitor(config.getSeed());
+                    long emitted = generateTableRows(
+                            tp, tc, config, workspaceDir, runReferenceTime,
+                            retainedColumnsByTable, localParents, localMarginals, localDeferred,
+                            rollupTracker, invariantEvaluator, localFidelity, buffer, acc, isCancelled);
+                    return new ParallelTableResult(
+                            tp, emitted, acc, buffer.rowsFor(table.id()),
+                            localParents.getOrDefault(table.id(), List.of()),
+                            localMarginals.getOrDefault(table.id(), Map.of()));
+                }));
+            }
+
+            List<ParallelTableResult> results = new ArrayList<>(futures.size());
+            for (Future<ParallelTableResult> f : futures) {
+                try {
+                    results.add(f.get());
+                } catch (InterruptedException ie) {
+                    futures.forEach(other -> other.cancel(true));
+                    Thread.currentThread().interrupt();
+                    throw new RunCancelledException();
+                } catch (java.util.concurrent.ExecutionException ee) {
+                    futures.forEach(other -> other.cancel(true));
+                    Throwable cause = ee.getCause();
+                    if (cause instanceof RunCancelledException rce) throw rce;
+                    if (cause instanceof IOException ioe) throw ioe;
+                    if (cause instanceof RuntimeException re) throw re;
+                    throw new RuntimeException(cause);
+                }
+            }
+
+            // Replay strictly in topological insertOrder so every RowSink sees identical deterministic output
+            long waveTotal = 0;
+            for (ParallelTableResult res : results) {
+                TableDef table = res.plan().table();
+                reportAccumulators.put(table.id(), res.accumulator());
+                parentPools.put(table.id(), res.ownPool());
+                marginalsByTable.put(table.id(), res.marginals());
+                sink.onTableStart(table, res.plan().mode());
+                for (GeneratedRow row : res.rows()) {
+                    sink.onRow(row);
+                }
+                sink.onTableEnd(table, res.emitted());
+                waveTotal += res.emitted();
+            }
+            return waveTotal;
+        }
+    }
+
     private static void evictFinishedParentPools(
             Map<TableId, List<Map<String, Object>>> parentPools,
             ParentProjectionAnalyzer.ProjectionPlan projectionPlan,
@@ -189,8 +327,8 @@ public final class SyntheticDataGenerator {
         }
         Path seedPath = (workspaceDir != null) ? workspaceDir.resolve(tc.getSeedFile()) : Path.of(tc.getSeedFile());
         List<Map<String, Object>> seeded = SeedFileLoader.loadCsv(seedPath, table);
-        List<Map<String, Object>> pool = new ArrayList<>(seeded.size());
         Set<String> retained = retainedColumnsByTable.getOrDefault(table.id(), Set.of());
+        ColumnarRowPool pool = retained.isEmpty() ? null : new ColumnarRowPool(table, retained);
         long idx = 0;
         for (Map<String, Object> rawRow : seeded) {
             if (isCancelled.getAsBoolean()) {
@@ -201,11 +339,11 @@ public final class SyntheticDataGenerator {
             acc.recordRow(row, Set.of());
             rollupTracker.recordRow(table, rawRow);
             invariantEvaluator.recordRow(table, rawRow, ParentContext.EMPTY);
-            if (!retained.isEmpty()) {
-                pool.add(projectColumns(rawRow, retained));
+            if (pool != null) {
+                pool.addProjected(rawRow);
             }
         }
-        parentPools.put(table.id(), pool);
+        parentPools.put(table.id(), pool != null ? pool : List.of());
         sink.onTableEnd(table, idx);
         return idx;
     }
@@ -255,7 +393,13 @@ public final class SyntheticDataGenerator {
 
         Set<String> retained = retainedColumnsByTable.getOrDefault(table.id(), Set.of());
         boolean keepOwnPool = !retained.isEmpty() || !tp.selfReferencingForeignKeys().isEmpty();
-        List<Map<String, Object>> ownPool = new ArrayList<>(keepOwnPool ? totalTargetRows : 0);
+        Set<String> colsToKeep = keepOwnPool ? new LinkedHashSet<>(retained) : Set.of();
+        if (keepOwnPool) {
+            for (ForeignKeyDef sfk : tp.selfReferencingForeignKeys()) {
+                colsToKeep.addAll(sfk.targetColumns());
+            }
+        }
+        ColumnarRowPool ownPool = keepOwnPool ? new ColumnarRowPool(table, colsToKeep) : null;
         List<DeferredRowRef> ownDeferred = tp.deferredForeignKeys().isEmpty() ? List.of() : new ArrayList<>();
 
         List<ColumnDef> orderedCols = orderColumnsForGeneration(table, config, catDepSampler);
@@ -546,15 +690,11 @@ public final class SyntheticDataGenerator {
             sink.onRow(genRow);
             acc.recordRow(genRow, edgeCols);
 
-            if (keepOwnPool) {
+            if (ownPool != null) {
                 if (!tp.selfReferencingForeignKeys().isEmpty()) {
                     hierarchyTracker.recordNode(ownPool.size(), chosenSelfParentIdx);
                 }
-                Set<String> colsToKeep = new HashSet<>(retained);
-                for (ForeignKeyDef sfk : tp.selfReferencingForeignKeys()) {
-                    colsToKeep.addAll(sfk.targetColumns());
-                }
-                ownPool.add(projectColumns(rowValues, colsToKeep));
+                ownPool.addProjected(rowValues);
             }
             if (!tp.deferredForeignKeys().isEmpty()) {
                 ownDeferred.add(new DeferredRowRef(r, projectColumns(rowValues, Set.copyOf(table.primaryKeyColumns()))));
@@ -570,7 +710,7 @@ public final class SyntheticDataGenerator {
 
         xorSummary.emitTo(table.id().qualifiedName(), fidelityMonitor);
 
-        parentPools.put(table.id(), ownPool);
+        parentPools.put(table.id(), ownPool != null ? ownPool : List.of());
         if (!ownDeferred.isEmpty()) {
             deferredRowsByTable.put(table.id(), ownDeferred);
         }

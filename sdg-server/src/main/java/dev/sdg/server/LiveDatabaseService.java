@@ -18,6 +18,14 @@ import java.util.Map;
 @Service
 public class LiveDatabaseService {
 
+    /**
+     * Validates the JDBC URL via {@link JdbcSecurityValidator} and opens a JDBC connection.
+     */
+    public Connection openValidatedConnection(String jdbcUrl, String username, String password) throws SQLException {
+        JdbcSecurityValidator.validateJdbcUrl(jdbcUrl);
+        return DriverManager.getConnection(jdbcUrl, username, password);
+    }
+
     public ApiDtos.DbTestResponse testConnection(ApiDtos.DbConnectionRequest req) {
         try {
             JdbcSecurityValidator.validateJdbcUrl(req.jdbcUrl());

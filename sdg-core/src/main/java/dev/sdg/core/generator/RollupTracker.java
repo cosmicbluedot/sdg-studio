@@ -56,6 +56,10 @@ final class RollupTracker {
         }
     }
 
+    boolean isInvolved(TableId tableId) {
+        return byParent.containsKey(tableId) || byChild.containsKey(tableId);
+    }
+
     void recordRow(TableDef table, Map<String, Object> rowValues) {
         List<ActiveRollup> parentRollups = byParent.get(table.id());
         if (parentRollups != null && !table.primaryKeyColumns().isEmpty()) {

@@ -1089,13 +1089,13 @@ export function App() {
     >
     <AppShell header={{ height: 62 }} navbar={{ width: sidebarWidth, breakpoint: 'sm' }} padding="lg">
       <AppShell.Header>
-        <Group h="100%" px="md" justify="space-between" wrap="nowrap" gap="md">
-          <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+        <Group h="100%" px="md" justify="space-between" wrap="nowrap" gap="sm" style={{ overflow: 'hidden' }}>
+          <Group gap="sm" wrap="nowrap" style={{ flex: '1 1 auto', minWidth: 0 }}>
             <Tooltip label={`Go to ${appBrandName} Home`} withArrow>
               <UnstyledButton
                 onClick={() => navigateTo('sources')}
                 aria-label={`Go to ${appBrandName} Home`}
-                style={{ borderRadius: 6, padding: '2px 4px', cursor: 'pointer' }}
+                style={{ borderRadius: 6, padding: '2px 4px', cursor: 'pointer', flexShrink: 0 }}
               >
                 <Group gap="xs" wrap="nowrap">
                   <ThemeIcon size="md" radius="md" color="indigo" variant="filled">
@@ -1110,11 +1110,11 @@ export function App() {
 
             <Divider orientation="vertical" my="sm" />
 
-            <Group gap="xs" wrap="nowrap">
-              <FolderKanban size={15} opacity={0.65} />
+            <Group gap="xs" wrap="nowrap" style={{ flex: '1 1 auto', minWidth: 0 }}>
+              <FolderKanban size={15} opacity={0.65} style={{ flexShrink: 0 }} />
               <Select
                 size="xs"
-                w={235}
+                style={{ flex: '0 1 235px', minWidth: 140 }}
                 comboboxProps={{ width: 330, position: 'bottom-start' }}
                 placeholder="Choose project"
                 aria-label="Active project"
@@ -1141,12 +1141,12 @@ export function App() {
                 }}
               />
               {activeSummary?.sample && (
-                <Badge size="xs" color="gray" variant="light">
+                <Badge size="xs" color="gray" variant="light" visibleFrom="xl" style={{ flexShrink: 0 }}>
                   Sample
                 </Badge>
               )}
               {isMultiDs && (
-                <Badge size="xs" color="gray" variant="default">
+                <Badge size="xs" color="gray" variant="default" visibleFrom="xl" style={{ flexShrink: 0 }}>
                   {dataSources.length} DBs
                 </Badge>
               )}
@@ -1156,7 +1156,8 @@ export function App() {
                     size="xs"
                     color="gray"
                     variant="default"
-                    style={{ cursor: 'pointer' }}
+                    visibleFrom="xl"
+                    style={{ cursor: 'pointer', flexShrink: 0 }}
                     leftSection={<History size={10} />}
                     onClick={() => {
                       setYamlInitialTab('history');
@@ -1174,7 +1175,8 @@ export function App() {
             <Button
               size="xs"
               variant="default"
-              w={225}
+              w={{ lg: 195, xl: 225 }}
+              visibleFrom="lg"
               justify="space-between"
               leftSection={<Search size={13} opacity={0.65} />}
               rightSection={<Kbd size="xs">⌘K</Kbd>}
@@ -1186,6 +1188,20 @@ export function App() {
             >
               Jump to table or page...
             </Button>
+            <Tooltip label="Jump to table or page (⌘K)" withArrow>
+              <ActionIcon
+                size="md"
+                variant="default"
+                hiddenFrom="lg"
+                aria-label="Jump to table or page"
+                onClick={() => {
+                  setCmdQuery('');
+                  setCmdOpen(true);
+                }}
+              >
+                <Search size={14} />
+              </ActionIcon>
+            </Tooltip>
             {activeWs && canEditActive && (schema?.tables.length ?? 0) > 0 && (
               <Tooltip label="Analyze tables, constraints & relationships to auto-suggest realistic rules">
                 <Button

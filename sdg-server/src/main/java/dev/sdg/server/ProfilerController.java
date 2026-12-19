@@ -23,7 +23,6 @@ import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.util.*;
 
 /**
@@ -39,10 +38,12 @@ import java.util.*;
 public class ProfilerController {
 
     private final WorkspaceService workspaceService;
+    private final LiveDatabaseService liveDatabaseService;
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
-    public ProfilerController(WorkspaceService workspaceService) {
+    public ProfilerController(WorkspaceService workspaceService, LiveDatabaseService liveDatabaseService) {
         this.workspaceService = workspaceService;
+        this.liveDatabaseService = liveDatabaseService;
     }
 
     public record JdbcProfileRequest(
@@ -117,7 +118,7 @@ public class ProfilerController {
 
         SchemaModel introspected;
         StatisticalProfile profile;
-        try (Connection conn = DriverManager.getConnection(connReq.jdbcUrl(), connReq.username(), connReq.password())) {
+        try (Connection conn = liveDatabaseService.openValidatedConnection(connReq.jdbcUrl(), connReq.username(), connReq.password())) {
             introspected = new JdbcSchemaIntrospector().introspect(
                     conn, effectiveDialect, connReq.schemas(), connReq.includeTables()
             );

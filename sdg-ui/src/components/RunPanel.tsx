@@ -511,8 +511,9 @@ export function RunPanel({
                     Seed
                   </Text>
                 }
-                leftSectionWidth={42}
-                w={120}
+                leftSectionWidth={44}
+                w={165}
+                className="sdg-num"
                 value={seedOverride}
                 onChange={(v) => setSeedOverride(typeof v === 'number' ? v : undefined)}
               />
@@ -972,17 +973,33 @@ export function RunPanel({
                     </Group>
                   </div>
 
-                  {selectedRun.exportedFiles.length > 0 && (
-                    <Button
-                      component="a"
-                      href={`/api/runs/${encodeURIComponent(selectedRun.runId)}/download-zip`}
-                      size="xs"
-                      style={{ flexShrink: 0 }}
-                      leftSection={<FileArchive size={14} />}
-                    >
-                      Download All (.zip)
-                    </Button>
-                  )}
+                  <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
+                    {(selectedRun.status === 'COMPLETED' || selectedRun.copyMaskAudit) && (
+                      <Tooltip label="Open integrity-hashed PII compliance attestation (print to PDF)" withArrow>
+                        <Button
+                          component="a"
+                          href={`/api/v1/runs/${encodeURIComponent(selectedRun.runId)}/attestation?format=html`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          size="xs"
+                          variant="default"
+                          leftSection={<ShieldCheck size={14} />}
+                        >
+                          Attestation
+                        </Button>
+                      </Tooltip>
+                    )}
+                    {selectedRun.exportedFiles.length > 0 && (
+                      <Button
+                        component="a"
+                        href={`/api/runs/${encodeURIComponent(selectedRun.runId)}/download-zip`}
+                        size="xs"
+                        leftSection={<FileArchive size={14} />}
+                      >
+                        Download All (.zip)
+                      </Button>
+                    )}
+                  </Group>
                 </Group>
 
                 {(selectedRun.status === 'RUNNING' || selectedRun.status === 'PENDING' || selectedRun.status === 'CANCELLING') && (

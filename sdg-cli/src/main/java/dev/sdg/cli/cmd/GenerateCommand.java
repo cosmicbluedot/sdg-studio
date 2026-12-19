@@ -1,0 +1,183 @@
+package dev.sdg.cli.cmd;
+
+import dev.sdg.cli.CliContext;
+import dev.sdg.cli.SdgCli;
+import dev.sdg.cli.SecretResolver;
+import dev.sdg.core.config.ProjectConfig;
+import dev.sdg.core.config.ProjectConfigLoader;
+import dev.sdg.core.dialect.DialectRegistry;
+import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.generator.ExistingKeyProvider;
+import dev.sdg.core.generator.QualityReport;
+import dev.sdg.core.generator.RowSink;
+import dev.sdg.core.generator.SyntheticDataGenerator;
+import dev.sdg.core.parser.DriverLoader;
+import dev.sdg.core.planner.DependencyPlanner;
+import dev.sdg.core.planner.GenerationPlan;
+import dev.sdg.core.planner.TablePlan;
+import dev.sdg.core.schema.SchemaModel;
+import dev.sdg.core.security.JdbcSecurityValidator;
+import dev.sdg.exporters.*;
+import dev.sdg.exporters.parquet.ParquetExporter;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
+import picocli.CommandLine.ParentCommand;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.util.*;
+import java.util.concurrent.Callable;
+
+@Command(name = "generate", description = "Generate synthetic data to Direct DB, SQL, CSV, JSON, NDJSON, and/or Parquet.")
+public final class GenerateCommand implements Callable<Integer> {
+
+    @ParentCommand SdgCli parent;
+    @Option(names = {"-p", "--project"}, required = true, description = "Path to sdg-project.yaml") Path projectFile;
+    @Option(names = {"-d", "--ddl"}, description = "Override DDL file(s)") List<Path> ddlFiles;
+    @Option(names = {"-f", "--format"}, split = ",", defaultValue = "SQL",
+            description = "Export format(s): JDBC, SQL, CSV, JSON, NDJSON, PARQUET") List<ExportFormat> formats;
+    @Option(names = {"-o", "--output"}, defaultValue = "./output", description = "Output directory for file exports") Path outputDir;
+    @Option(names = "--seed", description = "Override deterministic seed") Long seedOverride;
+    @Option(names = "--jdbc-url", description = "Target JDBC URL (required for JDBC format or EXISTING_DB mode)") String jdbcUrl;
+    @Option(names = "--user") String user;
+    @Option(names = "--password", description = "DB password (or env:VAR)") String password;
+    @Option(names = "--password-env", description = "Read DB password from environment variable") String passwordEnv;
+    @Option(names = "--password-stdin", description = "Read DB password from stdin") boolean passwordStdin;
+    @Option(names = "--schema", description = "Schema(s) when introspecting live DB") List<String> schemas;
+    @Option(names = "--introspect-live", description = "Introspect schema from live JDBC URL instead of DDLs") boolean introspectLive;
+    @Option(names = "--load-mode", defaultValue = "APPEND", description = "JDBC load mode: APPEND or CLEAN_AND_LOAD") JdbcBatchExporter.LoadMode loadMode;
+    @Option(names = "--bulk-mode", defaultValue = "AUTO", description = "JDBC bulk loader mode: AUTO, NATIVE_ONLY, or JDBC_BATCH") BulkLoadMode bulkMode;
+    @Option(names = "--allow-local-infile", defaultValue = "false", description = "Opt-in to MySQL in-memory LOAD DATA LOCAL INFILE streaming") boolean allowLocalInfile;
+    @Option(names = "--bulk-scripts", defaultValue = "false", description = "Emit offline native bulk-loader scripts alongside CSV export") boolean generateBulkScripts;
+    @Option(names = "--manifest-dir", defaultValue = "./runs", description = "Directory for JDBC rollback manifests") Path manifestDir;
+    @Option(names = "--drivers-dir", description = "Directory containing external JDBC driver JARs") Path driversDir;
+    @Option(names = "--allow-prod-override", description = "Explicitly allow writing to protected production host patterns") boolean allowProdOverride;
+    @Option(names = "--report-json", description = "Path to write Quality Report JSON") Path reportJson;
+    @Option(names = "--report-md", description = "Path to write Quality Report Markdown") Path reportMd;
+
+    @Override
+    public Integer call() throws Exception {
+        CliContext ctx = parent.ctx;
+        if (driversDir != null) DriverLoader.loadDriversFromDirectory(driversDir);
+
+        Path workspaceDir = projectFile.toAbsolutePath().getParent();
+        String resolvedPass = SecretResolver.resolve(password, passwordEnv, passwordStdin, workspaceDir);
+
+        ProjectConfigLoader loader = new ProjectConfigLoader();
+        ProjectConfig cfg = loader.load(projectFile);
+        if (seedOverride != null) cfg.setSeed(seedOverride);
+
+        SchemaModel schema = CliContext.loadSchema(
+                introspectLive ? null : projectFile,
+                introspectLive ? null : ddlFiles,
+                cfg.getDialect(),
+                introspectLive ? jdbcUrl : null,
+                user, resolvedPass, schemas, null
+        );
+
+        GenerationPlan plan = new DependencyPlanner().plan(schema, cfg);
+        long expectedRows = plan.insertOrder().stream().mapToLong(TablePlan::targetRows).sum();
+        List<RowSink> sinks = new ArrayList<>();
+        Connection jdbcConn = null;
+        JdbcBatchExporter jdbcExporter = null;
+        ExistingKeyProvider keyProvider = ExistingKeyProvider.EMPTY;
+
+        try {
+            boolean needsJdbc = formats.contains(ExportFormat.JDBC);
+            BulkLoadOptions bulkOpts = BulkLoadOptions.of(bulkMode, cfg.getChunkCommitSize(), false, allowLocalInfile);
+            String effectiveJdbcUrl = jdbcUrl;
+            if (needsJdbc || (jdbcUrl != null && !jdbcUrl.isBlank())) {
+                if (jdbcUrl == null || jdbcUrl.isBlank()) {
+                    throw new IllegalArgumentException("--jdbc-url is required when using format JDBC");
+                }
+                JdbcSecurityValidator.validateJdbcUrl(jdbcUrl);
+                DialectType targetDialect = cfg.getDialect() != null
+                        ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(jdbcUrl);
+                effectiveJdbcUrl = BulkLoadOptions.optimizeJdbcUrl(jdbcUrl, targetDialect, bulkOpts);
+                jdbcConn = DriverManager.getConnection(effectiveJdbcUrl, user, resolvedPass);
+                keyProvider = new JdbcExistingKeyProvider(jdbcConn, targetDialect);
+            }
+
+            for (ExportFormat fmt : formats) {
+                switch (fmt) {
+                    case JDBC -> {
+                        jdbcExporter = new JdbcBatchExporter(
+                                jdbcConn, effectiveJdbcUrl, cfg, plan, loadMode, allowProdOverride, manifestDir);
+                        jdbcExporter.setBulkLoadOptions(bulkOpts);
+                        sinks.add(jdbcExporter);
+                    }
+                    case SQL -> sinks.add(new SqlScriptExporter(
+                            outputDir.resolve("sql"),
+                            cfg.getDialect(),
+                            schema.dataSourceDialects(),
+                            true,
+                            cfg.getChunkCommitSize()));
+                    case CSV -> sinks.add(new CsvExporter(outputDir.resolve("csv")));
+                    case JSON -> sinks.add(new JsonExporter(outputDir.resolve("json"), false));
+                    case NDJSON -> sinks.add(new JsonExporter(outputDir.resolve("ndjson"), true));
+                    case PARQUET -> sinks.add(new ParquetExporter(outputDir.resolve("parquet")));
+                }
+            }
+            RowSink progress = ctx.progressSink(expectedRows);
+            if (progress != null) sinks.add(progress);
+
+            QualityReport report;
+            try (CompositeRowSink composite = new CompositeRowSink(sinks)) {
+                report = new SyntheticDataGenerator().generate(schema, cfg, composite, workspaceDir, keyProvider);
+            }
+
+            if (generateBulkScripts && formats.contains(ExportFormat.CSV)) {
+                List<Path> scripts = BulkLoadScriptGenerator.writeScripts(
+                        outputDir.resolve("bulk-loaders"), outputDir.resolve("csv"),
+                        plan, cfg.getDialect(), schema.dataSourceDialects(), null);
+                ctx.info(String.format("Wrote %d offline bulk-loader script(s) to %s",
+                        scripts.size(), outputDir.resolve("bulk-loaders")));
+            }
+            if (jdbcExporter != null) {
+                ctx.printBulkLoadSummary(jdbcExporter.bulkLoadReport());
+            }
+            if (reportJson != null) writeReport(reportJson, report.toJson());
+            if (reportMd != null) writeReport(reportMd, report.toMarkdown());
+
+            if (ctx.json) {
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("rowsGenerated", report.totalRowsGenerated());
+                out.put("durationMs", report.durationMs());
+                out.put("rowsPerSecond", Math.round(report.rowsPerSecond()));
+                out.put("seed", report.seed());
+                out.put("allAssertionsPassed", report.allAssertionsPassed());
+                if (jdbcExporter != null && jdbcExporter.manifestPath() != null) {
+                    out.put("manifestPath", jdbcExporter.manifestPath().toString());
+                }
+                if (jdbcExporter != null) out.put("bulkLoadReport", jdbcExporter.bulkLoadReport());
+                ctx.printJson(out);
+            } else {
+                ctx.info(String.format("%s %d rows in %d ms (%.0f rows/sec, seed=%d)",
+                        ctx.okTag("Generated"), report.totalRowsGenerated(), report.durationMs(),
+                        report.rowsPerSecond(), report.seed()));
+                if (jdbcExporter != null && jdbcExporter.manifestPath() != null) {
+                    ctx.info("Rollback manifest: " + jdbcExporter.manifestPath());
+                }
+                if (!report.allAssertionsPassed()) {
+                    ctx.error(ctx.errTag("Quality-gate assertions FAILED:"));
+                    for (QualityReport.AssertionResult ar : report.assertions()) {
+                        if (!ar.passed()) {
+                            ctx.error(String.format("  - [FAIL] %s (%s): %s", ar.name(), ar.table(), ar.details()));
+                        }
+                    }
+                }
+            }
+            return report.allAssertionsPassed() ? 0 : 2;
+        } finally {
+            if (jdbcConn != null) jdbcConn.close();
+        }
+    }
+
+    private static void writeReport(Path path, String content) throws IOException {
+        if (path.getParent() != null) Files.createDirectories(path.getParent());
+        Files.writeString(path, content);
+    }
+}

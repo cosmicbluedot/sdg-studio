@@ -26,3 +26,9 @@ runs/
 drivers/
 ext-drivers/
 .env
+
+# SDK build artifacts & Python bytecode
+sdg-sdk-ts/dist/
+sdg-sdk-ts/node_modules/
+__pycache__/
+*.pyc

@@ -1,6 +1,6 @@
 # Synthetic Data Generator (SDG)
 
-An open-source (Apache 2.0 licensed), container-first synthetic data generator for enterprise relational databases—built with **Java 25**, **Spring Boot 4**, **React + Mantine + React Flow**, and **Podman Compose**.
+An open-source (Apache 2.0 licensed), container-first synthetic data generator and test-data platform for enterprise relational databases—built with **Java 25**, **Spring Boot 4**, **React 19 + Mantine 8 + CodeMirror 6 + React Flow**, and **Podman Compose**.
 
 > **Documentation:**
 > - **[Complete Illustrated User Guide & Business Rules Playbook](docs/USER_GUIDE.md)** — step-by-step walkthrough of every screen and action using `live-pg-mysql-multi-db` and `enterprise-invariants`, with fresh screenshots and a multi-industry Business Rules creation playbook.
@@ -26,13 +26,23 @@ An open-source (Apache 2.0 licensed), container-first synthetic data generator f
 - **Modern Visual Web Studio**:
   - **Data Sources & Tables Hub** with Cards/List explorer, table scope filtering, plain-English rule pills, and cross-DB logical key mappings.
   - **Business Rules & Lifecycles Hub** with **8 plain-English pattern cards**, click-to-open **blue `(i)` Scenario & Field-by-Field Example Popovers** on every rule, inline Quality Check switches, a **Slide-Over Rule Editor Drawer**, and live **`Test & Preview Rows`** against unsaved drafts.
-  - **Top-Level Table Tabs**, breadcrumb back navigation with instant table switcher, URL hash routing, sticky `⌘S` save bar, and 1-click Undo toasts.
+  - **Top-Level Table Tabs**, breadcrumb back navigation with instant table switcher, clean **History API routing** (`/projects/<name>/...`, `/admin`, with automatic upgrade from legacy `#/p/...` bookmarks), **CodeMirror 6 YAML editor**, 25-step draft undo (`⌘Z` / `Ctrl+Z`), pre-save diff review, and a sticky `⌘S` save bar.
+  - **Monochrome Slate/Ink + Indigo Design System** with light/dark mode, Inter & JetBrains Mono variable fonts, hover-only destructive actions, and sticky first-column sample previews.
+- **Statistical Modeling, Zero-PII Profiling & Smart Subsetting**:
+  - Single-column and multivariate **Gaussian / Student-*t* copulas**, zero-inflated curves, empirical quantiles, seasonal date weights, what-if sliders, lag-1 time-series drift, conditional categorical dependencies, and live **Statistical Fidelity** telemetry.
+  - **Zero-PII Profiler** (live DB or CSV → air-gapped `profile.json`) with optional **differential privacy ($\varepsilon$)**, ***k*-anonymity** bucket suppression, and **Format-Preserving Encryption (FPE)** (`FPE_FORMAT`, `FPE_CREDIT_CARD`, `FPE_SSN`, `FPE_IBAN`, `FPE_INTEGER`).
+  - **Smart Relational Subsetting** (anchor-table percentage / row-count / sanitized `WHERE` with upward/downward zero-orphan closure) and **Native Bulk Loaders** (`PostgreSQL COPY FROM STDIN`, tuned JDBC batch, gated MySQL `LOAD DATA LOCAL INFILE`, and offline bulk-loader scripts).
+- **Platform API v1, Data Vending, Webhooks & SDKs**:
+  - Canonical **`/api/v1/projects/**`** REST API with Jakarta Validation (`422` RFC 9457 `ProblemDetail` + `fieldErrors`), semantic status codes (`201`/`202`/`204` + `Location` / `Retry-After`), cursor pagination, persistent `Idempotency-Key`, per-caller rate limiting, PostgreSQL `LISTEN/NOTIFY` cross-replica SSE, cooperative run cancellation, and **`Deprecation`/`Sunset`/`Link`** headers on legacy `/api/workspaces/**` routes.
+  - **Test Data Vending API & TTL-Leased Pools** (stateless JSON/SQL/CSV vending + atomic `FOR UPDATE SKIP LOCKED` checkout/renew/release with optional surgical rollback).
+  - **Signed HMAC-SHA256 Outbound Webhooks** (`run.completed`, `run.failed`, `schema.drift_detected`, `lease.expired_pending_rollback`) with exponential-backoff retries and SSRF host validation.
+  - **Unified OpenAPI 3.1** (`/api/v1/openapi.json` & zero-JS `/api/v1/docs`), **PII Compliance Attestations** (`/api/v1/runs/{runId}/attestation?format=json|markdown|html`), zero-dependency **TypeScript** ([sdg-sdk-ts](sdg-sdk-ts/)) and **Python** ([sdg-sdk-python](sdg-sdk-python/)) SDKs, **`@SdgSeed`** / **`@SdgVend`** JUnit 5 Spring Boot 4 starter extensions, and IDE YAML autocomplete via [sdg-project.schema.json](sdg-project.schema.json).
 - **Enterprise Dev/QA Safety**:
   - **Table Modes**: `GENERATE`, `SKIP` (trigger-populated audit tables), `EXISTING_DB` (read real lookup keys without inserting), and `SEED_FILE` (load CSV reference tables).
   - **Chunked DB commits** (avoids DB2 `SQLCODE -964` / SQL Server transaction log full errors).
   - **Append mode** with live `IDENTITY`/`BIGSERIAL` key capture & automatic child FK remapping.
   - **Surgical Run Rollback**: gzipped PK Run Manifests undo only your run's synthetic rows in reverse FK order.
-  - **Production Host Guard**, **Schema Drift Diffing**, **Privacy-Safe Aggregate Auto-Profiler** (zero PII rows copied), and **Generation Quality & Audit Reports**.
+  - **Production Host Guard**, **Schema Drift Diffing**, **Privacy-Safe Aggregate Auto-Profiler** (zero PII rows copied), **Columnar Parent-Row Pools & Parallel Independent DAG Waves**, and **Generation Quality & Compliance Attestation Reports**.
 - **All Delivery Formats**: Direct JDBC batch insert, SQL scripts, CSV (FastCSV), JSON, NDJSON, and pure Java 25 NIO Apache Parquet.
 
 ---
@@ -78,9 +88,13 @@ podman build --target cli -t sdg-cli -f Containerfile .
 Run validations, drift checks, generation, and rollback locally or in CI/CD:
 
 ```bash
-# 1. Validate business rules & invariants against DDLs (non-zero exit on errors)
+# 0. Scaffold a new project & check local runtime / JDBC drivers / server readiness
+sdg init ./my-project --dialect POSTGRESQL
+sdg doctor --json
+
+# 1. Validate business rules & invariants against DDLs (apply deterministic quick-fixes with --fix)
 podman run --rm -v ./examples:/app/examples sdg-cli \
-  validate -p /app/examples/enterprise-invariants/sdg-project.yaml
+  validate -p /app/examples/enterprise-invariants/sdg-project.yaml --json
 
 # 2. Detect breaking schema drift in CI/CD
 podman run --rm -v ./ddls:/app/ddls sdg-cli \
@@ -93,15 +107,23 @@ podman run --rm -v ./examples:/app/examples -v ./output:/app/output sdg-cli \
   --report-json /app/output/quality-report.json \
   --report-md /app/output/quality-report.md
 
-# 4. Load directly into a Dev/QA DB and surgically rollback afterwards
-podman run --rm -v ./examples:/app/examples -v ./runs:/app/runs -v ./drivers:/app/drivers sdg-cli \
+# 4. Load directly into a Dev/QA DB (pass secrets via --password-env, --password-stdin, or env:VAR) and rollback
+podman run --rm -e DB_PASS -v ./examples:/app/examples -v ./runs:/app/runs -v ./drivers:/app/drivers sdg-cli \
   generate -p /app/examples/ecommerce-postgres/sdg-project.yaml \
-  -f JDBC --jdbc-url jdbc:postgresql://host:5432/sdg_demo --user sdg --password "$DB_PASS" \
+  -f JDBC --jdbc-url jdbc:postgresql://host:5432/sdg_demo --user sdg --password-env DB_PASS \
   --load-mode APPEND --manifest-dir /app/runs --drivers-dir /app/drivers
 
-podman run --rm -v ./runs:/app/runs sdg-cli \
+podman run --rm -e DB_PASS -v ./runs:/app/runs sdg-cli \
   rollback --manifest /app/runs/<run-id>.manifest.jsonl.gz \
-  --jdbc-url jdbc:postgresql://host:5432/sdg_demo --user sdg --password "$DB_PASS"
+  --jdbc-url jdbc:postgresql://host:5432/sdg_demo --user sdg --password-env DB_PASS
+
+# 5. Vend / checkout / release slices from a running SDG Studio server (global --json, --quiet, --verbose, --no-color)
+sdg vend -p ecommerce-postgres --rows 2 --format SQL --server-url http://localhost:8080
+sdg checkout -p ecommerce-postgres -s active-customer --holder ci-1 --server-url http://localhost:8080
+sdg release -p ecommerce-postgres -l <lease-id> --server-url http://localhost:8080
+
+# 6. Install Bash/Zsh tab completion
+source <(sdg generate-completion)
 ```
 
 ---

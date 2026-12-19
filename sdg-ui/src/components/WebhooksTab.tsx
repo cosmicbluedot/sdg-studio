@@ -21,10 +21,10 @@ import { Check, Copy, Plus, Send, Trash2, Webhook } from 'lucide-react';
 import { api, type WebhookRecord } from '../api';
 
 const WEBHOOK_EVENTS = [
-  { value: 'run.completed', label: 'run.completed — Generation / migration finished' },
-  { value: 'run.failed', label: 'run.failed — Generation / migration failed' },
-  { value: 'schema.drift_detected', label: 'schema.drift_detected — DDL or live schema changed' },
-  { value: 'lease.expired_pending_rollback', label: 'lease.expired_pending_rollback — DB-seeded lease needs rollback' },
+  'run.completed',
+  'run.failed',
+  'schema.drift_detected',
+  'lease.expired_pending_rollback',
 ];
 
 export function WebhooksTab({ workspace, canEdit }: { workspace: string; canEdit: boolean }) {

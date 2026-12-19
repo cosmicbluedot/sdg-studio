@@ -32,7 +32,7 @@ COPY examples ./examples
 # Test & install all modules before overlaying UI dist so UI-only edits skip Java tests
 RUN mvn -B install -DskipITs
 COPY --from=ui-builder /ui/dist ./sdg-server/src/main/resources/static
-RUN mvn -B -o -DskipTests -pl sdg-server package
+RUN mvn -B -o -DskipTests -Dcyclonedx.skip=true -pl sdg-server package
 
 # Stage 3: Standalone CLI Runtime Image (Local & CI/CD)
 FROM eclipse-temurin:25-jre-alpine AS cli
@@ -44,7 +44,7 @@ RUN addgroup -S -g 10001 sdg \
 COPY --from=java-builder --chown=sdg:sdg /workspace/sdg-cli/target/sdg-cli.jar /app/sdg-cli.jar
 COPY --chown=sdg:sdg examples /app/examples
 USER 10001
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/sdg-cli.jar"]
+ENTRYPOINT ["java", "-XX:+UseCompactObjectHeaders", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/sdg-cli.jar"]
 
 # Stage 4: Full Web UI + Spring Boot 4 REST Server Runtime Image (Default target)
 FROM eclipse-temurin:25-jre-alpine AS server
@@ -64,4 +64,4 @@ EXPOSE 8080
 USER 10001
 HEALTHCHECK --interval=15s --timeout=3s --start-period=25s --retries=3 \
     CMD wget -qO- http://127.0.0.1:8080/actuator/health/readiness > /dev/null || exit 1
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-Dloader.path=/app/ext-drivers", "-jar", "/app/sdg-server.jar"]
+ENTRYPOINT ["java", "-XX:+UseCompactObjectHeaders", "-XX:MaxRAMPercentage=75.0", "-Dloader.path=/app/ext-drivers", "-jar", "/app/sdg-server.jar"]

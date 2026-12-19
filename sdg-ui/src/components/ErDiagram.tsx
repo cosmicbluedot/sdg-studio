@@ -817,8 +817,8 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
 
   return (
     <Stack gap="xs">
-      <Group justify="space-between" align="center" wrap="nowrap" gap="sm">
-        <Group gap={6} wrap="nowrap" style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
+      <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+        <Group gap={6} wrap="wrap" style={{ flex: '1 1 220px', minWidth: 0 }}>
           {isMultiDs &&
             dataSources.map((ds, i) => (
               <Tooltip key={ds.id} label={formatDataSourceBadge(ds.name, formatDialectLabel(ds.dialect))}>
@@ -827,12 +827,12 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
                 </Badge>
               </Tooltip>
             ))}
-          <Text size="xs" c="dimmed" truncate>
+          <Text size="xs" c="dimmed">
             Hover for lineage · Click to inspect · Drag dots to link
           </Text>
         </Group>
 
-        <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
+        <Group gap="xs" wrap="wrap" style={{ flexShrink: 0 }}>
           {projectScope.hasScope && (
             <SegmentedControl
               size="xs"

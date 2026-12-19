@@ -512,9 +512,10 @@ spec:
 - [ ] **`SDG_AUTH_MODE=oidc`** enabled (never `none` or `dev` in shared environments).
 - [ ] **TLS terminated at ingress/proxy** with `SERVER_FORWARD_HEADERS_STRATEGY=framework` and `SERVER_SERVLET_SESSION_COOKIE_SECURE=true`.
 - [ ] **DBA Least-Privilege DB Account:** Runtime DB user has **DML only** (`SELECT, INSERT, UPDATE, DELETE`) and `SDG_META_DB_MIGRATION_MODE=validate`.
-- [ ] **Lock Down Destructive/Admin Surfaces:** Set `SDG_ALLOW_PROJECT_DELETE=false` and `SDG_ALLOW_DRIVER_UPLOAD=false` (mount signed JDBC JARs read-only under `/app/ext-drivers`).
+- [ ] **Lock Down Destructive/Admin Surfaces:** Set `SDG_ALLOW_PROJECT_DELETE=false`, `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false`, keep `SDG_ALLOW_MYSQL_LOCAL_INFILE=false`, and leave `SDG_ALLOW_DRIVER_UPLOAD` unset (defaults to `false` in `oidc` mode; mount signed JDBC JARs read-only under `/app/ext-drivers`).
+- [ ] **Non-Root Container & Observability:** Container runs as `USER 10001` (`sdg`). Probe `/actuator/health/liveness` and `/actuator/health/readiness`; scrape `/actuator/prometheus` with `ROLE_APP_ADMIN` credentials; optionally set `SDG_LOG_FORMAT=logstash` (or `ecs`), `SDG_CORS_ALLOWED_ORIGINS`, `SDG_MAX_CONCURRENT_RUNS` (default `4`), `SDG_RUN_STALE_TIMEOUT_SECONDS` (default `120`), and `SDG_RATE_LIMIT_RPM` / `SDG_RATE_LIMIT_VEND_RPM` (defaults `600` / `1200`).
 - [ ] **PII Masking Governance:** Ensure every project migrating from staging/prod has a saved PII masking policy edited by `EDITOR`/`PROJECT_ADMIN`, while automated refresh jobs run under least-privilege `RUNNER` accounts or scoped `sdg_pat_...` tokens.
-- [ ] **Source/Target Credentials:** Never store target DB passwords in `sdg-project.yaml`—SDG redacts credentials from metadata and keeps UI passwords in browser `sessionStorage` only.
+- [ ] **Source/Target Credentials:** Never store target DB passwords in `sdg-project.yaml`—SDG redacts credentials from metadata and keeps UI passwords strictly in **React component memory only** (never `sessionStorage` or `localStorage`).
 - [ ] **Production Host Guard:** Leave prod-host protection enabled so Direct DB loads refuse hosts matching `prod`/`prd` unless explicitly overridden.
 
 ### Troubleshooting Reference

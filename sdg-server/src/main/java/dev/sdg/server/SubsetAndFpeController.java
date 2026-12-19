@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.util.*;
 
 /**
@@ -31,9 +30,11 @@ public class SubsetAndFpeController {
     private static final int MAX_PREVIEW_SAMPLES = 50;
 
     private final WorkspaceService workspaceService;
+    private final LiveDatabaseService liveDatabaseService;
 
-    public SubsetAndFpeController(WorkspaceService workspaceService) {
+    public SubsetAndFpeController(WorkspaceService workspaceService, LiveDatabaseService liveDatabaseService) {
         this.workspaceService = workspaceService;
+        this.liveDatabaseService = liveDatabaseService;
     }
 
     public record SubsetPlanRequest(
@@ -121,7 +122,7 @@ public class SubsetAndFpeController {
                 ? req.sourceDialect()
                 : DialectRegistry.detectFromJdbcUrl(req.sourceJdbcUrl());
 
-        try (Connection conn = DriverManager.getConnection(
+        try (Connection conn = liveDatabaseService.openValidatedConnection(
                 req.sourceJdbcUrl(), req.sourceUsername(), req.sourcePassword())) {
             RelationalSubsetResolver.ResolvedSubset resolved = new RelationalSubsetResolver().resolve(
                     conn, dialect, ctx.schema(), cfg, req.subset(), req.sourceDataSourceId(), seed

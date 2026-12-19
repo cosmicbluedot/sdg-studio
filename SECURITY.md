@@ -6,12 +6,14 @@ Synthetic Data Generator (**SDG Studio**) is engineered for enterprise Dev/QA en
 
 ### Zero Credential Persistence & Secret Redaction
 - Database passwords and optional HMAC masking secrets are **never** written to `sdg-project.yaml`, run metadata JSON files, server logs, or HTTP error responses.
-- In SDG Studio Web UI, connection credentials live strictly in browser `sessionStorage` (wiped automatically when the tab closes). In CLI / CI pipelines, pass secrets via environment variables (`$SDG_SRC_PASS`, `$SDG_TGT_PASS`, `SDG_MASK_SECRET`).
+- In SDG Studio Web UI, database passwords live strictly in **React component memory only** (never written to `sessionStorage`, `localStorage`, YAML, DB, or logs; any legacy browser entries containing passwords are scrubbed on load). In CLI / CI pipelines, pass secrets via `--password-env`, `--password-stdin`, `env:VAR` references, or `.env` files (never hardcode credentials in shell arguments or YAML).
 - `JdbcSecurityValidator.redactJdbcUrl(...)` and `sanitizeErrorMessage(...)` strip embedded JDBC URL passwords and secret tokens before logging or returning REST responses.
 
 ### JDBC Injection, SSRF & Deserialization RCE Protection (`JdbcSecurityValidator`)
 - Every JDBC connection across the server and CLI validates the URL against a strict scheme allowlist (`jdbc:postgresql:`, `jdbc:mysql:`, `jdbc:sqlserver:`, `jdbc:db2:`, `jdbc:oracle:`).
-- Blocks known dangerous JDBC driver properties (`autoDeserialize`, `queryInterceptors`, `statementInterceptors`, `allowLoadLocalInfile`, `allowUrlInLocalInfile`, `socketFactory`, `sslfactory`, `loggerFile`, `INIT=`, `RUNSCRIPT`, `ldap:`, `rmi:`, `jndi:`, `file://`).
+- Blocks known dangerous JDBC driver properties (`autoDeserialize`, `queryInterceptors`, `statementInterceptors`, `allowLoadLocalInfile`, `allowLoadLocalInfileInPath`, `allowUrlInLocalInfile`, `allowMultiQueries`, `socketFactory`, `customSocketFactory`, `sslfactory`, `sslPasswordCallback`, `authenticationPluginClassName`, `connectionLifecycleInterceptors`, `exceptionInterceptors`, `loggerFile`, `sslkey=`, `sslcert=`, `sslrootcert=`, `factory=`, `INIT=`, `RUNSCRIPT`, `javax.naming`, `org.springframework`, `ldap:`, `rmi:`, `jndi:`, `gopher:`, `jar:`, `file://`) inspected across the raw URL and up to **3 percent-decoded passes** (preserving `+` and rejecting encoded control characters).
+- Unconditionally blocks **cloud metadata endpoints** (`169.254.169.254`, `169.254.170.2`, `169.254.169.253`, `fd00:ec2::254`, `metadata.google.internal`, `metadata.goog`, `metadata.azure.internal`), including hex/decimal IPv4, IPv4-mapped IPv6 literals, multi-host strings, and Oracle TNS `(HOST=...)` descriptors, for both JDBC URLs and outbound webhook targets. Set `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false` in multi-tenant production to block loopback/RFC-1918 targets.
+- MySQL `LOAD DATA LOCAL INFILE` (in-memory stream only, never filesystem paths) is **disabled server-wide by default** and requires explicit `SDG_ALLOW_MYSQL_LOCAL_INFILE=true` opt-in.
 - Enforces **Production Target Guard** (`protectedHostPatterns`, defaulting to `(?i).*prod.*` and `(?i).*prd.*`) on all Direct DB writes, AND blocks accidental **Source == Target self-overwrite** during Copy-and-Mask migrations unless explicitly overridden.
 
 ### Read-Only Source Enforcement & SQL Predicate Sanitization (`SqlSafetyGuard`)
@@ -27,12 +29,13 @@ Synthetic Data Generator (**SDG Studio**) is engineered for enterprise Dev/QA en
 ### Sandboxed Expression Evaluation & Upload Hardening
 - Custom `COMPUTED` and `CONDITIONAL` SpEL expressions execute exclusively inside Spring's `SimpleEvaluationContext.forReadOnlyDataBinding()` — blocking arbitrary Java type instantiation (`T(java.lang.Runtime)`), reflection, and method invocation.
 - Workspace ZIP imports enforce **Zip-Slip path canonicalization**, **Zip-Bomb bounds** (max 500 entries, max 50 MB decompressed), and a strict file extension allowlist (`.yaml`, `.yml`, `.sql`, `.ddl`, `.csv`, `.json`, `.txt`, `.md`).
-- Runtime JDBC driver JAR uploads verify PKZip magic bytes (`50 4B 03 04`) and can be disabled entirely in shared deployments via `SDG_ALLOW_DRIVER_UPLOAD=false` (and project deletion via `SDG_ALLOW_PROJECT_DELETE=false`).
+- Runtime JDBC driver JAR uploads verify PKZip magic bytes (`50 4B 03 04`) and **default to disabled (`false`) when `SDG_AUTH_MODE=oidc`** (enabled in `none`/`dev` modes; override explicitly with `SDG_ALLOW_DRIVER_UPLOAD=true|false`). Project deletion can be restricted via `SDG_ALLOW_PROJECT_DELETE=false`.
+- Official server and CLI container images execute as non-root **`USER 10001` (`sdg`)** on Eclipse Temurin JRE 25 Alpine with `-XX:+UseCompactObjectHeaders`.
 
 ### HTTP Security Headers (`SecurityHeadersFilter` & `GlobalExceptionHandler`)
-- All responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, and a strict `Content-Security-Policy` (`frame-ancestors 'none'`, `object-src 'none'`).
-- All `/api/**` responses include `Cache-Control: no-store, no-cache, must-revalidate`.
-- `GlobalExceptionHandler` returns sanitized structured JSON errors and suppresses internal JVM stack traces from HTTP responses.
+- All responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `X-Request-Id` correlation, `Strict-Transport-Security` (when `request.isSecure()` behind `server.forward-headers-strategy: framework`), and a strict `Content-Security-Policy` (`script-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`).
+- All `/api/**` responses include `Cache-Control: no-store, no-cache, must-revalidate` and are protected by per-caller token-bucket rate limiting (`SDG_RATE_LIMIT_ENABLED`, `SDG_RATE_LIMIT_RPM`, `SDG_RATE_LIMIT_VEND_RPM`).
+- `GlobalExceptionHandler` returns sanitized **RFC 9457 `ProblemDetail`** (`application/problem+json`) responses with redacted validation details and suppresses internal JVM stack traces.
 
 ---
 
@@ -40,7 +43,8 @@ Synthetic Data Generator (**SDG Studio**) is engineered for enterprise Dev/QA en
 
 When hosting SDG Studio for a team (e.g., on internal Kubernetes / OpenShift / Podman):
 1. Terminate TLS (HTTPS) at your ingress/reverse proxy and place SDG behind your corporate SSO / OIDC proxy (e.g., OAuth2 Proxy, Envoy, or Ping/Okta gateway).
-2. Set `SDG_ALLOW_PROJECT_DELETE=false` and `SDG_ALLOW_DRIVER_UPLOAD=false` (pre-mount vetted JDBC driver JARs read-only into `/app/drivers:ro`).
+2. Set `SDG_ALLOW_PROJECT_DELETE=false`, `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false`, and leave `SDG_ALLOW_DRIVER_UPLOAD` unset (defaults `false` in `oidc` mode; pre-mount vetted JDBC driver JARs read-only into `/app/drivers:ro`). Keep `SDG_ALLOW_MYSQL_LOCAL_INFILE=false` unless required.
+3. Configure `SDG_CORS_ALLOWED_ORIGINS` strictly to your deployed UI origin(s), enable structured JSON logging (`SDG_LOG_FORMAT=ecs` or `logstash`), and restrict Prometheus scraping of `/actuator/prometheus` and `/actuator/metrics` to `ROLE_APP_ADMIN` (probes `/actuator/health/liveness` and `/actuator/health/readiness` remain unauthenticated).
 3. Provide a dedicated `SDG_MASK_SECRET` environment variable from your secrets manager (Vault / AWS Secrets Manager / Kubernetes Secret) for production-to-QA Copy & Mask pipelines.
 4. Use dedicated **read-only** database accounts for Source connections and **non-production** Dev/QA accounts for Target connections.
 

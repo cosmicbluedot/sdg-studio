@@ -43,6 +43,7 @@ public class ProjectV1Controller {
     private final GenerationJobService jobService;
     private final VendingService vendingService;
     private final WebhookService webhookService;
+    private final dev.sdg.server.compliance.ComplianceAttestationService attestationService;
     private final SdgProperties props;
 
     public ProjectV1Controller(
@@ -50,12 +51,14 @@ public class ProjectV1Controller {
             GenerationJobService jobService,
             VendingService vendingService,
             WebhookService webhookService,
+            dev.sdg.server.compliance.ComplianceAttestationService attestationService,
             SdgProperties props
     ) {
         this.workspaceService = workspaceService;
         this.jobService = jobService;
         this.vendingService = vendingService;
         this.webhookService = webhookService;
+        this.attestationService = attestationService;
         this.props = props;
     }
 
@@ -243,6 +246,41 @@ public class ProjectV1Controller {
             @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId
     ) {
         return jobService.subscribe(runId, lastEventId);
+    }
+
+    @GetMapping("/runs/{runId}/attestation")
+    public ResponseEntity<?> runAttestation(
+            @PathVariable String runId,
+            @RequestParam(defaultValue = "json") String format
+    ) {
+        java.util.Map<String, Object> cert = attestationService.buildRunAttestation(runId);
+        return formatAttestation(cert, format, "attestation-" + runId);
+    }
+
+    @PostMapping("/projects/{project}/profile/attestation")
+    public ResponseEntity<?> profileAttestation(
+            @PathVariable String project,
+            @RequestBody dev.sdg.core.profiler.StatisticalProfile profile,
+            @RequestParam(defaultValue = "json") String format
+    ) throws Exception {
+        java.util.Map<String, Object> cert = attestationService.buildProfileAttestation(project, profile);
+        return formatAttestation(cert, format, "profile-attestation-" + WorkspaceService.sanitizeWorkspaceName(project));
+    }
+
+    private ResponseEntity<?> formatAttestation(java.util.Map<String, Object> cert, String format, String baseName) {
+        String fmt = format != null ? format.trim().toLowerCase(java.util.Locale.ROOT) : "json";
+        return switch (fmt) {
+            case "html" -> ResponseEntity.ok()
+                    .contentType(MediaType.TEXT_HTML)
+                    .body(attestationService.toHtml(cert));
+            case "md", "markdown" -> ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType("text/markdown;charset=UTF-8"))
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + baseName + ".md\"")
+                    .body(attestationService.toMarkdown(cert));
+            default -> ResponseEntity.ok()
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(cert);
+        };
     }
 
     // -------------------------------------------------------------------------

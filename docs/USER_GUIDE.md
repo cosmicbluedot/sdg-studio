@@ -77,21 +77,21 @@ SDG Studio supports three authentication modes (`SDG_AUTH_MODE`):
 | **User Profile Menu (`[Avatar] Name ▾`)** | Opens your identity card showing your **Active Role badge** (`APP_ADMIN`, `PROJECT_ADMIN`, `EDITOR`, `RUNNER`, `VIEWER`), email, OIDC provider, Dev Persona Switcher (in `dev` mode), **Platform / Project Admin Portal** shortcut, **CI/CD API Tokens** shortcut, and **Sign Out**. |
 | **Theme Toggle (Moon / Sun)** | Toggles Light Mode and Dark Mode across the entire app, drawers, and ER Graph canvas. |
 
-### Clean Left Sidebar (8 Workspace Sections)
-Drag the vertical right edge of the sidebar (`210px`–`420px`, persisted in `localStorage`). The sidebar stays clean and focused on 8 workspace destinations:
-1. **`Data Sources & Tables`** *(badge = total table count; shows a subtle indented active-table indicator while editing a specific table)*
-2. **`Schema Map (ER Graph)`**
-3. **`Business Rules & Lifecycles`** *(badge = total active project business rules)*
-4. **`Templates & Quality Gates`** *(badge = templates + assertions + verification checks)*
-5. **`YAML & CI/CD`**
-6. **`Generate & Runs`** *(badge = project run count)*
-7. **`Copy & Mask (Migrate)`** *(badge = PII columns configured)*
-8. **`Settings & Access`**
+### Clean Left Sidebar (8 Project Sections)
+Drag the vertical right edge of the sidebar (`210px`–`420px`, persisted in `localStorage`). The sidebar stays clean and focused on 8 project destinations:
+1. **`Schema`** *(badge = total table count; shows a subtle indented active-table indicator while editing a specific table)*
+2. **`Graph`** *(interactive ER diagram with drag-to-connect logical keys)*
+3. **`Rules`** *(badge = total active project business rules)*
+4. **`Templates`** *(badge = templates + assertions + verification checks)*
+5. **`Integrate`** *(CodeMirror 6 YAML, CI/CD snippets, Data Vending API, HMAC-SHA256 Webhooks, Version History, OpenAPI 3.1 link)*
+6. **`Runs`** *(badge = project run count; includes Cancel & PII Compliance Attestation)*
+7. **`Migrate`** *(badge = PII columns configured; Copy & Mask + FPE + Smart Subsetting)*
+8. **`Settings`**
 
 ### Global UX & Safety Controls
-* **Breadcrumb + `← Back` + Instant Table Switcher:** Opening any table renders a persistent breadcrumb bar (`← Back to Data Sources & Tables  |  project / Tables / [table switcher ▾]`) so you always know where you came from and can switch between sibling tables in one click.
-* **URL Hash Routing (`#/p/<project>/tables/<table>`):** Browser Back/Forward, Page Refresh, and shared deep links always land on the exact project, screen, and table.
-* **Sticky Unsaved-Changes Bar + `⌘S` / `Ctrl+S`:** Any rule or YAML edit reveals a sticky bottom bar (`Unsaved Changes` · **`Discard Changes`** · **`Save Changes ⌘S`**) that never scrolls out of sight, backed by a browser close/refresh guard.
+* **Breadcrumb + `← Back` + Instant Table Switcher:** Opening any table renders a persistent breadcrumb bar (`← Back to Schema  |  project / Tables / [table switcher ▾]`) so you always know where you came from and can switch between sibling tables in one click.
+* **Clean History API Routing (`/projects/<project>/tables/<table>`, `/admin`):** Browser Back/Forward, Page Refresh, and shared deep links land directly on the exact project, screen, and table (legacy `#/p/...` bookmarks automatically upgrade via `replaceState`).
+* **Sticky Unsaved-Changes Bar + Undo (`⌘Z`) + Review Diff + `⌘S`:** Any rule or YAML edit reveals a sticky bottom bar (`Unsaved Changes` · **`Undo`** · **`Review diff`** · **`Discard Changes`** · **`Save Changes ⌘S`**) backed by a 25-step draft undo stack and a browser close/refresh guard.
 * **1-Click `Undo` Toasts & `Esc` Key:** Deleting any business rule pops a 6-second **`Undo`** notification; deleting a multi-step **Step-by-Step History** or **Workflow with Branches & Loops** requires confirmation first; pressing **`Esc`** exits any inline rule edit immediately.
 
 ---
@@ -473,6 +473,10 @@ Click **`Edit Rule`** on any column to open the spacious right-hand **Column Rul
 
 ![Column Rule Editor Drawer showing Weighted Mix and Extra Checks with Value vs Another Column](images/32-column-drawer-weighted-checks.png)
 
+When a `DATE` or `TIMESTAMP` column uses row-relative `#fk[...]` or `#parent[...]` bounds, the drawer collapses the live shape preview into a single relative-range strip with an on-demand **Preview shape** toggle (shown in dark mode):
+
+![Column Rule Editor Drawer in dark mode with collapsed relative-range date preview](images/34-dark-dynamic-date-drawer.png)
+
 * **Distributions, Business Days & Null Rate %:** Choose `UNIFORM`, `NORMAL`, `LOG_NORMAL`, or `RECENT_WEIGHTED`, toggle **Business days only (Mon–Fri)**, and configure per-column Null Rate %, uniqueness, and boundary-value injection right in the drawer.
 
 ---
@@ -564,6 +568,10 @@ Click **`YAML & CI/CD`** in the left sidebar (or click the **`vN`** pill in the 
 
 ![YAML and CI/CD — Project Specification Tab](images/09-yaml-cicd.png)
 
+The **Webhooks** tab inside **Integrate** registers outbound HMAC-SHA256 signed endpoints (`run.completed`, `run.failed`, `schema.drift_detected`, `lease.expired_pending_rollback`) with one-time secret reveal, SSRF host validation, 1s/4s/16s retries, and a 1-click **Test** ping:
+
+![Integrate — Outbound HMAC-SHA256 Webhooks Tab](images/33-integrate-webhooks.png)
+
 * **Tab 1 — `sdg-project.yaml`:** Direct editor with **`Copy YAML`**, **`Download`**, **`Revert`**, and **`Save YAML`** (`⌘S`).
 * **Tab 2 — `CI/CD & Spring Boot`:** Copy-paste snippets pre-filled with your active project and seed for **CLI / Podman**, **GitHub Actions**, **GitLab CI**, and **Spring Boot 4 (`@SdgSeed`)**.
 * **Tab 3 — `Version History (vN)`:** Every saved change creates an immutable SHA-256 snapshot—inspect any prior revision and click **`Restore vN`** non-destructively (concurrent saves are guarded via `ETag` / `If-Match` `409 Conflict` detection):
@@ -579,7 +587,7 @@ Click **`Copy & Mask (Migrate)`** in the left sidebar to stream real rows from a
 #### Step 1 — Connections, FK Handling Mode & Parallel Virtual-Thread Engine
 ![Copy and Mask Step 1 — Connections, FK Strategy, and Parallel Workers](images/13-copy-mask-step1.png)
 
-* **Zero Saved Passwords:** Credentials stay strictly in browser `sessionStorage`—never saved to YAML, DB, or logs.
+* **Zero Saved Passwords:** Database passwords stay strictly in **React component memory only**—never saved to `sessionStorage`, `localStorage`, YAML, DB, or logs.
 * **3 FK Handling Modes:** **FK-Coherent Subset**, **Suspend Target FKs** (auto-restored in a guaranteed `finally` block), or **Ignore FKs**.
 * **High-Speed Streaming:** Toggle **All rows**, configure **Batch Commit Size**, pick **1x / 2x / 4x / 8x Parallel Table Workers**, and apply optional sanitized per-table SQL `WHERE` filters.
 
