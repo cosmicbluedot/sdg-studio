@@ -25,7 +25,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
-import { useElementSize, useMediaQuery } from '@mantine/hooks';
+import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import {
   Calculator,
@@ -251,9 +251,7 @@ export function ColumnRulesEditor({
   validationIssues = [],
   onApplyFix,
 }: ColumnRulesEditorProps) {
-  const viewportWide = useMediaQuery('(min-width: 1200px)', true, { getInitialValueInEffect: false });
-  const { ref: studioContainerRef, width: studioWidth } = useElementSize<HTMLDivElement>();
-  const isWideStudio = studioWidth > 0 ? studioWidth >= 820 : Boolean(viewportWide);
+  const isWideStudio = useMediaQuery('(min-width: 1180px)', true, { getInitialValueInEffect: false });
   const tableKey = formatTableId(table.id);
   const existingCfg =
     config.tables?.[tableKey] ??
@@ -1715,25 +1713,28 @@ export function ColumnRulesEditor({
             </Card>
           )}
         </Stack>
-
-        <Divider mt="xs" />
-        <Group justify="space-between">
-          <Button
-            size="xs"
-            variant="subtle"
-            color="gray"
-            onClick={() => {
-              resetColumnRule(col.name);
-              if (inDrawer) setEditingColName(null);
-            }}
-          >
-            Reset to Auto
-          </Button>
-          <Button size="xs" onClick={() => setEditingColName(null)}>
-            Done
-          </Button>
-        </Group>
       </Stack>
+    );
+  }
+
+  function renderInspectorFooter(col: ColumnDef, inDrawer: boolean) {
+    return (
+      <Group justify="space-between">
+        <Button
+          size="xs"
+          variant="subtle"
+          color="gray"
+          onClick={() => {
+            resetColumnRule(col.name);
+            if (inDrawer) setEditingColName(null);
+          }}
+        >
+          Reset to Auto
+        </Button>
+        <Button size="xs" onClick={() => setEditingColName(null)}>
+          Done
+        </Button>
+      </Group>
     );
   }
 
@@ -2155,9 +2156,7 @@ export function ColumnRulesEditor({
           </Tabs.List>
 
           <Tabs.Panel value="columns">
-            <div className="sdg-studio-container" ref={studioContainerRef}>
-              <div className={`sdg-studio-split${editingCol && isWideStudio ? ' sdg-studio-split--open' : ''}`}>
-                <Stack gap="sm" style={{ minWidth: 0 }}>
+            <Stack gap="sm" style={{ minWidth: 0 }}>
                   <Group justify="space-between" wrap="wrap" gap="xs">
                     <Group gap="xs" wrap="wrap">
                       <TextInput
@@ -2325,51 +2324,7 @@ export function ColumnRulesEditor({
                       </Table.Tbody>
                     </Table>
                   </ScrollArea>
-                </Stack>
-
-                {/* Docked Live Column Inspector (container >= 820px — zero darkened backdrop!) */}
-                {editingCol && isWideStudio && (
-                  <aside className="sdg-studio-inspector" aria-label={`Column inspector for ${editingCol.name}`}>
-                    <Group
-                      justify="space-between"
-                      px="md"
-                      py="sm"
-                      style={{
-                        borderBottom: '1px solid var(--sdg-border)',
-                        position: 'sticky',
-                        top: 0,
-                        background: 'var(--sdg-surface-bg)',
-                        zIndex: 4,
-                      }}
-                    >
-                      <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-                        <SlidersHorizontal size={15} color="var(--mantine-color-indigo-6)" style={{ flexShrink: 0 }} />
-                        <Text fw={700} size="sm" truncate>
-                          {editingCol.name}
-                        </Text>
-                        <Badge size="xs" variant="light" color="gray" ff="monospace" style={{ flexShrink: 0 }}>
-                          {formatSqlType(editingCol)}
-                        </Badge>
-                      </Group>
-                      <ActionIcon
-                        size="sm"
-                        variant="subtle"
-                        color="gray"
-                        aria-label="Close inspector"
-                        onClick={() => {
-                          setEditingColName(null);
-                          setColCheckExpr('');
-                          setColCheckName('');
-                        }}
-                      >
-                        <X size={15} />
-                      </ActionIcon>
-                    </Group>
-                    <div style={{ padding: 16 }}>{renderInspectorBody(editingCol, editingRule, false)}</div>
-                  </aside>
-                )}
-              </div>
-            </div>
+            </Stack>
           </Tabs.Panel>
 
           <Tabs.Panel value="invariants">
@@ -3123,7 +3078,39 @@ export function ColumnRulesEditor({
         />
       )}
 
-      {/* Slide-Out Column Rule Editor Drawer (mounted ONLY on narrower containers < 820px or outside Columns tab) */}
+      {/* Viewport-Docked Non-Modal Column Inspector (desktop >= 1180px — full viewport height, single internal scroll, pinned footer!) */}
+      {editingCol && isWideStudio && advancedTab === 'columns' && (
+        <aside className="sdg-studio-inspector" aria-label={`Column inspector for ${editingCol.name}`}>
+          <Group justify="space-between" px="md" py="sm" className="sdg-studio-inspector-header">
+            <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+              <SlidersHorizontal size={15} color="var(--mantine-color-indigo-6)" style={{ flexShrink: 0 }} />
+              <Text fw={700} size="sm" truncate>
+                {editingCol.name}
+              </Text>
+              <Badge size="xs" variant="light" color="gray" ff="monospace" style={{ flexShrink: 0 }}>
+                {formatSqlType(editingCol)}
+              </Badge>
+            </Group>
+            <ActionIcon
+              size="sm"
+              variant="subtle"
+              color="gray"
+              aria-label="Close inspector"
+              onClick={() => {
+                setEditingColName(null);
+                setColCheckExpr('');
+                setColCheckName('');
+              }}
+            >
+              <X size={15} />
+            </ActionIcon>
+          </Group>
+          <div className="sdg-studio-inspector-body">{renderInspectorBody(editingCol, editingRule, false)}</div>
+          <div className="sdg-studio-inspector-footer">{renderInspectorFooter(editingCol, false)}</div>
+        </aside>
+      )}
+
+      {/* Slide-Out Column Rule Editor Drawer (mounted ONLY on narrower viewports < 1180px or outside Columns tab) */}
       {(!isWideStudio || advancedTab !== 'columns') && (
         <Drawer
           opened={editingCol != null}
@@ -3134,6 +3121,10 @@ export function ColumnRulesEditor({
           }}
           position="right"
           size="lg"
+          styles={{
+            content: { display: 'flex', flexDirection: 'column' },
+            body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: 0 },
+          }}
           title={
             editingCol ? (
               <Group gap="xs">
@@ -3148,7 +3139,12 @@ export function ColumnRulesEditor({
             ) : null
           }
         >
-          {editingCol && renderInspectorBody(editingCol, editingRule, true)}
+          {editingCol && (
+            <>
+              <div className="sdg-studio-inspector-body">{renderInspectorBody(editingCol, editingRule, true)}</div>
+              <div className="sdg-studio-inspector-footer">{renderInspectorFooter(editingCol, true)}</div>
+            </>
+          )}
         </Drawer>
       )}
     </Stack>

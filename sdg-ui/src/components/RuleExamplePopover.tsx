@@ -75,6 +75,7 @@ export function RuleExamplePopover({ ruleId, size = 'xs', zIndex = 450, withinPo
       onChange={setOpened}
       width={560}
       position="bottom-start"
+      middlewares={{ flip: true, shift: { padding: 12 } }}
       withArrow
       shadow="md"
       withinPortal={withinPortal}
@@ -120,7 +121,13 @@ export function RuleExamplePopover({ ruleId, size = 'xs', zIndex = 450, withinPo
       <Popover.Dropdown
         p={0}
         onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: '94vw', overflow: 'hidden' }}
+        style={{
+          maxWidth: '94vw',
+          maxHeight: 'min(560px, calc(100dvh - 32px))',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+        }}
       >
         {!guide ? (
           <Center py="lg" px="md">
@@ -137,6 +144,7 @@ export function RuleExamplePopover({ ruleId, size = 'xs', zIndex = 450, withinPo
               px="sm"
               py="xs"
               style={{
+                flexShrink: 0,
                 borderBottom: '1px solid var(--sdg-border)',
                 background: 'var(--sdg-surface-subtle)',
               }}
@@ -167,40 +175,40 @@ export function RuleExamplePopover({ ruleId, size = 'xs', zIndex = 450, withinPo
               </Group>
             </Box>
 
-            <Stack gap={6} px="sm" py="xs" style={{ borderBottom: '1px solid var(--sdg-border)' }}>
-              <Text size="10px" fw={600} tt="uppercase" c="dimmed">
-                {guide.tablesLabel ?? 'Tables in this scenario'}
-              </Text>
-              <Stack gap={3}>
-                {guide.tables.map((t, i) => (
-                  <Group key={i} gap={6} wrap="wrap" align="baseline">
-                    <Code fz="11px" fw={600}>
-                      {t.name}
-                    </Code>
-                    <Text size="11px" ff="monospace">
-                      ({t.cols})
-                    </Text>
-                    <Text size="11px" c="dimmed">
-                      — {t.role}
-                    </Text>
-                  </Group>
-                ))}
-              </Stack>
-              <Box
-                px="xs"
-                py={5}
-                style={{
-                  borderRadius: 6,
-                  background: 'var(--mantine-color-orange-light)',
-                }}
-              >
-                <Text size="11px">
-                  <strong>{guide.problemLabel ?? 'Problem without this rule:'}</strong> {guide.problem}
+            <Box style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain' }}>
+              <Stack gap={6} px="sm" py="xs" style={{ borderBottom: '1px solid var(--sdg-border)' }}>
+                <Text size="10px" fw={600} tt="uppercase" c="dimmed">
+                  {guide.tablesLabel ?? 'Tables in this scenario'}
                 </Text>
-              </Box>
-            </Stack>
+                <Stack gap={3}>
+                  {guide.tables.map((t, i) => (
+                    <Group key={i} gap={6} wrap="wrap" align="baseline">
+                      <Code fz="11px" fw={600}>
+                        {t.name}
+                      </Code>
+                      <Text size="11px" ff="monospace">
+                        ({t.cols})
+                      </Text>
+                      <Text size="11px" c="dimmed">
+                        — {t.role}
+                      </Text>
+                    </Group>
+                  ))}
+                </Stack>
+                <Box
+                  px="xs"
+                  py={5}
+                  style={{
+                    borderRadius: 6,
+                    background: 'var(--mantine-color-orange-light)',
+                  }}
+                >
+                  <Text size="11px">
+                    <strong>{guide.problemLabel ?? 'Problem without this rule:'}</strong> {guide.problem}
+                  </Text>
+                </Box>
+              </Stack>
 
-            <Box style={{ maxHeight: 230, overflowY: 'auto' }}>
               <Table fz="11px" verticalSpacing={5} horizontalSpacing="sm">
                 <Table.Thead>
                   <Table.Tr>
@@ -229,6 +237,7 @@ export function RuleExamplePopover({ ruleId, size = 'xs', zIndex = 450, withinPo
               px="sm"
               py={7}
               style={{
+                flexShrink: 0,
                 borderTop: '1px solid var(--sdg-border)',
                 background: 'var(--mantine-color-teal-light)',
               }}

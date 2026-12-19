@@ -22,6 +22,7 @@
   --sdg-muted: #71717a;
   --sdg-shadow-sm: 0 1px 2px rgba(9, 9, 11, 0.04);
   --sdg-shadow-md: 0 4px 12px rgba(9, 9, 11, 0.06), 0 1px 2px rgba(9, 9, 11, 0.04);
+  --sdg-inspector-w: clamp(390px, 31vw, 450px);
   scrollbar-color: #d4d4d8 transparent;
 }
 
@@ -157,41 +158,51 @@ kbd {
   background-color: var(--sdg-canvas-bg);
 }
 
-/* Live Split-Pane Table Studio (container-query driven) */
-.sdg-studio-container {
-  container: table-studio / inline-size;
-  inline-size: 100%;
-}
-
-.sdg-studio-split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
+/* Viewport-Docked Non-Modal Column Inspector (full viewport height below 62px header, zero backdrop) */
 .sdg-studio-inspector {
-  display: none;
+  position: fixed;
+  inset-block-start: 62px;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  inline-size: var(--sdg-inspector-w);
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  background: var(--sdg-surface-bg);
+  border-inline-start: 1px solid var(--sdg-border-strong);
+  box-shadow: -8px 0 24px rgba(9, 9, 11, 0.06);
 }
 
-@container table-studio (inline-size >= 820px) {
-  .sdg-studio-split--open {
-    grid-template-columns: minmax(0, 1fr) clamp(370px, 38cqi, 440px);
-  }
+[data-mantine-color-scheme='dark'] .sdg-studio-inspector {
+  box-shadow: -10px 0 28px rgba(0, 0, 0, 0.42);
+}
 
-  .sdg-studio-split--open .sdg-studio-inspector {
-    display: flex;
-    flex-direction: column;
-    position: sticky;
-    inset-block-start: 76px;
-    max-block-size: calc(100dvh - 104px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-gutter: stable;
-    border: 1px solid var(--sdg-border-strong);
-    border-radius: 10px;
-    background: var(--sdg-surface-bg);
-    box-shadow: var(--sdg-shadow-md);
+.sdg-studio-inspector-header {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--sdg-border);
+  background: var(--sdg-surface-bg);
+}
+
+.sdg-studio-inspector-body {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 16px;
+}
+
+.sdg-studio-inspector-footer {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--sdg-border);
+  background: var(--sdg-surface-bg);
+  padding: 10px 16px;
+}
+
+/* Automatically reserve right canvas width (including sticky Unsaved bar) while docked inspector is open */
+@media (min-width: 1180px) {
+  .mantine-AppShell-main:has(.sdg-studio-inspector) {
+    padding-inline-end: calc(var(--sdg-inspector-w) + var(--mantine-spacing-lg)) !important;
   }
 }
 
