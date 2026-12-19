@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1C202E"/>
+      <stop offset="100%" stop-color="#0D0F16"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F6D99F" stop-opacity="0.78"/>
+      <stop offset="50%" stop-color="#C89B54" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#F6D99F" stop-opacity="0.60"/>
+    </linearGradient>
+    <linearGradient id="leafTop" x1="8" y1="18" x2="56" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8E2B4"/>
+      <stop offset="50%" stop-color="#E2B974"/>
+      <stop offset="100%" stop-color="#C6944A"/>
+    </linearGradient>
+    <linearGradient id="leafMid" x1="8" y1="30" x2="56" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BA873E"/>
+      <stop offset="100%" stop-color="#8A5C22"/>
+    </linearGradient>
+    <linearGradient id="leafBot" x1="8" y1="36" x2="56" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8A5C22"/>
+      <stop offset="100%" stop-color="#583711"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Obsidian squircle container -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)"/>
+  <rect x="4" y="4" width="56" height="56" rx="12" stroke="url(#rim)" stroke-width="1.5"/>
+
+  <!-- Tilted stacked Talapatra bundle with uniform optical breathing room inside rim -->
+  <g transform="translate(32 32) scale(0.89) rotate(-22) translate(-32 -32)">
+    <rect x="8" y="27.5" width="48" height="17" rx="3.4" fill="url(#leafBot)"/>
+    <rect x="8" y="23.5" width="48" height="17" rx="3.4" fill="url(#leafMid)"/>
+    <rect x="8" y="20.4" width="48" height="17" rx="3.4" fill="#42280B" fill-opacity="0.58"/>
+    <rect x="8" y="19" width="48" height="17" rx="3.4" fill="url(#leafTop)" stroke="#FFF5DE" stroke-opacity="0.4" stroke-width="0.8"/>
+
+    <!-- Twin circular binding holes strictly outside the text area -->
+    <circle cx="14" cy="27.5" r="2.25" fill="#231407"/>
+    <circle cx="50" cy="27.5" r="2.25" fill="#231407"/>
+
+    <!-- Braided binding cords wrapping cleanly around the full stack -->
+    <path d="M13.8 27.5 H7.2 C6.4 27.5 6.4 28.5 6.4 30 V41.2 C6.4 42.6 7.3 43.3 8.8 43.3" stroke="#9C612B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M13.6 27.5 H7.4 C6.9 27.5 6.8 28.4 6.8 29.8 V39.5" stroke="#E9BE7E" stroke-width="0.95" stroke-linecap="round"/>
+
+    <path d="M50.2 27.5 H56.8 C57.6 27.5 57.6 28.5 57.6 30 V41.2 C57.6 42.6 56.7 43.3 55.2 43.3" stroke="#9C612B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M50.4 27.5 H56.6 C57.1 27.5 57.2 28.4 57.2 29.8 V39.5" stroke="#E9BE7E" stroke-width="0.95" stroke-linecap="round"/>
+
+    <!-- Column-aligned symmetric carved binary: 0 1 0 1 / 1 0 1 0 -->
+    <g stroke="#241506" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <rect x="21" y="22.1" width="3.5" height="4.4" rx="1.65"/>
+      <path d="M27.85 23.0 L28.95 22.1 V26.5"/>
+      <rect x="33.4" y="22.1" width="3.5" height="4.4" rx="1.65"/>
+      <path d="M40.25 23.0 L41.35 22.1 V26.5"/>
+
+      <path d="M21.65 29.6 L22.75 28.7 V33.1"/>
+      <rect x="27.2" y="28.7" width="3.5" height="4.4" rx="1.65"/>
+      <path d="M34.05 29.6 L35.15 28.7 V33.1"/>
+      <rect x="39.6" y="28.7" width="3.5" height="4.4" rx="1.65"/>
+    </g>
+  </g>
+</svg>

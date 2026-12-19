@@ -106,7 +106,7 @@ export function AppHeader({
               style={{ borderRadius: 6, padding: '2px 4px', cursor: 'pointer', flexShrink: 0 }}
             >
               <Group gap="xs" wrap="nowrap">
-                <BrandMark size={34} />
+                <BrandMark size={32} />
                 <Title order={4} style={{ whiteSpace: 'nowrap' }}>
                   {appBrandName}
                 </Title>
