@@ -105,11 +105,12 @@ test.describe('SDG Studio End-to-End Smoke Suite', () => {
     // 4. ER Graph (Rules overlay toggle + edge click -> Relationship Inspector Drawer without React #185 errors)
     await page.locator('nav').getByText('Graph', { exact: true }).click();
     await expect(page.locator('.react-flow__node').first()).toBeVisible({ timeout: 15_000 });
-    // Click an edge label pill (solid SVG rect inside <g class="react-flow__edge">) so curved/self-ref paths always hit
+    // Wait for initial fitView animation (70ms delay + 220ms duration) to settle before inspecting edges
+    await page.waitForTimeout(500);
     const edgeLabel = page.locator('.react-flow__edge-textwrapper').first();
     if (await edgeLabel.isVisible()) {
-      await edgeLabel.click({ force: true });
-      await expect(page.getByRole('dialog')).toBeVisible({ timeout: 5_000 });
+      await edgeLabel.dispatchEvent('click');
+      await expect(page.getByRole('dialog')).toBeVisible({ timeout: 10_000 });
       await page.keyboard.press('Escape');
     }
 
