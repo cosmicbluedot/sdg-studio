@@ -32,7 +32,7 @@
   <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)"/>
   <rect x="4" y="4" width="56" height="56" rx="12" stroke="url(#rim)" stroke-width="1.5"/>
 
-  <!-- Straight horizontal thick-stacked Talapatra manuscript bundle -->
+  <!-- Straight horizontal thick-stacked SDG Studio logo -->
   <g>
     <!-- 4 thick stacked palm-leaf layers with crisp dark crevices -->
     <rect x="9.5" y="31.5" width="45" height="17" rx="3.4" fill="url(#leafBot)"/>

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/talapatra-logo.png" alt="SDG Studio Talapatra Logo" width="220" />
+  <img src="docs/images/sdg-logo.png" alt="SDG Studio Logo" width="220" />
 </p>
 
 # Synthetic Data Generator (SDG)

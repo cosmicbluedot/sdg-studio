@@ -51,9 +51,9 @@ Initial production release of **SDG Studio** (Apache License 2.0) — a containe
 - **Server-Side Named Secret References**: `env:` (prefix-allowlisted), `file:` (Kubernetes CSI confined under `/run/secrets`), `vault:` (HashiCorp Vault KV v2 with static token or **Kubernetes ServiceAccount JWT auth** via `SDG_VAULT_K8S_ROLE`), and `aws-sm:` (AWS Secrets Manager SigV4).
 - **Cross-Replica Live SSE**: Native PostgreSQL `LISTEN/NOTIFY` plus zero-dependency **Redis / Valkey RESP2 Pub/Sub** (`SDG_REDIS_URL`) for Oracle, DB2, SQL Server, and MySQL deployments.
 
-#### Visual Web Studio, Talapatra Brand & Accessibility
+#### Visual Web Studio, Brand Identity & Accessibility
 - **React 19 + Mantine 8 + CodeMirror 6 + React Flow Studio**: Schema Hub, Rules Hub with plain-English pattern cards and example popovers, live Test & Preview Rows, interactive ER Diagram, Copy & Mask workspace, and Platform Admin Portal.
-- **2-Tier Talapatra Brand System**: Crisp vector navbar mark & SVG favicon paired with high-detail hero identity across Light and Dark modes.
+- **2-Tier SDG Studio Brand System**: Crisp vector navbar mark & SVG favicon paired with high-detail hero logo (`sdg-logo.png`) across Light and Dark modes.
 - **WCAG 2.1 AA Verified**: Automated Playwright + `axe-core` Light and Dark theme audits, RTL component test suite, and enforced frontend bundle budgets (`<= 40 kB` entry gzip, `<= 260 kB` eager gzip).
 
 #### CLI, GraalVM Native Image, Kubernetes & CI/CD Distribution

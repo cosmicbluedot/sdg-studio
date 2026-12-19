@@ -49,7 +49,7 @@ async function main() {
   });
   const page = await context.newPage();
 
-  // 1. OIDC Sign-In Gate (hero 280-bit Talapatra artwork)
+  // 1. OIDC Sign-In Gate (hero SDG Studio logo)
   await page.goto(BASE_URL, { waitUntil: 'networkidle' });
   const signInBtn = page.getByRole('link', { name: /Sign in with/i });
   if (await signInBtn.isVisible().catch(() => false)) {

@@ -3,9 +3,9 @@ import type { CSSProperties } from 'react';
 interface BrandMarkProps {
   /**
    * Visual height in CSS pixels.
-   * - Compact UI sizes (< 64px, e.g. top navbar): renders the straight, thick-stacked vector Talapatra emblem
+   * - Compact UI sizes (< 64px, e.g. top navbar): renders the straight, thick-stacked vector SDG Studio emblem
    *   aligned to the pixel grid for crisp legibility on both Light and Dark themes.
-   * - Hero sizes (>= 64px, e.g. Sign-In Gate): renders the full 14-layer sculptural horizontal Talapatra artwork
+   * - Hero sizes (>= 64px, e.g. Sign-In Gate): renders the full 14-layer sculptural horizontal SDG Studio logo
    *   with all 280 carved 8-bit ASCII bits ("SDG Studio: Synthetic Data Platform").
    */
   size?: number;
@@ -13,17 +13,17 @@ interface BrandMarkProps {
   style?: CSSProperties;
 }
 
-const TALAPATRA_HERO_ASPECT = 560 / 187;
-const TALAPATRA_ICON_ASPECT = 56 / 36;
+const SDG_HERO_ASPECT = 560 / 187;
+const SDG_ICON_ASPECT = 56 / 36;
 
 export function BrandMark({ size = 28, variant = 'auto', style }: BrandMarkProps) {
   const showHero = variant === 'hero' || (variant === 'auto' && size >= 64);
 
   if (showHero) {
-    const width = Math.round(size * TALAPATRA_HERO_ASPECT);
+    const width = Math.round(size * SDG_HERO_ASPECT);
     return (
       <img
-        src="/talapatra-logo.png"
+        src="/sdg-logo.png"
         width={width}
         height={size}
         alt=""
@@ -41,7 +41,7 @@ export function BrandMark({ size = 28, variant = 'auto', style }: BrandMarkProps
     );
   }
 
-  const width = Math.round(size * TALAPATRA_ICON_ASPECT);
+  const width = Math.round(size * SDG_ICON_ASPECT);
   return (
     <svg
       width={width}

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="images/talapatra-logo.png" alt="SDG Studio Talapatra Logo" width="200" />
+  <img src="images/sdg-logo.png" alt="SDG Studio Logo" width="200" />
 </p>
 
 # SDG Studio — The Complete User Guide & Field Reference
@@ -64,7 +64,7 @@ Depending on `SDG_AUTH_MODE`, SDG Studio opens in one of three modes:
 | `dev` | Opens immediately with a top-right **Role Switcher** (`Alex Admin`, `Jordan Project Admin`, `Sam Editor`, `Casey Runner`, `Morgan Auditor`). | Local development & RBAC demos |
 | `none` | Open single-user local workspace with no login wall. | Solo local workstation |
 
-![OIDC Sign-In Gate showing the full Talapatra hero artwork and organization identity provider button](images/16-sso-signin-gate.png)
+![OIDC Sign-In Gate showing the SDG Studio hero logo and organization identity provider button](images/16-sso-signin-gate.png)
 
 Six sample projects are seeded automatically on first boot so you can explore every dialect and rule immediately:
 - **`enterprise-invariants`** *(PostgreSQL, 9 tables)* — Flagship showcase of cross-table invariants, lifecycles, sibling splits, XOR settlement rails, unique partial keys, and tree depth limits.
@@ -80,7 +80,7 @@ Every page uses clean browser History API routes (`/projects/<project>/<section>
 
 | Header Control | Purpose |
 |---|---|
-| **Talapatra Logo + Brand Name** | Click anytime to return to the active project's `Schema` home page. Brand name is customizable via `SDG_APP_NAME`. |
+| **SDG Logo + Brand Name** | Click anytime to return to the active project's `Schema` home page. Brand name is customizable via `SDG_APP_NAME`. |
 | **Active Project Selector** | Switches projects immediately. Shows a `Sample` badge for bundled demos and a `v<N>` revision pill. |
 | **Search or jump... (`⌘K` / `Ctrl+K`)** | Opens the **Command Palette** to jump to any table, project, rule view, or quick action without touching the mouse. |
 | **Auto-Configure** | Runs SDG's deterministic **Smart Rule Suggester** across all columns and tables (previewing proposed rules before applying). |

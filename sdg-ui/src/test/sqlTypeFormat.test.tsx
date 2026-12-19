@@ -41,7 +41,7 @@ describe('shared UI primitives', () => {
     expect(screen.getByRole('button', { name: 'Add Rollup' })).toBeVisible();
   });
 
-  it('renders crisp vector Talapatra emblem at compact sizes and full artwork at hero sizes', () => {
+  it('renders crisp vector SDG logo at compact sizes and full artwork at hero sizes', () => {
     const { container } = render(<BrandMark size={32} />);
     const svg = container.querySelector('svg');
     expect(svg).not.toBeNull();
@@ -51,7 +51,7 @@ describe('shared UI primitives', () => {
     const { container: heroContainer } = render(<BrandMark size={76} />);
     const heroImg = heroContainer.querySelector('img');
     expect(heroImg).not.toBeNull();
-    expect(heroImg?.getAttribute('src')).toBe('/talapatra-logo.png');
+    expect(heroImg?.getAttribute('src')).toBe('/sdg-logo.png');
     expect(heroImg?.getAttribute('height')).toBe('76');
   });
 });
