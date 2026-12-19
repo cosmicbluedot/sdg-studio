@@ -1,0 +1,110 @@
+name: Bug Report
+description: Report a reproducible bug or regression in SDG Studio.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! For security vulnerabilities, please **do not** open a public issue — follow [SECURITY.md](../../SECURITY.md) instead.
+        Never paste real database passwords, API tokens, or production PII into an issue.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear, concise description of the bug.
+      placeholder: Describe what went wrong...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Core Engine / Rules / Invariants
+        - Statistical Modeling / Zero-PII Profiler / FPE
+        - Copy & Mask / Subsetting / Bulk Loaders
+        - Server / Platform API v1 / Data Vending / Webhooks
+        - Auth / OIDC SSO / RBAC / Secrets
+        - Web UI / Accessibility
+        - CLI / GraalVM Native Binary
+        - Helm Chart / Kubernetes / Containers
+        - GitHub Action / CI
+        - SDKs / Spring Boot Starter
+        - Documentation
+    validations:
+      required: true
+
+  - type: dropdown
+    id: dialect
+    attributes:
+      label: Database Dialect (if applicable)
+      options:
+        - N/A
+        - PostgreSQL
+        - MySQL
+        - Microsoft SQL Server
+        - IBM DB2 z/OS
+        - IBM DB2 LUW
+        - Oracle
+        - Multi-DB / Generic
+    validations:
+      required: false
+
+  - type: input
+    id: version
+    attributes:
+      label: SDG Studio Version / Image Tag
+      description: Output of `sdg --version`, container tag, Helm chart version, or Git commit SHA.
+      placeholder: e.g. v1.0.0 / ghcr.io/.../sdg-server:1.0.0
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Runtime Environment
+      description: OS, container runtime (Podman/Docker/Kubernetes), auth mode, and storage mode.
+      placeholder: e.g. EKS 1.31 (Helm 1.0.0), auth=oidc, storage=database (PG 19), artifacts=s3
+    validations:
+      required: false
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal sanitized DDL, `sdg-project.yaml` snippet, or CLI/API command to reproduce.
+      placeholder: |
+        1. Run `sdg validate -p ...`
+        2. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Diagnostic Output
+      description: Sanitized stack traces, RFC 9457 ProblemDetail JSON, or CLI `--json` output (redact any hostnames/credentials).
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety & Hygiene Check
+      options:
+        - label: I have redacted all credentials, tokens, internal secrets, and real PII from this report.
+          required: true
+        - label: I have searched existing issues to confirm this is not a duplicate.
+          required: false

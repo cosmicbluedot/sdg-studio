@@ -1,0 +1,29 @@
+apiVersion: v2
+name: sdg-studio
+description: >-
+  Constraint-aware synthetic data generator, Copy & Mask engine, and test-data
+  vending platform for enterprise relational databases.
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+home: https://github.com/cosmicbluedot/sdg-studio
+sources:
+  - https://github.com/cosmicbluedot/sdg-studio
+keywords:
+  - synthetic-data
+  - test-data-management
+  - data-masking
+  - pii
+  - database
+  - postgresql
+  - sql-server
+  - db2
+  - oracle
+  - mysql
+  - spring-boot
+maintainers:
+  - name: SDG Studio Maintainers
+    url: https://github.com/cosmicbluedot/sdg-studio
+annotations:
+  licenses: Apache-2.0
+  category: DeveloperTools

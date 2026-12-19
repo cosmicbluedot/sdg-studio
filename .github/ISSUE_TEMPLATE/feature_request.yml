@@ -1,0 +1,64 @@
+name: Feature Request
+description: Propose a new feature, database dialect enhancement, rule type, or integration.
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What workflow, constraint, or enterprise operational gap are you trying to solve?
+      placeholder: As a QA/platform engineer, I need...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Core Engine / Business Rules / Invariants
+        - Database Dialect / DDL Parser / Bulk Loader
+        - Statistical Modeling / Zero-PII / FPE
+        - Copy & Mask / Subsetting
+        - Platform API v1 / Data Vending / Webhooks
+        - Auth / RBAC / Secrets / Enterprise Operations
+        - Web UI / UX / Accessibility
+        - CLI / GitHub Action / SDKs / Starter
+        - Helm Chart / Kubernetes
+        - Documentation / Examples
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the API, `sdg-project.yaml` schema, CLI flags, UI interaction, or Helm values you envision.
+      placeholder: Add support for...
+    validations:
+      required: true
+
+  - type: input
+    id: dialects
+    attributes:
+      label: Target Database Dialect(s)
+      placeholder: e.g. DB2 z/OS, PostgreSQL, All dialects
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Have you tried a workaround (e.g. SpEL COMPUTED rule, extraEnv, custom script)?
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context
+      description: Example sanitized YAML snippets, schemas, compliance requirements, or references.
+    validations:
+      required: false

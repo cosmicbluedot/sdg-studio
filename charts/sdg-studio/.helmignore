@@ -1,0 +1,12 @@
+# Patterns to ignore when packaging the SDG Studio Helm chart.
+.DS_Store
+.git/
+.gitignore
+.idea/
+.vscode/
+*.swp
+*.bak
+*.tmp
+*.orig
+*~
+*.tgz

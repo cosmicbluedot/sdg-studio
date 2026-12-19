@@ -1,0 +1,111 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "sdg-studio.fullname" . }}
+  labels:
+    {{- include "sdg-studio.labels" . | nindent 4 }}
+data:
+  # Application guardrails, observability & session configuration
+  SDG_APP_NAME: {{ .Values.config.appName | quote }}
+  SDG_LOG_FORMAT: {{ .Values.config.logFormat | quote }}
+  SDG_CORS_ALLOWED_ORIGINS: {{ .Values.config.corsAllowedOrigins | quote }}
+  SDG_ALLOW_PROJECT_DELETE: {{ .Values.config.allowProjectDelete | toString | quote }}
+  {{- if ne (toString .Values.config.allowDriverUpload) "" }}
+  SDG_ALLOW_DRIVER_UPLOAD: {{ .Values.config.allowDriverUpload | toString | quote }}
+  {{- end }}
+  SDG_ALLOW_MYSQL_LOCAL_INFILE: {{ .Values.config.allowMysqlLocalInfile | toString | quote }}
+  SDG_ALLOW_PRIVATE_JDBC_HOSTS: {{ .Values.config.allowPrivateJdbcHosts | toString | quote }}
+  SDG_MAX_CONCURRENT_RUNS: {{ .Values.config.maxConcurrentRuns | toString | quote }}
+  SDG_RUN_STALE_TIMEOUT_SECONDS: {{ .Values.config.runStaleTimeoutSeconds | toString | quote }}
+  SDG_RATE_LIMIT_ENABLED: {{ .Values.config.rateLimitEnabled | toString | quote }}
+  SDG_RATE_LIMIT_RPM: {{ .Values.config.rateLimitRpm | toString | quote }}
+  SDG_RATE_LIMIT_VEND_RPM: {{ .Values.config.rateLimitVendRpm | toString | quote }}
+  SDG_SESSION_TIMEOUT: {{ .Values.config.sessionTimeout | quote }}
+  SERVER_SERVLET_SESSION_COOKIE_SECURE: {{ .Values.config.sessionCookieSecure | toString | quote }}
+
+  # Authentication & OIDC SSO
+  SDG_AUTH_MODE: {{ .Values.auth.mode | quote }}
+  {{- if eq .Values.auth.mode "oidc" }}
+  SDG_OIDC_PROVIDER_NAME: {{ .Values.auth.oidc.providerName | quote }}
+  {{- if .Values.auth.oidc.issuerUri }}
+  SDG_OIDC_ISSUER_URI: {{ .Values.auth.oidc.issuerUri | quote }}
+  {{- end }}
+  {{- if .Values.auth.oidc.backchannelUri }}
+  SDG_OIDC_BACKCHANNEL_URI: {{ .Values.auth.oidc.backchannelUri | quote }}
+  {{- end }}
+  {{- if .Values.auth.oidc.clientId }}
+  SDG_OIDC_CLIENT_ID: {{ .Values.auth.oidc.clientId | quote }}
+  {{- end }}
+  SDG_OIDC_GROUPS_CLAIM: {{ .Values.auth.oidc.groupsClaim | quote }}
+  SDG_OIDC_ROLES_CLAIM: {{ .Values.auth.oidc.rolesClaim | quote }}
+  SDG_OIDC_ADMIN_ROLES: {{ .Values.auth.oidc.adminRoles | quote }}
+  SDG_OIDC_ADMIN_GROUPS: {{ .Values.auth.oidc.adminGroups | quote }}
+  {{- if .Values.auth.oidc.adminEmails }}
+  SDG_OIDC_ADMIN_EMAILS: {{ .Values.auth.oidc.adminEmails | quote }}
+  {{- end }}
+  {{- end }}
+
+  # Metadata database storage & DBA governance
+  SDG_STORAGE_MODE: {{ .Values.storage.mode | quote }}
+  {{- if ne .Values.storage.mode "filesystem" }}
+  {{- if .Values.storage.metaDb.url }}
+  SDG_META_DB_URL: {{ .Values.storage.metaDb.url | quote }}
+  {{- end }}
+  {{- if .Values.storage.metaDb.username }}
+  SDG_META_DB_USER: {{ .Values.storage.metaDb.username | quote }}
+  {{- end }}
+  {{- if .Values.storage.metaDb.schema }}
+  SDG_META_DB_SCHEMA: {{ .Values.storage.metaDb.schema | quote }}
+  {{- end }}
+  {{- if .Values.storage.metaDb.driverClassName }}
+  SDG_META_DB_DRIVER: {{ .Values.storage.metaDb.driverClassName | quote }}
+  {{- end }}
+  SDG_META_DB_MIGRATION_MODE: {{ .Values.storage.metaDb.migrationMode | quote }}
+  SDG_META_DB_MAX_POOL_SIZE: {{ .Values.storage.metaDb.maxPoolSize | toString | quote }}
+  {{- end }}
+
+  # Artifact storage backend
+  SDG_ARTIFACTS_BACKEND: {{ .Values.artifacts.backend | quote }}
+  {{- if eq .Values.artifacts.backend "s3" }}
+  {{- if .Values.artifacts.s3.bucket }}
+  SDG_S3_BUCKET: {{ .Values.artifacts.s3.bucket | quote }}
+  {{- end }}
+  SDG_S3_REGION: {{ .Values.artifacts.s3.region | quote }}
+  {{- if .Values.artifacts.s3.endpoint }}
+  SDG_S3_ENDPOINT: {{ .Values.artifacts.s3.endpoint | quote }}
+  {{- end }}
+  SDG_S3_PREFIX: {{ .Values.artifacts.s3.prefix | quote }}
+  SDG_S3_PATH_STYLE: {{ .Values.artifacts.s3.pathStyle | toString | quote }}
+  SDG_S3_DELETE_LOCAL_AFTER_UPLOAD: {{ .Values.artifacts.s3.deleteLocalAfterUpload | toString | quote }}
+  {{- end }}
+
+  # Server-side named secret reference providers
+  SDG_SECRETS_ALLOW_ENV: {{ .Values.secrets.envEnabled | toString | quote }}
+  SDG_SECRET_ENV_PREFIXES: {{ .Values.secrets.allowedEnvPrefixes | quote }}
+  SDG_SECRETS_ALLOW_FILE: {{ .Values.secrets.fileEnabled | toString | quote }}
+  SDG_SECRET_FILES_DIR: {{ .Values.secrets.filesDir | quote }}
+  {{- if .Values.secrets.vault.addr }}
+  SDG_VAULT_ADDR: {{ .Values.secrets.vault.addr | quote }}
+  {{- if .Values.secrets.vault.namespace }}
+  SDG_VAULT_NAMESPACE: {{ .Values.secrets.vault.namespace | quote }}
+  {{- end }}
+  {{- if .Values.secrets.vault.mount }}
+  SDG_VAULT_MOUNT: {{ .Values.secrets.vault.mount | quote }}
+  {{- end }}
+  {{- if .Values.secrets.vault.k8sRole }}
+  SDG_VAULT_K8S_ROLE: {{ .Values.secrets.vault.k8sRole | quote }}
+  SDG_VAULT_K8S_AUTH_MOUNT: {{ .Values.secrets.vault.k8sAuthMount | quote }}
+  SDG_VAULT_K8S_TOKEN_PATH: {{ .Values.secrets.vault.k8sTokenPath | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if .Values.secrets.awsSecrets.enabled }}
+  SDG_AWS_SECRETS_REGION: {{ .Values.secrets.awsSecrets.region | quote }}
+  {{- if .Values.secrets.awsSecrets.endpoint }}
+  SDG_AWS_SECRETS_ENDPOINT: {{ .Values.secrets.awsSecrets.endpoint | quote }}
+  {{- end }}
+  {{- end }}
+
+  # Optional non-sensitive Redis SSE relay URL (secret-backed URL is injected in Deployment)
+  {{- if and (not .Values.redis.existingSecret) .Values.redis.url }}
+  SDG_REDIS_URL: {{ .Values.redis.url | quote }}
+  {{- end }}

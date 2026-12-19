@@ -59,6 +59,7 @@ services:
       - pg-data-19:/var/lib/postgresql
       - ./examples/ecommerce-postgres/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./examples/live-pg-mysql-multi-db/init-postgres-multi-db.sh:/docker-entrypoint-initdb.d/02-init-multi-db.sh:ro
+      - ./examples/enterprise-invariants/schema.sql:/docker-entrypoint-initdb.d/03-enterprise-invariants.sql:ro
       - ./examples/live-pg-mysql-multi-db/pg-core.sql:/docker-entrypoint-initdb.d/sql/pg-core.sql:ro
       - ./examples/live-pg-mysql-multi-db/pg-billing.sql:/docker-entrypoint-initdb.d/sql/pg-billing.sql:ro
     healthcheck:

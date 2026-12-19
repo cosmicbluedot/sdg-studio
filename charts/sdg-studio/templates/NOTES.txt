@@ -1,0 +1,50 @@
+SDG Studio ({{ .Chart.AppVersion }}) has been deployed to namespace {{ .Release.Namespace }}.
+
+1. Access SDG Studio:
+{{- if .Values.ingress.enabled }}
+{{- range $host := .Values.ingress.hosts }}
+  {{- range .paths }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $host.host }}{{ .path }}
+  {{- end }}
+{{- end }}
+{{- else if contains "NodePort" .Values.service.type }}
+  export NODE_PORT=$(kubectl get --namespace {{ .Release.Namespace }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ include "sdg-studio.fullname" . }})
+  export NODE_IP=$(kubectl get nodes --namespace {{ .Release.Namespace }} -o jsonpath="{.items[0].status.addresses[0].address}")
+  echo "http://$NODE_IP:$NODE_PORT"
+{{- else if contains "LoadBalancer" .Values.service.type }}
+  NOTE: It may take a few minutes for the LoadBalancer IP to be available.
+  kubectl get --namespace {{ .Release.Namespace }} svc -w {{ include "sdg-studio.fullname" . }}
+{{- else }}
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "sdg-studio.fullname" . }} 8080:{{ .Values.service.port }}
+  Then open http://127.0.0.1:8080
+{{- end }}
+
+2. Verify Readiness & OpenAPI Docs:
+  - Readiness probe: GET /actuator/health/readiness
+  - Platform API v1: GET /api/v1/docs (zero-JS OpenAPI 3.1 explorer)
+{{- if eq .Values.auth.mode "oidc" }}
+
+3. Enterprise OIDC SSO Checklist:
+  - Register Web Redirect URI: https://<your-sdg-host>/login/oauth2/code/sdg
+  - Register Post-Logout URI : https://<your-sdg-host>/
+  - When running multiple replicas, configure JSESSIONID cookie affinity on your Ingress.
+{{- if not .Values.auth.oidc.issuerUri }}
+  WARNING: auth.oidc.issuerUri is currently empty; pods will fail to start in oidc mode until set.
+{{- end }}
+{{- end }}
+{{- if and (ne .Values.storage.mode "filesystem") (eq .Values.storage.metaDb.migrationMode "validate") }}
+
+4. DBA-Governed Metadata Schema (migrationMode=validate):
+  - Zero DDL is executed at runtime. Ensure all 15 sdg_* tables have been provisioned
+    using `java -jar sdg-server.jar --export-meta-ddl <dialect> --schema <schema>`
+    and the runtime DB user has SELECT/INSERT/UPDATE/DELETE grants.
+{{- end }}
+{{- if and (eq .Values.artifacts.backend "s3") (not .Values.artifacts.s3.bucket) }}
+
+WARNING: artifacts.backend=s3 is selected but artifacts.s3.bucket is empty.
+{{- end }}
+{{- if and (eq .Values.artifacts.backend "filesystem") (gt (int .Values.replicaCount) 1) (not .Values.persistence.enabled) }}
+
+WARNING: artifacts.backend=filesystem with replicaCount > 1 requires persistence.enabled=true (RWX PVC)
+         or switching to artifacts.backend=s3 for stateless multi-replica operation.
+{{- end }}

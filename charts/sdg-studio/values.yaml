@@ -1,0 +1,321 @@
+# ==============================================================================
+# SDG Studio — Production Kubernetes Helm Chart Values
+# ==============================================================================
+# Every option below maps directly to SDG Studio's Spring Boot properties
+# (sdg-server/src/main/resources/application.yml) and docs/SETUP_AND_OPERATIONS_GUIDE.md.
+#
+# Production Quickstart:
+#   helm upgrade --install sdg-studio ./charts/sdg-studio \
+#     --namespace sdg-studio --create-namespace \
+#     -f my-prod-values.yaml
+# ==============================================================================
+
+# Number of replicas (ignored when autoscaling.enabled is true).
+replicaCount: 2
+
+image:
+  repository: ghcr.io/vamsi/sdg-studio/sdg-server
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  # Specifies whether a ServiceAccount should be created.
+  create: true
+  # Automatically mount the ServiceAccount token (required for Vault K8s JWT auth / IRSA).
+  automount: true
+  # The name of the ServiceAccount to use. If not set and create is true, a name is generated.
+  name: ""
+  # Annotations to add to the ServiceAccount.
+  # Examples:
+  #   # AWS IRSA (S3 artifacts / AWS Secrets Manager):
+  #   eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/sdg-studio-prod"
+  #   # Azure Workload Identity:
+  #   azure.workload.identity/client-id: "00000000-0000-0000-0000-000000000000"
+  #   # HashiCorp Vault Kubernetes auth uses the mounted ServiceAccount JWT + secrets.vault.k8sRole.
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+# Matches the non-root USER 10001 (sdg) configured in Containerfile.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  # Recommended NGINX Ingress annotations for multi-replica OIDC BFF sessions & live SSE:
+  #   nginx.ingress.kubernetes.io/affinity: "cookie"
+  #   nginx.ingress.kubernetes.io/affinity-mode: "persistent"
+  #   nginx.ingress.kubernetes.io/session-cookie-name: "JSESSIONID"
+  #   nginx.ingress.kubernetes.io/session-cookie-samesite: "Lax"
+  #   nginx.ingress.kubernetes.io/session-cookie-secure: "true"
+  #   nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
+  #   nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
+  #   nginx.ingress.kubernetes.io/proxy-buffering: "off"
+  #   nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+  annotations: {}
+  hosts:
+    - host: sdg-studio.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: sdg-studio-tls
+  #    hosts:
+  #      - sdg-studio.example.com
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 75
+  # targetMemoryUtilizationPercentage: 80
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+  # maxUnavailable: 1
+
+# Prometheus Operator ServiceMonitor (requires monitoring.coreos.com/v1 CRD).
+# Note: In auth.mode=oidc, /actuator/prometheus requires ROLE_APP_ADMIN; provide an
+# APP_ADMIN API token or Bearer JWT via bearerTokenSecret.
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  scrapeTimeout: 10s
+  path: /actuator/prometheus
+  additionalLabels: {}
+  # Reference an existing Secret holding an APP_ADMIN bearer token for /actuator/prometheus:
+  # bearerTokenSecret:
+  #   name: sdg-studio-metrics-token
+  #   key: token
+  bearerTokenSecret: {}
+
+# ==============================================================================
+# Application Guardrails, Logging, Concurrency & Session Settings
+# ==============================================================================
+config:
+  # Brand name shown in navbar, OIDC Sign-In Gate, and browser tab title (SDG_APP_NAME).
+  appName: "SDG Studio"
+  # Structured console log format: ecs | logstash | gelf | "" (plain text) (SDG_LOG_FORMAT).
+  logFormat: "ecs"
+  # Comma-separated allowed CORS origins for /api/** (SDG_CORS_ALLOWED_ORIGINS).
+  # Leave empty for strict same-origin SPA serving in production.
+  corsAllowedOrigins: ""
+  # Disable project deletion globally in shared prod/UAT (SDG_ALLOW_PROJECT_DELETE).
+  allowProjectDelete: false
+  # Blank = mode-aware secure default (false in oidc mode, true in none/dev).
+  # Explicitly set "true" or "false" to override (SDG_ALLOW_DRIVER_UPLOAD).
+  allowDriverUpload: ""
+  # Server-wide opt-in for MySQL in-memory LOAD DATA LOCAL INFILE (SDG_ALLOW_MYSQL_LOCAL_INFILE).
+  allowMysqlLocalInfile: false
+  # Block RFC-1918/loopback JDBC & webhook hosts in multi-tenant prod (SDG_ALLOW_PRIVATE_JDBC_HOSTS).
+  # Set true only if SDG targets private corporate databases on internal networks.
+  allowPrivateJdbcHosts: false
+  # Per-replica concurrent run semaphore (1..128) (SDG_MAX_CONCURRENT_RUNS).
+  maxConcurrentRuns: 4
+  # Stale run heartbeat reaper threshold in seconds (min 15) (SDG_RUN_STALE_TIMEOUT_SECONDS).
+  runStaleTimeoutSeconds: 120
+  # Per-caller token-bucket rate limiter on /api/** (SDG_RATE_LIMIT_*).
+  rateLimitEnabled: true
+  rateLimitRpm: 600
+  rateLimitVendRpm: 1200
+  # HTTP session idle timeout (SDG_SESSION_TIMEOUT).
+  sessionTimeout: "8h"
+  # Mark JSESSIONID cookie Secure (SERVER_SERVLET_SESSION_COOKIE_SECURE). Keep true behind HTTPS.
+  sessionCookieSecure: true
+
+# ==============================================================================
+# Authentication & Enterprise OIDC SSO
+# ==============================================================================
+auth:
+  # Auth mode: oidc (production) | dev (local role switcher) | none (open quickstart).
+  mode: "oidc"
+  oidc:
+    providerName: "OIDC SSO"
+    # Public browser-reachable OIDC issuer URI (required when auth.mode=oidc).
+    issuerUri: ""
+    # Optional cluster-internal base URI for server-to-server token/JWKS calls (e.g. Keycloak).
+    backchannelUri: ""
+    # Confidential OIDC Client / Application ID (required when auth.mode=oidc).
+    clientId: ""
+    # Existing Kubernetes Secret containing the OIDC client secret.
+    existingSecret: ""
+    clientSecretKey: "oidc-client-secret"
+    groupsClaim: "groups"
+    rolesClaim: "roles"
+    adminRoles: "APP_ADMIN,SDG_ADMIN"
+    adminGroups: "sdg-admins,/sdg-admins"
+    # Comma-separated corporate emails bootstrapped as global APP_ADMIN on first login.
+    adminEmails: ""
+
+# ==============================================================================
+# Metadata Database Storage & DBA Governance
+# ==============================================================================
+storage:
+  # Storage mode: database (production) | auto | filesystem.
+  mode: "database"
+  metaDb:
+    # JDBC URL (PostgreSQL, SQL Server, DB2, Oracle, or MySQL).
+    url: ""
+    # DML-only runtime username in DBA-governed validate mode.
+    username: ""
+    # Dedicated DB schema (optional, e.g. sdg_meta or SDG_META).
+    schema: ""
+    # Optional explicit JDBC driver class name.
+    driverClassName: ""
+    # Migration mode: validate (DBA-governed, ZERO DDL) | auto (Liquibase on startup) | none.
+    migrationMode: "validate"
+    # HikariCP max pool size per replica.
+    maxPoolSize: 15
+    # Existing Kubernetes Secret containing the metadata DB password.
+    existingSecret: ""
+    passwordKey: "meta-db-password"
+
+# ==============================================================================
+# Pluggable Run Artifact Storage (S3-Compatible Object Storage vs. Filesystem)
+# ==============================================================================
+artifacts:
+  # Artifact backend: s3 (stateless multi-replica, recommended) | filesystem (requires RWX PVC).
+  backend: "s3"
+  s3:
+    # Target bucket name (required when artifacts.backend=s3).
+    bucket: ""
+    region: "us-east-1"
+    # Custom S3 endpoint for MinIO, Cloudflare R2, or GCS S3-interop (leave empty for AWS S3).
+    endpoint: ""
+    prefix: "sdg-artifacts"
+    # Set true for MinIO / path-style endpoints; false for virtual-hosted AWS S3.
+    pathStyle: false
+    # Remove local staging scratch files after uploading to S3.
+    deleteLocalAfterUpload: true
+    # Existing Kubernetes Secret containing S3 credentials (omit when using IRSA / pod identity).
+    existingSecret: ""
+    accessKeyKey: "s3-access-key"
+    secretKeyKey: "s3-secret-key"
+    # Optional STS session token key inside existingSecret.
+    sessionTokenKey: ""
+
+# ==============================================================================
+# Cryptographic Keys & Server-Side Named Secret References
+# ==============================================================================
+secrets:
+  # Existing Kubernetes Secret providing optional SDG_MASK_SECRET and SDG_ENCRYPTION_KEY.
+  # Both keys are mounted as optional SecretKeyRefs so you may supply either or both.
+  existingSecret: ""
+  maskSecretKey: "mask-secret"
+  encryptionKeyKey: "encryption-key"
+  # Enable env:<VAR> secret refs restricted to allowedEnvPrefixes (SDG_SECRETS_ALLOW_ENV).
+  envEnabled: true
+  # Comma-separated prefix allowlist for env: references (SDG_SECRET_ENV_PREFIXES).
+  allowedEnvPrefixes: "SDG_SECRET_,SDG_DB_"
+  # Enable file:<name> secret refs confined under filesDir (SDG_SECRETS_ALLOW_FILE).
+  fileEnabled: true
+  # Root directory for CSI / mounted file secrets (SDG_SECRET_FILES_DIR).
+  filesDir: "/run/secrets"
+  vault:
+    # HashiCorp Vault base URL (e.g. https://vault.internal:8200) (SDG_VAULT_ADDR).
+    addr: ""
+    # Optional Vault Enterprise namespace (SDG_VAULT_NAMESPACE).
+    namespace: ""
+    # Default KV v2 mount name documented for vault:<mount>/data/<path>#<key> references.
+    mount: "secret"
+    # Vault Kubernetes auth role (enables automatic JWT login + lease refresh) (SDG_VAULT_K8S_ROLE).
+    k8sRole: ""
+    # Vault Kubernetes auth mount path (SDG_VAULT_K8S_AUTH_MOUNT).
+    k8sAuthMount: "kubernetes"
+    # Projected ServiceAccount JWT token path (SDG_VAULT_K8S_TOKEN_PATH).
+    k8sTokenPath: "/var/run/secrets/kubernetes.io/serviceaccount/token"
+    # Optional existing Secret for static Vault token auth (SDG_VAULT_TOKEN) when not using k8sRole.
+    existingSecret: ""
+    tokenKey: "vault-token"
+  awsSecrets:
+    # Enable AWS Secrets Manager (aws-sm:) provider.
+    enabled: false
+    region: "us-east-1"
+    endpoint: ""
+    # Existing Kubernetes Secret containing AWS credentials for aws-sm: SigV4 requests.
+    existingSecret: ""
+    accessKeyKey: "aws-access-key"
+    secretKeyKey: "aws-secret-key"
+    sessionTokenKey: ""
+
+# ==============================================================================
+# Cross-Replica SSE Relay (Redis / Valkey Pub/Sub)
+# ==============================================================================
+# Required for instant cross-replica SSE on Oracle, DB2, SQL Server, and MySQL metadata DBs.
+# PostgreSQL metadata DBs automatically use native LISTEN/NOTIFY if Redis is not set.
+redis:
+  # Preferred: existing Kubernetes Secret containing redis://[:pass@]host:port[/db] or rediss://...
+  existingSecret: ""
+  urlKey: "redis-url"
+  # Non-sensitive Redis URL fallback (ignored when redis.existingSecret is set).
+  url: ""
+
+# ==============================================================================
+# External JDBC Drivers & Optional Filesystem Artifact Persistence
+# ==============================================================================
+# Mount proprietary enterprise JDBC driver JARs (DB2 jcc, MSSQL, Oracle ojdbc11)
+# read-only at /app/ext-drivers (-Dloader.path=/app/ext-drivers).
+extDrivers:
+  enabled: false
+  existingClaim: ""
+
+# Optional shared ReadWriteMany PVC mounted at /app/output and /app/runs.
+# Only needed when artifacts.backend=filesystem with replicaCount > 1.
+persistence:
+  enabled: false
+  existingClaim: ""
+  storageClass: ""
+  accessModes:
+    - ReadWriteMany
+  size: 20Gi
+
+# ==============================================================================
+# Compute Resources, Probes, Scheduling & Extension Hooks
+# ==============================================================================
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: 2000m
+    memory: 2Gi
+
+terminationGracePeriodSeconds: 30
+
+# Additional raw environment variables appended to the sdg-server container.
+extraEnv: []
+# Additional envFrom entries (e.g. secretRef for SDG_DB_* env: secret references).
+extraEnvFrom: []
+# Additional volumes and volumeMounts (e.g. CSI secrets mounted at /run/secrets).
+extraVolumes: []
+extraVolumeMounts: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []

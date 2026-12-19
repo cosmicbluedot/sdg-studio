@@ -1,0 +1,512 @@
+name: "SDG Studio Quality & Schema Drift Gate"
+description: >-
+  Validate sdg-project.yaml business rules, detect breaking DDL schema drift,
+  and run deterministic synthetic data generation with quality-gate assertions
+  in CI/CD using the SDG Studio CLI container.
+author: "SDG Studio"
+
+branding:
+  icon: database
+  color: blue
+
+inputs:
+  project:
+    description: "Path to sdg-project.yaml relative to the repository root."
+    required: true
+  command:
+    description: "Gate mode to execute: validate | diff | generate | validate-and-generate."
+    required: false
+    default: "validate"
+  baseline-ddl:
+    description: "Path to the baseline SQL DDL file for schema drift detection (paired with current-ddl)."
+    required: false
+    default: ""
+  current-ddl:
+    description: "Path to the updated SQL DDL file for schema drift detection (paired with baseline-ddl)."
+    required: false
+    default: ""
+  dialect:
+    description: "Optional SQL dialect override for diff (POSTGRESQL, MYSQL, SQLSERVER, DB2_LUW, DB2_ZOS, ORACLE, GENERIC)."
+    required: false
+    default: ""
+  fail-on-breaking:
+    description: "Fail the workflow (exit code 2) when breaking schema drift is detected."
+    required: false
+    default: "true"
+  formats:
+    description: "Comma-separated export formats for generate (SQL, CSV, JSON, NDJSON, PARQUET)."
+    required: false
+    default: "SQL,CSV"
+  output-dir:
+    description: "Output directory for generated datasets and quality reports."
+    required: false
+    default: "./sdg-output"
+  seed:
+    description: "Optional deterministic RNG seed override for generate."
+    required: false
+    default: ""
+  sdg-version:
+    description: "SDG Studio CLI container tag (e.g. latest, v1.0.0) used when cli-image is omitted."
+    required: false
+    default: "latest"
+  cli-image:
+    description: "Full sdg-cli container image reference (defaults to ghcr.io/<owner>/sdg-cli:<sdg-version>)."
+    required: false
+    default: ""
+  post-summary:
+    description: "Append a Markdown summary of drift findings, rule validation, and quality assertions to $GITHUB_STEP_SUMMARY."
+    required: false
+    default: "true"
+
+outputs:
+  validation-status:
+    description: "Project validation outcome: passed | failed | skipped."
+    value: ${{ steps.gate.outputs.validation-status }}
+  drift-status:
+    description: "Schema drift outcome: clean | non-breaking | breaking | failed | skipped."
+    value: ${{ steps.gate.outputs.drift-status }}
+  report-md:
+    description: "Path to the generated Markdown Quality Report (when generate runs)."
+    value: ${{ steps.gate.outputs.report-md }}
+  report-json:
+    description: "Path to the generated JSON Quality Report (when generate runs)."
+    value: ${{ steps.gate.outputs.report-json }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run SDG Studio CLI Gate
+      id: gate
+      shell: bash
+      env:
+        INPUT_PROJECT: ${{ inputs.project }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_BASELINE_DDL: ${{ inputs.baseline-ddl }}
+        INPUT_CURRENT_DDL: ${{ inputs.current-ddl }}
+        INPUT_DIALECT: ${{ inputs.dialect }}
+        INPUT_FAIL_ON_BREAKING: ${{ inputs.fail-on-breaking }}
+        INPUT_FORMATS: ${{ inputs.formats }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+        INPUT_SEED: ${{ inputs.seed }}
+        INPUT_SDG_VERSION: ${{ inputs.sdg-version }}
+        INPUT_CLI_IMAGE: ${{ inputs.cli-image }}
+        INPUT_POST_SUMMARY: ${{ inputs.post-summary }}
+        ACTION_REPOSITORY: ${{ github.action_repository }}
+        REPOSITORY_OWNER: ${{ github.repository_owner }}
+      run: |
+        set -euo pipefail
+
+        # Normalize paths relative to GITHUB_WORKSPACE so they match /work inside the container.
+        norm_path() {
+          local p="$1"
+          if [[ -n "$p" && -n "${GITHUB_WORKSPACE:-}" && "$p" == "${GITHUB_WORKSPACE}/"* ]]; then
+            p="${p#"${GITHUB_WORKSPACE}/"}"
+          fi
+          printf '%s' "$p"
+        }
+
+        PROJECT_PATH="$(norm_path "$INPUT_PROJECT")"
+        BASELINE_DDL="$(norm_path "$INPUT_BASELINE_DDL")"
+        CURRENT_DDL="$(norm_path "$INPUT_CURRENT_DDL")"
+        OUTPUT_DIR="$(norm_path "$INPUT_OUTPUT_DIR")"
+        COMMAND="${INPUT_COMMAND,,}"
+        FAIL_ON_BREAKING="${INPUT_FAIL_ON_BREAKING,,}"
+        POST_SUMMARY="${INPUT_POST_SUMMARY,,}"
+
+        case "$COMMAND" in
+          validate|diff|generate|validate-and-generate) ;;
+          *)
+            echo "::error::Invalid SDG command '${INPUT_COMMAND}'. Expected one of: validate, diff, generate, validate-and-generate."
+            exit 1
+            ;;
+        esac
+
+        # Resolve CLI container image (GHCR requires lowercase repository owner).
+        if [[ -n "$INPUT_CLI_IMAGE" ]]; then
+          IMAGE="$INPUT_CLI_IMAGE"
+        else
+          RAW_OWNER="${ACTION_REPOSITORY%%/*}"
+          if [[ -z "$RAW_OWNER" ]]; then
+            RAW_OWNER="${REPOSITORY_OWNER}"
+          fi
+          OWNER_LOWER="$(printf '%s' "$RAW_OWNER" | tr '[:upper:]' '[:lower:]')"
+          IMAGE="ghcr.io/${OWNER_LOWER}/sdg-cli:${INPUT_SDG_VERSION}"
+        fi
+
+        WORK_TMP="$(mktemp -d "${RUNNER_TEMP:-/tmp}/sdg-action-XXXXXX")"
+        trap 'rm -rf "$WORK_TMP"' EXIT
+
+        DIFF_JSON="$WORK_TMP/diff.json"
+        DIFF_ERR="$WORK_TMP/diff.err"
+        VAL_JSON="$WORK_TMP/validate.json"
+        VAL_ERR="$WORK_TMP/validate.err"
+        GEN_JSON="$WORK_TMP/generate.json"
+        GEN_ERR="$WORK_TMP/generate.err"
+
+        VALIDATION_STATUS="skipped"
+        DRIFT_STATUS="skipped"
+        GEN_STATUS="skipped"
+        REPORT_MD_OUT=""
+        REPORT_JSON_OUT=""
+        GATE_EXIT=0
+
+        run_sdg() {
+          docker run --rm \
+            -u "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -e NO_COLOR=1 \
+            -v "${GITHUB_WORKSPACE}:/work" \
+            -w /work \
+            "$IMAGE" "$@"
+        }
+
+        echo "::group::SDG Studio CLI (${IMAGE})"
+        echo "Command : ${COMMAND}"
+        echo "Project : ${PROJECT_PATH}"
+
+        # ----------------------------------------------------------------------
+        # 1. Schema Drift Detection (diff)
+        # ----------------------------------------------------------------------
+        if [[ "$COMMAND" == "diff" && ( -z "$BASELINE_DDL" || -z "$CURRENT_DDL" ) ]]; then
+          echo "::error::command='diff' requires both 'baseline-ddl' and 'current-ddl' inputs."
+          echo "::endgroup::"
+          exit 1
+        fi
+
+        if [[ -n "$BASELINE_DDL" && -n "$CURRENT_DDL" ]]; then
+          echo "Running schema drift check: ${BASELINE_DDL} -> ${CURRENT_DDL}"
+          DIFF_ARGS=(diff --baseline "$BASELINE_DDL" --current "$CURRENT_DDL" --json)
+          if [[ -n "$PROJECT_PATH" && -f "$PROJECT_PATH" ]]; then
+            DIFF_ARGS+=(-p "$PROJECT_PATH")
+          fi
+          if [[ -n "$INPUT_DIALECT" ]]; then
+            DIFF_ARGS+=(--dialect "$INPUT_DIALECT")
+          fi
+          if [[ "$FAIL_ON_BREAKING" == "true" ]]; then
+            DIFF_ARGS+=(--fail-on-breaking)
+          fi
+
+          set +e
+          run_sdg "${DIFF_ARGS[@]}" > "$DIFF_JSON" 2> "$DIFF_ERR"
+          DIFF_RC=$?
+          set -e
+
+          if [[ -s "$DIFF_ERR" ]]; then
+            cat "$DIFF_ERR" >&2
+          fi
+
+          if [[ -s "$DIFF_JSON" ]] && command -v python3 >/dev/null 2>&1; then
+            DRIFT_STATUS="$(python3 - "$DIFF_JSON" <<'PY'
+        import json, sys
+        try:
+            data = json.load(open(sys.argv[1], encoding="utf-8"))
+            if "error" in data:
+                print("failed")
+            elif data.get("hasBreakingChanges"):
+                print("breaking")
+            elif data.get("hasChanges"):
+                print("non-breaking")
+            else:
+                print("clean")
+        except Exception:
+            print("failed")
+        PY
+            )"
+          elif [[ "$DIFF_RC" -eq 0 ]]; then
+            DRIFT_STATUS="clean"
+          elif [[ "$DIFF_RC" -eq 2 ]]; then
+            DRIFT_STATUS="breaking"
+          else
+            DRIFT_STATUS="failed"
+          fi
+
+          if [[ "$DIFF_RC" -ne 0 ]]; then
+            if [[ "$DRIFT_STATUS" == "breaking" ]]; then
+              echo "::error::Breaking schema drift detected between ${BASELINE_DDL} and ${CURRENT_DDL}."
+            else
+              echo "::error::SDG schema drift check failed (exit code ${DIFF_RC})."
+            fi
+            GATE_EXIT="$DIFF_RC"
+          fi
+        fi
+
+        # ----------------------------------------------------------------------
+        # 2. Project & Business Rule Validation (validate)
+        # ----------------------------------------------------------------------
+        if [[ "$COMMAND" == "validate" || "$COMMAND" == "validate-and-generate" ]]; then
+          echo "Running project validation: ${PROJECT_PATH}"
+          set +e
+          run_sdg validate -p "$PROJECT_PATH" --json > "$VAL_JSON" 2> "$VAL_ERR"
+          VAL_RC=$?
+          set -e
+
+          if [[ -s "$VAL_ERR" ]]; then
+            cat "$VAL_ERR" >&2
+          fi
+
+          if [[ "$VAL_RC" -eq 0 ]]; then
+            VALIDATION_STATUS="passed"
+          else
+            VALIDATION_STATUS="failed"
+            echo "::error::SDG project validation failed for ${PROJECT_PATH} (exit code ${VAL_RC})."
+            if [[ "$GATE_EXIT" -eq 0 ]]; then
+              GATE_EXIT="$VAL_RC"
+            fi
+          fi
+        fi
+
+        # ----------------------------------------------------------------------
+        # 3. Synthetic Data Generation & Quality-Gate Assertions (generate)
+        # ----------------------------------------------------------------------
+        if [[ "$COMMAND" == "generate" || ( "$COMMAND" == "validate-and-generate" && "$VALIDATION_STATUS" == "passed" ) ]]; then
+          mkdir -p "$OUTPUT_DIR"
+          REPORT_JSON_TARGET="${OUTPUT_DIR%/}/quality-report.json"
+          REPORT_MD_TARGET="${OUTPUT_DIR%/}/quality-report.md"
+
+          echo "Running synthetic data generation (${INPUT_FORMATS}) -> ${OUTPUT_DIR}"
+          GEN_ARGS=(generate -p "$PROJECT_PATH" -f "$INPUT_FORMATS" -o "$OUTPUT_DIR" --report-json "$REPORT_JSON_TARGET" --report-md "$REPORT_MD_TARGET" --json)
+          if [[ -n "$INPUT_SEED" ]]; then
+            GEN_ARGS+=(--seed "$INPUT_SEED")
+          fi
+
+          set +e
+          run_sdg "${GEN_ARGS[@]}" > "$GEN_JSON" 2> "$GEN_ERR"
+          GEN_RC=$?
+          set -e
+
+          if [[ -s "$GEN_ERR" ]]; then
+            cat "$GEN_ERR" >&2
+          fi
+
+          if [[ -f "$REPORT_MD_TARGET" ]]; then
+            REPORT_MD_OUT="$REPORT_MD_TARGET"
+          fi
+          if [[ -f "$REPORT_JSON_TARGET" ]]; then
+            REPORT_JSON_OUT="$REPORT_JSON_TARGET"
+          fi
+
+          if [[ "$GEN_RC" -eq 0 ]]; then
+            GEN_STATUS="passed"
+          elif [[ "$GEN_RC" -eq 2 ]]; then
+            GEN_STATUS="assertions-failed"
+            echo "::error::SDG generation completed, but one or more quality-gate assertions failed."
+            if [[ "$GATE_EXIT" -eq 0 ]]; then
+              GATE_EXIT="$GEN_RC"
+            fi
+          else
+            GEN_STATUS="failed"
+            echo "::error::SDG generation failed (exit code ${GEN_RC})."
+            if [[ "$GATE_EXIT" -eq 0 ]]; then
+              GATE_EXIT="$GEN_RC"
+            fi
+          fi
+        fi
+        echo "::endgroup::"
+
+        # ----------------------------------------------------------------------
+        # 4. Emit Action Outputs (before exiting so downstream steps can read them)
+        # ----------------------------------------------------------------------
+        {
+          echo "validation-status=${VALIDATION_STATUS}"
+          echo "drift-status=${DRIFT_STATUS}"
+          echo "report-md=${REPORT_MD_OUT}"
+          echo "report-json=${REPORT_JSON_OUT}"
+        } >> "$GITHUB_OUTPUT"
+
+        # ----------------------------------------------------------------------
+        # 5. Append Markdown Summary to $GITHUB_STEP_SUMMARY
+        # ----------------------------------------------------------------------
+        if [[ "$POST_SUMMARY" == "true" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+          if command -v python3 >/dev/null 2>&1; then
+            python3 - \
+              "$GITHUB_STEP_SUMMARY" \
+              "$PROJECT_PATH" \
+              "$IMAGE" \
+              "$VALIDATION_STATUS" \
+              "$DRIFT_STATUS" \
+              "$GEN_STATUS" \
+              "$DIFF_JSON" \
+              "$VAL_JSON" \
+              "$GEN_JSON" \
+              "$REPORT_MD_OUT" <<'PY'
+        import json, os, sys
+
+        (
+            summary_path, project_path, image,
+            val_status, drift_status, gen_status,
+            diff_json, val_json, gen_json, report_md
+        ) = sys.argv[1:11]
+
+        def load_json(path):
+            if path and os.path.isfile(path) and os.path.getsize(path) > 0:
+                try:
+                    with open(path, encoding="utf-8") as fh:
+                        return json.load(fh)
+                except Exception:
+                    return None
+            return None
+
+        def badge(status):
+            mapping = {
+                "passed": "PASS",
+                "clean": "CLEAN",
+                "non-breaking": "NON-BREAKING DRIFT",
+                "breaking": "BREAKING DRIFT",
+                "failed": "FAIL",
+                "assertions-failed": "ASSERTIONS FAILED",
+                "skipped": "SKIPPED",
+            }
+            return mapping.get(status, status.upper())
+
+        def esc(text):
+            return str(text or "").replace("|", "\\|").replace("\n", " ")
+
+        def fmt_table(val):
+            if isinstance(val, dict):
+                ds = val.get("dataSource") or ""
+                schema = val.get("schema") or ""
+                name = val.get("name") or ""
+                base = f"{schema}.{name}" if schema else name
+                return f"{ds}:{base}" if ds else base
+            return str(val or "")
+
+        lines = [
+            "## SDG Studio Quality & Schema Drift Gate",
+            "",
+            "| Check | Status | Details |",
+            "|---|---|---|",
+            f"| **Project** | `{esc(project_path)}` | Image: `{esc(image)}` |",
+        ]
+
+        val_data = load_json(val_json)
+        if val_status != "skipped":
+            if val_data and "error" not in val_data:
+                v_detail = f"{val_data.get('tables', 0)} table(s), {val_data.get('errors', 0)} error(s), {val_data.get('warnings', 0)} warning(s)"
+            elif val_data and "message" in val_data:
+                v_detail = esc(val_data["message"])
+            else:
+                v_detail = "-"
+            lines.append(f"| **Rule Validation** | **{badge(val_status)}** | {v_detail} |")
+
+        diff_data = load_json(diff_json)
+        if drift_status != "skipped":
+            if diff_data and "diff" in diff_data:
+                d = diff_data["diff"]
+                col_changes = d.get("columnChanges") or []
+                con_changes = d.get("constraintChanges") or []
+                added = d.get("addedTables") or []
+                removed = d.get("removedTables") or []
+                impacts = diff_data.get("impactedRules") or []
+                d_detail = (
+                    f"+{len(added)} / -{len(removed)} tables, "
+                    f"{len(col_changes)} column change(s), "
+                    f"{len(con_changes)} constraint change(s), "
+                    f"{len(impacts)} impacted rule(s)"
+                )
+            elif diff_data and "message" in diff_data:
+                d_detail = esc(diff_data["message"])
+            else:
+                d_detail = "-"
+            lines.append(f"| **Schema Drift** | **{badge(drift_status)}** | {d_detail} |")
+
+        gen_data = load_json(gen_json)
+        if gen_status != "skipped":
+            if gen_data and "error" not in gen_data:
+                g_detail = (
+                    f"{gen_data.get('rowsGenerated', 0):,} rows in "
+                    f"{gen_data.get('durationMs', 0)} ms "
+                    f"({gen_data.get('rowsPerSecond', 0):,} rows/s, seed=`{gen_data.get('seed')}`)"
+                )
+            elif gen_data and "message" in gen_data:
+                g_detail = esc(gen_data["message"])
+            else:
+                g_detail = "-"
+            lines.append(f"| **Data Generation & Quality Gates** | **{badge(gen_status)}** | {g_detail} |")
+
+        # Drift findings details
+        if diff_data and "diff" in diff_data and diff_data.get("hasChanges"):
+            d = diff_data["diff"]
+            lines.extend(["", "### Schema Drift Findings", ""])
+            added = d.get("addedTables") or []
+            removed = d.get("removedTables") or []
+            if added:
+                lines.append("- **Added Tables:** " + ", ".join(f"`{esc(fmt_table(t))}`" for t in added))
+            if removed:
+                lines.append("- **Removed Tables (Breaking):** " + ", ".join(f"`{esc(fmt_table(t))}`" for t in removed))
+            col_changes = d.get("columnChanges") or []
+            con_changes = d.get("constraintChanges") or []
+            if col_changes or con_changes:
+                lines.extend([
+                    "",
+                    "| Breaking | Kind | Target | Details |",
+                    "|---|---|---|---|",
+                ])
+                for cc in col_changes[:50]:
+                    flag = "YES" if cc.get("breaking") else "no"
+                    target = f"`{esc(fmt_table(cc.get('tableId')))}.{esc(cc.get('columnName'))}`"
+                    lines.append(f"| {flag} | `{esc(cc.get('kind'))}` | {target} | {esc(cc.get('details'))} |")
+                for cc in con_changes[:50]:
+                    flag = "YES" if cc.get("breaking") else "no"
+                    target = f"`{esc(fmt_table(cc.get('tableId')))}` ({esc(cc.get('name'))})"
+                    lines.append(f"| {flag} | `{esc(cc.get('kind'))}` | {target} | {esc(cc.get('details'))} |")
+            impacts = diff_data.get("impactedRules") or []
+            if impacts:
+                lines.extend([
+                    "",
+                    "#### Impacted Project Rules",
+                    "",
+                    "| Severity | Table | Rule | Reason |",
+                    "|---|---|---|---|",
+                ])
+                for imp in impacts[:50]:
+                    lines.append(
+                        f"| `{esc(imp.get('severity'))}` | `{esc(imp.get('table'))}` | "
+                        f"`{esc(imp.get('ruleKind'))}` | {esc(imp.get('reason'))} |"
+                    )
+
+        # Validation diagnostics details
+        if val_data and val_data.get("issues"):
+            lines.extend([
+                "",
+                "### Rule Validation Diagnostics",
+                "",
+                "| Severity | Code | Location | Message |",
+                "|---|---|---|---|",
+            ])
+            for issue in val_data["issues"][:50]:
+                tbl = issue.get("table")
+                col = issue.get("column")
+                loc = f"{tbl}.{col}" if tbl and col else (tbl or "project")
+                lines.append(
+                    f"| `{esc(issue.get('severity'))}` | `{esc(issue.get('code'))}` | "
+                    f"`{esc(loc)}` | {esc(issue.get('message'))} |"
+                )
+
+        # Append Quality Report Markdown when generated
+        if report_md and os.path.isfile(report_md):
+            with open(report_md, encoding="utf-8") as rfh:
+                md_body = rfh.read().strip()
+            if md_body:
+                lines.extend(["", "---", "", md_body])
+
+        lines.append("")
+        with open(summary_path, "a", encoding="utf-8") as out:
+            out.write("\n".join(lines))
+        PY
+          else
+            {
+              echo "## SDG Studio Quality & Schema Drift Gate"
+              echo ""
+              echo "- **Project:** \`${PROJECT_PATH}\`"
+              echo "- **Validation:** ${VALIDATION_STATUS}"
+              echo "- **Schema Drift:** ${DRIFT_STATUS}"
+              echo "- **Generation:** ${GEN_STATUS}"
+              if [[ -n "$REPORT_MD_OUT" && -f "$REPORT_MD_OUT" ]]; then
+                echo ""
+                cat "$REPORT_MD_OUT"
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+        fi
+
+        exit "$GATE_EXIT"
