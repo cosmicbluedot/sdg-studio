@@ -25,7 +25,7 @@ import java.util.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class Phase3SubsettingAndFpeTest {
+class SubsettingAndFpeTest {
 
     private static String freshH2Url(String prefix) {
         return "jdbc:h2:mem:" + prefix + "_" + UUID.randomUUID().toString().replace("-", "") + ";DB_CLOSE_DELAY=-1";

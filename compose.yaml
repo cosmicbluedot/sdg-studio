@@ -37,6 +37,12 @@ services:
         condition: service_healthy
       mysql:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 3s
+      start_period: 25s
+      retries: 3
 
   # Native ARM64/AMD64 PostgreSQL 19 (latest stable) hosting sdg_meta + demo DBs (sdg_demo, sdg_core, sdg_billing)
   # Note: PostgreSQL 18+/19 official images mount the persistent volume at /var/lib/postgresql (PGDATA=/var/lib/postgresql/19/docker).

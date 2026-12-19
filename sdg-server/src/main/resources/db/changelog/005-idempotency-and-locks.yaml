@@ -1,0 +1,82 @@
+databaseChangeLog:
+  # Persistent Idempotency Keys & Distributed Coordination Locks (Apache License 2.0)
+  # Portable across PostgreSQL, MySQL 8+, SQL Server, IBM DB2 LUW/z/OS, Oracle, and H2:
+  #  - All identifiers <= 28 chars, lowercase snake_case, zero SQL reserved words
+  #  - IDs use VARCHAR(64)/VARCHAR(128); JSON blobs use CLOB; timestamps use UTC epoch millis BIGINT
+
+  - changeSet:
+      id: 015-create-sdg-idem-keys
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_idempotency_keys
+            columns:
+              - column:
+                  name: idem_scope
+                  type: VARCHAR(160)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: idem_key
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: request_hash
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status_code
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: response_json
+                  type: CLOB
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: expires_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+        - addPrimaryKey:
+            tableName: sdg_idempotency_keys
+            columnNames: idem_scope, idem_key
+            constraintName: pk_sdg_idem_keys
+        - createIndex:
+            tableName: sdg_idempotency_keys
+            indexName: idx_sdg_idem_expires
+            columns:
+              - column:
+                  name: expires_at
+
+  - changeSet:
+      id: 016-create-sdg-dist-locks
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_dist_locks
+            columns:
+              - column:
+                  name: lock_key
+                  type: VARCHAR(128)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: owner_id
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: expires_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false

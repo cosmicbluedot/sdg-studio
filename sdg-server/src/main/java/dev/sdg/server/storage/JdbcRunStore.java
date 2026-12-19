@@ -40,14 +40,20 @@ public class JdbcRunStore implements RunStore {
     private final JdbcClient jdbc;
     private final ArtifactStore artifactStore;
     private final String instanceId;
+    private final int staleTimeoutSeconds;
     private final Map<String, RunRecord> activeRuns = new ConcurrentHashMap<>();
     private final JsonMapper mapper = JsonMapper.builder()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .build();
 
     public JdbcRunStore(JdbcClient jdbc, ArtifactStore artifactStore) {
+        this(jdbc, artifactStore, 120);
+    }
+
+    public JdbcRunStore(JdbcClient jdbc, ArtifactStore artifactStore, int staleTimeoutSeconds) {
         this.jdbc = jdbc;
         this.artifactStore = artifactStore;
+        this.staleTimeoutSeconds = Math.max(15, staleTimeoutSeconds);
         this.instanceId = resolveInstanceId();
         markInterruptedRunsOnStartup();
     }
@@ -159,16 +165,95 @@ public class JdbcRunStore implements RunStore {
         return artifactStore.collectFileDetails(root);
     }
 
+    @Override
+    public void touchHeartbeat(String runId, long rowsEmitted) {
+        try {
+            jdbc.sql("""
+                    UPDATE sdg_runs
+                    SET heartbeat_at = :now, rows_emitted = :rows
+                    WHERE run_id = :runId AND run_status IN ('PENDING', 'RUNNING')
+                    """)
+                    .param("now", Instant.now().toEpochMilli())
+                    .param("rows", rowsEmitted)
+                    .param("runId", runId)
+                    .update();
+        } catch (Exception e) {
+            log.debug("Heartbeat update skipped for {}: {}", runId, e.getMessage());
+        }
+    }
+
+    @Override
+    public int reclaimStaleRuns(Instant staleBefore) {
+        try {
+            long now = Instant.now().toEpochMilli();
+            int updated = jdbc.sql("""
+                    UPDATE sdg_runs
+                    SET run_status = 'INTERRUPTED',
+                        finished_at = :now,
+                        error_message = 'Run heartbeat expired (worker replica became unavailable)'
+                    WHERE run_status IN ('PENDING', 'RUNNING')
+                      AND heartbeat_at IS NOT NULL
+                      AND heartbeat_at < :cutoff
+                    """)
+                    .param("now", now)
+                    .param("cutoff", staleBefore.toEpochMilli())
+                    .update();
+            if (updated > 0) {
+                log.warn("Reclaimed {} stale in-flight run(s) with expired heartbeats", updated);
+            }
+            return updated;
+        } catch (Exception e) {
+            log.warn("Could not reclaim stale runs: {}", e.getMessage());
+            return 0;
+        }
+    }
+
+    @Override
+    public void markCancelling(String runId) {
+        try {
+            jdbc.sql("""
+                    UPDATE sdg_runs
+                    SET run_status = CASE WHEN run_status = 'PENDING' THEN 'CANCELLED' ELSE 'CANCELLING' END,
+                        heartbeat_at = :now
+                    WHERE run_id = :runId AND run_status IN ('PENDING', 'RUNNING')
+                    """)
+                    .param("now", Instant.now().toEpochMilli())
+                    .param("runId", runId)
+                    .update();
+        } catch (Exception e) {
+            log.debug("Could not mark run {} cancelling: {}", runId, e.getMessage());
+        }
+    }
+
+    @Override
+    public boolean isCancelledExternally(String runId) {
+        try {
+            return jdbc.sql("SELECT run_status FROM sdg_runs WHERE run_id = :runId")
+                    .param("runId", runId)
+                    .query(String.class)
+                    .optional()
+                    .map(s -> "CANCELLING".equals(s) || "CANCELLED".equals(s))
+                    .orElse(false);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private void markInterruptedRunsOnStartup() {
         try {
+            long now = Instant.now().toEpochMilli();
+            long cutoff = now - (staleTimeoutSeconds * 1_000L);
             int updated = jdbc.sql("""
                     UPDATE sdg_runs
                     SET run_status = 'INTERRUPTED',
                         finished_at = :now,
                         error_message = 'Server restarted while run was in progress'
-                    WHERE run_status IN ('PENDING', 'RUNNING')
+                    WHERE run_status IN ('PENDING', 'RUNNING', 'CANCELLING')
+                      AND (claimed_by = :instanceId OR heartbeat_at IS NULL OR heartbeat_at < :cutoff)
                     """)
-                    .param("now", Instant.now().toEpochMilli())
+                    .param("now", now)
+                    .param("instanceId", instanceId)
+                    .param("cutoff", cutoff)
                     .update();
             if (updated > 0) {
                 log.info("Marked {} stale in-flight run(s) as INTERRUPTED on startup", updated);

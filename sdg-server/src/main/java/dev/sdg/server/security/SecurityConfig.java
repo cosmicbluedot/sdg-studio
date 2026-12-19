@@ -131,9 +131,12 @@ public class SecurityConfig {
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(
                                 "/", "/index.html", "/assets/**", "/favicon.ico", "/*.svg", "/*.png",
+                                "/actuator/health", "/actuator/health/**",
                                 "/api/auth/me", "/api/auth/logout",
                                 "/oauth2/**", "/login/**"
                         ).permitAll()
+                        .requestMatchers("/actuator/prometheus", "/actuator/metrics", "/actuator/metrics/**").hasRole("APP_ADMIN")
+                        .requestMatchers("/actuator/**").authenticated()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll()
                 )

@@ -71,6 +71,17 @@ public class WorkspaceService {
 
     // Scoped by "workspace" or "workspace::dataSourceId"
     private final Map<String, SchemaModel> liveSchemaCache = new ConcurrentHashMap<>();
+    private final Map<String, java.util.concurrent.atomic.AtomicLong> schemaEpochs = new ConcurrentHashMap<>();
+
+    public long getSchemaEpoch(String name) {
+        if (name == null) return 0L;
+        java.util.concurrent.atomic.AtomicLong counter = schemaEpochs.get(sanitizeWorkspaceName(name));
+        return counter != null ? counter.get() : 0L;
+    }
+
+    private void bumpSchemaEpoch(String safeName) {
+        schemaEpochs.computeIfAbsent(safeName, _ -> new java.util.concurrent.atomic.AtomicLong()).incrementAndGet();
+    }
 
     public WorkspaceService(
             SdgProperties props,
@@ -422,6 +433,7 @@ public class WorkspaceService {
         SchemaModel previous = safeResolveSchema(safeName, cfg).orElse(null);
         String safeFile = sanitizeFileName(filename, "schema.sql");
         store.writeFile(safeName, safeFile, sqlContent);
+        bumpSchemaEpoch(safeName);
 
         String effectiveDsId = null;
         if (!cfg.getDataSources().isEmpty()) {
@@ -528,6 +540,7 @@ public class WorkspaceService {
             store.writeSchemaSnapshot(safeName, null, liveSchema);
         }
 
+        bumpSchemaEpoch(safeName);
         SchemaModel merged = resolveSchema(safeName, cfg);
         SchemaDiff diff = hasPriorBaseline(previous, effectiveDsId) ? SchemaDiff.compare(previous, merged) : null;
         return buildSchemaResponse(safeName, merged, cfg, diff);
@@ -551,6 +564,7 @@ public class WorkspaceService {
                 liveSchemaCache.put(safeName, schema);
                 store.writeSchemaSnapshot(safeName, null, schema);
             }
+            bumpSchemaEpoch(safeName);
             var profiles = new DatabaseProfiler().profileSchema(conn, schema);
             configLoader.applyProfileSuggestions(cfg, schema, profiles);
         }
@@ -786,6 +800,7 @@ public class WorkspaceService {
     private void clearLiveCacheForWorkspace(String safeName) {
         liveSchemaCache.remove(safeName);
         liveSchemaCache.keySet().removeIf(k -> k.startsWith(safeName + "::"));
+        bumpSchemaEpoch(safeName);
     }
 
     private static void updateDataSourceConnectionMeta(

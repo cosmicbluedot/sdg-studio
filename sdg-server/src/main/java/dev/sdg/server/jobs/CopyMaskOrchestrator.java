@@ -10,6 +10,7 @@ import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.DataMasker;
 import dev.sdg.core.generator.GeneratedRow;
 import dev.sdg.core.generator.RowSink;
+import dev.sdg.core.generator.RunCancelledException;
 import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.schema.SchemaModel;
@@ -266,7 +267,8 @@ public class CopyMaskOrchestrator {
                                 record.setCurrentTable(tbl);
                                 record.rowsEmitted().set(rowsSoFar);
                                 broadcaster.broadcast(record);
-                            }
+                            },
+                            record::isCancelRequested
                     );
                 }
                 if (singleJdbcExporter != null) {
@@ -337,6 +339,14 @@ public class CopyMaskOrchestrator {
                     summary.maskedColumns(),
                     List.copyOf(allWarnings)
             );
+        } catch (RunCancelledException cancelled) {
+            record.setStatus("CANCELLED");
+            record.setError(null);
+            record.setCurrentTable(null);
+            record.setFinishedAt(Instant.now());
+            runStore.persist(record);
+            broadcaster.complete(record);
+            throw cancelled;
         } finally {
             if (coordFkManager != null) {
                 try { coordFkManager.close(); } catch (Exception ignored) {}
@@ -424,7 +434,8 @@ public class CopyMaskOrchestrator {
                         record.setCurrentTable(tbl);
                         record.rowsEmitted().set(rowsSoFar);
                         broadcaster.broadcast(record);
-                    }
+                    },
+                    record::isCancelRequested
             );
         } finally {
             if (sharedManifest != null) {

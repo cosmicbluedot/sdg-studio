@@ -7,3 +7,5 @@ databaseChangeLog:
       file: db/changelog/003-performance-indexes.yaml
   - include:
       file: db/changelog/004-phase4-bulk-and-vending.yaml
+  - include:
+      file: db/changelog/005-idempotency-and-locks.yaml

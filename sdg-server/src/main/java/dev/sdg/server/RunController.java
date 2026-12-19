@@ -27,19 +27,30 @@ public class RunController {
     @PostMapping("/workspaces/{name}/generate")
     public ApiDtos.RunStatusResponse startGeneration(
             @PathVariable String name,
-            @RequestBody ApiDtos.GenerateRequest req
+            @RequestBody ApiDtos.GenerateRequest req,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
     ) throws IOException {
-        return jobService.startGeneration(name, req);
+        return jobService.startGeneration(name, req, idempotencyKey);
     }
 
     @GetMapping("/workspaces/{name}/runs")
-    public List<ApiDtos.RunStatusResponse> listWorkspaceRuns(@PathVariable String name) {
-        return jobService.listRuns(name);
+    public Object listWorkspaceRuns(
+            @PathVariable String name,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Integer limit
+    ) {
+        List<ApiDtos.RunStatusResponse> runs = jobService.listRuns(name);
+        return (cursor != null || limit != null) ? CursorPage.slice(runs, cursor, limit) : runs;
     }
 
     @GetMapping("/runs")
-    public List<ApiDtos.RunStatusResponse> listRuns(@RequestParam(required = false) String workspace) {
-        return jobService.listRuns(workspace);
+    public Object listRuns(
+            @RequestParam(required = false) String workspace,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Integer limit
+    ) {
+        List<ApiDtos.RunStatusResponse> runs = jobService.listRuns(workspace);
+        return (cursor != null || limit != null) ? CursorPage.slice(runs, cursor, limit) : runs;
     }
 
     @GetMapping("/runs/{runId}")
@@ -47,9 +58,17 @@ public class RunController {
         return jobService.getRun(runId);
     }
 
+    @PostMapping("/runs/{runId}/cancel")
+    public ApiDtos.RunStatusResponse cancelRun(@PathVariable String runId) {
+        return jobService.cancelRun(runId);
+    }
+
     @GetMapping(value = "/runs/{runId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter streamRunEvents(@PathVariable String runId) {
-        return jobService.subscribe(runId);
+    public SseEmitter streamRunEvents(
+            @PathVariable String runId,
+            @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId
+    ) {
+        return jobService.subscribe(runId, lastEventId);
     }
 
     @GetMapping("/runs/{runId}/download-zip")

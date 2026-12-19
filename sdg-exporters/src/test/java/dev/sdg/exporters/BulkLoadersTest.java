@@ -35,7 +35,7 @@ import java.util.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class Phase4BulkLoadersTest {
+class BulkLoadersTest {
 
     public static final class StubCopyManager {
         final List<String> sqls = new ArrayList<>();

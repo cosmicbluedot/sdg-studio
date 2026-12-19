@@ -18,7 +18,7 @@ import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class Phase15EngineIntegrationTest {
+class StatisticalEngineIntegrationTest {
 
     private final DdlSchemaParser parser = new DdlSchemaParser();
     private final ProjectConfigLoader loader = new ProjectConfigLoader();
@@ -410,7 +410,7 @@ class Phase15EngineIntegrationTest {
     }
 
     @Test
-    void conflictAnalyzerCatchesAllPhase15Errors() throws Exception {
+    void conflictAnalyzerCatchesAllStatisticalRuleErrors() throws Exception {
         SchemaModel schema = parser.parse(DDL, DialectType.POSTGRESQL);
         String badYaml = """
                 name: bad-p15

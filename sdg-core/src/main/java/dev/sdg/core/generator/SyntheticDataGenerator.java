@@ -16,6 +16,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import java.util.random.RandomGenerator;
 
 /**
@@ -46,6 +47,18 @@ public final class SyntheticDataGenerator {
             Path workspaceDir,
             ExistingKeyProvider existingKeyProvider
     ) throws IOException {
+        return generate(schema, config, sink, workspaceDir, existingKeyProvider, () -> false);
+    }
+
+    public QualityReport generate(
+            SchemaModel schema,
+            ProjectConfig config,
+            RowSink sink,
+            Path workspaceDir,
+            ExistingKeyProvider existingKeyProvider,
+            BooleanSupplier cancelled
+    ) throws IOException {
+        BooleanSupplier isCancelled = cancelled != null ? cancelled : () -> false;
         List<String> issues = configLoader.validate(schema, config);
         if (!issues.isEmpty()) {
             throw new IllegalArgumentException("Invalid project configuration:\n - " + String.join("\n - ", issues));
@@ -70,6 +83,9 @@ public final class SyntheticDataGenerator {
 
         List<TablePlan> insertOrder = plan.insertOrder();
         for (int stepIdx = 0; stepIdx < insertOrder.size(); stepIdx++) {
+            if (isCancelled.getAsBoolean()) {
+                throw new RunCancelledException();
+            }
             TablePlan tp = insertOrder.get(stepIdx);
             TableDef table = tp.table();
             TableConfig tc = config.findTableConfig(table.id()).orElse(new TableConfig());
@@ -88,12 +104,12 @@ public final class SyntheticDataGenerator {
             } else if (tp.mode() == TableMode.SEED_FILE) {
                 totalRows += streamSeedFileTable(
                         table, tc, workspaceDir, retainedColumnsByTable, sink, acc, parentPools,
-                        rollupTracker, invariantEvaluator);
+                        rollupTracker, invariantEvaluator, isCancelled);
             } else {
                 totalRows += generateTableRows(
                         tp, tc, config, workspaceDir, runReferenceTime,
                         retainedColumnsByTable, parentPools, marginalsByTable, deferredRowsByTable,
-                        rollupTracker, invariantEvaluator, fidelityMonitor, sink, acc);
+                        rollupTracker, invariantEvaluator, fidelityMonitor, sink, acc, isCancelled);
             }
 
             // Free parent pools whose final consumer table has now completed (bounded RAM on 50–1,000+ tables)
@@ -165,7 +181,8 @@ public final class SyntheticDataGenerator {
             QualityReport.Accumulator acc,
             Map<TableId, List<Map<String, Object>>> parentPools,
             RollupTracker rollupTracker,
-            InvariantEvaluator invariantEvaluator
+            InvariantEvaluator invariantEvaluator,
+            BooleanSupplier isCancelled
     ) throws IOException {
         if (tc.getSeedFile() == null || tc.getSeedFile().isBlank()) {
             throw new IllegalArgumentException("Table " + table.id() + " has mode SEED_FILE but no seedFile configured");
@@ -176,6 +193,9 @@ public final class SyntheticDataGenerator {
         Set<String> retained = retainedColumnsByTable.getOrDefault(table.id(), Set.of());
         long idx = 0;
         for (Map<String, Object> rawRow : seeded) {
+            if (isCancelled.getAsBoolean()) {
+                throw new RunCancelledException();
+            }
             GeneratedRow row = new GeneratedRow(table.id(), idx++, rawRow, null);
             sink.onRow(row);
             acc.recordRow(row, Set.of());
@@ -204,7 +224,8 @@ public final class SyntheticDataGenerator {
             InvariantEvaluator invariantEvaluator,
             StatisticalFidelityMonitor fidelityMonitor,
             RowSink sink,
-            QualityReport.Accumulator acc
+            QualityReport.Accumulator acc,
+            BooleanSupplier isCancelled
     ) throws IOException {
         TableDef table = tp.table();
         long tableSeed = deriveSeed(config.getSeed(), table.id().canonicalKey());
@@ -246,6 +267,9 @@ public final class SyntheticDataGenerator {
         int maxRetries = resolveMaxRetries(tc);
 
         for (int r = 0; r < totalTargetRows; r++) {
+            if (isCancelled.getAsBoolean()) {
+                throw new RunCancelledException();
+            }
             long rowSeed = deriveSeed(tableSeed, r);
             RandomGenerator rowRng = new SplittableRandom(rowSeed);
             TableConfig.ScenarioConfig activeScenario = scenarioByRow.get(r);
@@ -263,6 +287,9 @@ public final class SyntheticDataGenerator {
             int attemptsUsed = 0;
 
             for (int attempt = 0; attempt <= maxRetries; attempt++) {
+                if (isCancelled.getAsBoolean()) {
+                    throw new RunCancelledException();
+                }
                 attemptsUsed = attempt + 1;
                 rowValues.clear();
                 edgeCols.clear();

@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class Wave1HardeningTest {
+class JdbcSecurityValidatorTest {
 
     @Test
     void blocksSingleDoubleAndTriplePercentEncodedParams() {

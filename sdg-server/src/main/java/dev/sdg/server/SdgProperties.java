@@ -17,6 +17,8 @@ public record SdgProperties(
         Boolean allowMysqlLocalInfile,
         Boolean allowPrivateJdbcHosts,
         List<String> corsAllowedOrigins,
+        Integer maxConcurrentRuns,
+        Integer runStaleTimeoutSeconds,
         String storageMode,
         MetaDbProperties metaDb,
         AuthProperties auth
@@ -111,6 +113,8 @@ public record SdgProperties(
         corsAllowedOrigins = corsAllowedOrigins == null
                 ? List.of("http://localhost:*", "http://127.0.0.1:*")
                 : corsAllowedOrigins.stream().map(String::trim).filter(s -> !s.isEmpty()).toList();
+        maxConcurrentRuns = (maxConcurrentRuns == null || maxConcurrentRuns < 1) ? 4 : Math.min(maxConcurrentRuns, 128);
+        runStaleTimeoutSeconds = (runStaleTimeoutSeconds == null || runStaleTimeoutSeconds < 15) ? 120 : runStaleTimeoutSeconds;
         storageMode = (storageMode == null || storageMode.isBlank()) ? "auto" : storageMode.trim().toLowerCase();
         metaDb = metaDb == null ? new MetaDbProperties("", "", "", "", "", "auto", 10) : metaDb;
         auth = auth == null ? new AuthProperties("none", null) : auth;
@@ -130,6 +134,14 @@ public record SdgProperties(
 
     public boolean isPrivateJdbcHostsAllowed() {
         return Boolean.TRUE.equals(allowPrivateJdbcHosts);
+    }
+
+    public int effectiveMaxConcurrentRuns() {
+        return maxConcurrentRuns != null ? maxConcurrentRuns : 4;
+    }
+
+    public int effectiveRunStaleTimeoutSeconds() {
+        return runStaleTimeoutSeconds != null ? runStaleTimeoutSeconds : 120;
     }
 
     public boolean isDatabaseStorageEnabled() {

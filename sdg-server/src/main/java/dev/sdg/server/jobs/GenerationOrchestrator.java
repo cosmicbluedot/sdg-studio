@@ -120,7 +120,8 @@ public class GenerationOrchestrator {
 
             QualityReport report;
             try (CompositeRowSink composite = new CompositeRowSink(sinks)) {
-                report = new SyntheticDataGenerator().generate(schema, cfg, composite, wsDir, keyProvider);
+                report = new SyntheticDataGenerator().generate(
+                        schema, cfg, composite, wsDir, keyProvider, record::isCancelRequested);
             }
 
             Files.writeString(record.outputDir().resolve("quality-report.json"), report.toJson());
@@ -160,10 +161,19 @@ public class GenerationOrchestrator {
             record.setFinishedAt(Instant.now());
             runStore.persist(record);
             broadcaster.complete(record);
+        } catch (RunCancelledException cancelled) {
+            log.info("Generation run {} cancelled after {} row(s)", record.runId(), record.rowsEmitted().get());
+            record.setStatus("CANCELLED");
+            record.setError(null);
+            record.setCurrentTable(null);
+            record.setFinishedAt(Instant.now());
+            runStore.persist(record);
+            broadcaster.complete(record);
         } catch (Exception e) {
-            log.error("Generation run {} failed: {}", record.runId(), e.getMessage(), e);
+            String safeErr = JdbcSecurityValidator.sanitizeErrorMessage(e.getMessage());
+            log.error("Generation run {} failed: {}", record.runId(), safeErr);
             record.setStatus("FAILED");
-            record.setError(e.getMessage());
+            record.setError(safeErr);
             record.setFinishedAt(Instant.now());
             runStore.persist(record);
             broadcaster.complete(record);
@@ -337,12 +347,14 @@ public class GenerationOrchestrator {
         return new RowSink() {
             @Override
             public void onTableStart(TableDef table, TableMode mode) {
+                if (record.isCancelRequested()) throw new RunCancelledException();
                 record.setCurrentTable(table.id().qualifiedName());
                 broadcaster.broadcast(record);
             }
 
             @Override
             public void onRow(GeneratedRow row) {
+                if (record.isCancelRequested()) throw new RunCancelledException();
                 long count = record.rowsEmitted().incrementAndGet();
                 if (count % 500 == 0) {
                     broadcaster.broadcast(record);

@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -23,6 +24,7 @@ public final class RunRecord {
     private final List<ExportFormat> formats;
     private final Path outputDir;
     private final AtomicLong rowsEmitted = new AtomicLong();
+    private final AtomicBoolean cancelRequested = new AtomicBoolean(false);
 
     private volatile String triggeredBy = "local-user";
     private volatile String status = "PENDING";
@@ -55,6 +57,8 @@ public final class RunRecord {
     public List<ExportFormat> formats() { return formats; }
     public Path outputDir() { return outputDir; }
     public AtomicLong rowsEmitted() { return rowsEmitted; }
+    public boolean isCancelRequested() { return cancelRequested.get(); }
+    public void requestCancel() { cancelRequested.set(true); }
 
     public String triggeredBy() { return triggeredBy; }
     public void setTriggeredBy(String triggeredBy) {
@@ -102,7 +106,7 @@ public final class RunRecord {
     public void setError(String error) { this.error = error; }
 
     public boolean isTerminal() {
-        return !"RUNNING".equals(status) && !"PENDING".equals(status);
+        return !"RUNNING".equals(status) && !"PENDING".equals(status) && !"CANCELLING".equals(status);
     }
 
     public ApiDtos.RunStatusResponse toResponse() {

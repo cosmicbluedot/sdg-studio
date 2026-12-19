@@ -5,6 +5,7 @@ import dev.sdg.server.ApiDtos;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -33,4 +34,12 @@ public interface RunStore {
     void streamRunZip(String runId, OutputStream out) throws IOException;
 
     List<ApiDtos.ExportedFileInfo> collectFileDetails(Path outputDir) throws IOException;
+
+    default void touchHeartbeat(String runId, long rowsEmitted) {}
+
+    default int reclaimStaleRuns(Instant staleBefore) { return 0; }
+
+    default void markCancelling(String runId) {}
+
+    default boolean isCancelledExternally(String runId) { return false; }
 }

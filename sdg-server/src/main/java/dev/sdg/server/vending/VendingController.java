@@ -1,5 +1,6 @@
 package dev.sdg.server.vending;
 
+import dev.sdg.server.CursorPage;
 import dev.sdg.server.vending.VendingModels.*;
 import org.springframework.web.bind.annotation.*;
 
@@ -78,11 +79,17 @@ public class VendingController {
     }
 
     @GetMapping("/leases")
-    public List<LeaseView> listLeases(
+    public Object listLeases(
             @PathVariable String workspace,
             @RequestParam(required = false) String scenario,
-            @RequestParam(required = false) Integer limit
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Boolean paged
     ) {
+        if (cursor != null || Boolean.TRUE.equals(paged)) {
+            List<LeaseView> all = vendingService.listLeases(workspace, scenario, CursorPage.MAX_LIMIT);
+            return CursorPage.slice(all, cursor, limit);
+        }
         return vendingService.listLeases(workspace, scenario, limit);
     }
 

@@ -63,5 +63,5 @@ ENV SDG_WORKSPACES_DIR=/app/workspaces \
 EXPOSE 8080
 USER 10001
 HEALTHCHECK --interval=15s --timeout=3s --start-period=25s --retries=3 \
-    CMD wget -qO- http://127.0.0.1:8080/api/auth/me > /dev/null || exit 1
+    CMD wget -qO- http://127.0.0.1:8080/actuator/health/readiness > /dev/null || exit 1
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-Dloader.path=/app/ext-drivers", "-jar", "/app/sdg-server.jar"]

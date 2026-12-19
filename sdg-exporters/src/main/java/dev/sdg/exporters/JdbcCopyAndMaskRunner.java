@@ -10,6 +10,7 @@ import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.DataMasker;
 import dev.sdg.core.generator.GeneratedRow;
 import dev.sdg.core.generator.RowSink;
+import dev.sdg.core.generator.RunCancelledException;
 import dev.sdg.core.planner.CompositeKey;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.planner.SubsetGraphPlanner;
@@ -29,6 +30,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 
 /**
  * High-speed, enterprise Copy-and-Mask (Source DB → Mask PII → Target DB / Files) streaming runner.
@@ -270,6 +272,22 @@ public final class JdbcCopyAndMaskRunner {
             RowSink sink,
             BiConsumer<String, Long> progressCallback
     ) throws SQLException {
+        return execute(sourceConnection, sourceDialectType, plan, opts, masksByTableAndCol,
+                masker, sink, progressCallback, () -> false);
+    }
+
+    public CopyMaskSummary execute(
+            Connection sourceConnection,
+            DialectType sourceDialectType,
+            GenerationPlan plan,
+            CopyMaskOptions opts,
+            Map<String, Map<String, DataMasker.MaskStrategy>> masksByTableAndCol,
+            DataMasker masker,
+            RowSink sink,
+            BiConsumer<String, Long> progressCallback,
+            BooleanSupplier cancelled
+    ) throws SQLException {
+        BooleanSupplier isCancelled = cancelled != null ? cancelled : () -> false;
         long startNanos = System.nanoTime();
         CopyMaskSqlSupport.enforceReadOnlyBestEffort(sourceConnection);
         DatabaseDialect dialect = DialectRegistry.get(sourceDialectType);
@@ -286,9 +304,11 @@ public final class JdbcCopyAndMaskRunner {
         Map<TableId, Map<String, Set<Object>>> copiedKeyValues = new ConcurrentHashMap<>();
 
         for (TableDef table : scopedTables) {
+            if (isCancelled.getAsBoolean()) throw new RunCancelledException();
             long count = migrateSingleTable(
                     sourceConnection, dialect, table, scopedTables, opts, masksByTableAndCol, masker,
-                    resolvedSubset, copiedKeyValues, sink, null, totalRows, totalMasked, piiLeaks, maskedCols, progressCallback
+                    resolvedSubset, copiedKeyValues, sink, null, totalRows, totalMasked, piiLeaks, maskedCols,
+                    progressCallback, isCancelled
             );
             rowsByTable.put(table.id().qualifiedName(), count);
         }
@@ -308,6 +328,23 @@ public final class JdbcCopyAndMaskRunner {
             RowSink sharedFileSink,
             BiConsumer<String, Long> progressCallback
     ) throws Exception {
+        return executeParallel(sourceConnFactory, sourceDialectType, plan, opts, masksByTableAndCol,
+                masker, perTableTargetSinkFactory, sharedFileSink, progressCallback, () -> false);
+    }
+
+    public CopyMaskSummary executeParallel(
+            ConnectionSupplier sourceConnFactory,
+            DialectType sourceDialectType,
+            GenerationPlan plan,
+            CopyMaskOptions opts,
+            Map<String, Map<String, DataMasker.MaskStrategy>> masksByTableAndCol,
+            DataMasker masker,
+            TableSinkSupplier perTableTargetSinkFactory,
+            RowSink sharedFileSink,
+            BiConsumer<String, Long> progressCallback,
+            BooleanSupplier cancelled
+    ) throws Exception {
+        BooleanSupplier isCancelled = cancelled != null ? cancelled : () -> false;
         long startNanos = System.nanoTime();
         DatabaseDialect dialect = DialectRegistry.get(sourceDialectType);
         List<TableDef> scopedTables = resolveTargetTables(plan, opts);
@@ -333,12 +370,15 @@ public final class JdbcCopyAndMaskRunner {
 
         try (ExecutorService vExec = Executors.newVirtualThreadPerTaskExecutor()) {
             for (List<TableDef> wave : waves) {
+                if (isCancelled.getAsBoolean()) throw new RunCancelledException();
                 List<Future<Void>> futures = new ArrayList<>();
                 for (TableDef table : wave) {
                     futures.add(vExec.submit(() -> {
+                        if (isCancelled.getAsBoolean()) throw new RunCancelledException();
                         permits.acquire();
                         RowSink perTableSink = null;
                         try (Connection srcConn = sourceConnFactory.open()) {
+                            if (isCancelled.getAsBoolean()) throw new RunCancelledException();
                             CopyMaskSqlSupport.enforceReadOnlyBestEffort(srcConn);
                             if (perTableTargetSinkFactory != null) {
                                 perTableSink = perTableTargetSinkFactory.openForTable(table);
@@ -347,7 +387,7 @@ public final class JdbcCopyAndMaskRunner {
                                     srcConn, dialect, table, scopedTables, opts, masksByTableAndCol, masker,
                                     resolvedSubset, copiedKeyValues, perTableSink,
                                     sharedFileSink != null ? new LockedRowSink(sharedFileSink, fileSinkLock) : null,
-                                    totalRows, totalMasked, piiLeaks, maskedCols, progressCallback
+                                    totalRows, totalMasked, piiLeaks, maskedCols, progressCallback, isCancelled
                             );
                             rowsByTable.put(table.id().qualifiedName(), count);
                             return null;
@@ -363,6 +403,7 @@ public final class JdbcCopyAndMaskRunner {
                     try {
                         f.get();
                     } catch (ExecutionException ee) {
+                        for (Future<Void> other : futures) other.cancel(true);
                         Throwable cause = ee.getCause();
                         if (cause instanceof Exception ex) throw ex;
                         if (cause instanceof Error err) throw err;
@@ -433,8 +474,10 @@ public final class JdbcCopyAndMaskRunner {
             AtomicLong totalMasked,
             AtomicLong piiLeaks,
             Set<String> maskedCols,
-            BiConsumer<String, Long> progressCallback
+            BiConsumer<String, Long> progressCallback,
+            BooleanSupplier isCancelled
     ) throws SQLException {
+        if (isCancelled.getAsBoolean()) throw new RunCancelledException();
         List<ColumnDef> cols = table.generatableColumns();
         if (cols.isEmpty()) return 0;
 
@@ -479,6 +522,7 @@ public final class JdbcCopyAndMaskRunner {
 
                 RelationalSubsetResolver.forEachKeyBatch(
                         sourceConnection, dialect, table, pkDefs, subsetKeys, selectPrefix, null, rs -> {
+                            if (isCancelled.getAsBoolean()) throw new RunCancelledException();
                             Map<String, Object> rawRow = new LinkedHashMap<>();
                             for (int i = 0; i < cols.size(); i++) {
                                 ColumnDef col = cols.get(i);
@@ -517,6 +561,7 @@ public final class JdbcCopyAndMaskRunner {
                 }
                 try (ResultSet rs = st.executeQuery(selectSql)) {
                     while (rs.next() && (unlimited || count < limit)) {
+                        if (isCancelled.getAsBoolean()) throw new RunCancelledException();
                         Map<String, Object> rawRow = new LinkedHashMap<>();
                         for (int i = 0; i < cols.size(); i++) {
                             ColumnDef col = cols.get(i);

@@ -34,6 +34,8 @@ sdg:
   # Allow private/loopback JDBC targets (true for local Compose; set false on multi-tenant prod).
   allow-private-jdbc-hosts: ${SDG_ALLOW_PRIVATE_JDBC_HOSTS:true}
   cors-allowed-origins: ${SDG_CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}
+  max-concurrent-runs: ${SDG_MAX_CONCURRENT_RUNS:4}
+  run-stale-timeout-seconds: ${SDG_RUN_STALE_TIMEOUT_SECONDS:120}
   storage-mode: ${SDG_STORAGE_MODE:auto}
   meta-db:
     url: ${SDG_META_DB_URL:}
@@ -59,7 +61,29 @@ sdg:
       admin-groups: ${SDG_OIDC_ADMIN_GROUPS:sdg-admins,/sdg-admins}
       admin-emails: ${SDG_OIDC_ADMIN_EMAILS:}
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+      group:
+        readiness:
+          include: readinessState,sdgStorage
+        liveness:
+          include: livenessState
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
 logging:
+  structured:
+    format:
+      console: ${SDG_LOG_FORMAT:}
   pattern:
     level: "%5p [%X{requestId:-}]"
   level:

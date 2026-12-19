@@ -37,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-class Wave1SecurityHardeningIntegrationTest {
+class HttpSecurityHardeningIntegrationTest {
 
     @TempDir
     static Path tempRoot;
@@ -268,25 +268,25 @@ class Wave1SecurityHardeningIntegrationTest {
 
         SdgProperties oidcDefault = new SdgProperties(
                 null, null, null, null, null, null,
-                true, null, false, true, List.of(), "auto",
+                true, null, false, true, List.of(), null, null, "auto",
                 null, new SdgProperties.AuthProperties("oidc", null));
         assertThat(oidcDefault.isDriverUploadAllowed()).isFalse();
 
         SdgProperties oidcExplicitOn = new SdgProperties(
                 null, null, null, null, null, null,
-                true, Boolean.TRUE, false, true, List.of(), "auto",
+                true, Boolean.TRUE, false, true, List.of(), null, null, "auto",
                 null, new SdgProperties.AuthProperties("oidc", null));
         assertThat(oidcExplicitOn.isDriverUploadAllowed()).isTrue();
 
         SdgProperties noneDefault = new SdgProperties(
                 null, null, null, null, null, null,
-                true, null, false, true, List.of(), "auto",
+                true, null, false, true, List.of(), null, null, "auto",
                 null, new SdgProperties.AuthProperties("none", null));
         assertThat(noneDefault.isDriverUploadAllowed()).isTrue();
 
         SdgProperties noneExplicitOff = new SdgProperties(
                 null, null, null, null, null, null,
-                true, Boolean.FALSE, false, true, List.of(), "auto",
+                true, Boolean.FALSE, false, true, List.of(), null, null, "auto",
                 null, new SdgProperties.AuthProperties("none", null));
         assertThat(noneExplicitOff.isDriverUploadAllowed()).isFalse();
     }

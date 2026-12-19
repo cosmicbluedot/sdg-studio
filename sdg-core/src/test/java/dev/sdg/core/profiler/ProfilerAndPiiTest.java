@@ -22,7 +22,7 @@ import java.util.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class Phase2ProfilerAndPiiTest {
+class ProfilerAndPiiTest {
 
     private static final String ORDERS_DDL = """
             CREATE TABLE orders (

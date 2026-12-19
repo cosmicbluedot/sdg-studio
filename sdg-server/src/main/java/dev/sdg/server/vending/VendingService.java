@@ -22,26 +22,34 @@ import dev.sdg.server.security.AuthorizationService;
 import dev.sdg.server.security.Permission;
 import dev.sdg.server.security.SdgPrincipal;
 import dev.sdg.server.storage.AuditStore;
+import dev.sdg.server.storage.ContentHashing;
+import dev.sdg.server.storage.DistributedLockStore;
+import dev.sdg.server.storage.IdempotencyStore;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
 import dev.sdg.server.vending.VendingModels.*;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.io.StringWriter;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -53,7 +61,6 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Stream;
 
 /**
  * Core service powering the Phase 4 Test Data Vending API:
@@ -74,45 +81,70 @@ public class VendingService {
     private static final int MAX_POOL_TARGET = 200;
     private static final int MIN_TTL_SECONDS = 30;
     private static final int MAX_TTL_SECONDS = 86_400;
-    private static final int IDEMPOTENCY_CACHE_MAX = 256;
-    private static final long IDEMPOTENCY_TTL_MILLIS = 5 * 60_000L;
+    private static final int SNAPSHOT_CACHE_MAX = 128;
+    private static final Duration IDEMPOTENCY_TTL = Duration.ofMinutes(5);
+    private static final Duration REFILL_LOCK_TTL = Duration.ofSeconds(60);
     private static final DateTimeFormatter RUN_ID_TIME =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
 
-    private record CachedVend(VendResponse response, long expiresAtMs) {}
-
     private record FormattedOutput(String text, Map<String, String> files) {}
+
+    private record ProjectSnapshot(
+            int version,
+            long schemaEpoch,
+            String rawYaml,
+            long defaultSeed,
+            SchemaModel schema,
+            GenerationPlan defaultPlan
+    ) {}
 
     private final WorkspaceService workspaceService;
     private final VendingStore vendingStore;
     private final RunStore runStore;
     private final AuditStore auditStore;
+    private final IdempotencyStore idempotencyStore;
+    private final DistributedLockStore lockStore;
     private final AuthorizationService authz;
     private final SdgProperties props;
+    private final MeterRegistry meters;
+    private final String instanceId = "node-" + UUID.randomUUID().toString().substring(0, 12);
     private final SyntheticDataGenerator generator = new SyntheticDataGenerator();
+    private final DependencyPlanner planner = new DependencyPlanner();
     private final ProjectConfigLoader configLoader = new ProjectConfigLoader();
     private final JsonMapper mapper = JsonMapper.builder()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .build();
     private final AtomicLong statelessSeedCounter = new AtomicLong(1L);
-    private final ConcurrentHashMap<String, CachedVend> idempotencyCache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, AtomicBoolean> refilling = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ProjectSnapshot> snapshotCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, AtomicInteger> poolDepthGauges = new ConcurrentHashMap<>();
     private final ExecutorService refillExecutor = Executors.newVirtualThreadPerTaskExecutor();
+    private final Counter vendRequestsCounter;
+    private final Counter vendCheckoutsCounter;
 
     public VendingService(
             WorkspaceService workspaceService,
             VendingStore vendingStore,
             RunStore runStore,
             AuditStore auditStore,
+            IdempotencyStore idempotencyStore,
+            DistributedLockStore lockStore,
             AuthorizationService authz,
-            SdgProperties props
+            SdgProperties props,
+            MeterRegistry meters
     ) {
         this.workspaceService = workspaceService;
         this.vendingStore = vendingStore;
         this.runStore = runStore;
         this.auditStore = auditStore;
+        this.idempotencyStore = idempotencyStore;
+        this.lockStore = lockStore;
         this.authz = authz;
         this.props = props;
+        this.meters = meters;
+        this.vendRequestsCounter = Counter.builder("sdg.vend.requests")
+                .description("Total stateless data vending requests served").register(meters);
+        this.vendCheckoutsCounter = Counter.builder("sdg.vend.checkouts")
+                .description("Total scenario pool checkouts served").register(meters);
     }
 
     @PreDestroy
@@ -127,7 +159,7 @@ public class VendingService {
             if (expired > 0) {
                 log.info("Expired {} overdue vending lease(s)", expired);
             }
-            evictExpiredIdempotencyEntries();
+            idempotencyStore.purgeExpired(Instant.now());
         } catch (Exception e) {
             log.warn("Error while reaping expired vending leases: {}", e.getMessage());
         }
@@ -142,12 +174,19 @@ public class VendingService {
         SdgPrincipal caller = authz.currentPrincipal();
         VendRequest req = rawReq != null ? rawReq : new VendRequest(null, null, null, null, null);
 
-        String cleanKey = normalizeIdempotencyKey(idempotencyKey);
-        String cacheKey = cleanKey != null ? safeWs + ":" + cleanKey : null;
-        if (cacheKey != null) {
-            CachedVend cached = idempotencyCache.get(cacheKey);
-            if (cached != null && cached.expiresAtMs() > System.currentTimeMillis()) {
-                VendResponse r = cached.response();
+        String cleanKey = IdempotencyStore.normalizeKey(idempotencyKey);
+        String idemScope = "vend:" + safeWs;
+        String reqHash = cleanKey != null ? ContentHashing.sha256Hex(mapper.writeValueAsString(req)) : null;
+        if (cleanKey != null) {
+            Optional<IdempotencyStore.StoredResponse> found = idempotencyStore.find(idemScope, cleanKey);
+            if (found.isPresent()) {
+                IdempotencyStore.StoredResponse stored = found.get();
+                if (!stored.requestHash().equals(reqHash)) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Idempotency-Key '" + cleanKey + "' was already used with a different request payload.");
+                }
+                VendResponse r = mapper.readValue(stored.responseJson(), VendResponse.class);
+                vendRequestsCounter.increment();
                 return new VendResponse(
                         r.vendId(), r.workspace(), r.seed(), r.durationMs(), r.format(),
                         r.qualityPassed(), r.truncated(), true, r.rowCounts(), r.columns(),
@@ -155,18 +194,20 @@ public class VendingService {
             }
         }
 
-        ProjectConfig baseCfg = workspaceService.getConfig(safeWs);
+        ProjectSnapshot snap = resolveSnapshot(safeWs);
         long seed = req.seed() != null
                 ? req.seed()
-                : baseCfg.getSeed() + statelessSeedCounter.getAndIncrement() * SEED_PRIME_STRIDE;
+                : snap.defaultSeed() + statelessSeedCounter.getAndIncrement() * SEED_PRIME_STRIDE;
         int rowsPerTable = Math.clamp(req.rowsPerTable() != null ? req.rowsPerTable() : 1, 1, MAX_ROWS_PER_TABLE);
         boolean includeChildren = req.includeChildTables() == null || req.includeChildTables();
         OutputFormat format = req.format() != null ? req.format() : OutputFormat.JSON;
+        boolean hasSubsetOverride = req.subsetTables() != null && !req.subsetTables().isEmpty();
 
-        ProjectConfig cfg = prepareVendingConfig(safeWs, baseCfg, seed, rowsPerTable, req.subsetTables(), includeChildren);
-        SchemaModel schema = workspaceService.resolveSchema(safeWs, cfg);
+        ProjectConfig cfg = prepareVendingConfig(snap, seed, rowsPerTable, req.subsetTables(), includeChildren);
+        SchemaModel schema = snap.schema();
+        GenerationPlan plan = hasSubsetOverride ? planner.plan(schema, cfg) : snap.defaultPlan();
         VendPayload payload = generatePayload(safeWs, schema, cfg, seed);
-        FormattedOutput formatted = formatPayload(schema, cfg, payload, format);
+        FormattedOutput formatted = formatPayload(schema, cfg, plan, payload, format);
 
         String vendId = "vnd-" + UUID.randomUUID().toString().substring(0, 12);
         VendResponse response = new VendResponse(
@@ -177,14 +218,11 @@ public class VendingService {
                 formatted.text(), formatted.files()
         );
 
-        if (cacheKey != null) {
-            if (idempotencyCache.size() >= IDEMPOTENCY_CACHE_MAX) {
-                evictExpiredIdempotencyEntries();
-            }
-            if (idempotencyCache.size() < IDEMPOTENCY_CACHE_MAX) {
-                idempotencyCache.put(cacheKey, new CachedVend(response, System.currentTimeMillis() + IDEMPOTENCY_TTL_MILLIS));
-            }
+        if (cleanKey != null) {
+            idempotencyStore.save(idemScope, cleanKey, reqHash, 200,
+                    mapper.writeValueAsString(response), IDEMPOTENCY_TTL);
         }
+        vendRequestsCounter.increment();
 
         auditStore.record(caller.userId(), caller.email(), "VEND_STATELESS", safeWs, null, Map.of(
                 "vendId", vendId, "seed", seed, "format", format.name(), "tables", payload.rowCounts().size()
@@ -283,9 +321,10 @@ public class VendingService {
             if (existing.isPresent()) {
                 StoredLease lease = existing.get();
                 VendPayload payload = mapper.readValue(lease.payloadJson(), VendPayload.class);
-                ProjectConfig cfg = workspaceService.getConfig(safeWs);
-                SchemaModel schema = workspaceService.resolveSchema(safeWs, cfg);
-                FormattedOutput formatted = formatPayload(schema, cfg, payload, format);
+                ProjectSnapshot snap = resolveSnapshot(safeWs);
+                ProjectConfig cfg = configLoader.parseYaml(snap.rawYaml());
+                FormattedOutput formatted = formatPayload(snap.schema(), cfg, snap.defaultPlan(), payload, format);
+                vendCheckoutsCounter.increment();
                 return toCheckoutResponse(lease, scenario.slug(), true, true, format, payload, formatted);
             }
         }
@@ -313,8 +352,9 @@ public class VendingService {
         Optional<StoredLease> claimedOpt = vendingStore.claimNextAvailable(
                 scenario.scenarioId(), holder, now, expiresAt, cleanKey);
 
-        ProjectConfig baseCfg = workspaceService.getConfig(safeWs);
-        SchemaModel schema;
+        ProjectSnapshot snap = resolveSnapshot(safeWs);
+        SchemaModel schema = snap.schema();
+        boolean hasSubsetOverride = scenario.subsetTables() != null && !scenario.subsetTables().isEmpty();
         ProjectConfig cfg;
         StoredLease lease;
         VendPayload payload;
@@ -323,19 +363,17 @@ public class VendingService {
         if (claimedOpt.isPresent()) {
             lease = claimedOpt.get();
             payload = mapper.readValue(lease.payloadJson(), VendPayload.class);
-            cfg = prepareVendingConfig(safeWs, baseCfg, lease.seed(), scenario.rowsPerTable(),
+            cfg = prepareVendingConfig(snap, lease.seed(), scenario.rowsPerTable(),
                     scenario.subsetTables(), scenario.includeChildren());
-            schema = workspaceService.resolveSchema(safeWs, cfg);
             fromPool = true;
         } else {
             if (!scenario.autoReplenish()) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Vending pool for scenario '" + scenario.slug() + "' is empty and auto-replenish is disabled");
             }
-            long seed = nextSeedForScenario(scenario, baseCfg.getSeed());
-            cfg = prepareVendingConfig(safeWs, baseCfg, seed, scenario.rowsPerTable(),
+            long seed = nextSeedForScenario(scenario, snap.defaultSeed());
+            cfg = prepareVendingConfig(snap, seed, scenario.rowsPerTable(),
                     scenario.subsetTables(), scenario.includeChildren());
-            schema = workspaceService.resolveSchema(safeWs, cfg);
             payload = generatePayload(safeWs, schema, cfg, seed);
             lease = new StoredLease(
                     "lse-" + UUID.randomUUID().toString().substring(0, 12),
@@ -368,6 +406,8 @@ public class VendingService {
             }
         }
 
+        updatePoolDepthGauge(scenario);
+        vendCheckoutsCounter.increment();
         triggerAsyncReplenishIfNeeded(scenario);
 
         auditStore.record(caller.userId(), caller.email(), "VEND_CHECKOUT", safeWs, null, Map.of(
@@ -378,7 +418,8 @@ public class VendingService {
                 "seededToDb", seedToDb
         ));
 
-        FormattedOutput formatted = formatPayload(schema, cfg, payload, format);
+        GenerationPlan plan = hasSubsetOverride ? planner.plan(schema, cfg) : snap.defaultPlan();
+        FormattedOutput formatted = formatPayload(schema, cfg, plan, payload, format);
         return toCheckoutResponse(lease, scenario.slug(), false, fromPool, format, payload, formatted);
     }
 
@@ -478,6 +519,7 @@ public class VendingService {
 
         vendingStore.updateLease(next);
         if (scenario != null) {
+            updatePoolDepthGauge(scenario);
             triggerAsyncReplenishIfNeeded(scenario);
         }
         auditStore.record(caller.userId(), caller.email(), "VEND_RELEASE", safeWs, null, Map.of(
@@ -494,15 +536,21 @@ public class VendingService {
 
     public void deleteForWorkspace(String workspace) {
         if (workspace != null) {
-            vendingStore.deleteForProject(WorkspaceService.sanitizeWorkspaceName(workspace));
+            String safeWs = WorkspaceService.sanitizeWorkspaceName(workspace);
+            snapshotCache.remove(safeWs);
+            vendingStore.deleteForProject(safeWs);
         }
     }
 
     private void triggerAsyncReplenishIfNeeded(VendingScenario scenario) {
         if (!scenario.autoReplenish() || scenario.poolTargetSize() <= 0) return;
-        AtomicBoolean flag = refilling.computeIfAbsent(scenario.scenarioId(), _ -> new AtomicBoolean(false));
-        if (!flag.compareAndSet(false, true)) return;
+        String lockKey = "vend-refill:" + scenario.scenarioId();
+        if (!lockStore.tryAcquire(lockKey, instanceId, REFILL_LOCK_TTL)) return;
+        SecurityContext callerCtx = SecurityContextHolder.getContext();
+        SecurityContext detachedCtx = SecurityContextHolder.createEmptyContext();
+        if (callerCtx != null) detachedCtx.setAuthentication(callerCtx.getAuthentication());
         refillExecutor.submit(() -> {
+            SecurityContextHolder.setContext(detachedCtx);
             try {
                 VendingScenario fresh = vendingStore.findScenarioById(scenario.scenarioId()).orElse(null);
                 if (fresh == null || !fresh.autoReplenish() || fresh.poolTargetSize() <= 0) return;
@@ -511,30 +559,32 @@ public class VendingService {
                 if (deficit > 0) {
                     generateIntoPool(fresh, deficit);
                 }
+                updatePoolDepthGauge(fresh);
             } catch (Exception e) {
                 log.warn("Async pool refill failed for scenario {}: {}", scenario.slug(), e.getMessage());
             } finally {
-                flag.set(false);
+                SecurityContextHolder.clearContext();
+                lockStore.release(lockKey, instanceId);
             }
         });
     }
 
     private int generateIntoPool(VendingScenario scenario, int count) throws IOException {
         if (count <= 0) return 0;
-        ProjectConfig baseCfg = workspaceService.getConfig(scenario.projectName());
+        ProjectSnapshot snap = resolveSnapshot(scenario.projectName());
+        SchemaModel schema = snap.schema();
         long firstSeq = scenario.seedMode() == SeedMode.SEQUENTIAL
                 ? vendingStore.allocateSeedSequence(scenario.scenarioId(), count)
                 : 0L;
         int added = 0;
         for (int i = 0; i < count; i++) {
             long seed = switch (scenario.seedMode()) {
-                case SEQUENTIAL -> baseCfg.getSeed() + (firstSeq + i) * SEED_PRIME_STRIDE;
+                case SEQUENTIAL -> snap.defaultSeed() + (firstSeq + i) * SEED_PRIME_STRIDE;
                 case RANDOM -> ThreadLocalRandom.current().nextLong(1L, Long.MAX_VALUE / 4);
-                case FIXED -> scenario.fixedSeed() != null ? scenario.fixedSeed() : baseCfg.getSeed();
+                case FIXED -> scenario.fixedSeed() != null ? scenario.fixedSeed() : snap.defaultSeed();
             };
-            ProjectConfig cfg = prepareVendingConfig(scenario.projectName(), baseCfg, seed,
+            ProjectConfig cfg = prepareVendingConfig(snap, seed,
                     scenario.rowsPerTable(), scenario.subsetTables(), scenario.includeChildren());
-            SchemaModel schema = workspaceService.resolveSchema(scenario.projectName(), cfg);
             VendPayload payload = generatePayload(scenario.projectName(), schema, cfg, seed);
             StoredLease item = new StoredLease(
                     "lse-" + UUID.randomUUID().toString().substring(0, 12),
@@ -544,6 +594,7 @@ public class VendingService {
             vendingStore.insertLease(item);
             added++;
         }
+        updatePoolDepthGauge(scenario);
         return added;
     }
 
@@ -555,25 +606,63 @@ public class VendingService {
         };
     }
 
+    private ProjectSnapshot resolveSnapshot(String safeWs) throws IOException {
+        int version = workspaceService.getVersion(safeWs);
+        long epoch = workspaceService.getSchemaEpoch(safeWs);
+        ProjectSnapshot cached = snapshotCache.get(safeWs);
+        if (cached != null && cached.version() == version && cached.schemaEpoch() == epoch) {
+            return cached;
+        }
+        String rawYaml = workspaceService.getConfigYaml(safeWs);
+        ProjectConfig baseCfg = configLoader.parseYaml(rawYaml);
+        SchemaModel schema = workspaceService.resolveSchema(safeWs, baseCfg);
+        GenerationPlan defaultPlan = planner.plan(schema, baseCfg);
+        ProjectSnapshot fresh = new ProjectSnapshot(
+                version, epoch, rawYaml, baseCfg.getSeed(), schema, defaultPlan);
+        if (snapshotCache.size() >= SNAPSHOT_CACHE_MAX) {
+            snapshotCache.clear();
+        }
+        snapshotCache.put(safeWs, fresh);
+        return fresh;
+    }
+
     private ProjectConfig prepareVendingConfig(
-            String safeWs, ProjectConfig baseCfg, long seed, int rowsPerTable,
+            ProjectSnapshot snap, long seed, int rowsPerTable,
             List<String> subsetTables, boolean includeChildren
     ) throws IOException {
-        ProjectConfig cfg = configLoader.parseYaml(configLoader.toYaml(baseCfg));
+        ProjectConfig cfg = configLoader.parseYaml(snap.rawYaml());
         cfg.setSeed(seed);
         cfg.setDefaultRows(rowsPerTable);
         if (subsetTables != null && !subsetTables.isEmpty()) {
             cfg.setSubsetTables(List.copyOf(subsetTables));
             cfg.setIncludeChildTables(includeChildren);
         }
-        SchemaModel schema = workspaceService.resolveSchema(safeWs, cfg);
-        for (TableDef t : schema.allTables()) {
+        for (TableDef t : snap.schema().allTables()) {
             var tc = cfg.findTableConfig(t.id()).orElse(null);
             if (tc != null && tc.getRows() != null && tc.getRows() > rowsPerTable) {
                 tc.setRows(rowsPerTable);
             }
         }
         return cfg;
+    }
+
+    private void updatePoolDepthGauge(VendingScenario scenario) {
+        try {
+            int available = vendingStore.countByStatus(scenario.scenarioId()).available();
+            String gaugeKey = scenario.projectName() + ":" + scenario.slug();
+            AtomicInteger holder = poolDepthGauges.computeIfAbsent(gaugeKey, _ -> {
+                AtomicInteger ref = new AtomicInteger(available);
+                Gauge.builder("sdg.vend.pool.available", ref, AtomicInteger::get)
+                        .description("Available pre-generated slices in a vending scenario pool")
+                        .tag("project", scenario.projectName())
+                        .tag("scenario", scenario.slug())
+                        .register(meters);
+                return ref;
+            });
+            holder.set(available);
+        } catch (Exception ignored) {
+            // telemetry must never fail a vending operation
+        }
     }
 
     private VendPayload generatePayload(String safeWs, SchemaModel schema, ProjectConfig cfg, long seed) throws IOException {
@@ -631,35 +720,31 @@ public class VendingService {
     }
 
     private FormattedOutput formatPayload(
-            SchemaModel schema, ProjectConfig cfg, VendPayload payload, OutputFormat format
+            SchemaModel schema, ProjectConfig cfg, GenerationPlan plan, VendPayload payload, OutputFormat format
     ) throws IOException {
         if (format == OutputFormat.JSON) {
             return new FormattedOutput(null, Map.of());
         }
-        GenerationPlan plan = new DependencyPlanner().plan(schema, cfg);
-        Path tmp = Files.createTempDirectory("sdg-vend-");
-        try {
-            if (format == OutputFormat.SQL) {
-                Path sqlDir = tmp.resolve("sql");
-                try (SqlScriptExporter exp = new SqlScriptExporter(
-                        sqlDir, cfg.getDialect(), schema.dataSourceDialects(), true, cfg.getChunkCommitSize())) {
-                    replayIntoSink(plan, payload, exp, false);
-                }
-                Map<String, String> files = readDirectoryTexts(sqlDir);
-                String combined = files.size() == 1
-                        ? files.values().iterator().next()
-                        : String.join("\n\n", files.values());
-                return new FormattedOutput(combined, files);
-            } else {
-                Path csvDir = tmp.resolve("csv");
-                try (CsvExporter exp = new CsvExporter(csvDir)) {
-                    replayIntoSink(plan, payload, exp, false);
-                }
-                return new FormattedOutput(null, readDirectoryTexts(csvDir));
+        GenerationPlan effectivePlan = plan != null ? plan : planner.plan(schema, cfg);
+        Map<String, StringWriter> buffers = new LinkedHashMap<>();
+        if (format == OutputFormat.SQL) {
+            try (SqlScriptExporter exp = SqlScriptExporter.inMemory(
+                    cfg.getDialect(), schema.dataSourceDialects(), cfg.getChunkCommitSize(), buffers)) {
+                replayIntoSink(effectivePlan, payload, exp, false);
             }
-        } finally {
-            deleteQuietly(tmp);
+            Map<String, String> files = new TreeMap<>();
+            buffers.forEach((k, sw) -> files.put(k, sw.toString()));
+            String combined = files.size() == 1
+                    ? files.values().iterator().next()
+                    : String.join("\n\n", files.values());
+            return new FormattedOutput(combined, files);
         }
+        try (CsvExporter exp = CsvExporter.inMemory(buffers)) {
+            replayIntoSink(effectivePlan, payload, exp, false);
+        }
+        Map<String, String> files = new TreeMap<>();
+        buffers.forEach((k, sw) -> files.put(k, sw.toString()));
+        return new FormattedOutput(null, files);
     }
 
     private String seedPayloadToTargetDb(
@@ -772,25 +857,6 @@ public class VendingService {
         return val;
     }
 
-    private static Map<String, String> readDirectoryTexts(Path dir) throws IOException {
-        if (!Files.isDirectory(dir)) return Map.of();
-        Map<String, String> files = new LinkedHashMap<>();
-        try (Stream<Path> walk = Files.walk(dir)) {
-            for (Path p : walk.filter(Files::isRegularFile).sorted().toList()) {
-                files.put(dir.relativize(p).toString().replace('\\', '/'), Files.readString(p, StandardCharsets.UTF_8));
-            }
-        }
-        return files;
-    }
-
-    private static void deleteQuietly(Path dir) {
-        try (Stream<Path> walk = Files.walk(dir)) {
-            for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(p);
-            }
-        } catch (IOException ignored) {}
-    }
-
     private static VendingScenario buildScenarioRecord(
             String id, String projectName, String slug, SaveScenarioRequest req,
             long nextSeedSeq, String createdBy, Instant createdAt, Instant updatedAt
@@ -865,13 +931,6 @@ public class VendingService {
     }
 
     private static String normalizeIdempotencyKey(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        String trimmed = raw.trim();
-        return trimmed.length() > 128 ? trimmed.substring(0, 128) : trimmed;
-    }
-
-    private void evictExpiredIdempotencyEntries() {
-        long now = System.currentTimeMillis();
-        idempotencyCache.entrySet().removeIf(e -> e.getValue().expiresAtMs() <= now);
+        return IdempotencyStore.normalizeKey(raw);
     }
 }

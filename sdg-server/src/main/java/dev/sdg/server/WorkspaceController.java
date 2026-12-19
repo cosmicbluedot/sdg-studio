@@ -63,8 +63,12 @@ public class WorkspaceController {
     }
 
     @GetMapping("/workspaces")
-    public List<ApiDtos.WorkspaceSummary> listWorkspaces() throws IOException {
-        return workspaceService.listWorkspaces();
+    public Object listWorkspaces(
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Integer limit
+    ) throws IOException {
+        List<ApiDtos.WorkspaceSummary> all = workspaceService.listWorkspaces();
+        return (cursor != null || limit != null) ? CursorPage.slice(all, cursor, limit) : all;
     }
 
     @PostMapping("/workspaces")
@@ -194,8 +198,13 @@ public class WorkspaceController {
     }
 
     @GetMapping("/workspaces/{name}/revisions")
-    public List<ProjectRevision> listRevisions(@PathVariable String name) {
-        return workspaceService.listRevisions(name);
+    public Object listRevisions(
+            @PathVariable String name,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Integer limit
+    ) {
+        List<ProjectRevision> all = workspaceService.listRevisions(name);
+        return (cursor != null || limit != null) ? CursorPage.slice(all, cursor, limit) : all;
     }
 
     @GetMapping("/workspaces/{name}/revisions/{revNo}")
@@ -362,9 +371,10 @@ public class WorkspaceController {
     @PostMapping("/workspaces/{name}/copy-mask/start")
     public ApiDtos.RunStatusResponse startCopyAndMask(
             @PathVariable String name,
-            @RequestBody ApiDtos.CopyMaskRequest req
+            @RequestBody ApiDtos.CopyMaskRequest req,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
     ) throws Exception {
-        return jobService.startCopyAndMaskAsync(name, req);
+        return jobService.startCopyAndMaskAsync(name, req, idempotencyKey);
     }
 
     @PostMapping("/workspaces/{name}/suggest-rules")

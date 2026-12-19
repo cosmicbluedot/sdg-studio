@@ -46,6 +46,9 @@ public class StorageConfiguration {
             AuditStore auditStore,
             SecurityRepository securityRepository,
             VendingStore vendingStore,
+            IdempotencyStore idempotencyStore,
+            DistributedLockStore distributedLockStore,
+            String engineLabel,
             HikariDataSource managedDataSource
     ) implements AutoCloseable {
         @Override
@@ -75,6 +78,9 @@ public class StorageConfiguration {
                     new LoggingAuditStore(),
                     new InMemorySecurityRepository(),
                     new FilesystemVendingStore(artifactStore),
+                    new FilesystemIdempotencyStore(artifactStore),
+                    new InMemoryDistributedLockStore(),
+                    "Local Filesystem",
                     null
             );
         }
@@ -129,10 +135,13 @@ public class StorageConfiguration {
 
             return new StorageBackend(
                     new JdbcWorkspaceStore(jdbcClient, txTemplate, props, engineLabel),
-                    new JdbcRunStore(jdbcClient, artifactStore),
+                    new JdbcRunStore(jdbcClient, artifactStore, props.effectiveRunStaleTimeoutSeconds()),
                     new JdbcAuditStore(jdbcClient, useAnsiFetch),
                     new JdbcSecurityRepository(jdbcClient, txTemplate, useAnsiFetch),
                     new JdbcVendingStore(jdbcClient, txTemplate, engineLabel, useAnsiFetch),
+                    new JdbcIdempotencyStore(jdbcClient),
+                    new JdbcDistributedLockStore(jdbcClient),
+                    engineLabel,
                     dataSource
             );
         } catch (Exception e) {
@@ -164,6 +173,16 @@ public class StorageConfiguration {
     @Bean
     public VendingStore vendingStore(StorageBackend backend) {
         return backend.vendingStore();
+    }
+
+    @Bean
+    public IdempotencyStore idempotencyStore(StorageBackend backend) {
+        return backend.idempotencyStore();
+    }
+
+    @Bean
+    public DistributedLockStore distributedLockStore(StorageBackend backend) {
+        return backend.distributedLockStore();
     }
 
     private static void validateRequiredTablesReadable(DataSource dataSource) {
