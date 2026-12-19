@@ -59,7 +59,7 @@ public class SdgSeedExtension implements BeforeAllCallback, AfterAllCallback, Be
         Long seedOverride = ann.seed() == Long.MIN_VALUE ? null : ann.seed();
         List<String> schemas = Arrays.stream(ann.schemas()).filter(s -> !s.isBlank()).toList();
         SdgSeedingService.SeedOptions opts = new SdgSeedingService.SeedOptions(
-                seedOverride, ann.loadMode(), ann.introspectLive(), schemas, ann.allowProdOverride()
+                seedOverride, ann.loadMode(), ann.introspectLive(), schemas, ann.allowProdOverride(), ann.bulkLoadMode()
         );
         return service.seed(ds, ann.project(), opts);
     }

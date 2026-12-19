@@ -18,18 +18,21 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { Check, Copy, Database, Download, FileCode2, History, RotateCcw, Terminal, Zap } from 'lucide-react';
+import { Check, Copy, Database, Download, ExternalLink, FileCode2, History, RotateCcw, Terminal, Webhook, Zap } from 'lucide-react';
 import { api } from '../api';
 import type { ProjectRevision, TableDef } from '../types';
 
 const DataVendingTab = lazy(() =>
   import('./DataVendingTab').then((m) => ({ default: m.DataVendingTab }))
 );
+const WebhooksTab = lazy(() =>
+  import('./WebhooksTab').then((m) => ({ default: m.WebhooksTab }))
+);
 const YamlCodeEditor = lazy(() =>
   import('./YamlCodeEditor').then((m) => ({ default: m.YamlCodeEditor }))
 );
 
-export type YamlViewTab = 'yaml' | 'cicd' | 'vending' | 'history';
+export type YamlViewTab = 'yaml' | 'cicd' | 'vending' | 'webhooks' | 'history';
 
 interface YamlCiCdViewProps {
   workspace: string;
@@ -176,13 +179,30 @@ export function YamlCiCdView({
             <Tabs.Tab value="vending" leftSection={<Zap size={14} />}>
               Data Vending API
             </Tabs.Tab>
+            <Tabs.Tab value="webhooks" leftSection={<Webhook size={14} />}>
+              Webhooks
+            </Tabs.Tab>
             <Tabs.Tab value="history" leftSection={<History size={14} />}>
               Version History {currentVersion != null ? `(v${currentVersion})` : ''}
             </Tabs.Tab>
           </Tabs.List>
-          <Badge size="xs" variant="light" color={storageMode === 'database' ? 'teal' : 'gray'} leftSection={<Database size={10} />}>
-            {storageEngine}
-          </Badge>
+          <Group gap="xs">
+            <Button
+              component="a"
+              href="/api/v1/docs"
+              target="_blank"
+              rel="noopener noreferrer"
+              size="compact-xs"
+              variant="subtle"
+              color="gray"
+              rightSection={<ExternalLink size={11} />}
+            >
+              OpenAPI 3.1
+            </Button>
+            <Badge size="xs" variant="light" color={storageMode === 'database' ? 'teal' : 'gray'} leftSection={<Database size={10} />}>
+              {storageEngine}
+            </Badge>
+          </Group>
         </Group>
 
         {/* Tab 1: Specification YAML */}
@@ -299,7 +319,22 @@ export function YamlCiCdView({
           )}
         </Tabs.Panel>
 
-        {/* Tab 4: Config Version History & Non-Destructive Restore */}
+        {/* Tab 4: Outbound Signed Webhooks */}
+        <Tabs.Panel value="webhooks">
+          {activeTab === 'webhooks' && (
+            <Suspense
+              fallback={
+                <Center mih={180}>
+                  <Loader size="sm" color="indigo" />
+                </Center>
+              }
+            >
+              <WebhooksTab workspace={workspace} canEdit={canEdit} />
+            </Suspense>
+          )}
+        </Tabs.Panel>
+
+        {/* Tab 5: Config Version History & Non-Destructive Restore */}
         <Tabs.Panel value="history">
           <Stack gap="sm">
             <Text size="xs" c="dimmed">

@@ -28,17 +28,20 @@ public class WorkspaceController {
     private final WorkspaceService workspaceService;
     private final GenerationJobService jobService;
     private final VendingService vendingService;
+    private final dev.sdg.server.webhooks.WebhookService webhookService;
     private final SdgProperties props;
 
     public WorkspaceController(
             WorkspaceService workspaceService,
             GenerationJobService jobService,
             VendingService vendingService,
+            dev.sdg.server.webhooks.WebhookService webhookService,
             SdgProperties props
     ) {
         this.workspaceService = workspaceService;
         this.jobService = jobService;
         this.vendingService = vendingService;
+        this.webhookService = webhookService;
         this.props = props;
     }
 
@@ -85,6 +88,7 @@ public class WorkspaceController {
         workspaceService.deleteWorkspace(name);
         jobService.removeRunsForWorkspace(name);
         vendingService.deleteForWorkspace(name);
+        webhookService.deleteForProject(name);
     }
 
     @PostMapping("/workspaces/{name}/rename")

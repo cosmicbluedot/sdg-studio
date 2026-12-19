@@ -1,0 +1,73 @@
+databaseChangeLog:
+  # Outbound Signed HMAC-SHA256 Webhooks (Apache License 2.0)
+  # Portable across PostgreSQL, MySQL 8+, SQL Server, IBM DB2 LUW/z/OS, Oracle, and H2:
+  #  - All identifiers <= 28 chars, lowercase snake_case, zero SQL reserved words
+  #  - IDs use VARCHAR(36)/VARCHAR(128); JSON arrays use CLOB; timestamps use UTC epoch millis BIGINT
+
+  - changeSet:
+      id: 017-create-sdg-webhooks
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_webhooks
+            columns:
+              - column:
+                  name: webhook_id
+                  type: VARCHAR(36)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: project_name
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: target_url
+                  type: VARCHAR(1024)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: signing_secret
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: events_json
+                  type: CLOB
+                  constraints:
+                    nullable: false
+              - column:
+                  name: enabled
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_by
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            baseTableName: sdg_webhooks
+            baseColumnNames: project_name
+            referencedTableName: sdg_projects
+            referencedColumnNames: project_name
+            constraintName: fk_sdg_wh_project
+            onDelete: CASCADE
+        - createIndex:
+            tableName: sdg_webhooks
+            indexName: idx_sdg_wh_project
+            columns:
+              - column:
+                  name: project_name

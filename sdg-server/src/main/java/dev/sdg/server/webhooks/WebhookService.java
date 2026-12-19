@@ -1,0 +1,301 @@
+package dev.sdg.server.webhooks;
+
+import dev.sdg.core.security.JdbcSecurityValidator;
+import dev.sdg.server.SdgProperties;
+import dev.sdg.server.WorkspaceService;
+import dev.sdg.server.security.AuthorizationService;
+import dev.sdg.server.security.Permission;
+import dev.sdg.server.security.SdgPrincipal;
+import dev.sdg.server.storage.AuditStore;
+import dev.sdg.server.webhooks.WebhookModels.StoredWebhook;
+import dev.sdg.server.webhooks.WebhookModels.WebhookTestResult;
+import dev.sdg.server.webhooks.WebhookModels.WebhookView;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.json.JsonMapper;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Manages outbound HMAC-SHA256 signed webhooks with SSRF host validation and asynchronous
+ * virtual-thread delivery with exponential backoff retries (1s, 4s, 16s).
+ */
+@Service
+public class WebhookService {
+
+    private static final Logger log = LoggerFactory.getLogger(WebhookService.class);
+    private static final long[] RETRY_DELAYS_MS = {1_000L, 4_000L, 16_000L};
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
+    private static final int MAX_WEBHOOKS_PER_PROJECT = 25;
+
+    private final WebhookStore store;
+    private final AuthorizationService authz;
+    private final AuditStore auditStore;
+    private final SdgProperties props;
+    private final SecureRandom secureRandom = new SecureRandom();
+    private final JsonMapper mapper = JsonMapper.builder().build();
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build();
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+
+    public WebhookService(
+            WebhookStore store,
+            AuthorizationService authz,
+            AuditStore auditStore,
+            SdgProperties props
+    ) {
+        this.store = store;
+        this.authz = authz;
+        this.auditStore = auditStore;
+        this.props = props;
+    }
+
+    public List<WebhookView> list(String projectName) {
+        String safe = WorkspaceService.sanitizeWorkspaceName(projectName);
+        authz.requirePermission(safe, Permission.PROJECT_READ);
+        return store.listByProject(safe).stream().map(StoredWebhook::toMaskedView).toList();
+    }
+
+    public WebhookView create(String projectName, String targetUrl, List<String> events, String optionalSecret, Boolean enabled) {
+        String safe = WorkspaceService.sanitizeWorkspaceName(projectName);
+        authz.requirePermission(safe, Permission.PROJECT_EDIT);
+        SdgPrincipal caller = authz.currentPrincipal();
+
+        URI uri = validateTargetUrl(targetUrl);
+        List<String> normalizedEvents = normalizeEvents(events);
+        if (store.listByProject(safe).size() >= MAX_WEBHOOKS_PER_PROJECT) {
+            throw new IllegalArgumentException("Maximum of " + MAX_WEBHOOKS_PER_PROJECT + " webhooks per project reached.");
+        }
+
+        String secret = (optionalSecret != null && !optionalSecret.isBlank())
+                ? optionalSecret.trim()
+                : generateSigningSecret();
+        if (secret.length() < 16 || secret.length() > 128) {
+            throw new IllegalArgumentException("Signing secret must be between 16 and 128 characters.");
+        }
+
+        Instant now = Instant.now();
+        StoredWebhook webhook = new StoredWebhook(
+                UUID.randomUUID().toString(),
+                safe,
+                uri.toString(),
+                secret,
+                normalizedEvents,
+                enabled == null || enabled,
+                caller.actorLabel(),
+                now,
+                now
+        );
+        store.save(webhook);
+        auditStore.record(caller.userId(), caller.email(), "WEBHOOK_CREATE", safe, null,
+                Map.of("webhookId", webhook.webhookId(), "host", uri.getHost(), "events", normalizedEvents));
+        return webhook.toRevealedView();
+    }
+
+    public void delete(String projectName, String webhookId) {
+        String safe = WorkspaceService.sanitizeWorkspaceName(projectName);
+        authz.requirePermission(safe, Permission.PROJECT_EDIT);
+        SdgPrincipal caller = authz.currentPrincipal();
+        if (!store.delete(safe, webhookId)) {
+            throw new NoSuchElementException("Webhook not found: " + webhookId);
+        }
+        auditStore.record(caller.userId(), caller.email(), "WEBHOOK_DELETE", safe, null,
+                Map.of("webhookId", webhookId));
+    }
+
+    public void deleteForProject(String projectName) {
+        if (projectName == null || projectName.isBlank()) return;
+        store.deleteByProject(WorkspaceService.sanitizeWorkspaceName(projectName));
+    }
+
+    public WebhookTestResult sendTest(String projectName, String webhookId) {
+        String safe = WorkspaceService.sanitizeWorkspaceName(projectName);
+        authz.requirePermission(safe, Permission.PROJECT_EDIT);
+        StoredWebhook webhook = store.findById(safe, webhookId)
+                .orElseThrow(() -> new NoSuchElementException("Webhook not found: " + webhookId));
+        String deliveryId = "dlv_" + UUID.randomUUID().toString().replace("-", "");
+        Map<String, Object> body = buildEnvelope(WebhookModels.EVENT_TEST_PING, safe, deliveryId,
+                Map.of("message", "Test delivery from SDG Studio", "webhookId", webhookId));
+        long start = System.nanoTime();
+        AttemptResult result = deliverOnce(webhook, WebhookModels.EVENT_TEST_PING, deliveryId, body);
+        long ms = Math.max(1L, (System.nanoTime() - start) / 1_000_000L);
+        return new WebhookTestResult(webhookId, deliveryId, result.success(), result.statusCode(), ms, result.error());
+    }
+
+    @EventListener
+    public void onDomainEvent(SdgDomainEvent event) {
+        if (event == null || event.projectName() == null || event.eventType() == null) return;
+        List<StoredWebhook> hooks;
+        try {
+            hooks = store.listByProject(event.projectName());
+        } catch (Exception e) {
+            log.debug("Skipping webhook dispatch for {}: {}", event.projectName(), e.getMessage());
+            return;
+        }
+        for (StoredWebhook hook : hooks) {
+            if (!hook.enabled() || !hook.events().contains(event.eventType())) continue;
+            String deliveryId = "dlv_" + UUID.randomUUID().toString().replace("-", "");
+            Map<String, Object> envelope = buildEnvelope(event.eventType(), event.projectName(), deliveryId,
+                    event.payload() != null ? event.payload() : Map.of());
+            executor.submit(() -> deliverWithRetries(hook, event.eventType(), deliveryId, envelope));
+        }
+    }
+
+    private void deliverWithRetries(StoredWebhook hook, String eventType, String deliveryId, Map<String, Object> envelope) {
+        for (int attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+            AttemptResult res = deliverOnce(hook, eventType, deliveryId, envelope);
+            if (res.success()) {
+                return;
+            }
+            if (attempt < RETRY_DELAYS_MS.length) {
+                try {
+                    Thread.sleep(RETRY_DELAYS_MS[attempt]);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            } else {
+                log.warn("Webhook delivery {} ({}) to project '{}' failed after {} attempts: status={} err={}",
+                        deliveryId, eventType, hook.projectName(), attempt + 1, res.statusCode(), res.error());
+            }
+        }
+    }
+
+    private AttemptResult deliverOnce(StoredWebhook hook, String eventType, String deliveryId, Map<String, Object> envelope) {
+        try {
+            URI uri = validateTargetUrl(hook.targetUrl());
+            String json = mapper.writeValueAsString(envelope);
+            String timestamp = String.valueOf(Instant.now().getEpochSecond());
+            String signature = "sha256=" + computeHmacSha256(hook.signingSecret(), timestamp + "." + json);
+
+            HttpRequest req = HttpRequest.newBuilder(uri)
+                    .timeout(REQUEST_TIMEOUT)
+                    .header("Content-Type", "application/json")
+                    .header("User-Agent", "SDG-Studio-Webhooks/1.0")
+                    .header("X-SDG-Event", eventType)
+                    .header("X-SDG-Delivery", deliveryId)
+                    .header("X-SDG-Timestamp", timestamp)
+                    .header("X-SDG-Signature", signature)
+                    .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
+                    .build();
+
+            HttpResponse<Void> resp = httpClient.send(req, HttpResponse.BodyHandlers.discarding());
+            int code = resp.statusCode();
+            return new AttemptResult(code >= 200 && code < 300, code, code >= 300 ? "HTTP " + code : null);
+        } catch (Exception e) {
+            return new AttemptResult(false, 0, JdbcSecurityValidator.sanitizeErrorMessage(e.getMessage()));
+        }
+    }
+
+    public static String computeHmacSha256(String secret, String message) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] raw = mac.doFinal(message.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(raw);
+        } catch (Exception e) {
+            throw new IllegalStateException("HMAC-SHA256 signing failed", e);
+        }
+    }
+
+    private URI validateTargetUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            throw new IllegalArgumentException("targetUrl is required");
+        }
+        String trimmed = rawUrl.trim();
+        if (trimmed.length() > 1024) {
+            throw new IllegalArgumentException("targetUrl must be at most 1024 characters");
+        }
+        URI uri;
+        try {
+            uri = URI.create(trimmed);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("targetUrl is not a valid URL");
+        }
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
+        if (!"http".equals(scheme) && !"https".equals(scheme)) {
+            throw new IllegalArgumentException("targetUrl must use http or https scheme");
+        }
+        if (uri.getUserInfo() != null) {
+            throw new IllegalArgumentException("targetUrl must not embed credentials");
+        }
+        String host = uri.getHost();
+        if (host == null || host.isBlank()) {
+            throw new IllegalArgumentException("targetUrl must include a hostname");
+        }
+        JdbcSecurityValidator.validateHost(host, props.isPrivateJdbcHostsAllowed());
+        return uri;
+    }
+
+    private static List<String> normalizeEvents(List<String> events) {
+        if (events == null || events.isEmpty()) {
+            throw new IllegalArgumentException("At least one webhook event is required");
+        }
+        List<String> clean = events.stream()
+                .filter(e -> e != null && !e.isBlank())
+                .map(e -> e.trim().toLowerCase(Locale.ROOT))
+                .distinct()
+                .toList();
+        if (clean.isEmpty()) {
+            throw new IllegalArgumentException("At least one webhook event is required");
+        }
+        for (String ev : clean) {
+            if (!WebhookModels.SUPPORTED_EVENTS.contains(ev)) {
+                throw new IllegalArgumentException("Unsupported webhook event '" + ev + "'. Supported: "
+                        + String.join(", ", WebhookModels.SUPPORTED_EVENTS));
+            }
+        }
+        return clean;
+    }
+
+    private String generateSigningSecret() {
+        byte[] bytes = new byte[24];
+        secureRandom.nextBytes(bytes);
+        return "whsec_" + HexFormat.of().formatHex(bytes);
+    }
+
+    private static Map<String, Object> buildEnvelope(
+            String eventType,
+            String projectName,
+            String deliveryId,
+            Map<String, Object> data
+    ) {
+        Map<String, Object> env = new LinkedHashMap<>();
+        env.put("id", deliveryId);
+        env.put("event", eventType);
+        env.put("project", projectName);
+        env.put("timestamp", Instant.now().toString());
+        env.put("data", data);
+        return env;
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        executor.shutdownNow();
+    }
+
+    private record AttemptResult(boolean success, int statusCode, String error) {}
+}

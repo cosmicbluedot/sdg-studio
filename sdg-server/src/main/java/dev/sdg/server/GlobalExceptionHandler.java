@@ -4,6 +4,7 @@ import dev.sdg.core.safety.ProductionGuard;
 import dev.sdg.core.security.JdbcSecurityValidator;
 import dev.sdg.server.storage.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -18,13 +19,17 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.ErrorResponseException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.NoSuchElementException;
 
 /**
@@ -73,6 +78,59 @@ public class GlobalExceptionHandler {
                 ex.getMessage() != null ? ex.getMessage() : "Access denied");
         return respond(HttpStatus.FORBIDDEN,
                 problem(HttpStatus.FORBIDDEN, "access_denied", "Forbidden", safeMsg, request));
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ProblemDetail> handleMethodArgumentNotValid(
+            MethodArgumentNotValidException ex,
+            HttpServletRequest request
+    ) {
+        List<Map<String, Object>> fieldErrors = ex.getBindingResult().getFieldErrors().stream()
+                .map(fe -> fieldErrorEntry(fe.getField(), fe.getDefaultMessage(), fe.getRejectedValue()))
+                .toList();
+        String summary = fieldErrors.isEmpty()
+                ? "Request validation failed"
+                : fieldErrors.size() + " validation error(s): " + fieldErrors.getFirst().get("field")
+                        + " " + fieldErrors.getFirst().get("message");
+        HttpStatusCode status = HttpStatusCode.valueOf(422);
+        ProblemDetail pd = problem(status, "validation_error", "Unprocessable Entity", summary, request);
+        pd.setProperty("fieldErrors", fieldErrors);
+        return respond(status, pd);
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ProblemDetail> handleConstraintViolation(
+            ConstraintViolationException ex,
+            HttpServletRequest request
+    ) {
+        List<Map<String, Object>> fieldErrors = ex.getConstraintViolations().stream()
+                .map(cv -> fieldErrorEntry(cv.getPropertyPath().toString(), cv.getMessage(), cv.getInvalidValue()))
+                .toList();
+        String summary = fieldErrors.isEmpty()
+                ? "Constraint validation failed"
+                : fieldErrors.size() + " validation error(s): " + fieldErrors.getFirst().get("field")
+                        + " " + fieldErrors.getFirst().get("message");
+        HttpStatusCode status = HttpStatusCode.valueOf(422);
+        ProblemDetail pd = problem(status, "validation_error", "Unprocessable Entity", summary, request);
+        pd.setProperty("fieldErrors", fieldErrors);
+        return respond(status, pd);
+    }
+
+    private static Map<String, Object> fieldErrorEntry(String field, String message, Object rejected) {
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("field", field != null ? field : "");
+        entry.put("message", message != null ? message : "is invalid");
+        String lower = field != null ? field.toLowerCase(Locale.ROOT) : "";
+        boolean sensitive = lower.contains("password") || lower.contains("secret") || lower.contains("token") || lower.contains("key");
+        if (rejected == null) {
+            entry.put("rejectedValue", null);
+        } else if (sensitive) {
+            entry.put("rejectedValue", "***");
+        } else {
+            String str = JdbcSecurityValidator.sanitizeErrorMessage(String.valueOf(rejected));
+            entry.put("rejectedValue", str.length() > 160 ? str.substring(0, 160) + "..." : str);
+        }
+        return entry;
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

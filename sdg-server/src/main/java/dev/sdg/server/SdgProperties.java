@@ -21,8 +21,24 @@ public record SdgProperties(
         Integer runStaleTimeoutSeconds,
         String storageMode,
         MetaDbProperties metaDb,
-        AuthProperties auth
+        AuthProperties auth,
+        RateLimitProperties rateLimit
 ) {
+    public record RateLimitProperties(
+            Boolean enabled,
+            Integer requestsPerMinute,
+            Integer vendRequestsPerMinute
+    ) {
+        public RateLimitProperties {
+            enabled = enabled == null ? Boolean.TRUE : enabled;
+            requestsPerMinute = (requestsPerMinute == null || requestsPerMinute < 1) ? 600 : requestsPerMinute;
+            vendRequestsPerMinute = (vendRequestsPerMinute == null || vendRequestsPerMinute < 1) ? 1200 : vendRequestsPerMinute;
+        }
+
+        public boolean isEnabled() {
+            return Boolean.TRUE.equals(enabled);
+        }
+    }
     public record MetaDbProperties(
             String url,
             String username,
@@ -118,6 +134,7 @@ public record SdgProperties(
         storageMode = (storageMode == null || storageMode.isBlank()) ? "auto" : storageMode.trim().toLowerCase();
         metaDb = metaDb == null ? new MetaDbProperties("", "", "", "", "", "auto", 10) : metaDb;
         auth = auth == null ? new AuthProperties("none", null) : auth;
+        rateLimit = rateLimit == null ? new RateLimitProperties(true, 600, 1200) : rateLimit;
     }
 
     public boolean isProjectDeleteAllowed() {

@@ -12,6 +12,8 @@ import dev.sdg.core.parser.JdbcSchemaIntrospector;
 import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.schema.SchemaModel;
+import dev.sdg.exporters.BulkLoadMode;
+import dev.sdg.exporters.BulkLoadOptions;
 import dev.sdg.exporters.JdbcBatchExporter;
 import dev.sdg.exporters.JdbcExistingKeyProvider;
 import dev.sdg.exporters.JdbcRunRollback;
@@ -39,10 +41,21 @@ public class SdgSeedingService {
             JdbcBatchExporter.LoadMode loadMode,
             boolean introspectLive,
             List<String> schemas,
-            boolean allowProdOverride
+            boolean allowProdOverride,
+            BulkLoadMode bulkLoadMode
     ) {
+        public SeedOptions(
+                Long seedOverride,
+                JdbcBatchExporter.LoadMode loadMode,
+                boolean introspectLive,
+                List<String> schemas,
+                boolean allowProdOverride
+        ) {
+            this(seedOverride, loadMode, introspectLive, schemas, allowProdOverride, BulkLoadMode.AUTO);
+        }
+
         public static SeedOptions defaults() {
-            return new SeedOptions(null, JdbcBatchExporter.LoadMode.APPEND, false, List.of(), false);
+            return new SeedOptions(null, JdbcBatchExporter.LoadMode.APPEND, false, List.of(), false, BulkLoadMode.AUTO);
         }
     }
 
@@ -118,6 +131,8 @@ public class SdgSeedingService {
                     opts.loadMode() != null ? opts.loadMode() : JdbcBatchExporter.LoadMode.APPEND,
                     opts.allowProdOverride(), manifestDir, null
             )) {
+                BulkLoadMode mode = opts.bulkLoadMode() != null ? opts.bulkLoadMode() : BulkLoadMode.AUTO;
+                exporter.setBulkLoadOptions(BulkLoadOptions.of(mode, cfg.getChunkCommitSize(), false, false));
                 QualityReport report = generator.generate(schema, cfg, exporter, workspaceDir, keyProvider);
                 return new SeedReceipt(exporter.runId(), report, exporter.manifestPath());
             }

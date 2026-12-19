@@ -270,25 +270,25 @@ class HttpSecurityHardeningIntegrationTest {
         SdgProperties oidcDefault = new SdgProperties(
                 null, null, null, null, null, null,
                 true, null, false, true, List.of(), null, null, "auto",
-                null, new SdgProperties.AuthProperties("oidc", null));
+                null, new SdgProperties.AuthProperties("oidc", null), null);
         assertThat(oidcDefault.isDriverUploadAllowed()).isFalse();
 
         SdgProperties oidcExplicitOn = new SdgProperties(
                 null, null, null, null, null, null,
                 true, Boolean.TRUE, false, true, List.of(), null, null, "auto",
-                null, new SdgProperties.AuthProperties("oidc", null));
+                null, new SdgProperties.AuthProperties("oidc", null), null);
         assertThat(oidcExplicitOn.isDriverUploadAllowed()).isTrue();
 
         SdgProperties noneDefault = new SdgProperties(
                 null, null, null, null, null, null,
                 true, null, false, true, List.of(), null, null, "auto",
-                null, new SdgProperties.AuthProperties("none", null));
+                null, new SdgProperties.AuthProperties("none", null), null);
         assertThat(noneDefault.isDriverUploadAllowed()).isTrue();
 
         SdgProperties noneExplicitOff = new SdgProperties(
                 null, null, null, null, null, null,
                 true, Boolean.FALSE, false, true, List.of(), null, null, "auto",
-                null, new SdgProperties.AuthProperties("none", null));
+                null, new SdgProperties.AuthProperties("none", null), null);
         assertThat(noneExplicitOff.isDriverUploadAllowed()).isFalse();
     }
 

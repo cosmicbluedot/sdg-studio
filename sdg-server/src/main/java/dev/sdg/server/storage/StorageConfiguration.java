@@ -10,6 +10,9 @@ import dev.sdg.server.security.SecurityRepository;
 import dev.sdg.server.vending.FilesystemVendingStore;
 import dev.sdg.server.vending.JdbcVendingStore;
 import dev.sdg.server.vending.VendingStore;
+import dev.sdg.server.webhooks.FilesystemWebhookStore;
+import dev.sdg.server.webhooks.JdbcWebhookStore;
+import dev.sdg.server.webhooks.WebhookStore;
 import liquibase.integration.spring.SpringLiquibase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,6 +51,7 @@ public class StorageConfiguration {
             VendingStore vendingStore,
             IdempotencyStore idempotencyStore,
             DistributedLockStore distributedLockStore,
+            WebhookStore webhookStore,
             String engineLabel,
             HikariDataSource managedDataSource
     ) implements AutoCloseable {
@@ -80,6 +84,7 @@ public class StorageConfiguration {
                     new FilesystemVendingStore(artifactStore),
                     new FilesystemIdempotencyStore(artifactStore),
                     new InMemoryDistributedLockStore(),
+                    new FilesystemWebhookStore(artifactStore),
                     "Local Filesystem",
                     null
             );
@@ -141,6 +146,7 @@ public class StorageConfiguration {
                     new JdbcVendingStore(jdbcClient, txTemplate, engineLabel, useAnsiFetch),
                     new JdbcIdempotencyStore(jdbcClient),
                     new JdbcDistributedLockStore(jdbcClient),
+                    new JdbcWebhookStore(jdbcClient),
                     engineLabel,
                     dataSource
             );
@@ -183,6 +189,11 @@ public class StorageConfiguration {
     @Bean
     public DistributedLockStore distributedLockStore(StorageBackend backend) {
         return backend.distributedLockStore();
+    }
+
+    @Bean
+    public WebhookStore webhookStore(StorageBackend backend) {
+        return backend.webhookStore();
     }
 
     private static void validateRequiredTablesReadable(DataSource dataSource) {

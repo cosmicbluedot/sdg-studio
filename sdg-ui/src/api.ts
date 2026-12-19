@@ -1126,4 +1126,49 @@ export const api = {
         body: JSON.stringify(payload ?? {}),
       }
     ),
+
+  listWebhooks: (project: string) =>
+    request<WebhookRecord[]>(`/api/v1/projects/${encodeURIComponent(project)}/webhooks`),
+
+  createWebhook: (
+    project: string,
+    payload: { targetUrl: string; events: string[]; signingSecret?: string; enabled?: boolean }
+  ) =>
+    request<WebhookRecord>(`/api/v1/projects/${encodeURIComponent(project)}/webhooks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteWebhook: (project: string, webhookId: string) =>
+    request<void>(`/api/v1/projects/${encodeURIComponent(project)}/webhooks/${encodeURIComponent(webhookId)}`, {
+      method: 'DELETE',
+    }),
+
+  testWebhook: (project: string, webhookId: string) =>
+    request<WebhookTestResult>(
+      `/api/v1/projects/${encodeURIComponent(project)}/webhooks/${encodeURIComponent(webhookId)}/test`,
+      { method: 'POST' }
+    ),
 };
+
+export interface WebhookRecord {
+  webhookId: string;
+  projectName: string;
+  targetUrl: string;
+  signingSecret: string;
+  events: string[];
+  enabled: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebhookTestResult {
+  webhookId: string;
+  deliveryId: string;
+  delivered: boolean;
+  statusCode: number;
+  durationMs: number;
+  error: string | null;
+}

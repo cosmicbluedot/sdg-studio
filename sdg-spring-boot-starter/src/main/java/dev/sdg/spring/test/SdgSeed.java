@@ -1,5 +1,6 @@
 package dev.sdg.spring.test;
 
+import dev.sdg.exporters.BulkLoadMode;
 import dev.sdg.exporters.JdbcBatchExporter;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -56,6 +57,11 @@ public @interface SdgSeed {
      * Optional Spring bean name when multiple {@link javax.sql.DataSource} beans exist in the test context.
      */
     String dataSourceBean() default "";
+
+    /**
+     * Native bulk load strategy: {@code AUTO} (default), {@code NATIVE_ONLY}, or {@code JDBC_BATCH}.
+     */
+    BulkLoadMode bulkLoadMode() default BulkLoadMode.AUTO;
 
     /**
      * Explicit override for ProductionGuard if the test JDBC URL matches a protected hostname pattern.

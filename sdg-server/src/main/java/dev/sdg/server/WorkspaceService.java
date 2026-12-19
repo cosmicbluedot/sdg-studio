@@ -62,6 +62,7 @@ public class WorkspaceService {
     private final AuthorizationService authz;
     private final LiveDatabaseService liveDatabaseService;
     private final DriverManagementService driverManagementService;
+    private final org.springframework.context.ApplicationEventPublisher eventPublisher;
     private final Path examplesRoot;
 
     private final ProjectConfigLoader configLoader = new ProjectConfigLoader();
@@ -90,7 +91,8 @@ public class WorkspaceService {
             SecurityRepository securityRepo,
             AuthorizationService authz,
             LiveDatabaseService liveDatabaseService,
-            DriverManagementService driverManagementService
+            DriverManagementService driverManagementService,
+            org.springframework.context.ApplicationEventPublisher eventPublisher
     ) {
         this.store = store;
         this.auditStore = auditStore;
@@ -98,6 +100,7 @@ public class WorkspaceService {
         this.authz = authz;
         this.liveDatabaseService = liveDatabaseService;
         this.driverManagementService = driverManagementService;
+        this.eventPublisher = eventPublisher;
         this.examplesRoot = Path.of(props.examplesDir()).toAbsolutePath().normalize();
     }
 
@@ -463,6 +466,7 @@ public class WorkspaceService {
 
         SchemaModel current = resolveSchema(safeName, cfg);
         SchemaDiff diff = hasPriorBaseline(previous, effectiveDsId) ? SchemaDiff.compare(previous, current) : null;
+        publishDriftIfChanged(safeName, effectiveDsId, diff);
         return buildSchemaResponse(safeName, current, cfg, diff);
     }
 
@@ -543,7 +547,28 @@ public class WorkspaceService {
         bumpSchemaEpoch(safeName);
         SchemaModel merged = resolveSchema(safeName, cfg);
         SchemaDiff diff = hasPriorBaseline(previous, effectiveDsId) ? SchemaDiff.compare(previous, merged) : null;
+        publishDriftIfChanged(safeName, effectiveDsId, diff);
         return buildSchemaResponse(safeName, merged, cfg, diff);
+    }
+
+    private void publishDriftIfChanged(String projectName, String dataSourceId, SchemaDiff diff) {
+        if (eventPublisher == null || diff == null) return;
+        boolean changed = !diff.addedTables().isEmpty()
+                || !diff.removedTables().isEmpty()
+                || !diff.columnChanges().isEmpty()
+                || !diff.constraintChanges().isEmpty();
+        if (!changed) return;
+        eventPublisher.publishEvent(new dev.sdg.server.webhooks.SdgDomainEvent(
+                dev.sdg.server.webhooks.WebhookModels.EVENT_SCHEMA_DRIFT,
+                projectName,
+                Map.of(
+                        "dataSourceId", dataSourceId != null ? dataSourceId : "default",
+                        "addedTables", diff.addedTables().size(),
+                        "removedTables", diff.removedTables().size(),
+                        "columnChanges", diff.columnChanges().size(),
+                        "constraintChanges", diff.constraintChanges().size()
+                )
+        ));
     }
 
     public ProjectConfig profileLiveDb(String name, ApiDtos.DbConnectionRequest req) throws Exception {

@@ -133,6 +133,7 @@ public class SecurityConfig {
                                 "/", "/index.html", "/assets/**", "/favicon.ico", "/*.svg", "/*.png",
                                 "/projects", "/projects/**", "/admin", "/admin/**",
                                 "/actuator/health", "/actuator/health/**",
+                                "/api/v1/openapi.json", "/api/v1/docs",
                                 "/api/auth/me", "/api/auth/logout",
                                 "/oauth2/**", "/login/**"
                         ).permitAll()

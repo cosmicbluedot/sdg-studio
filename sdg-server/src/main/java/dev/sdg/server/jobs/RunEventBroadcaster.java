@@ -4,11 +4,14 @@ import dev.sdg.server.ApiDtos;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
 import dev.sdg.server.storage.StorageConfiguration;
+import dev.sdg.server.webhooks.SdgDomainEvent;
+import dev.sdg.server.webhooks.WebhookModels;
 import jakarta.annotation.PreDestroy;
 import org.postgresql.PGConnection;
 import org.postgresql.PGNotification;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -53,6 +56,7 @@ public class RunEventBroadcaster {
     ) {}
 
     private final RunStore runStore;
+    private final ApplicationEventPublisher eventPublisher;
     private final DataSource pgDataSource;
     private final String instanceId = UUID.randomUUID().toString();
     private final AtomicLong eventSeq = new AtomicLong(1L);
@@ -63,8 +67,13 @@ public class RunEventBroadcaster {
             .build();
     private final Thread listenerThread;
 
-    public RunEventBroadcaster(StorageConfiguration.StorageBackend backend, RunStore runStore) {
+    public RunEventBroadcaster(
+            StorageConfiguration.StorageBackend backend,
+            RunStore runStore,
+            ApplicationEventPublisher eventPublisher
+    ) {
         this.runStore = runStore;
+        this.eventPublisher = eventPublisher;
         String label = backend != null && backend.engineLabel() != null
                 ? backend.engineLabel().toLowerCase(Locale.ROOT)
                 : "";
@@ -123,6 +132,18 @@ public class RunEventBroadcaster {
         ApiDtos.RunStatusResponse payload = record.toResponse();
         deliverLocal(record.runId(), payload, true);
         publishPgNotify(record, true);
+        if (eventPublisher != null && ("COMPLETED".equals(record.status()) || "FAILED".equals(record.status()))) {
+            String eventType = "COMPLETED".equals(record.status())
+                    ? WebhookModels.EVENT_RUN_COMPLETED
+                    : WebhookModels.EVENT_RUN_FAILED;
+            java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
+            data.put("runId", record.runId());
+            data.put("status", record.status());
+            data.put("rowsEmitted", record.rowsEmitted().get());
+            data.put("triggeredBy", record.triggeredBy());
+            if (record.error() != null) data.put("error", record.error());
+            eventPublisher.publishEvent(new SdgDomainEvent(eventType, record.workspace(), data));
+        }
     }
 
     @Scheduled(fixedDelay = 15_000)

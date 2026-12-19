@@ -107,6 +107,7 @@ public class VendingService {
     private final AuthorizationService authz;
     private final SdgProperties props;
     private final MeterRegistry meters;
+    private final org.springframework.context.ApplicationEventPublisher eventPublisher;
     private final String instanceId = "node-" + UUID.randomUUID().toString().substring(0, 12);
     private final SyntheticDataGenerator generator = new SyntheticDataGenerator();
     private final DependencyPlanner planner = new DependencyPlanner();
@@ -130,7 +131,8 @@ public class VendingService {
             DistributedLockStore lockStore,
             AuthorizationService authz,
             SdgProperties props,
-            MeterRegistry meters
+            MeterRegistry meters,
+            org.springframework.context.ApplicationEventPublisher eventPublisher
     ) {
         this.workspaceService = workspaceService;
         this.vendingStore = vendingStore;
@@ -141,6 +143,7 @@ public class VendingService {
         this.authz = authz;
         this.props = props;
         this.meters = meters;
+        this.eventPublisher = eventPublisher;
         this.vendRequestsCounter = Counter.builder("sdg.vend.requests")
                 .description("Total stateless data vending requests served").register(meters);
         this.vendCheckoutsCounter = Counter.builder("sdg.vend.checkouts")
@@ -525,6 +528,14 @@ public class VendingService {
         auditStore.record(caller.userId(), caller.email(), "VEND_RELEASE", safeWs, null, Map.of(
                 "leaseId", leaseId, "status", next.status().name(), "rolledBackRows", rolledBack
         ));
+        if (next.status() == LeaseStatus.EXPIRED_PENDING_ROLLBACK && eventPublisher != null) {
+            eventPublisher.publishEvent(new dev.sdg.server.webhooks.SdgDomainEvent(
+                    dev.sdg.server.webhooks.WebhookModels.EVENT_LEASE_EXPIRED_ROLLBACK,
+                    safeWs,
+                    Map.of("leaseId", leaseId, "scenarioSlug", slug != null ? slug : "",
+                            "manifestRunId", lease.manifestRunId() != null ? lease.manifestRunId() : "")
+            ));
+        }
         return new ReleaseResponse(next.toView(slug), rolledBack, message);
     }
 
