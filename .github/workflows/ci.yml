@@ -40,7 +40,7 @@ jobs:
           python3 -m json.tool sdg-project.schema.json > /dev/null
 
       - name: Set up JDK 25
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"

@@ -22,7 +22,7 @@ jobs:
       - name: Build Web UI
         working-directory: sdg-ui
         run: npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm test && npm run build && npm run check:budget
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
