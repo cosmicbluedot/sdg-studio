@@ -1,6 +1,228 @@
 {
   "components": {
     "schemas": {
+      "CheckoutRequest": {
+        "properties": {
+          "format": {
+            "type": "string"
+          },
+          "holder": {
+            "type": "string"
+          },
+          "targetJdbc": {
+            "type": "object"
+          },
+          "ttlSeconds": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "CheckoutResponse": {
+        "properties": {
+          "format": {
+            "type": "string"
+          },
+          "formattedText": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lease": {
+            "$ref": "#/components/schemas/LeaseView"
+          },
+          "qualityPassed": {
+            "type": "boolean"
+          },
+          "replayedFromIdempotencyKey": {
+            "type": "boolean"
+          },
+          "servedFromPool": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lease",
+          "servedFromPool",
+          "format",
+          "qualityPassed"
+        ],
+        "type": "object"
+      },
+      "CloneProjectRequest": {
+        "properties": {
+          "targetName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetName"
+        ],
+        "type": "object"
+      },
+      "ComplianceAttestation": {
+        "properties": {
+          "attestationId": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "integrityAlgorithm": {
+            "type": "string"
+          },
+          "integrityDigest": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "projectName": {
+            "type": "string"
+          },
+          "zeroPiiGuaranteed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "attestationId",
+          "kind",
+          "projectName",
+          "integrityAlgorithm",
+          "integrityDigest"
+        ],
+        "type": "object"
+      },
+      "CopyMaskStartRequest": {
+        "properties": {
+          "fkMode": {
+            "type": "string"
+          },
+          "formats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "sourceDataSourceId": {
+            "type": "string"
+          },
+          "sourceJdbcUrl": {
+            "type": "string"
+          },
+          "sourcePassword": {
+            "type": "string"
+          },
+          "sourceUsername": {
+            "type": "string"
+          },
+          "targetJdbcUrl": {
+            "type": "string"
+          },
+          "targetPassword": {
+            "type": "string"
+          },
+          "targetUsername": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceJdbcUrl"
+        ],
+        "type": "object"
+      },
+      "CreateProjectRequest": {
+        "properties": {
+          "defaultRows": {
+            "type": "integer"
+          },
+          "dialect": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "seed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "CreateScenarioRequest": {
+        "properties": {
+          "autoReplenish": {
+            "type": "boolean"
+          },
+          "defaultTtlSeconds": {
+            "type": "integer"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "includeChildren": {
+            "type": "boolean"
+          },
+          "outputFormat": {
+            "type": "string"
+          },
+          "poolTargetSize": {
+            "type": "integer"
+          },
+          "rowsPerTable": {
+            "type": "integer"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "subsetTables": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "displayName"
+        ],
+        "type": "object"
+      },
+      "CreateWebhookRequest": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "signingSecret": {
+            "type": "string"
+          },
+          "targetUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetUrl",
+          "events"
+        ],
+        "type": "object"
+      },
       "CursorPage": {
         "properties": {
           "data": {
@@ -22,6 +244,48 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "LeaseView": {
+        "properties": {
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "holder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "leaseId": {
+            "type": "string"
+          },
+          "projectName": {
+            "type": "string"
+          },
+          "scenarioId": {
+            "type": "string"
+          },
+          "scenarioSlug": {
+            "type": "string"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "leaseId",
+          "scenarioSlug",
+          "projectName",
+          "status",
+          "seed"
+        ],
         "type": "object"
       },
       "ProblemDetail": {
@@ -63,6 +327,183 @@
         },
         "type": "object"
       },
+      "ProjectSummary": {
+        "properties": {
+          "dataSourceCount": {
+            "type": "integer"
+          },
+          "ddlFileCount": {
+            "type": "integer"
+          },
+          "dialect": {
+            "type": "string"
+          },
+          "myPermissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "myRole": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sample": {
+            "type": "boolean"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "tableCount": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "dialect",
+          "seed",
+          "tableCount"
+        ],
+        "type": "object"
+      },
+      "ReleaseLeaseRequest": {
+        "properties": {
+          "burn": {
+            "type": "boolean"
+          },
+          "skipRollback": {
+            "type": "boolean"
+          },
+          "targetJdbc": {
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "ReleaseResponse": {
+        "properties": {
+          "lease": {
+            "$ref": "#/components/schemas/LeaseView"
+          },
+          "message": {
+            "type": "string"
+          },
+          "rolledBackRows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lease",
+          "rolledBackRows",
+          "message"
+        ],
+        "type": "object"
+      },
+      "RenameProjectRequest": {
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "RollbackRequest": {
+        "properties": {
+          "chunkSize": {
+            "type": "integer"
+          },
+          "jdbcUrl": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RollbackResult": {
+        "properties": {
+          "deletedByTable": {
+            "type": "object"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "totalDeleted": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runId",
+          "totalDeleted"
+        ],
+        "type": "object"
+      },
+      "RunStatus": {
+        "properties": {
+          "currentTable": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "formats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rowsEmitted": {
+            "type": "integer"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "triggeredBy": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId",
+          "workspace",
+          "status",
+          "startedAt",
+          "rowsEmitted"
+        ],
+        "type": "object"
+      },
       "SecretProvidersResponse": {
         "description": "Enabled server-side named secret reference backends (zero secret values returned)",
         "properties": {
@@ -95,6 +536,237 @@
           }
         },
         "type": "object"
+      },
+      "StartRunRequest": {
+        "properties": {
+          "allowProdOverride": {
+            "type": "boolean"
+          },
+          "bulkLoadMode": {
+            "type": "string"
+          },
+          "formats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "includeChildTables": {
+            "type": "boolean"
+          },
+          "jdbcUrl": {
+            "type": "string"
+          },
+          "loadMode": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "seedOverride": {
+            "type": "integer"
+          },
+          "subsetTables": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "VendRefillResponse": {
+        "properties": {
+          "added": {
+            "type": "integer"
+          },
+          "counts": {
+            "type": "object"
+          },
+          "scenarioSlug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenarioSlug",
+          "added"
+        ],
+        "type": "object"
+      },
+      "VendRequest": {
+        "properties": {
+          "format": {
+            "type": "string"
+          },
+          "includeChildTables": {
+            "type": "boolean"
+          },
+          "rowsPerTable": {
+            "type": "integer"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "subsetTables": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "VendResponse": {
+        "properties": {
+          "durationMs": {
+            "type": "integer"
+          },
+          "format": {
+            "type": "string"
+          },
+          "formattedText": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "qualityPassed": {
+            "type": "boolean"
+          },
+          "replayedFromIdempotencyKey": {
+            "type": "boolean"
+          },
+          "rowCounts": {
+            "type": "object"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "vendId": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vendId",
+          "workspace",
+          "seed",
+          "format",
+          "qualityPassed"
+        ],
+        "type": "object"
+      },
+      "VendScenarioSummary": {
+        "properties": {
+          "counts": {
+            "properties": {
+              "available": {
+                "type": "integer"
+              },
+              "checkedOut": {
+                "type": "integer"
+              },
+              "consumed": {
+                "type": "integer"
+              },
+              "expiredPendingRollback": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "scenario": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "scenario",
+          "counts"
+        ],
+        "type": "object"
+      },
+      "WebhookTestResult": {
+        "properties": {
+          "delivered": {
+            "type": "boolean"
+          },
+          "deliveryId": {
+            "type": "string"
+          },
+          "durationMs": {
+            "type": "integer"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statusCode": {
+            "type": "integer"
+          },
+          "webhookId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "webhookId",
+          "deliveryId",
+          "delivered",
+          "statusCode",
+          "durationMs"
+        ],
+        "type": "object"
+      },
+      "WebhookView": {
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "projectName": {
+            "type": "string"
+          },
+          "signingSecret": {
+            "type": "string"
+          },
+          "targetUrl": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "webhookId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "webhookId",
+          "projectName",
+          "targetUrl",
+          "events",
+          "enabled"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -114,7 +786,7 @@
     "license": {
       "name": "Apache-2.0"
     },
-    "summary": "Constraint-aware synthetic data generation, copy-and-mask migration, TTL-leased test data vending, and signed webhooks.",
+    "summary": "Constraint-aware synthetic data generation, copy-and-mask migration, TTL-leased test data vending, signed webhooks, and server-side secrets.",
     "title": "SDG Studio Platform API",
     "version": "1.0.0"
   },
@@ -142,6 +814,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPage"
+                }
+              }
+            },
             "description": "CursorPage of projects"
           }
         },
@@ -151,8 +830,25 @@
         ]
       },
       "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProjectRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSummary"
+                }
+              }
+            },
             "description": "Created (Location header set)"
           },
           "422": {
@@ -207,6 +903,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSummary"
+                }
+              }
+            },
             "description": "OK"
           },
           "404": {
@@ -236,8 +939,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameProjectRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSummary"
+                }
+              }
+            },
             "description": "Renamed"
           },
           "422": {
@@ -269,8 +989,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloneProjectRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSummary"
+                }
+              }
+            },
             "description": "Cloned"
           },
           "422": {
@@ -304,6 +1041,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -323,8 +1067,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
             "description": "Saved"
           },
           "409": {
@@ -366,8 +1127,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyMaskStartRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStatus"
+                }
+              }
+            },
             "description": "Accepted"
           }
         },
@@ -407,6 +1185,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPage"
+                }
+              }
+            },
             "description": "CursorPage of leases"
           }
         },
@@ -436,8 +1221,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseLeaseRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseResponse"
+                }
+              }
+            },
             "description": "Released"
           }
         },
@@ -467,8 +1269,30 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "ttlSeconds": {
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaseView"
+                }
+              }
+            },
             "description": "Renewed"
           }
         },
@@ -490,8 +1314,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceAttestation"
+                }
+              }
+            },
             "description": "Attestation certificate"
           }
         },
@@ -531,6 +1372,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPage"
+                }
+              }
+            },
             "description": "CursorPage of revisions"
           }
         },
@@ -562,6 +1410,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
             "description": "Restored"
           }
         },
@@ -601,6 +1456,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPage"
+                }
+              }
+            },
             "description": "CursorPage of runs"
           }
         },
@@ -630,8 +1492,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRunRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStatus"
+                }
+              }
+            },
             "description": "Accepted (Location & Retry-After headers set)"
           },
           "409": {
@@ -675,6 +1554,16 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VendScenarioSummary"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -694,8 +1583,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateScenarioRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendScenarioSummary"
+                }
+              }
+            },
             "description": "Created"
           },
           "422": {
@@ -764,8 +1670,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateScenarioRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendScenarioSummary"
+                }
+              }
+            },
             "description": "Updated"
           }
         },
@@ -805,8 +1728,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            },
             "description": "Checked out"
           },
           "409": {
@@ -846,8 +1786,30 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendRefillResponse"
+                }
+              }
+            },
             "description": "Refill result"
           }
         },
@@ -871,6 +1833,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -902,8 +1871,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VendRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendResponse"
+                }
+              }
+            },
             "description": "Vended payload"
           }
         },
@@ -927,6 +1913,16 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WebhookView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -946,8 +1942,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWebhookRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookView"
+                }
+              }
+            },
             "description": "Created"
           },
           "422": {
@@ -1020,6 +2033,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookTestResult"
+                }
+              }
+            },
             "description": "Delivery outcome"
           }
         },
@@ -1051,6 +2071,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPage"
+                }
+              }
+            },
             "description": "CursorPage of runs"
           }
         },
@@ -1074,6 +2101,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStatus"
+                }
+              }
+            },
             "description": "OK"
           },
           "404": {
@@ -1107,6 +2141,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceAttestation"
+                }
+              }
+            },
             "description": "Attestation certificate"
           }
         },
@@ -1130,6 +2171,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStatus"
+                }
+              }
+            },
             "description": "Cancellation recorded"
           }
         },
@@ -1174,8 +2222,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollbackRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RollbackResult"
+                }
+              }
+            },
             "description": "Rollback result"
           }
         },
@@ -1230,6 +2295,10 @@
     {
       "description": "Outbound HMAC-SHA256 signed event notifications",
       "name": "Webhooks"
+    },
+    {
+      "description": "Server-side named secret reference provider discovery",
+      "name": "Security"
     }
   ]
 }

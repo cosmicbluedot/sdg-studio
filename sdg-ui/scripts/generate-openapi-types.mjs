@@ -3,8 +3,8 @@
  * Zero-dependency OpenAPI 3.1 -> TypeScript generator for SDG Studio.
  *
  * Reads sdg-ui/openapi/platform-openapi.json (verified in sync with PlatformOpenApiBuilder.java
- * by OpenApiSpecSyncTest) and emits strongly typed schemas, path definitions, and parameter types
- * into sdg-ui/src/generated/openapi-types.ts.
+ * by OpenApiSpecSyncTest) and emits strongly typed schemas, requestBody definitions, response maps,
+ * and path parameter contracts into sdg-ui/src/generated/openapi-types.ts.
  *
  * Usage:
  *   node scripts/generate-openapi-types.mjs           # regenerate src/generated/openapi-types.ts
@@ -19,6 +19,9 @@ const rootDir = resolve(__dirname, '..');
 const specPath = resolve(rootDir, 'openapi/platform-openapi.json');
 const outPath = resolve(rootDir, 'src/generated/openapi-types.ts');
 const checkOnly = process.argv.includes('--check');
+
+/** Canonical schemas also exported at top level without colliding with domain types in src/types/*. */
+const TOP_LEVEL_EXPORT_SCHEMAS = new Set(['CursorPage', 'ProblemDetail', 'SecretProvidersResponse']);
 
 function schemaToTs(schema, indent = '  ') {
   if (!schema || typeof schema !== 'object') return 'unknown';
@@ -78,10 +81,13 @@ function generate(spec) {
     '',
     `export const OPENAPI_SPEC_VERSION = '${spec.openapi ?? '3.1.0'}' as const;`,
     `export const OPENAPI_API_VERSION = '${spec.info?.version ?? '1.0.0'}' as const;`,
+    `export const OPENAPI_SCHEMA_COUNT = ${schemaNames.length} as const;`,
     '',
   ];
 
+  // Top-level canonical primitive exports (backwards-compatible with src/types.ts barrel)
   for (const name of schemaNames) {
+    if (!TOP_LEVEL_EXPORT_SCHEMAS.has(name)) continue;
     const def = schemas[name];
     if (def.description) {
       lines.push(`/** ${def.description} */`);
@@ -97,19 +103,22 @@ function generate(spec) {
       continue;
     }
     const tsBody = schemaToTs(def, '');
-    if (tsBody.startsWith('{')) {
-      lines.push(`export interface ${name} ${tsBody}`);
-    } else {
-      lines.push(`export type ${name} = ${tsBody};`);
-    }
+    lines.push(`export interface ${name} ${tsBody}`);
     lines.push('');
   }
 
   lines.push('export interface ApiSchemas {');
   for (const name of schemaNames) {
-    lines.push(`  ${name}: ${name};`);
+    if (TOP_LEVEL_EXPORT_SCHEMAS.has(name)) {
+      lines.push(`  ${name}: ${name};`);
+    } else {
+      const tsBody = schemaToTs(schemas[name], '  ');
+      lines.push(`  ${name}: ${tsBody};`);
+    }
   }
   lines.push('}');
+  lines.push('');
+  lines.push('export type OpenApiSchema<K extends keyof ApiSchemas> = ApiSchemas[K];');
   lines.push('');
 
   lines.push('export interface ApiPaths {');
@@ -121,6 +130,7 @@ function generate(spec) {
       const params = Array.isArray(op.parameters) ? op.parameters : [];
       const pathParams = params.filter((pr) => pr.in === 'path');
       const queryParams = params.filter((pr) => pr.in === 'query');
+      const reqSchema = op.requestBody?.content?.['application/json']?.schema;
       const responses = op.responses ?? {};
       const statusCodes = Object.keys(responses).sort();
 
@@ -132,6 +142,9 @@ function generate(spec) {
       if (queryParams.length > 0) {
         const fields = queryParams.map((pr) => `${pr.name}?: ${schemaToTs(pr.schema, '        ')}`).join('; ');
         lines.push(`      queryParams?: { ${fields} };`);
+      }
+      if (reqSchema) {
+        lines.push(`      requestBody: ${schemaToTs(reqSchema, '      ')};`);
       }
       lines.push('      responses: {');
       for (const code of statusCodes) {
@@ -177,4 +190,4 @@ if (checkOnly) {
 
 mkdirSync(dirname(outPath), { recursive: true });
 writeFileSync(outPath, generated, 'utf8');
-console.log(`Generated ${outPath} from ${specPath}`);
+console.log(`Generated ${outPath} from ${specPath} (${Object.keys(spec.components?.schemas ?? {}).length} schemas)`);

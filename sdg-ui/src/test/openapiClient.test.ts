@@ -1,11 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiConflictError, api, buildApiPath } from '../api';
-import { OPENAPI_API_VERSION, OPENAPI_SPEC_VERSION } from '../generated/openapi-types';
+import {
+  OPENAPI_API_VERSION,
+  OPENAPI_SCHEMA_COUNT,
+  OPENAPI_SPEC_VERSION,
+  type OpenApiSchema,
+} from '../generated/openapi-types';
 
 describe('OpenAPI 3.1 typed API client', () => {
-  it('exposes generated OpenAPI version metadata', () => {
+  it('exposes generated OpenAPI version metadata and complete DTO schema count', () => {
     expect(OPENAPI_SPEC_VERSION).toBe('3.1.0');
     expect(OPENAPI_API_VERSION).toBe('1.0.0');
+    expect(OPENAPI_SCHEMA_COUNT).toBeGreaterThanOrEqual(25);
+    const sampleRun: OpenApiSchema<'RunStatus'> = {
+      runId: 'run-1',
+      workspace: 'demo',
+      status: 'COMPLETED',
+      startedAt: '2026-01-01T00:00:00Z',
+      rowsEmitted: 100,
+    };
+    expect(sampleRun.status).toBe('COMPLETED');
   });
 
   it('interpolates encoded path parameters and skips blank query params', () => {

@@ -4,6 +4,7 @@
 
 export const OPENAPI_SPEC_VERSION = '3.1.0' as const;
 export const OPENAPI_API_VERSION = '1.0.0' as const;
+export const OPENAPI_SCHEMA_COUNT = 26 as const;
 
 export interface CursorPage<T = Record<string, unknown>> {
   data: T[];
@@ -38,22 +39,209 @@ export interface SecretProvidersResponse {
 }
 
 export interface ApiSchemas {
+  CheckoutRequest: {
+    format?: string;
+    holder?: string;
+    targetJdbc?: Record<string, unknown>;
+    ttlSeconds?: number;
+  };
+  CheckoutResponse: {
+    format: string;
+    formattedText?: string | null;
+    lease: ApiSchemas['LeaseView'];
+    qualityPassed: boolean;
+    replayedFromIdempotencyKey?: boolean;
+    servedFromPool: boolean;
+  };
+  CloneProjectRequest: {
+    targetName: string;
+  };
+  ComplianceAttestation: {
+    attestationId: string;
+    generatedAt?: string;
+    integrityAlgorithm: string;
+    integrityDigest: string;
+    kind: string;
+    projectName: string;
+    zeroPiiGuaranteed?: boolean;
+  };
+  CopyMaskStartRequest: {
+    fkMode?: string;
+    formats?: string[];
+    seed?: number;
+    sourceDataSourceId?: string;
+    sourceJdbcUrl: string;
+    sourcePassword?: string;
+    sourceUsername?: string;
+    targetJdbcUrl?: string;
+    targetPassword?: string;
+    targetUsername?: string;
+  };
+  CreateProjectRequest: {
+    defaultRows?: number;
+    dialect?: string;
+    name: string;
+    seed?: number;
+  };
+  CreateScenarioRequest: {
+    autoReplenish?: boolean;
+    defaultTtlSeconds?: number;
+    description?: string | null;
+    displayName: string;
+    includeChildren?: boolean;
+    outputFormat?: string;
+    poolTargetSize?: number;
+    rowsPerTable?: number;
+    slug?: string;
+    subsetTables?: string[];
+  };
+  CreateWebhookRequest: {
+    enabled?: boolean;
+    events: string[];
+    signingSecret?: string;
+    targetUrl: string;
+  };
   CursorPage: CursorPage;
+  LeaseView: {
+    expiresAt?: string | null;
+    holder?: string | null;
+    leaseId: string;
+    projectName: string;
+    scenarioId?: string;
+    scenarioSlug: string;
+    seed: number;
+    status: string;
+  };
   ProblemDetail: ProblemDetail;
+  ProjectSummary: {
+    dataSourceCount?: number;
+    ddlFileCount?: number;
+    dialect: string;
+    myPermissions?: string[];
+    myRole?: string;
+    name: string;
+    sample?: boolean;
+    seed: number;
+    tableCount: number;
+    version?: number;
+  };
+  ReleaseLeaseRequest: {
+    burn?: boolean;
+    skipRollback?: boolean;
+    targetJdbc?: Record<string, unknown>;
+  };
+  ReleaseResponse: {
+    lease: ApiSchemas['LeaseView'];
+    message: string;
+    rolledBackRows: number;
+  };
+  RenameProjectRequest: {
+    name: string;
+  };
+  RollbackRequest: {
+    chunkSize?: number;
+    jdbcUrl?: string;
+    password?: string;
+    username?: string;
+  };
+  RollbackResult: {
+    deletedByTable?: Record<string, unknown>;
+    runId: string;
+    totalDeleted: number;
+  };
+  RunStatus: {
+    currentTable?: string | null;
+    error?: string | null;
+    finishedAt?: string | null;
+    formats?: string[];
+    rowsEmitted: number;
+    runId: string;
+    startedAt: string;
+    status: string;
+    triggeredBy?: string;
+    workspace: string;
+  };
   SecretProvidersResponse: SecretProvidersResponse;
+  StartRunRequest: {
+    allowProdOverride?: boolean;
+    bulkLoadMode?: string;
+    formats?: string[];
+    includeChildTables?: boolean;
+    jdbcUrl?: string;
+    loadMode?: string;
+    password?: string;
+    seedOverride?: number;
+    subsetTables?: string[];
+    username?: string;
+  };
+  VendRefillResponse: {
+    added: number;
+    counts?: Record<string, unknown>;
+    scenarioSlug: string;
+  };
+  VendRequest: {
+    format?: string;
+    includeChildTables?: boolean;
+    rowsPerTable?: number;
+    seed?: number;
+    subsetTables?: string[];
+  };
+  VendResponse: {
+    durationMs?: number;
+    format: string;
+    formattedText?: string | null;
+    qualityPassed: boolean;
+    replayedFromIdempotencyKey?: boolean;
+    rowCounts?: Record<string, unknown>;
+    seed: number;
+    truncated?: boolean;
+    vendId: string;
+    workspace: string;
+  };
+  VendScenarioSummary: {
+    counts: {
+      available?: number;
+      checkedOut?: number;
+      consumed?: number;
+      expiredPendingRollback?: number;
+    };
+    scenario: Record<string, unknown>;
+  };
+  WebhookTestResult: {
+    delivered: boolean;
+    deliveryId: string;
+    durationMs: number;
+    error?: string | null;
+    statusCode: number;
+    webhookId: string;
+  };
+  WebhookView: {
+    createdAt?: string;
+    createdBy?: string;
+    enabled: boolean;
+    events: string[];
+    projectName: string;
+    signingSecret?: string;
+    targetUrl: string;
+    updatedAt?: string;
+    webhookId: string;
+  };
 }
+
+export type OpenApiSchema<K extends keyof ApiSchemas> = ApiSchemas[K];
 
 export interface ApiPaths {
   '/api/v1/projects': {
     get: {
       queryParams?: { cursor?: string; limit?: number };
       responses: {
-        200: unknown;
+        200: ApiSchemas['CursorPage'];
       };
     };
     post: {
+      requestBody: ApiSchemas['CreateProjectRequest'];
       responses: {
-        201: unknown;
+        201: ApiSchemas['ProjectSummary'];
         422: ApiSchemas['ProblemDetail'];
       };
     };
@@ -68,14 +256,15 @@ export interface ApiPaths {
     get: {
       pathParams: { project: string };
       responses: {
-        200: unknown;
+        200: ApiSchemas['ProjectSummary'];
         404: ApiSchemas['ProblemDetail'];
       };
     };
     patch: {
       pathParams: { project: string };
+      requestBody: ApiSchemas['RenameProjectRequest'];
       responses: {
-        200: unknown;
+        200: ApiSchemas['ProjectSummary'];
         422: ApiSchemas['ProblemDetail'];
       };
     };
@@ -83,8 +272,9 @@ export interface ApiPaths {
   '/api/v1/projects/{project}/clone': {
     post: {
       pathParams: { project: string };
+      requestBody: ApiSchemas['CloneProjectRequest'];
       responses: {
-        201: unknown;
+        201: ApiSchemas['ProjectSummary'];
         422: ApiSchemas['ProblemDetail'];
       };
     };
@@ -93,13 +283,14 @@ export interface ApiPaths {
     get: {
       pathParams: { project: string };
       responses: {
-        200: unknown;
+        200: Record<string, unknown>;
       };
     };
     put: {
       pathParams: { project: string };
+      requestBody: Record<string, unknown>;
       responses: {
-        200: unknown;
+        200: Record<string, unknown>;
         409: ApiSchemas['ProblemDetail'];
       };
     };
@@ -107,8 +298,9 @@ export interface ApiPaths {
   '/api/v1/projects/{project}/copy-mask': {
     post: {
       pathParams: { project: string };
+      requestBody: ApiSchemas['CopyMaskStartRequest'];
       responses: {
-        202: unknown;
+        202: ApiSchemas['RunStatus'];
       };
     };
   };
@@ -117,31 +309,36 @@ export interface ApiPaths {
       pathParams: { project: string };
       queryParams?: { cursor?: string; limit?: number };
       responses: {
-        200: unknown;
+        200: ApiSchemas['CursorPage'];
       };
     };
   };
   '/api/v1/projects/{project}/leases/{leaseId}/release': {
     post: {
       pathParams: { project: string; leaseId: string };
+      requestBody: ApiSchemas['ReleaseLeaseRequest'];
       responses: {
-        200: unknown;
+        200: ApiSchemas['ReleaseResponse'];
       };
     };
   };
   '/api/v1/projects/{project}/leases/{leaseId}/renew': {
     post: {
       pathParams: { project: string; leaseId: string };
+      requestBody: {
+        ttlSeconds?: number;
+      };
       responses: {
-        200: unknown;
+        200: ApiSchemas['LeaseView'];
       };
     };
   };
   '/api/v1/projects/{project}/profile/attestation': {
     post: {
       pathParams: { project: string };
+      requestBody: Record<string, unknown>;
       responses: {
-        200: unknown;
+        200: ApiSchemas['ComplianceAttestation'];
       };
     };
   };
@@ -150,7 +347,7 @@ export interface ApiPaths {
       pathParams: { project: string };
       queryParams?: { cursor?: string; limit?: number };
       responses: {
-        200: unknown;
+        200: ApiSchemas['CursorPage'];
       };
     };
   };
@@ -158,7 +355,7 @@ export interface ApiPaths {
     post: {
       pathParams: { project: string; revNo: string };
       responses: {
-        200: unknown;
+        200: Record<string, unknown>;
       };
     };
   };
@@ -167,13 +364,14 @@ export interface ApiPaths {
       pathParams: { project: string };
       queryParams?: { cursor?: string; limit?: number };
       responses: {
-        200: unknown;
+        200: ApiSchemas['CursorPage'];
       };
     };
     post: {
       pathParams: { project: string };
+      requestBody: ApiSchemas['StartRunRequest'];
       responses: {
-        202: unknown;
+        202: ApiSchemas['RunStatus'];
         409: ApiSchemas['ProblemDetail'];
         429: ApiSchemas['ProblemDetail'];
       };
@@ -183,13 +381,14 @@ export interface ApiPaths {
     get: {
       pathParams: { project: string };
       responses: {
-        200: unknown;
+        200: ApiSchemas['VendScenarioSummary'][];
       };
     };
     post: {
       pathParams: { project: string };
+      requestBody: ApiSchemas['CreateScenarioRequest'];
       responses: {
-        201: unknown;
+        201: ApiSchemas['VendScenarioSummary'];
         422: ApiSchemas['ProblemDetail'];
       };
     };
@@ -203,16 +402,18 @@ export interface ApiPaths {
     };
     put: {
       pathParams: { project: string; slug: string };
+      requestBody: ApiSchemas['CreateScenarioRequest'];
       responses: {
-        200: unknown;
+        200: ApiSchemas['VendScenarioSummary'];
       };
     };
   };
   '/api/v1/projects/{project}/scenarios/{slug}/checkout': {
     post: {
       pathParams: { project: string; slug: string };
+      requestBody: ApiSchemas['CheckoutRequest'];
       responses: {
-        200: unknown;
+        200: ApiSchemas['CheckoutResponse'];
         409: ApiSchemas['ProblemDetail'];
       };
     };
@@ -220,8 +421,11 @@ export interface ApiPaths {
   '/api/v1/projects/{project}/scenarios/{slug}/refill': {
     post: {
       pathParams: { project: string; slug: string };
+      requestBody: {
+        count?: number;
+      };
       responses: {
-        200: unknown;
+        200: ApiSchemas['VendRefillResponse'];
       };
     };
   };
@@ -229,15 +433,16 @@ export interface ApiPaths {
     get: {
       pathParams: { project: string };
       responses: {
-        200: unknown;
+        200: Record<string, unknown>;
       };
     };
   };
   '/api/v1/projects/{project}/vend': {
     post: {
       pathParams: { project: string };
+      requestBody: ApiSchemas['VendRequest'];
       responses: {
-        200: unknown;
+        200: ApiSchemas['VendResponse'];
       };
     };
   };
@@ -245,13 +450,14 @@ export interface ApiPaths {
     get: {
       pathParams: { project: string };
       responses: {
-        200: unknown;
+        200: ApiSchemas['WebhookView'][];
       };
     };
     post: {
       pathParams: { project: string };
+      requestBody: ApiSchemas['CreateWebhookRequest'];
       responses: {
-        201: unknown;
+        201: ApiSchemas['WebhookView'];
         422: ApiSchemas['ProblemDetail'];
       };
     };
@@ -268,7 +474,7 @@ export interface ApiPaths {
     post: {
       pathParams: { project: string; webhookId: string };
       responses: {
-        200: unknown;
+        200: ApiSchemas['WebhookTestResult'];
       };
     };
   };
@@ -276,7 +482,7 @@ export interface ApiPaths {
     get: {
       queryParams?: { cursor?: string; limit?: number };
       responses: {
-        200: unknown;
+        200: ApiSchemas['CursorPage'];
       };
     };
   };
@@ -284,7 +490,7 @@ export interface ApiPaths {
     get: {
       pathParams: { runId: string };
       responses: {
-        200: unknown;
+        200: ApiSchemas['RunStatus'];
         404: ApiSchemas['ProblemDetail'];
       };
     };
@@ -293,7 +499,7 @@ export interface ApiPaths {
     get: {
       pathParams: { runId: string };
       responses: {
-        200: unknown;
+        200: ApiSchemas['ComplianceAttestation'];
       };
     };
   };
@@ -301,7 +507,7 @@ export interface ApiPaths {
     post: {
       pathParams: { runId: string };
       responses: {
-        200: unknown;
+        200: ApiSchemas['RunStatus'];
       };
     };
   };
@@ -316,8 +522,9 @@ export interface ApiPaths {
   '/api/v1/runs/{runId}/rollback': {
     post: {
       pathParams: { runId: string };
+      requestBody: ApiSchemas['RollbackRequest'];
       responses: {
-        200: unknown;
+        200: ApiSchemas['RollbackResult'];
       };
     };
   };
