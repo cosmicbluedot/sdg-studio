@@ -40,7 +40,7 @@ jobs:
           (cd release-dist && sha256sum * > SHA256SUMS.txt)
       - name: Build & scan server container with Trivy
         run: docker build --target server -t sdg-server:release -f Containerfile .
-      - uses: aquasecurity/trivy-action@0.28.0
+      - uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: sdg-server:release
           severity: CRITICAL,HIGH
@@ -57,7 +57,7 @@ jobs:
         include:
           - os: ubuntu-latest
             artifact: sdg-linux-amd64
-          - os: macos-14
+          - os: macos-latest
             artifact: sdg-darwin-arm64
     runs-on: ${{ matrix.os }}
     steps:

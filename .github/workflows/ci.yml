@@ -87,19 +87,14 @@ jobs:
             sleep 2
           done
 
-      - name: Set up Node 26 for Playwright E2E
-        uses: actions/setup-node@v4
-        with:
-          node-version: "26"
-
-      - name: Run Playwright E2E smoke suite
-        working-directory: sdg-e2e
-        env:
-          SDG_BASE_URL: http://127.0.0.1:8080
+      - name: Run Playwright E2E & WCAG 2.1 AA smoke suite
         run: |
-          npm ci --no-audit --no-fund
-          npx playwright install --with-deps chromium
-          npm test
+          docker run --rm --network=host \
+            -v "${{ github.workspace }}/sdg-e2e:/e2e" \
+            -w /e2e \
+            -e SDG_BASE_URL=http://127.0.0.1:8080 \
+            mcr.microsoft.com/playwright:v1.52.0-noble \
+            sh -c "npm ci --no-audit --no-fund && npm test"
 
       - name: Upload Playwright report on failure
         if: failure()
