@@ -171,7 +171,7 @@ export function CopyMaskStep1Connections({
               />
               <PasswordInput
                 size="xs"
-                label="Password (session only)"
+                label="Password (memory only)"
                 autoComplete="new-password"
                 value={creds.sourcePass}
                 onChange={(e) => onUpdateCreds({ sourcePass: e.currentTarget.value })}
@@ -240,7 +240,7 @@ export function CopyMaskStep1Connections({
                   />
                   <PasswordInput
                     size="xs"
-                    label="Target Password"
+                    label="Target Password (memory only)"
                     autoComplete="new-password"
                     value={creds.targetPass}
                     onChange={(e) => onUpdateCreds({ targetPass: e.currentTarget.value })}
@@ -346,7 +346,7 @@ export function CopyMaskStep1Connections({
               </Text>
             </Alert>
           ) : masking.fkMode === 'IGNORE_FKS' ? (
-            <Alert color="blue" variant="light" py={8}>
+            <Alert color="indigo" variant="light" py={8}>
               <Text size="xs">
                 <b>Ignore FKs:</b> Copies <b>only</b> the exact tables you select without pulling parent tables and without altering target constraints. Best for tables without enforced FKs or standalone SQL/CSV/Parquet dumps.
               </Text>

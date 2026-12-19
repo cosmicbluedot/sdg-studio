@@ -210,7 +210,7 @@ export function TemplatesView({
           <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
             <div>
               <Group gap="xs">
-                <Layers size={17} color="var(--mantine-color-violet-6)" />
+                <Layers size={17} color="var(--mantine-color-gray-6)" />
                 <Title order={5}>Reusable Column Templates ({Object.keys(templates).length})</Title>
                 {isDirty && (
                   <Badge size="xs" color="orange" variant="light">
@@ -251,7 +251,7 @@ export function TemplatesView({
                       {name}
                     </Table.Td>
                     <Table.Td>
-                      <Badge size="xs" variant="light" color="violet">
+                      <Badge size="xs" variant="light" color="gray">
                         {rule.type}
                       </Badge>
                     </Table.Td>
@@ -259,7 +259,7 @@ export function TemplatesView({
                       {summarizeTemplate(rule)}
                     </Table.Td>
                     <Table.Td>
-                      <ActionIcon size="sm" variant="subtle" color="red" onClick={() => handleDeleteTemplate(name)}>
+                      <ActionIcon className="sdg-danger-hover" size="sm" variant="subtle" color="gray" onClick={() => handleDeleteTemplate(name)}>
                         <Trash2 size={14} />
                       </ActionIcon>
                     </Table.Td>
@@ -415,10 +415,10 @@ export function TemplatesView({
                         .join(' · ')}
                     </Table.Td>
                     <Table.Td>
-                      <ActionIcon
+                      <ActionIcon className="sdg-danger-hover"
                         size="sm"
                         variant="subtle"
-                        color="red"
+                        color="gray"
                         onClick={() => onConfigChange({ ...config, assertions: assertions.filter((_, i) => i !== idx) })}
                       >
                         <Trash2 size={14} />
@@ -459,7 +459,7 @@ export function TemplatesView({
             />
             <NumberInput size="xs" label="Max Null %" w={90} min={0} max={100} value={asMaxNullPct} onChange={setAsMaxNullPct} disabled={!asCol} />
             <NumberInput size="xs" label="Min Distinct" w={100} min={1} value={asMinDistinct} onChange={setAsMinDistinct} disabled={!asCol} />
-            <Button size="xs" variant="light" color="teal" leftSection={<Plus size={13} />} disabled={!asTable} onClick={handleAddAssertion}>
+            <Button size="xs" variant="default" leftSection={<Plus size={13} />} disabled={!asTable} onClick={handleAddAssertion}>
               Add Assertion
             </Button>
           </Group>
@@ -535,10 +535,10 @@ export function TemplatesView({
                       ].filter(Boolean).join(' · ')}
                     </Table.Td>
                     <Table.Td>
-                      <ActionIcon
+                      <ActionIcon className="sdg-danger-hover"
                         size="sm"
                         variant="subtle"
-                        color="red"
+                        color="gray"
                         onClick={() => onConfigChange({ ...config, invariants: invariants.filter((_, i) => i !== idx) })}
                       >
                         <Trash2 size={14} />

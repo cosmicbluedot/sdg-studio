@@ -22,6 +22,7 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Check, Copy, KeyRound, Plus, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { roleBadgeColor } from '../../utils/projectHelpers';
 import { api } from '../../api';
 import type {
   ApiTokenRecord,
@@ -45,20 +46,7 @@ const ROLE_OPTIONS: { value: ProjectRole; label: string }[] = [
   { value: 'VIEWER', label: 'VIEWER — Read-only inspection' },
 ];
 
-export function roleBadgeColor(role?: string | null): string {
-  switch (role) {
-    case 'APP_ADMIN':
-      return 'violet';
-    case 'PROJECT_ADMIN':
-      return 'indigo';
-    case 'EDITOR':
-      return 'blue';
-    case 'RUNNER':
-      return 'teal';
-    default:
-      return 'gray';
-  }
-}
+export { roleBadgeColor };
 
 export function AccessControlModal({
   opened,
@@ -284,7 +272,7 @@ export function AccessControlModal({
                     {memberships.map((m) => (
                       <Table.Tr key={m.membershipId}>
                         <Table.Td>
-                          <Badge size="xs" variant="outline" color={m.principalType === 'GROUP' ? 'cyan' : 'gray'}>
+                          <Badge size="xs" variant="outline" color={m.principalType === 'GROUP' ? 'gray' : 'gray'}>
                             {m.principalType}
                           </Badge>
                         </Table.Td>
@@ -306,10 +294,10 @@ export function AccessControlModal({
                         {canManage && (
                           <Table.Td>
                             <Tooltip label="Revoke access">
-                              <ActionIcon
+                              <ActionIcon className="sdg-danger-hover"
                                 size="sm"
                                 variant="subtle"
-                                color="red"
+                                color="gray"
                                 onClick={() => handleRevokeMembership(m.membershipId)}
                               >
                                 <Trash2 size={13} />
@@ -401,7 +389,7 @@ export function AccessControlModal({
               />
               <Button
                 size="xs"
-                color="teal"
+                color="indigo"
                 leftSection={<KeyRound size={13} />}
                 loading={creatingToken}
                 disabled={!tokenName.trim()}

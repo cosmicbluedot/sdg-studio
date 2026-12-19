@@ -102,10 +102,10 @@ const CATEGORY_ORDER: Record<string, number> = {
 const CATEGORY_COLORS: Record<string, string> = {
   SQL: 'indigo',
   CSV: 'teal',
-  JSON: 'cyan',
-  NDJSON: 'cyan',
-  PARQUET: 'grape',
-  BULK_SCRIPT: 'lime',
+  JSON: 'gray',
+  NDJSON: 'gray',
+  PARQUET: 'gray',
+  BULK_SCRIPT: 'gray',
   REPORT: 'orange',
   OTHER: 'gray',
 };
@@ -129,11 +129,30 @@ function sessionKey(workspace: string): string {
   return `sdg.jdbcTargets.${workspace}`;
 }
 
+function persistTargetsWithoutPasswords(workspace: string, map: Record<string, JdbcTargetSpec>): void {
+  try {
+    const sanitized: Record<string, Omit<JdbcTargetSpec, 'password'>> = {};
+    for (const [k, v] of Object.entries(map)) {
+      const { password: _pw, ...rest } = v;
+      sanitized[k] = rest;
+    }
+    window.sessionStorage.setItem(sessionKey(workspace), JSON.stringify(sanitized));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function buildInitialTargets(workspace: string, dataSources: DataSourceConfig[]): Record<string, JdbcTargetSpec> {
   let saved: Record<string, JdbcTargetSpec> = {};
   try {
     const raw = window.sessionStorage.getItem(sessionKey(workspace));
-    if (raw) saved = JSON.parse(raw) as Record<string, JdbcTargetSpec>;
+    if (raw) {
+      saved = JSON.parse(raw) as Record<string, JdbcTargetSpec>;
+      // Scrub any legacy stored passwords from sessionStorage
+      if (Object.values(saved).some((v) => Boolean(v?.password))) {
+        persistTargetsWithoutPasswords(workspace, saved);
+      }
+    }
   } catch {
     // ignore storage errors
   }
@@ -151,7 +170,8 @@ function buildInitialTargets(workspace: string, dataSources: DataSourceConfig[])
     result[ds.id] = {
       jdbcUrl: url,
       username: prev?.username ?? (isLocalDemo ? 'sdg' : ''),
-      password: prev?.password ?? (isLocalDemo ? 'sdg_dev_password' : ''),
+      // Keep target DB passwords strictly in React memory — never persisted to sessionStorage
+      password: '',
       loadMode: prev?.loadMode ?? 'APPEND',
       allowProdOverride: prev?.allowProdOverride ?? false,
       bulkLoadMode: prev?.bulkLoadMode ?? 'AUTO',
@@ -274,11 +294,7 @@ export function RunPanel({
           ...patch,
         },
       };
-      try {
-        window.sessionStorage.setItem(sessionKey(workspace), JSON.stringify(next));
-      } catch {
-        // ignore
-      }
+      persistTargetsWithoutPasswords(workspace, next);
       return next;
     });
   }
@@ -293,11 +309,7 @@ export function RunPanel({
         const cur = prev[ds.id] ?? { jdbcUrl: ds.jdbcUrl ?? '', username: '', password: '', loadMode: 'APPEND' as const, allowProdOverride: false };
         next[ds.id] = { ...cur, username: first.username, password: first.password };
       }
-      try {
-        window.sessionStorage.setItem(sessionKey(workspace), JSON.stringify(next));
-      } catch {
-        // ignore
-      }
+      persistTargetsWithoutPasswords(workspace, next);
       return next;
     });
     notifications.show({ title: 'Credentials applied', message: `Copied credentials from ${effectiveSources[0].name} to all databases.`, color: 'indigo' });
@@ -344,7 +356,7 @@ export function RunPanel({
       notifications.show({
         title: res.connected ? `${ds.name} — Connected` : `${ds.name} — Connection Failed`,
         message: msg,
-        color: res.connected ? 'green' : 'red',
+        color: res.connected ? 'teal' : 'red',
       });
     } catch (e) {
       const msg = String(e);
@@ -411,7 +423,7 @@ export function RunPanel({
                 update.status === 'COMPLETED'
                   ? `${(update.qualityReport?.totalRowsGenerated ?? update.rowsEmitted).toLocaleString()} rows generated for ${workspace}`
                   : update.error ?? 'Unknown error',
-              color: update.status === 'COMPLETED' ? 'green' : 'red',
+              color: update.status === 'COMPLETED' ? 'teal' : 'red',
             });
           }
         },
@@ -558,7 +570,7 @@ export function RunPanel({
               <Button
                 size="sm"
                 variant="light"
-                color="violet"
+                color="gray"
                 leftSection={<GitBranch size={15} />}
                 onClick={handleOpenGraphPreview}
               >
@@ -588,7 +600,7 @@ export function RunPanel({
           </Group>
 
           {hasUnsavedChanges && (
-            <Alert color="yellow" variant="light" py={8}>
+            <Alert color="orange" variant="light" py={8}>
               <Group justify="space-between" align="center" gap="xs" wrap="wrap">
                 <Text size="xs">
                   You have unsaved rule changes. Save them before running so your latest curves and rules are included.
@@ -597,7 +609,7 @@ export function RunPanel({
                   <Button
                     size="compact-xs"
                     variant="light"
-                    color="yellow"
+                    color="orange"
                     loading={savingDraft}
                     onClick={async () => {
                       setSavingDraft(true);
@@ -703,7 +715,7 @@ export function RunPanel({
                       </Badge>
                     )}
                     {resolvedSubsetPreview.children > 0 && (
-                      <Badge size="xs" color="grape" variant="light">
+                      <Badge size="xs" color="gray" variant="light">
                         +{resolvedSubsetPreview.children} auto-included child{resolvedSubsetPreview.children === 1 ? '' : 'ren'}
                       </Badge>
                     )}
@@ -797,7 +809,8 @@ export function RunPanel({
                           />
                           <PasswordInput
                             size="xs"
-                            label="Password"
+                            label="Password (memory only)"
+                            placeholder="Never stored on disk"
                             autoComplete="new-password"
                             value={spec.password}
                             onChange={(e) => updateTarget(ds.id, { password: e.currentTarget.value })}
@@ -1023,15 +1036,39 @@ export function RunPanel({
                   )}
                 </Group>
 
-                {selectedRun.status === 'RUNNING' && (
+                {(selectedRun.status === 'RUNNING' || selectedRun.status === 'PENDING' || selectedRun.status === 'CANCELLING') && (
                   <Stack gap={4}>
-                    <Group justify="space-between">
+                    <Group justify="space-between" gap="xs">
                       <Text size="xs" fw={600} c="indigo">
-                        {selectedRun.currentTable ? `Generating ${selectedRun.currentTable}...` : 'Generating dataset...'}
+                        {selectedRun.status === 'CANCELLING'
+                          ? 'Cancelling run...'
+                          : selectedRun.currentTable
+                            ? `Generating ${selectedRun.currentTable}...`
+                            : 'Generating dataset...'}
                       </Text>
-                      <Text size="xs" c="dimmed">
-                        {selectedRun.rowsEmitted.toLocaleString()} rows emitted
-                      </Text>
+                      <Group gap="xs">
+                        <Text size="xs" c="dimmed" className="sdg-num">
+                          {selectedRun.rowsEmitted.toLocaleString()} rows emitted
+                        </Text>
+                        {canRun && selectedRun.status !== 'CANCELLING' && (
+                          <Button
+                            size="compact-xs"
+                            variant="default"
+                            color="red"
+                            onClick={async () => {
+                              try {
+                                const updated = await api.cancelRun(selectedRun.runId);
+                                setRuns((prev) => prev.map((r) => (r.runId === updated.runId ? updated : r)));
+                                notifications.show({ title: 'Cancellation requested', message: `Stopping ${selectedRun.runId}.`, color: 'orange' });
+                              } catch (e) {
+                                notifications.show({ title: 'Cancel failed', message: String(e), color: 'red' });
+                              }
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                        )}
+                      </Group>
                     </Group>
                     <Progress value={100} animated striped size="sm" color="indigo" />
                   </Stack>
@@ -1073,7 +1110,7 @@ export function RunPanel({
 
                           <Paper withBorder p="sm" radius="md">
                             <Group gap="xs" mb={4}>
-                              <ThemeIcon size="sm" variant="light" color="blue">
+                              <ThemeIcon size="sm" variant="light" color="indigo">
                                 <Clock size={13} />
                               </ThemeIcon>
                               <Text size="xs" c="dimmed">
@@ -1090,7 +1127,7 @@ export function RunPanel({
 
                           <Paper withBorder p="sm" radius="md">
                             <Group gap="xs" mb={4}>
-                              <ThemeIcon size="sm" variant="light" color="violet">
+                              <ThemeIcon size="sm" variant="light" color="gray">
                                 <Gauge size={13} />
                               </ThemeIcon>
                               <Text size="xs" c="dimmed">
@@ -1181,15 +1218,15 @@ export function RunPanel({
                           if (totalMetrics === 0 && sf.diagnostics.length === 0) return null;
                           const RULE_TYPE_META: Record<string, { label: string; color: string }> = {
                             NULL_GROUP: { label: 'Blank Together', color: 'gray' },
-                            TIME_SERIES: { label: 'Time Drift', color: 'cyan' },
-                            CAT_DEP: { label: 'Category CPT', color: 'grape' },
+                            TIME_SERIES: { label: 'Time Drift', color: 'gray' },
+                            CAT_DEP: { label: 'Category CPT', color: 'gray' },
                             CARDINALITY: { label: 'Count Curve', color: 'indigo' },
                             DAY_LAG: { label: 'Date Lag', color: 'teal' },
                             XOR_SPLIT: { label: 'Either / Or', color: 'orange' },
                             COND_CARDINALITY: { label: 'Child Count', color: 'indigo' },
                             LIFECYCLE: { label: 'Step History', color: 'teal' },
-                            STATE_MACHINE: { label: 'Branching Flow', color: 'lime' },
-                            SIBLING_SPLIT: { label: 'Exact Total', color: 'violet' },
+                            STATE_MACHINE: { label: 'Branching Flow', color: 'gray' },
+                            SIBLING_SPLIT: { label: 'Exact Total', color: 'gray' },
                           };
                           return (
                             <Stack gap={6}>
@@ -1208,12 +1245,12 @@ export function RunPanel({
                                       ? hasLowSample
                                         ? 'gray'
                                         : rules.length > 0
-                                          ? 'blue'
-                                          : 'yellow'
+                                          ? 'indigo'
+                                          : 'orange'
                                       : sf.overallScorePct >= 90
                                         ? 'teal'
                                         : sf.overallScorePct >= 75
-                                          ? 'yellow'
+                                          ? 'orange'
                                           : 'orange'
                                   }
                                 >
@@ -1268,7 +1305,7 @@ export function RunPanel({
                                                   : rf.status === 'DRIFT'
                                                     ? 'orange'
                                                     : rf.status === 'INFO'
-                                                      ? 'blue'
+                                                      ? 'indigo'
                                                       : 'gray'
                                               }
                                             >
@@ -1344,7 +1381,7 @@ export function RunPanel({
                                           </Text>
                                           {cr.tailDegreesOfFreedom != null && (
                                             <Group gap={4} mt={2}>
-                                              <Badge size="xs" variant="light" color="grape">
+                                              <Badge size="xs" variant="light" color="gray">
                                                 Student-t df={cr.tailDegreesOfFreedom}
                                               </Badge>
                                               {cr.observedJointTailPct != null && (
@@ -1790,13 +1827,13 @@ export function RunPanel({
         size="90%"
         title={
           <Group gap="xs">
-            <ThemeIcon size="sm" variant="light" color="violet">
+            <ThemeIcon size="sm" variant="light" color="gray">
               <GitBranch size={14} />
             </ThemeIcon>
             <Text fw={700} size="sm">
               Connected Multi-Table Preview — {workspace}
             </Text>
-            <Badge size="xs" color="violet" variant="light">
+            <Badge size="xs" color="gray" variant="light">
               Parent → Child FK Consistent
             </Badge>
           </Group>
@@ -1836,7 +1873,7 @@ export function RunPanel({
 
           {graphPreviewLoading ? (
             <Stack align="center" justify="center" py="xl" gap="xs">
-              <Loader size="sm" color="violet" />
+              <Loader size="sm" color="gray" />
               <Text size="xs" c="dimmed">
                 Generating connected parent + child preview slice...
               </Text>

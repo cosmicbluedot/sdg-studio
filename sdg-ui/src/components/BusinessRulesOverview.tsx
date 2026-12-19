@@ -63,7 +63,7 @@ import {
   type ParentColumnSource,
 } from './VisualConditionBuilder';
 import { BusinessRulesPanel, type BusinessRuleSectionId } from './BusinessRulesPanel';
-import { BUSINESS_RULE_GUIDES, RuleExamplePopover, type RuleGuideId } from './RuleExamplePopover';
+import { RULE_GUIDE_META, RuleExamplePopover, type RuleGuideId } from './RuleExamplePopover';
 
 interface BusinessRulesOverviewProps {
   workspace: string;
@@ -103,27 +103,7 @@ interface RuleRowSummary {
   onDelete: () => void;
 }
 
-export function countProjectBusinessRules(config: ProjectConfig | null): number {
-  if (!config?.tables) return 0;
-  let total = 0;
-  for (const tc of Object.values(config.tables)) {
-    total += (tc.parentCardinalityRules ?? []).length;
-    if (tc.lifecycleChain?.steps?.length) total += 1;
-    if (tc.stateMachine?.states?.length) total += 1;
-    total += (tc.siblingSplits ?? []).length;
-    total += (tc.scopedForeignKeys ?? []).length;
-    total += (tc.nonOverlappingRanges ?? []).length;
-    total += (tc.exclusiveGroups ?? []).length;
-    total += (tc.logicalUniqueKeys ?? []).length;
-    total += (tc.rowInvariants ?? []).length;
-    total += (tc.linkedColumns ?? []).length;
-    total += (tc.nullGroups ?? []).length;
-    total += (tc.timeSeriesDrifts ?? []).length;
-    total += (tc.categoricalDependencies ?? []).length;
-    if (tc.selfRefHierarchy != null) total += 1;
-  }
-  return total;
-}
+export { countProjectBusinessRules } from '../utils/projectHelpers';
 
 export function BusinessRulesOverview({
   workspace,
@@ -357,7 +337,7 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'cardinality',
-          category: BUSINESS_RULE_GUIDES.cardinality.shortBadge,
+          category: RULE_GUIDE_META.cardinality.shortBadge,
           badgeColor: 'indigo',
           summary: r.name || 'Conditional child count',
           detail: `When ${formatSpelToPlainEnglish(r.when)} → generate ${r.minPerParent}–${r.maxPerParent} row(s)`,
@@ -400,7 +380,7 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'lifecycle',
-          category: BUSINESS_RULE_GUIDES.lifecycle.shortBadge,
+          category: RULE_GUIDE_META.lifecycle.shortBadge,
           badgeColor: 'teal',
           summary: `Ordered timeline (${tc.lifecycleChain.steps.length} steps)`,
           detail: flow,
@@ -439,8 +419,8 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'splits',
-          category: s.mode === 'BALANCED_PAIRS' ? 'Debits = Credits' : BUSINESS_RULE_GUIDES.splits.shortBadge,
-          badgeColor: 'violet',
+          category: s.mode === 'BALANCED_PAIRS' ? 'Debits = Credits' : RULE_GUIDE_META.splits.shortBadge,
+          badgeColor: 'gray',
           summary: s.name || `Split on ${s.column}`,
           detail:
             s.mode === 'BALANCED_PAIRS'
@@ -480,7 +460,7 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'xor',
-          category: BUSINESS_RULE_GUIDES.xor.shortBadge,
+          category: RULE_GUIDE_META.xor.shortBadge,
           badgeColor: 'orange',
           summary: eg.name || 'Mutually exclusive columns',
           detail: `${eg.required !== false ? 'Exactly 1' : 'At most 1'} of [${eg.columns.join(' OR ')}] populated`,
@@ -513,8 +493,8 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'unique',
-          category: BUSINESS_RULE_GUIDES.unique.shortBadge,
-          badgeColor: 'cyan',
+          category: RULE_GUIDE_META.unique.shortBadge,
+          badgeColor: 'gray',
           summary: luk.name || `Unique (${luk.columns.join(', ')})`,
           detail: `Unique (${luk.columns.join(', ')})${luk.where ? ` when ${formatSpelToPlainEnglish(luk.where)}` : ''}`,
           verified: matchIdx >= 0,
@@ -549,8 +529,8 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'row-rules',
-          category: BUSINESS_RULE_GUIDES['row-rules'].shortBadge,
-          badgeColor: 'pink',
+          category: RULE_GUIDE_META['row-rules'].shortBadge,
+          badgeColor: 'gray',
           summary: ri.name || 'Row condition',
           detail: formatSpelToPlainEnglish(ri.expression),
           verified: matchIdx >= 0,
@@ -583,8 +563,8 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'state-machine',
-          category: BUSINESS_RULE_GUIDES['state-machine'].shortBadge,
-          badgeColor: 'lime',
+          category: RULE_GUIDE_META['state-machine'].shortBadge,
+          badgeColor: 'gray',
           summary: sm.name || `Branching workflow (${sm.states.length} states)`,
           detail: `Starts at ${sm.initialState} · ${statePreview}`,
           confirmDeleteLabel: `Remove State Machine (${sm.states.length} states) on ${label}?`,
@@ -620,8 +600,8 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'scoped-fk',
-          category: BUSINESS_RULE_GUIDES['scoped-fk'].shortBadge,
-          badgeColor: 'grape',
+          category: RULE_GUIDE_META['scoped-fk'].shortBadge,
+          badgeColor: 'gray',
           summary: sfk.name || `${sfk.fkColumns.join(', ')} matches ${sfk.localColumn}`,
           detail: `FK [${sfk.fkColumns.join(', ')}] requires parent.${sfk.matchColumn} = ${sfk.localColumn}`,
           verified: matchIdx >= 0,
@@ -657,8 +637,8 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'intervals',
-          category: BUSINESS_RULE_GUIDES.intervals.shortBadge,
-          badgeColor: 'yellow',
+          category: RULE_GUIDE_META.intervals.shortBadge,
+          badgeColor: 'orange',
           summary: nr.name || `No overlap on ${nr.startColumn}..${nr.endColumn}`,
           detail: `[${nr.startColumn} .. ${nr.endColumn}] · ${nr.contiguous ? 'contiguous (zero gap)' : `max ${nr.maxConcurrent ?? 1} concurrent`}${nr.partitionColumns?.length ? ` per (${nr.partitionColumns.join(', ')})` : ''}`,
           verified: matchIdx >= 0,
@@ -692,7 +672,7 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'linked-columns',
-          category: BUSINESS_RULE_GUIDES['linked-columns'].shortBadge,
+          category: RULE_GUIDE_META['linked-columns'].shortBadge,
           badgeColor: 'indigo',
           summary: lc.name || `Linked: ${lc.columns.join(', ')}`,
           detail:
@@ -718,7 +698,7 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'null-groups',
-          category: BUSINESS_RULE_GUIDES['null-groups'].shortBadge,
+          category: RULE_GUIDE_META['null-groups'].shortBadge,
           badgeColor: 'gray',
           summary: ng.name || `Blank together: ${ng.columns.join(', ')}`,
           detail: ng.when
@@ -743,8 +723,8 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'time-series',
-          category: BUSINESS_RULE_GUIDES['time-series'].shortBadge,
-          badgeColor: 'cyan',
+          category: RULE_GUIDE_META['time-series'].shortBadge,
+          badgeColor: 'gray',
           summary: ts.name || `${ts.column} drift`,
           detail: `${phi >= 0.999 ? 'Random walk' : `AR(1) φ=${phi.toFixed(2)}`} on ${ts.column} per ${ts.partitionBy || 'driving parent'}`,
           verified: true,
@@ -765,8 +745,8 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'cat-deps',
-          category: BUSINESS_RULE_GUIDES['cat-deps'].shortBadge,
-          badgeColor: 'grape',
+          category: RULE_GUIDE_META['cat-deps'].shortBadge,
+          badgeColor: 'gray',
           summary: cd.name || `${cd.givenColumns.join(' + ')} → ${cd.targetColumn}`,
           detail: `${Object.keys(cd.distributions ?? {}).length} weighted rule(s) driving ${cd.targetColumn}`,
           verified: true,
@@ -787,8 +767,8 @@ export function BusinessRulesOverview({
           configKey,
           tableLabel: label,
           sectionId: 'hierarchy',
-          category: BUSINESS_RULE_GUIDES.hierarchy.shortBadge,
-          badgeColor: 'blue',
+          category: RULE_GUIDE_META.hierarchy.shortBadge,
+          badgeColor: 'indigo',
           summary: `Max depth ≤ ${tc.selfRefHierarchy.maxDepth ?? 5}`,
           detail: `Acyclic self-referencing tree (root chance ${Math.round((tc.selfRefHierarchy.rootRate ?? 0.1) * 100)}%)`,
           verified: true,
@@ -1170,7 +1150,7 @@ export function BusinessRulesOverview({
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
                 <Group gap="xs" wrap="nowrap">
                   <ThemeIcon size="sm" variant="light" color="indigo"><GitBranch size={13} /></ThemeIcon>
-                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES.cardinality.title}</Text>
+                  <Text size="xs" fw={700}>{RULE_GUIDE_META.cardinality.title}</Text>
                 </Group>
                 <RuleExamplePopover ruleId="cardinality" />
               </Group>
@@ -1182,7 +1162,7 @@ export function BusinessRulesOverview({
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
                 <Group gap="xs" wrap="nowrap">
                   <ThemeIcon size="sm" variant="light" color="teal"><Workflow size={13} /></ThemeIcon>
-                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES.lifecycle.title}</Text>
+                  <Text size="xs" fw={700}>{RULE_GUIDE_META.lifecycle.title}</Text>
                 </Group>
                 <RuleExamplePopover ruleId="lifecycle" />
               </Group>
@@ -1193,8 +1173,8 @@ export function BusinessRulesOverview({
             <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('state-machine')}>
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
                 <Group gap="xs" wrap="nowrap">
-                  <ThemeIcon size="sm" variant="light" color="lime"><GitFork size={13} /></ThemeIcon>
-                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES['state-machine'].title}</Text>
+                  <ThemeIcon size="sm" variant="light" color="gray"><GitFork size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{RULE_GUIDE_META['state-machine'].title}</Text>
                 </Group>
                 <RuleExamplePopover ruleId="state-machine" />
               </Group>
@@ -1205,8 +1185,8 @@ export function BusinessRulesOverview({
             <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('split')}>
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
                 <Group gap="xs" wrap="nowrap">
-                  <ThemeIcon size="sm" variant="light" color="violet"><Percent size={13} /></ThemeIcon>
-                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES.splits.title}</Text>
+                  <ThemeIcon size="sm" variant="light" color="gray"><Percent size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{RULE_GUIDE_META.splits.title}</Text>
                 </Group>
                 <RuleExamplePopover ruleId="splits" />
               </Group>
@@ -1217,8 +1197,8 @@ export function BusinessRulesOverview({
             <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('scoped-fk')}>
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
                 <Group gap="xs" wrap="nowrap">
-                  <ThemeIcon size="sm" variant="light" color="grape"><Link2 size={13} /></ThemeIcon>
-                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES['scoped-fk'].title}</Text>
+                  <ThemeIcon size="sm" variant="light" color="gray"><Link2 size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{RULE_GUIDE_META['scoped-fk'].title}</Text>
                 </Group>
                 <RuleExamplePopover ruleId="scoped-fk" />
               </Group>
@@ -1229,8 +1209,8 @@ export function BusinessRulesOverview({
             <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('intervals')}>
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
                 <Group gap="xs" wrap="nowrap">
-                  <ThemeIcon size="sm" variant="light" color="yellow"><Calendar size={13} /></ThemeIcon>
-                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES.intervals.title}</Text>
+                  <ThemeIcon size="sm" variant="light" color="orange"><Calendar size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{RULE_GUIDE_META.intervals.title}</Text>
                 </Group>
                 <RuleExamplePopover ruleId="intervals" />
               </Group>
@@ -1242,7 +1222,7 @@ export function BusinessRulesOverview({
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
                 <Group gap="xs" wrap="nowrap">
                   <ThemeIcon size="sm" variant="light" color="orange"><Split size={13} /></ThemeIcon>
-                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES.xor.title}</Text>
+                  <Text size="xs" fw={700}>{RULE_GUIDE_META.xor.title}</Text>
                 </Group>
                 <RuleExamplePopover ruleId="xor" />
               </Group>
@@ -1253,8 +1233,8 @@ export function BusinessRulesOverview({
             <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('unique')}>
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
                 <Group gap="xs" wrap="nowrap">
-                  <ThemeIcon size="sm" variant="light" color="cyan"><KeyRound size={13} /></ThemeIcon>
-                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES.unique.title}</Text>
+                  <ThemeIcon size="sm" variant="light" color="gray"><KeyRound size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{RULE_GUIDE_META.unique.title}</Text>
                 </Group>
                 <RuleExamplePopover ruleId="unique" />
               </Group>
@@ -1282,7 +1262,7 @@ export function BusinessRulesOverview({
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
                 <Group gap="xs" wrap="nowrap">
                   <ThemeIcon size="sm" variant="light" color="indigo"><Link2 size={13} /></ThemeIcon>
-                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES['linked-columns'].title}</Text>
+                  <Text size="xs" fw={700}>{RULE_GUIDE_META['linked-columns'].title}</Text>
                 </Group>
                 <RuleExamplePopover ruleId="linked-columns" />
               </Group>
@@ -1305,7 +1285,7 @@ export function BusinessRulesOverview({
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
                 <Group gap="xs" wrap="nowrap">
                   <ThemeIcon size="sm" variant="light" color="gray"><EyeOff size={13} /></ThemeIcon>
-                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES['null-groups'].title}</Text>
+                  <Text size="xs" fw={700}>{RULE_GUIDE_META['null-groups'].title}</Text>
                 </Group>
                 <RuleExamplePopover ruleId="null-groups" />
               </Group>
@@ -1329,8 +1309,8 @@ export function BusinessRulesOverview({
             >
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
                 <Group gap="xs" wrap="nowrap">
-                  <ThemeIcon size="sm" variant="light" color="cyan"><TrendingUp size={13} /></ThemeIcon>
-                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES['time-series'].title}</Text>
+                  <ThemeIcon size="sm" variant="light" color="gray"><TrendingUp size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{RULE_GUIDE_META['time-series'].title}</Text>
                 </Group>
                 <RuleExamplePopover ruleId="time-series" />
               </Group>
@@ -1351,8 +1331,8 @@ export function BusinessRulesOverview({
             >
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
                 <Group gap="xs" wrap="nowrap">
-                  <ThemeIcon size="sm" variant="light" color="grape"><ListTree size={13} /></ThemeIcon>
-                  <Text size="xs" fw={700}>{BUSINESS_RULE_GUIDES['cat-deps'].title}</Text>
+                  <ThemeIcon size="sm" variant="light" color="gray"><ListTree size={13} /></ThemeIcon>
+                  <Text size="xs" fw={700}>{RULE_GUIDE_META['cat-deps'].title}</Text>
                 </Group>
                 <RuleExamplePopover ruleId="cat-deps" />
               </Group>
@@ -1464,7 +1444,7 @@ export function BusinessRulesOverview({
                           >
                             <Popover.Target>
                               <Tooltip label="Delete this rule">
-                                <ActionIcon size="xs" variant="subtle" color="red" onClick={() => setConfirmDeleteId(s.id)}>
+                                <ActionIcon className="sdg-danger-hover" size="xs" variant="subtle" color="gray" onClick={() => setConfirmDeleteId(s.id)}>
                                   <Trash2 size={13} />
                                 </ActionIcon>
                               </Tooltip>
@@ -1492,7 +1472,7 @@ export function BusinessRulesOverview({
                           </Popover>
                         ) : (
                           <Tooltip label="Delete this rule">
-                            <ActionIcon size="xs" variant="subtle" color="red" onClick={s.onDelete}>
+                            <ActionIcon className="sdg-danger-hover" size="xs" variant="subtle" color="gray" onClick={s.onDelete}>
                               <Trash2 size={13} />
                             </ActionIcon>
                           </Tooltip>
@@ -1515,7 +1495,7 @@ export function BusinessRulesOverview({
           <Group gap="xs">
             <Plus size={16} />
             <Text fw={700} size="sm">
-              New Rule: {BUSINESS_RULE_GUIDES[(wizardKind === 'split' ? 'splits' : wizardKind) as RuleGuideId].title}
+              New Rule: {RULE_GUIDE_META[(wizardKind === 'split' ? 'splits' : wizardKind) as RuleGuideId].title}
             </Text>
             <RuleExamplePopover ruleId={(wizardKind === 'split' ? 'splits' : wizardKind) as RuleGuideId} size="sm" />
           </Group>

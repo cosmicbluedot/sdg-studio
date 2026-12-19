@@ -414,31 +414,31 @@ export function ColumnRulesEditor({
       const fk = table.foreignKeys.find((f) => f.sourceColumns.some((sc) => sc.toUpperCase() === col.name.toUpperCase()));
       return {
         badge: fk?.logical ? 'Mapped FK' : 'Foreign Key',
-        color: fk?.logical ? 'teal' : 'indigo',
+        color: 'indigo',
         detail: fk ? `Matches ${formatTableId(fk.targetTable)}.${fk.targetColumns.join(', ')}` : 'Parent FK',
       };
     }
     const corr = correlatedByCol.get(col.name.toUpperCase());
     if (corr && !rule.type) {
-      return { badge: corr, color: 'teal', detail: 'Generated as part of correlated tuple' };
+      return { badge: corr, color: 'gray', detail: 'Generated as part of correlated tuple' };
     }
     if (rule.template) {
-      return { badge: 'Template', color: 'violet', detail: rule.template };
+      return { badge: 'Template', color: 'gray', detail: rule.template };
     }
     const type = rule.type ?? 'AUTO';
     switch (type) {
       case 'PATTERN':
-        return { badge: 'Pattern', color: 'indigo', detail: rule.mask || '#########' };
+        return { badge: 'Pattern', color: 'gray', detail: rule.mask || '#########' };
       case 'SEQUENCE':
-        return { badge: 'Sequence', color: 'indigo', detail: `${rule.format || '%d'} from ${rule.start ?? 1}` };
+        return { badge: 'Sequence', color: 'gray', detail: `${rule.format || '%d'} from ${rule.start ?? 1}` };
       case 'REGEX':
-        return { badge: 'Regex', color: 'indigo', detail: rule.regex || '' };
+        return { badge: 'Regex', color: 'gray', detail: rule.regex || '' };
       case 'STRING':
-        return { badge: 'String', color: 'indigo', detail: `${rule.minLength ?? 4}–${rule.maxLength ?? col.length ?? 16} chars (${rule.charset ?? 'ALPHANUMERIC'})` };
+        return { badge: 'String', color: 'gray', detail: `${rule.minLength ?? 4}–${rule.maxLength ?? col.length ?? 16} chars (${rule.charset ?? 'ALPHANUMERIC'})` };
       case 'CODE_SET':
         return {
           badge: 'Code Set',
-          color: 'grape',
+          color: 'gray',
           detail: (rule.values ?? []).map((v) => `${v.value} (${v.weight})`).join(', ') || 'No codes yet',
         };
       case 'RANGE': {
@@ -446,7 +446,7 @@ export function ColumnRulesEditor({
         const bdayTag = rule.businessDaysOnly ? ' · Mon–Fri' : '';
         return {
           badge: 'Range',
-          color: 'cyan',
+          color: 'gray',
           detail:
             col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP'
               ? `${rule.startDate ?? '2020-01-01'} → ${rule.endDate ?? '2026-12-31'}${distTag}${bdayTag}`
@@ -456,24 +456,24 @@ export function ColumnRulesEditor({
       case 'RELATIVE_DATE':
         return {
           badge: 'Relative Date',
-          color: 'cyan',
+          color: 'gray',
           detail: `+${rule.minDays ?? 1}..${rule.maxDays ?? 30}d after ${rule.afterColumn ?? '?'}${rule.businessDaysOnly ? ' · Mon–Fri' : ''}`,
         };
       case 'LEGACY_DATE':
         return {
           badge: 'Legacy Date',
-          color: 'cyan',
+          color: 'gray',
           detail: `${rule.format ?? 'yyyyMMdd'}${rule.businessDaysOnly ? ' · Mon–Fri' : ''}`,
         };
       case 'FAKER':
-        return { badge: 'Faker', color: 'teal', detail: rule.provider ?? 'name.fullName' };
+        return { badge: 'Faker', color: 'gray', detail: rule.provider ?? 'name.fullName' };
       case 'COMPUTED':
-        return { badge: 'Formula', color: 'orange', detail: rule.expression ?? '' };
+        return { badge: 'Formula', color: 'gray', detail: rule.expression ?? '' };
       case 'CONDITIONAL': {
         const branchCount = rule.cases?.length ?? (rule.when ? 1 : 0);
         return {
           badge: branchCount > 1 ? `If / Else (${branchCount})` : 'If / Else',
-          color: 'violet',
+          color: 'gray',
           detail:
             rule.cases?.length
               ? `if ${formatSpelToPlainEnglish(rule.cases[0].when)}${rule.cases.length > 1 ? ` (+${rule.cases.length - 1} more)` : ''}`
@@ -487,7 +487,7 @@ export function ColumnRulesEditor({
         const totalW = variants.reduce((acc, v) => acc + Math.max(1, v.weight ?? 1), 0) || 1;
         return {
           badge: 'Weighted Mix',
-          color: 'grape',
+          color: 'gray',
           detail: variants.length
             ? variants
                 .map((v, i) => `${Math.round((Math.max(1, v.weight ?? 1) / totalW) * 100)}% ${v.label || v.rule?.type || `Mix ${i + 1}`}`)
@@ -496,7 +496,7 @@ export function ColumnRulesEditor({
         };
       }
       case 'PAYLOAD':
-        return { badge: rule.payloadFormat ?? 'JSON', color: 'orange', detail: rule.payloadTemplate ?? 'Template' };
+        return { badge: rule.payloadFormat ?? 'JSON', color: 'gray', detail: rule.payloadTemplate ?? 'Template' };
       case 'CONSTANT':
         return { badge: 'Fixed', color: 'gray', detail: String(rule.constantValue ?? '') };
       default: {
@@ -504,15 +504,15 @@ export function ColumnRulesEditor({
         if (ck?.allowedValues?.length) {
           return {
             badge: ck.name?.startsWith('ENUM_') ? 'Auto ENUM' : 'Auto CHECK',
-            color: 'teal',
+            color: 'gray',
             detail: ck.allowedValues.join(', '),
           };
         }
         if (ck?.comparedColumn && ck.comparisonOp) {
-          return { badge: 'Auto CHECK', color: 'teal', detail: `${ck.comparisonOp} ${ck.comparedColumn}` };
+          return { badge: 'Auto CHECK', color: 'gray', detail: `${ck.comparisonOp} ${ck.comparedColumn}` };
         }
         if (ck && (ck.minValue != null || ck.maxValue != null)) {
-          return { badge: 'Auto CHECK', color: 'teal', detail: `[${ck.minValue ?? ''}..${ck.maxValue ?? ''}]` };
+          return { badge: 'Auto CHECK', color: 'gray', detail: `[${ck.minValue ?? ''}..${ck.maxValue ?? ''}]` };
         }
         return { badge: 'Auto', color: 'gray', detail: col.logicalType };
       }
@@ -675,10 +675,10 @@ export function ColumnRulesEditor({
                   <Badge size="xs" variant="light" color="gray" w={44}>
                     {pct}%
                   </Badge>
-                  <ActionIcon
+                  <ActionIcon className="sdg-danger-hover"
                     size="sm"
                     variant="subtle"
-                    color="red"
+                    color="gray"
                     disabled={values.length <= 1}
                     onClick={() => setValues(values.filter((_, i) => i !== idx))}
                   >
@@ -859,7 +859,7 @@ export function ColumnRulesEditor({
               onChange={(e) => updateColumnRule(col.name, { format: e.currentTarget.value })}
             />
             {dropsLeadingZero && (
-              <Alert variant="light" color="yellow" py={6} px="xs">
+              <Alert variant="light" color="orange" py={6} px="xs">
                 <Text size="xs">
                   <strong>Leading zero note:</strong> <code>{col.name}</code> is numeric (<code>{col.rawSqlType}</code>),
                   so values like <code>07252021</code> become <code>7252021</code>. Use <code>yyyyMMdd</code> for numeric
@@ -1065,14 +1065,14 @@ export function ColumnRulesEditor({
               <Card key={bi} withBorder p="xs" radius="sm">
                 <Stack gap="xs">
                   <Group justify="space-between">
-                    <Badge size="xs" color="violet" variant="filled">
+                    <Badge size="xs" color="gray" variant="filled">
                       {bi === 0 ? 'IF (Branch 1)' : `ELSE IF (Branch ${bi + 1})`}
                     </Badge>
                     {branches.length > 1 && (
-                      <ActionIcon
+                      <ActionIcon className="sdg-danger-hover"
                         size="xs"
                         variant="subtle"
-                        color="red"
+                        color="gray"
                         aria-label="Remove branch"
                         onClick={() => saveBranches(branches.filter((_, idx) => idx !== bi))}
                       >
@@ -1101,7 +1101,7 @@ export function ColumnRulesEditor({
             <Button
               size="xs"
               variant="light"
-              color="violet"
+              color="gray"
               leftSection={<Plus size={12} />}
               onClick={() => saveBranches([...branches, { when: '', thenRule: { type: 'RANGE', min: 0, max: 100 } }])}
             >
@@ -1158,7 +1158,7 @@ export function ColumnRulesEditor({
                   <Stack gap="xs">
                     <Group justify="space-between" wrap="nowrap">
                       <Group gap="xs" wrap="nowrap" style={{ flex: 1 }}>
-                        <Badge size="xs" color="grape" variant="filled">
+                        <Badge size="xs" color="gray" variant="filled">
                           {pct}%
                         </Badge>
                         <TextInput
@@ -1181,10 +1181,10 @@ export function ColumnRulesEditor({
                         />
                       </Group>
                       {variants.length > 1 && (
-                        <ActionIcon
+                        <ActionIcon className="sdg-danger-hover"
                           size="xs"
                           variant="subtle"
-                          color="red"
+                          color="gray"
                           aria-label="Remove variant"
                           onClick={() => saveVariants(variants.filter((_, idx) => idx !== vi))}
                         >
@@ -1255,7 +1255,7 @@ export function ColumnRulesEditor({
             <Button
               size="xs"
               variant="light"
-              color="grape"
+              color="gray"
               leftSection={<Plus size={12} />}
               onClick={() =>
                 saveVariants([
@@ -1510,72 +1510,72 @@ export function ColumnRulesEditor({
                   </Text>
                 </Group>
                 {(tableCfg.lifecycleChain?.steps?.length ?? 0) > 0 && (
-                  <Badge size="xs" color="teal" variant="filled">
-                    Step History ({tableCfg.lifecycleChain!.steps.length} steps)
+                  <Badge size="xs" color="gray" variant="default">
+                    Step History ({tableCfg.lifecycleChain!.steps.length})
                   </Badge>
                 )}
                 {(tableCfg.stateMachine?.states?.length ?? 0) > 0 && (
-                  <Badge size="xs" color="lime" variant="filled">
-                    Branching Flow ({tableCfg.stateMachine!.states.length} statuses)
+                  <Badge size="xs" color="gray" variant="default">
+                    Branching Flow ({tableCfg.stateMachine!.states.length})
                   </Badge>
                 )}
                 {(tableCfg.parentCardinalityRules?.length ?? 0) > 0 && (
-                  <Badge size="xs" color="indigo" variant="filled">
-                    Child Count ({tableCfg.parentCardinalityRules!.length} rules)
+                  <Badge size="xs" color="gray" variant="default">
+                    Child Count ({tableCfg.parentCardinalityRules!.length})
                   </Badge>
                 )}
                 {(tableCfg.siblingSplits?.length ?? 0) > 0 && (
-                  <Badge size="xs" color="violet" variant="filled">
+                  <Badge size="xs" color="gray" variant="default">
                     Exact Total ({tableCfg.siblingSplits!.length})
                   </Badge>
                 )}
                 {(tableCfg.scopedForeignKeys?.length ?? 0) > 0 && (
-                  <Badge size="xs" color="grape" variant="filled">
+                  <Badge size="xs" color="gray" variant="default">
                     Same Owner ({tableCfg.scopedForeignKeys!.length})
                   </Badge>
                 )}
                 {(tableCfg.nonOverlappingRanges?.length ?? 0) > 0 && (
-                  <Badge size="xs" color="yellow" variant="filled">
+                  <Badge size="xs" color="gray" variant="default">
                     No Overlap ({tableCfg.nonOverlappingRanges!.length})
                   </Badge>
                 )}
                 {(tableCfg.linkedColumns?.length ?? 0) > 0 && (
-                  <Badge size="xs" color="indigo" variant="filled">
+                  <Badge size="xs" color="gray" variant="default">
                     Linked Stats ({tableCfg.linkedColumns!.length})
                   </Badge>
                 )}
                 {(tableCfg.nullGroups?.length ?? 0) > 0 && (
-                  <Badge size="xs" color="gray" variant="filled">
+                  <Badge size="xs" color="gray" variant="default">
                     Blank Together ({tableCfg.nullGroups!.length})
                   </Badge>
                 )}
                 {(tableCfg.timeSeriesDrifts?.length ?? 0) > 0 && (
-                  <Badge size="xs" color="cyan" variant="filled">
+                  <Badge size="xs" color="gray" variant="default">
                     Time Drift ({tableCfg.timeSeriesDrifts!.length})
                   </Badge>
                 )}
                 {(tableCfg.categoricalDependencies?.length ?? 0) > 0 && (
-                  <Badge size="xs" color="grape" variant="filled">
-                    Category CPT ({tableCfg.categoricalDependencies!.length})
+                  <Badge size="xs" color="gray" variant="default">
+                    Category Link ({tableCfg.categoricalDependencies!.length})
                   </Badge>
                 )}
                 {(tableCfg.exclusiveGroups?.length ?? 0) > 0 && (
-                  <Badge size="xs" color="orange" variant="filled">
+                  <Badge size="xs" color="gray" variant="default">
                     Either / Or ({tableCfg.exclusiveGroups!.length})
                   </Badge>
                 )}
                 {(tableCfg.logicalUniqueKeys?.length ?? 0) > 0 && (
-                  <Badge size="xs" color="cyan" variant="filled">
+                  <Badge size="xs" color="gray" variant="default">
                     No Duplicates ({tableCfg.logicalUniqueKeys!.length})
                   </Badge>
                 )}
                 {(tableCfg.rowInvariants?.length ?? 0) > 0 && (
-                  <Badge size="xs" color="pink" variant="filled">
+                  <Badge size="xs" color="gray" variant="default">
                     Row Check ({tableCfg.rowInvariants!.length})
                   </Badge>
                 )}
                 {tableCfg.selfRefHierarchy != null && (
-                  <Badge size="xs" color="blue" variant="filled">
+                  <Badge size="xs" color="gray" variant="default">
                     Tree Depth ≤ {tableCfg.selfRefHierarchy.maxDepth ?? 5}
                   </Badge>
                 )}
@@ -1612,7 +1612,7 @@ export function ColumnRulesEditor({
                     </Text>
                   </Alert>
                 ) : (tableCfg.stateMachine?.states?.length ?? 0) > 0 ? (
-                  <Alert variant="light" color="lime" py={6} px="sm" style={{ flex: 1, minWidth: 260 }}>
+                  <Alert variant="light" color="gray" py={6} px="sm" style={{ flex: 1, minWidth: 260 }}>
                     <Text size="xs">
                       Row count driven by <strong>Branching State Machine</strong> ({tableCfg.stateMachine!.states.length} states starting at{' '}
                       <code>{tableCfg.stateMachine!.initialState}</code> per parent in{' '}
@@ -1756,7 +1756,7 @@ export function ColumnRulesEditor({
               <Group gap="xs" align="flex-end">
                 <TextInput
                   size="xs"
-                  label="Workspace CSV file name"
+                  label="Project CSV file name"
                   w={200}
                   placeholder="categories.csv"
                   value={tableCfg.seedFile ?? ''}
@@ -1893,7 +1893,7 @@ export function ColumnRulesEditor({
                           <Table.Td>
                             <Group gap={6} wrap="nowrap">
                               {isPk ? (
-                                <KeyRound size={13} color="var(--mantine-color-yellow-6)" />
+                                <KeyRound size={13} color="var(--mantine-color-orange-6)" />
                               ) : isFk ? (
                                 <Link2 size={13} color="var(--mantine-color-indigo-5)" />
                               ) : null}
@@ -1920,7 +1920,7 @@ export function ColumnRulesEditor({
                                 </Badge>
                               )}
                               {col.identity && (
-                                <Badge size="xs" variant="light" color="violet">
+                                <Badge size="xs" variant="light" color="gray">
                                   IDENTITY
                                 </Badge>
                               )}
@@ -1933,7 +1933,12 @@ export function ColumnRulesEditor({
                           </Table.Td>
                           <Table.Td>
                             <Group gap={6} wrap="nowrap">
-                              <Badge size="xs" color={summary.color} variant="light" style={{ flexShrink: 0 }}>
+                              <Badge
+                                size="xs"
+                                color={summary.color}
+                                variant={summary.color === 'indigo' ? 'light' : 'default'}
+                                style={{ flexShrink: 0 }}
+                              >
                                 {summary.badge}
                               </Badge>
                               <Text size="xs" c="dimmed" ff="monospace" truncate maw={320} title={summary.detail}>
@@ -2014,7 +2019,7 @@ export function ColumnRulesEditor({
                 <Button
                   size="compact-xs"
                   variant="subtle"
-                  color="cyan"
+                  color="gray"
                   leftSection={<FileSpreadsheet size={12} />}
                   onClick={() => setAdvancedTab('lookups')}
                 >
@@ -2041,10 +2046,10 @@ export function ColumnRulesEditor({
                     </Text>
                   </Group>
                   {canEdit && (
-                    <ActionIcon
+                    <ActionIcon className="sdg-danger-hover"
                       size="sm"
                       variant="subtle"
-                      color="red"
+                      color="gray"
                       aria-label="Remove preset"
                       onClick={() =>
                         updateTableConfig({
@@ -2144,7 +2149,7 @@ export function ColumnRulesEditor({
                   style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}
                 >
                   <Group gap="xs" wrap="wrap">
-                    <Badge size="xs" color="cyan" variant="filled">
+                    <Badge size="xs" color="gray" variant="filled">
                       {lg.csvFile}
                     </Badge>
                     <Text size="xs" ff="monospace">
@@ -2159,10 +2164,10 @@ export function ColumnRulesEditor({
                     )}
                   </Group>
                   {canEdit && (
-                    <ActionIcon
+                    <ActionIcon className="sdg-danger-hover"
                       size="sm"
                       variant="subtle"
-                      color="red"
+                      color="gray"
                       aria-label="Remove lookup CSV group"
                       onClick={() =>
                         updateTableConfig({
@@ -2284,7 +2289,7 @@ export function ColumnRulesEditor({
                     </Button>
                     <Button
                       size="xs"
-                      color="teal"
+                      color="indigo"
                       leftSection={<Plus size={13} />}
                       disabled={Object.keys(lookupMapping).length === 0}
                       onClick={() => {
@@ -2311,13 +2316,13 @@ export function ColumnRulesEditor({
                         <Badge
                           key={k}
                           size="xs"
-                          color="cyan"
+                          color="gray"
                           variant="light"
                           rightSection={
                             <ActionIcon
                               size={12}
                               variant="transparent"
-                              color="cyan"
+                              color="gray"
                               aria-label={`Remove ${k} mapping`}
                               onClick={() =>
                                 setLookupMapping((prev) => {
@@ -2486,10 +2491,10 @@ export function ColumnRulesEditor({
                     </Text>
                   </Group>
                   {canEdit && (
-                    <ActionIcon
+                    <ActionIcon className="sdg-danger-hover"
                       size="sm"
                       variant="subtle"
-                      color="red"
+                      color="gray"
                       onClick={() =>
                         updateTableConfig({
                           rollups: (tableCfg.rollups ?? []).filter((_, i) => i !== idx),
@@ -2607,7 +2612,7 @@ export function ColumnRulesEditor({
                   style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}
                 >
                   <Group gap="xs">
-                    <Badge size="xs" color="grape" variant="light">
+                    <Badge size="xs" color="gray" variant="light">
                       {sc.name}
                     </Badge>
                     <Badge size="xs" color="gray" variant="outline">
@@ -2620,10 +2625,10 @@ export function ColumnRulesEditor({
                     </Text>
                   </Group>
                   {canEdit && (
-                    <ActionIcon
+                    <ActionIcon className="sdg-danger-hover"
                       size="sm"
                       variant="subtle"
-                      color="red"
+                      color="gray"
                       onClick={() =>
                         updateTableConfig({
                           scenarios: (tableCfg.scenarios ?? []).filter((_, i) => i !== idx),
@@ -2706,8 +2711,8 @@ export function ColumnRulesEditor({
               Hide Preview
             </Button>
           </Group>
-          <ScrollArea>
-            <Table striped withTableBorder fz="xs">
+          <ScrollArea type="auto" offsetScrollbars className="sdg-preview-scroll">
+            <Table withTableBorder fz="xs" highlightOnHover>
               <Table.Thead>
                 <Table.Tr>
                   {preview.columns.map((c) => (
@@ -2855,16 +2860,16 @@ export function ColumnRulesEditor({
                 .filter(({ ri }) => ri.expression?.toLowerCase().includes(colLower));
               const linkedBadges: { label: string; color: string }[] = [];
               if ((tableCfg.siblingSplits ?? []).some((s) => s.column.toLowerCase() === colLower)) {
-                linkedBadges.push({ label: 'Exact Total Split', color: 'violet' });
+                linkedBadges.push({ label: 'Exact Total Split', color: 'gray' });
               }
               if ((tableCfg.nonOverlappingRanges ?? []).some((n) => n.startColumn.toLowerCase() === colLower || n.endColumn.toLowerCase() === colLower)) {
-                linkedBadges.push({ label: 'No Double-Booking', color: 'yellow' });
+                linkedBadges.push({ label: 'No Double-Booking', color: 'orange' });
               }
               if ((tableCfg.exclusiveGroups ?? []).some((g) => g.columns.some((c) => c.toLowerCase() === colLower))) {
                 linkedBadges.push({ label: 'Either / Or', color: 'orange' });
               }
               if ((tableCfg.logicalUniqueKeys ?? []).some((u) => u.columns.some((c) => c.toLowerCase() === colLower))) {
-                linkedBadges.push({ label: 'No Duplicates', color: 'cyan' });
+                linkedBadges.push({ label: 'No Duplicates', color: 'gray' });
               }
               if ((tableCfg.linkedColumns ?? []).some((l) => l.columns.some((c) => c.toLowerCase() === colLower))) {
                 linkedBadges.push({ label: 'Linked Stats', color: 'indigo' });
@@ -2873,10 +2878,10 @@ export function ColumnRulesEditor({
                 linkedBadges.push({ label: 'Blank Together', color: 'gray' });
               }
               if ((tableCfg.timeSeriesDrifts ?? []).some((d) => d.column.toLowerCase() === colLower)) {
-                linkedBadges.push({ label: 'Time-Series Drift', color: 'cyan' });
+                linkedBadges.push({ label: 'Time-Series Drift', color: 'gray' });
               }
               if ((tableCfg.categoricalDependencies ?? []).some((d) => d.targetColumn.toLowerCase() === colLower)) {
-                linkedBadges.push({ label: 'Conditional Category', color: 'grape' });
+                linkedBadges.push({ label: 'Conditional Category', color: 'gray' });
               }
               const generatedCols = table.columns.filter((c) => !c.systemManaged).map((c) => c.name);
               const hasDbManagedCols = table.columns.some((c) => c.systemManaged);
@@ -2909,10 +2914,10 @@ export function ColumnRulesEditor({
                           </Text>
                         </div>
                         {canEdit && (
-                          <ActionIcon
+                          <ActionIcon className="sdg-danger-hover"
                             size="xs"
                             variant="subtle"
-                            color="red"
+                            color="gray"
                             aria-label="Remove check"
                             onClick={() =>
                               updateTableConfig({
@@ -2958,7 +2963,7 @@ export function ColumnRulesEditor({
                             <Button
                               size="xs"
                               variant="light"
-                              color="pink"
+                              color="gray"
                               leftSection={<Plus size={12} />}
                               disabled={!colCheckExpr.trim()}
                               onClick={() => {

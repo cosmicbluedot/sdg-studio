@@ -117,10 +117,10 @@ export function CopyMaskStep2PiiPolicy({
           </Button>
           {canEditPolicy && (
             <Button
-              size="xs"
-              variant="light"
-              color="teal"
-              leftSection={<Sparkles size={13} />}
+       size="xs"
+       variant="default"
+       
+       leftSection={<Sparkles size={13} />}
               loading={scanningPii}
               onClick={onAutoDetectPii}
             >
@@ -283,7 +283,7 @@ export function CopyMaskStep2PiiPolicy({
                                   </Badge>
                                 )}
                                 {isPk && (
-                                  <Badge size="xs" color="yellow" variant="light">
+                                  <Badge size="xs" color="orange" variant="light">
                                     PK
                                   </Badge>
                                 )}
@@ -434,7 +434,7 @@ export function CopyMaskStep2PiiPolicy({
                                                   Reset
                                                 </Button>
                                               ) : <span />}
-                                              <Button size="compact-xs" variant="light" color="teal" leftSection={<KeyRound size={11} />} onClick={() => openTester(activeStrategy, fpeCfg)}>
+                                              <Button size="compact-xs" variant="default" leftSection={<KeyRound size={11} />} onClick={() => openTester(activeStrategy, fpeCfg)}>
                                                 Test this rule
                                               </Button>
                                             </Group>

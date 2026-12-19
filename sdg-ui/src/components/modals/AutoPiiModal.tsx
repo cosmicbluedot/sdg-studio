@@ -324,7 +324,7 @@ export function AutoPiiModal({
                         </Table.Td>
                         <Table.Td>
                           <Tooltip label={f.reason || 'Matched PII heuristic'} multiline maw={240}>
-                            <ActionIcon size="xs" variant="subtle" color="blue" aria-label="Detection reason">
+                            <ActionIcon size="xs" variant="subtle" color="indigo" aria-label="Detection reason">
                               <Info size={13} />
                             </ActionIcon>
                           </Tooltip>
@@ -367,7 +367,7 @@ export function AutoPiiModal({
           {findings.length > 0 && (
             <Button
               size="xs"
-              color="teal"
+              color="indigo"
               loading={applying}
               disabled={!canEdit || selected.size === 0 || (!applyGen && !applyMask)}
               leftSection={<ShieldCheck size={14} />}

@@ -42,7 +42,7 @@ export function CopyMaskStep3DryRun({
           </Text>
         </div>
         <Button
-          color="teal"
+          color="indigo"
           size="sm"
           style={{ flexShrink: 0 }}
           leftSection={<Eye size={15} />}
@@ -65,7 +65,7 @@ export function CopyMaskStep3DryRun({
       {previewData ? (
         <Stack gap="md">
           {previewData.tables.every((t) => t.sourcePreviewed === 0) && (
-            <Alert color="yellow" variant="light" icon={<AlertTriangle size={16} />} title="0 rows found in Source database">
+            <Alert color="orange" variant="light" icon={<AlertTriangle size={16} />} title="0 rows found in Source database">
               <Text size="xs">
                 None of the scoped source table(s) currently have rows matching your filter. Load rows into the source DB first (e.g., via <b>Direct DB (JDBC)</b> in <b>Generate &amp; Runs</b>) or clear your <code>WHERE</code> clause.
               </Text>
@@ -87,7 +87,7 @@ export function CopyMaskStep3DryRun({
               {previewData.tables.length} Table{previewData.tables.length === 1 ? '' : 's'} Scoped
             </Badge>
             {previewData.targetChecked && (
-              <Badge color="cyan" variant="light">
+              <Badge color="gray" variant="light">
                 Target Metadata Checked
               </Badge>
             )}

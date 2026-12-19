@@ -365,10 +365,10 @@ export function YamlCiCdView({
                       </Group>
                       {canEdit && selectedRev && selectedRev.revNo !== currentVersion && (
                         <Button
-                          size="compact-xs"
-                          color="teal"
-                          variant="light"
-                          leftSection={<RotateCcw size={12} />}
+             size="compact-xs"
+             
+             variant="default"
+             leftSection={<RotateCcw size={12} />}
                           loading={restoring}
                           onClick={() => handleRestore(selectedRev.revNo)}
                         >

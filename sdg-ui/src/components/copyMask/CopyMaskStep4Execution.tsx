@@ -83,7 +83,7 @@ export function CopyMaskStep4Execution({
               </Button>
             )}
             <Button
-              color="teal"
+              color="indigo"
               size="sm"
               leftSection={activeRun?.status === 'COMPLETED' ? <CheckCircle2 size={15} /> : <Play size={15} />}
               loading={launching || activeRun?.status === 'RUNNING'}
@@ -195,7 +195,7 @@ export function CopyMaskStep4Execution({
               {activeRun.copyMaskAudit && (
                 <Stack gap="md">
                   {activeRun.copyMaskAudit.totalRowsCopied === 0 && (
-                    <Alert color="yellow" variant="light" icon={<AlertTriangle size={16} />} title="0 rows found in Source database">
+                    <Alert color="orange" variant="light" icon={<AlertTriangle size={16} />} title="0 rows found in Source database">
                       <Text size="xs">
                         Copy &amp; Mask reads live rows directly from the Source database. The selected source table(s) currently have 0 matching rows — if you generated data in <b>Generate &amp; Runs</b> with <b>SQL Script</b> only, also select <b>Direct DB (JDBC)</b> to load rows into the database first (or review your <code>WHERE</code> filter).
                       </Text>

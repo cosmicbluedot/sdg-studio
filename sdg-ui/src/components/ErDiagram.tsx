@@ -233,7 +233,7 @@ const DbTableNode = memo(function DbTableNode({ id, data }: NodeProps<Node<DbTab
               />
               <Group gap={5} wrap="nowrap" style={{ minWidth: 0 }}>
                 {isPk ? (
-                  <KeyRound size={11} color="var(--mantine-color-yellow-6)" style={{ flexShrink: 0 }} />
+                  <KeyRound size={11} color="var(--mantine-color-orange-6)" style={{ flexShrink: 0 }} />
                 ) : isFk ? (
                   <Link2 size={11} color="var(--mantine-color-indigo-5)" style={{ flexShrink: 0 }} />
                 ) : (
@@ -988,7 +988,7 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
                         <Table.Td>
                           <Group gap={4}>
                             {isPk && (
-                              <Badge size="xs" color="yellow" variant="light">
+                              <Badge size="xs" color="orange" variant="light">
                                 PK
                               </Badge>
                             )}
@@ -1027,7 +1027,7 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
                   ))}
                   {inspectIncoming.map(({ child, fk }) => (
                     <Group key={`${child}:${fk.name}`} gap="xs" wrap="nowrap">
-                      <Badge size="xs" color="grape" variant="light">
+                      <Badge size="xs" color="gray" variant="light">
                         Child
                       </Badge>
                       <Text size="xs" ff="monospace" truncate>
@@ -1101,7 +1101,7 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
                 Cancel
               </Button>
               <Button
-                color="teal"
+                color="indigo"
                 loading={linkSaving}
                 disabled={linkChildCols.length === 0 || linkChildCols.length !== linkParentCols.length}
                 onClick={handleSaveDraggedLink}

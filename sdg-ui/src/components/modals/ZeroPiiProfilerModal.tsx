@@ -541,7 +541,7 @@ export function ZeroPiiProfilerModal({
                     </Button>
                     <Button
                       size="xs"
-                      color="teal"
+                      color="indigo"
                       loading={busy}
                       disabled={!canEdit || csvFiles.length === 0}
                       leftSection={<ShieldCheck size={14} />}
@@ -610,7 +610,7 @@ export function ZeroPiiProfilerModal({
                     </Button>
                     <Button
                       size="xs"
-                      color="teal"
+                      color="indigo"
                       loading={busy}
                       disabled={!canEdit || !jdbcUrl.trim()}
                       leftSection={<ShieldCheck size={14} />}
@@ -672,7 +672,7 @@ export function ZeroPiiProfilerModal({
                     </Button>
                     <Button
                       size="xs"
-                      color="teal"
+                      color="indigo"
                       loading={busy}
                       disabled={!canEdit || !jsonText.trim()}
                       leftSection={<FileJson size={14} />}
@@ -806,7 +806,7 @@ export function ZeroPiiProfilerModal({
 
             {(errorCount > 0 || warnCount > 0) && (
               <Alert
-                color={errorCount > 0 ? 'red' : 'yellow'}
+                color={errorCount > 0 ? 'red' : 'orange'}
                 icon={<AlertTriangle size={15} />}
                 title={`Validation preview: ${errorCount} error(s), ${warnCount} warning(s)`}
               >
@@ -846,7 +846,7 @@ export function ZeroPiiProfilerModal({
                             </Badge>
                           )}
                           {t.categoricalDeps.length > 0 && (
-                            <Badge size="xs" variant="light" color="grape">
+                            <Badge size="xs" variant="light" color="gray">
                               {t.categoricalDeps.length} CPT
                             </Badge>
                           )}
@@ -935,7 +935,7 @@ export function ZeroPiiProfilerModal({
                 </Button>
                 <Button
                   size="xs"
-                  color="teal"
+                  color="indigo"
                   disabled={!canEdit}
                   loading={applying}
                   leftSection={<ShieldCheck size={14} />}

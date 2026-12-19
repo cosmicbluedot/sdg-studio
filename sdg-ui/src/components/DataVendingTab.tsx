@@ -443,7 +443,7 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                 <RuleExamplePopover ruleId="vending-pools" />
               </Group>
               {canEdit && (
-                <Button size="xs" color="teal" leftSection={<Plus size={13} />} onClick={openCreate}>
+                <Button size="xs" color="indigo" leftSection={<Plus size={13} />} onClick={openCreate}>
                   New Scenario
                 </Button>
               )}
@@ -512,11 +512,11 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                               {canRun && (
                                 <>
                                   <Button
-                                    size="compact-xs"
-                                    variant="light"
-                                    color="teal"
-                                    loading={isBusy}
-                                    onClick={() => void handleRefill(s.slug, s.poolTargetSize > 0 ? undefined : 1)}
+                  size="compact-xs"
+                  variant="default"
+                  
+                  loading={isBusy}
+                  onClick={() => void handleRefill(s.slug, s.poolTargetSize > 0 ? undefined : 1)}
                                   >
                                     Refill
                                   </Button>
@@ -539,7 +539,7 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                                     </ActionIcon>
                                   </Tooltip>
                                   <Tooltip label="Delete scenario">
-                                    <ActionIcon size="sm" variant="subtle" color="red" aria-label={`Delete ${s.slug}`} onClick={() => void handleDeleteScenario(s.slug)}>
+                                    <ActionIcon className="sdg-danger-hover" size="sm" variant="subtle" color="gray" aria-label={`Delete ${s.slug}`} onClick={() => void handleDeleteScenario(s.slug)}>
                                       <Trash2 size={13} />
                                     </ActionIcon>
                                   </Tooltip>
@@ -691,7 +691,7 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                       <Badge size="xs" variant="outline">seed {vendResult.seed}</Badge>
                       <Badge size="xs" variant="light">{vendResult.durationMs} ms</Badge>
                       <Badge size="xs" variant="light">{summarizeRowCounts(vendResult.rowCounts)}</Badge>
-                      {vendResult.replayedFromIdempotencyKey && <Badge size="xs" color="grape">Idempotent Replay</Badge>}
+                      {vendResult.replayedFromIdempotencyKey && <Badge size="xs" color="gray">Idempotent Replay</Badge>}
                       {vendResult.truncated && <Badge size="xs" color="orange">Truncated at 10k rows</Badge>}
                     </Group>
                     <ScrollArea.Autosize mah={280} offsetScrollbars>
@@ -802,7 +802,7 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
           </Group>
           <Group justify="flex-end" mt="sm">
             <Button size="xs" variant="default" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button size="xs" color="teal" loading={saving} onClick={() => void handleSaveScenario()}>
+            <Button size="xs" color="indigo" loading={saving} onClick={() => void handleSaveScenario()}>
               {editingSlug ? 'Save Changes' : 'Create Scenario'}
             </Button>
           </Group>

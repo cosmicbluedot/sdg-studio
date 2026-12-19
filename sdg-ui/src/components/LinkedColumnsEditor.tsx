@@ -179,7 +179,7 @@ export function LinkedColumnsEditor({
         });
       } else {
         notifications.show({
-          color: 'blue',
+          color: 'indigo',
           title: 'Already valid',
           message: 'Your correlation values are already mathematically consistent.',
         });
@@ -239,7 +239,7 @@ export function LinkedColumnsEditor({
                   </Badge>
                 )}
                 {g.tailDegreesOfFreedom != null && g.tailDegreesOfFreedom > 2 && (
-                  <Badge size="xs" color="grape" variant="light">
+                  <Badge size="xs" color="gray" variant="light">
                     Crash Tails (Student-t df={g.tailDegreesOfFreedom})
                   </Badge>
                 )}
@@ -268,10 +268,10 @@ export function LinkedColumnsEditor({
                 <ActionIcon size="sm" variant="subtle" aria-label="Edit linked columns" onClick={() => startEdit(idx)}>
                   <Pencil size={13} />
                 </ActionIcon>
-                <ActionIcon
+                <ActionIcon className="sdg-danger-hover"
                   size="sm"
                   variant="subtle"
-                  color="red"
+                  color="gray"
                   aria-label="Delete linked columns"
                   onClick={() => onUpdate(groups.filter((_, i) => i !== idx))}
                 >
@@ -385,10 +385,10 @@ export function LinkedColumnsEditor({
                             ({p.r >= 0 ? '+' : ''}
                             {p.r.toFixed(2)})
                           </Badge>
-                          <ActionIcon
+                          <ActionIcon className="sdg-danger-hover"
                             size="xs"
                             variant="subtle"
-                            color="red"
+                            color="gray"
                             aria-label="Remove correlation pair"
                             onClick={() => setPairs((prev) => prev.filter((_, i) => i !== idx))}
                           >

@@ -196,7 +196,7 @@ export function SchemaDriftModal({
                       <Group key={i} gap="xs" wrap="nowrap" align="flex-start">
                         <Badge
                           size="xs"
-                          color={imp.severity === 'ERROR' ? 'red' : 'yellow'}
+                          color={imp.severity === 'ERROR' ? 'red' : 'orange'}
                           variant="light"
                           style={{ flexShrink: 0 }}
                         >
@@ -222,11 +222,11 @@ export function SchemaDriftModal({
             <div>
               {showAutoHeal && (
                 <Button
-                  size="xs"
-                  color="teal"
-                  variant="light"
-                  loading={healing}
-                  leftSection={<Wrench size={14} />}
+         size="xs"
+         
+         variant="default"
+         loading={healing}
+         leftSection={<Wrench size={14} />}
                   onClick={handleAutoHeal}
                 >
                   Auto-Heal Draft Rules

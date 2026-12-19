@@ -328,7 +328,7 @@ export function CopyMaskView({
       notifications.show({
         title: res.connected ? `${which === 'source' ? 'Source' : 'Target'} Connected` : 'Connection Failed',
         message: msg,
-        color: res.connected ? 'green' : 'red',
+        color: res.connected ? 'teal' : 'red',
       });
     } catch (e) {
       const msg = String(e);
@@ -539,7 +539,7 @@ export function CopyMaskView({
               </Button>
               <Button
                 size="xs"
-                color="teal"
+                color="indigo"
                 leftSection={<Save size={13} />}
                 disabled={!isDirty}
                 loading={saving}

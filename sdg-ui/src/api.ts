@@ -708,6 +708,11 @@ export const api = {
   listWorkspaceRuns: (name: string) =>
     request<RunStatusResponse[]>(`/api/workspaces/${encodeURIComponent(name)}/runs`),
 
+  cancelRun: (runId: string) =>
+    request<RunStatusResponse>(`/api/runs/${encodeURIComponent(runId)}/cancel`, {
+      method: 'POST',
+    }),
+
   rollbackRun: (
     runId: string,
     payload: {

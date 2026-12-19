@@ -383,10 +383,10 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
                   value={q.value}
                   onChange={(v) => updateQuantile(idx, { value: Number(v) || 0 })}
                 />
-                <ActionIcon
+                <ActionIcon className="sdg-danger-hover"
                   size="sm"
                   variant="subtle"
-                  color="red"
+                  color="gray"
                   mt={idx === 0 ? 18 : 0}
                   aria-label={`Remove percentile row ${idx + 1}`}
                   disabled={quantiles.length <= 2}
@@ -797,10 +797,10 @@ export function SeasonalDateEditor({ col, rule, onPatch }: SeasonalDateEditorPro
                     value={w.multiplier ?? 3}
                     onChange={(v) => updateWindow(idx, { multiplier: Math.max(0, Number(v) || 0) })}
                   />
-                  <ActionIcon
+                  <ActionIcon className="sdg-danger-hover"
                     size="sm"
                     variant="subtle"
-                    color="red"
+                    color="gray"
                     aria-label={`Remove anomaly window ${idx + 1}`}
                     onClick={() => patchSeasonal({ anomalyWindows: windows.filter((_, i) => i !== idx) })}
                   >

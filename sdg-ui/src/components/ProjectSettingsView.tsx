@@ -58,7 +58,7 @@ import type {
   RoleCapabilityRow,
   TeamRecord,
 } from '../types';
-import { roleBadgeColor } from './modals/AccessControlModal';
+import { roleBadgeColor } from '../utils/projectHelpers';
 
 const LOCALE_OPTIONS = [
   { value: 'en-US', label: 'English (United States) — en-US' },
@@ -208,7 +208,7 @@ export function ProjectSettingsView({
     setSavingDefaults(true);
     try {
       await onSaveConfig(config);
-      notifications.show({ title: 'Project defaults saved', message: `Updated generation defaults for ${workspace}.`, color: 'green' });
+      notifications.show({ title: 'Project defaults saved', message: `Updated generation defaults for ${workspace}.`, color: 'teal' });
     } catch (e) {
       notifications.show({ title: 'Save failed', message: String(e), color: 'red' });
     } finally {
@@ -580,7 +580,7 @@ export function ProjectSettingsView({
                     {memberships.map((m) => (
                       <Table.Tr key={m.membershipId}>
                         <Table.Td>
-                          <Badge size="xs" variant="outline" color={m.principalType === 'GROUP' ? 'cyan' : 'gray'}>
+                          <Badge size="xs" variant="outline" color={m.principalType === 'GROUP' ? 'gray' : 'gray'}>
                             {m.principalType}
                           </Badge>
                         </Table.Td>
@@ -605,10 +605,10 @@ export function ProjectSettingsView({
                         {canManage && (
                           <Table.Td ta="right">
                             <Tooltip label="Remove access">
-                              <ActionIcon
+                              <ActionIcon className="sdg-danger-hover"
                                 size="sm"
                                 variant="subtle"
-                                color="red"
+                                color="gray"
                                 onClick={() => handleRevoke(m.membershipId)}
                               >
                                 <Trash2 size={14} />
@@ -861,7 +861,7 @@ export function ProjectSettingsView({
             </Button>
             <Button
               size="xs"
-              color="teal"
+              color="indigo"
               loading={cloning}
               disabled={!cloneValue.trim()}
               onClick={handleClone}

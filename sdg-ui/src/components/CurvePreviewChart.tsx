@@ -23,11 +23,20 @@ function fmtShort(v: number): string {
  * {@code /api/stats/preview-curve} engine so the visualization never drifts from
  * generated values.
  */
+function formatDynamicExpr(expr?: string): string {
+  if (!expr) return 'bound';
+  return expr
+    .replace(/#fk\[['"]([^'"]+)['"]\]\[['"]([^'"]+)['"]\]/g, '$1.$2')
+    .replace(/#parent\[['"]([^'"]+)['"]\]/g, 'parent.$1')
+    .replace(/#row\[['"]([^'"]+)['"]\]/g, '$1');
+}
+
 export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewChartProps) {
   const gradId = useId();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState(0);
+  const [showIllustrative, setShowIllustrative] = useState(false);
   const hasDynamicDateBounds =
     (logicalType === 'DATE' || logicalType === 'TIMESTAMP') &&
     Boolean(rule.startDate?.includes('#') || rule.endDate?.includes('#'));
@@ -73,6 +82,12 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
   );
 
   useEffect(() => {
+    if (hasDynamicDateBounds && !showIllustrative) {
+      setData(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoading(true);
@@ -107,7 +122,7 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [payloadKey, retryTick]);
+  }, [payloadKey, retryTick, hasDynamicDateBounds, showIllustrative]);
 
   const width = 360;
   const height = 86;
@@ -147,16 +162,39 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
   const p10X = markerX(summary?.p10);
   const p90X = markerX(summary?.p90);
 
+  if (hasDynamicDateBounds && !showIllustrative) {
+    return (
+      <Paper withBorder px="sm" py={8} radius="sm" bg="var(--sdg-surface-subtle)">
+        <Group justify="space-between" gap="xs" wrap="wrap">
+          <Text size="xs" c="dimmed">
+            Relative range evaluated per row from{' '}
+            <Text span ff="monospace" c="var(--sdg-ink)" fw={500}>
+              {formatDynamicExpr(rule.startDate)}
+            </Text>{' '}
+            →{' '}
+            <Text span ff="monospace" c="var(--sdg-ink)" fw={500}>
+              {formatDynamicExpr(rule.endDate)}
+            </Text>
+            {rule.businessDaysOnly ? ' · weekdays only' : ''}.
+          </Text>
+          <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setShowIllustrative(true)}>
+            Preview shape
+          </Button>
+        </Group>
+      </Paper>
+    );
+  }
+
   return (
     <Paper withBorder p="xs" radius="sm" bg="var(--mantine-color-body)">
       <Stack gap={6}>
         <Group justify="space-between" gap="xs">
           <Group gap={6}>
             <Text size="xs" fw={600} c="dimmed">
-              Live Shape Preview
+              Shape Preview
             </Text>
             {data && (
-              <Badge size="xs" variant="light" color="indigo">
+              <Badge size="xs" variant="default" color="gray">
                 {data.distribution}
               </Badge>
             )}
@@ -166,12 +204,19 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
               </Badge>
             )}
             {hasDynamicDateBounds && (
-              <Badge size="xs" variant="light" color="blue">
+              <Badge size="xs" variant="light" color="gray">
                 Illustrative window
               </Badge>
             )}
           </Group>
-          {loading && <Loader size={12} />}
+          <Group gap={6}>
+            {hasDynamicDateBounds && (
+              <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setShowIllustrative(false)}>
+                Hide
+              </Button>
+            )}
+            {loading && <Loader size={12} />}
+          </Group>
         </Group>
 
         {error && !data ? (
@@ -294,17 +339,25 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
         )}
 
         {summary && (
-          <Group gap="sm" wrap="wrap">
-            <Text size="11px" c="dimmed">
-              P10: <Text span fw={600} c="var(--mantine-color-text)">{fmtShort(summary.p10)}</Text>
-            </Text>
-            <Text size="11px" c="teal">
-              Median: <Text span fw={700}>{fmtShort(summary.median)}</Text>
-            </Text>
-            <Text size="11px" c="dimmed">
-              P90: <Text span fw={600} c="var(--mantine-color-text)">{fmtShort(summary.p90)}</Text>
-            </Text>
-          </Group>
+          <Stack gap={2}>
+            <Group gap="sm" wrap="wrap">
+              <Text size="11px" c="dimmed" className="sdg-num">
+                P10: <Text span fw={600} c="var(--mantine-color-text)">{fmtShort(summary.p10)}</Text>
+              </Text>
+              <Text size="11px" c="teal" className="sdg-num">
+                Median: <Text span fw={600}>{fmtShort(summary.median)}</Text>
+              </Text>
+              <Text size="11px" c="dimmed" className="sdg-num">
+                P90: <Text span fw={600} c="var(--mantine-color-text)">{fmtShort(summary.p90)}</Text>
+              </Text>
+            </Group>
+            {!data?.temporal && summary.max > summary.min && (
+              <Text size="11px" c="dimmed">
+                Half of values fall below <Text span fw={500} c="var(--sdg-ink)">{fmtShort(summary.median)}</Text>; 1 in 10 exceed{' '}
+                <Text span fw={500} c="var(--sdg-ink)">{fmtShort(summary.p90)}</Text>.
+              </Text>
+            )}
+          </Stack>
         )}
 
         {data && data.samples.length > 0 && (
@@ -428,7 +481,7 @@ export function ScatterPreviewChart({
         </Text>
         <Group gap={4}>
           {tailDegreesOfFreedom != null && tailDegreesOfFreedom > 2 && (
-            <Badge size="xs" variant="light" color="grape">
+            <Badge size="xs" variant="default" color="gray">
               Student-t (df={tailDegreesOfFreedom})
             </Badge>
           )}
@@ -475,8 +528,8 @@ interface DriftPreviewChartProps {
 }
 
 const DRIFT_COLORS = [
-  'var(--mantine-color-cyan-6)',
-  'var(--mantine-color-indigo-5)',
+  'var(--mantine-color-indigo-6)',
+  'var(--mantine-color-gray-6)',
   'var(--mantine-color-teal-6)',
 ];
 
@@ -583,7 +636,7 @@ export function DriftPreviewChart({
           <Text size="10px" fw={600} c="dimmed">
             Sample Trajectories ({columnName} · 3 entities, 24 steps)
           </Text>
-          <Badge size="xs" variant="light" color="cyan">
+          <Badge size="xs" variant="default" color="gray">
             {autocorrelation >= 0.999 ? 'Random Walk' : `φ = ${autocorrelation.toFixed(2)}`}
           </Badge>
         </Group>

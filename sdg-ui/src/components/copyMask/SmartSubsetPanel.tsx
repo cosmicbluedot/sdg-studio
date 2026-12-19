@@ -420,12 +420,12 @@ export function SmartSubsetPanel({
                 Preview Graph Plan (Offline)
               </Button>
               <Button
-                size="xs"
-                variant="light"
-                color="teal"
-                loading={estimating}
-                disabled={!effective.anchorTable || anchorMissingPk || !sourceUrl.trim()}
-                leftSection={<Calculator size={13} />}
+        size="xs"
+        variant="default"
+        
+        loading={estimating}
+        disabled={!effective.anchorTable || anchorMissingPk || !sourceUrl.trim()}
+        leftSection={<Calculator size={13} />}
                 onClick={() => void handleEstimateLive()}
               >
                 Estimate Live Row Counts
@@ -464,12 +464,12 @@ export function SmartSubsetPanel({
                     </>
                   )}
                   {(estimate?.hasSelfReferences ?? plan?.hasSelfReferences) && (
-                    <Badge size="xs" color="blue" variant="outline">
+                    <Badge size="xs" color="indigo" variant="outline">
                       Self-ref root-first order
                     </Badge>
                   )}
                   {(estimate?.hasCycles ?? plan?.hasCycles) && (
-                    <Badge size="xs" color="violet" variant="outline">
+                    <Badge size="xs" color="gray" variant="outline">
                       Cycle fixpoint closure
                     </Badge>
                   )}

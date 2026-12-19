@@ -1,6 +1,8 @@
+import '@fontsource-variable/inter';
+import '@fontsource-variable/jetbrains-mono';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createTheme, MantineProvider } from '@mantine/core';
+import { createTheme, MantineProvider, type MantineColorsTuple } from '@mantine/core';
 import { Notifications, notifications } from '@mantine/notifications';
 import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
@@ -18,25 +20,136 @@ window.addEventListener('unhandledrejection', (event) => {
   });
 });
 
+// Monochrome Slate/Zinc scale (85%+ of the UI)
+const zinc: MantineColorsTuple = [
+  '#fafafa',
+  '#f4f4f5',
+  '#e4e4e7',
+  '#d4d4d8',
+  '#a1a1aa',
+  '#71717a',
+  '#52525b',
+  '#3f3f46',
+  '#27272a',
+  '#09090b',
+];
+
+const darkSlate: MantineColorsTuple = [
+  '#f4f4f5',
+  '#d4d4d8',
+  '#a1a1aa',
+  '#71717a',
+  '#2e323d',
+  '#232732',
+  '#181b22',
+  '#111318',
+  '#0e1015',
+  '#0a0b0e',
+];
+
+// Primary accent: Electric Indigo (#4F46E5) — strictly for primary CTA, focus, and active states
+const indigoAccent: MantineColorsTuple = [
+  '#eef2ff',
+  '#e0e7ff',
+  '#c7d2fe',
+  '#a5b4fc',
+  '#818cf8',
+  '#6366f1',
+  '#4f46e5',
+  '#4338ca',
+  '#3730a3',
+  '#312e81',
+];
+
+// Semantic Success / Verified / Live: Emerald (#10B981)
+const emerald: MantineColorsTuple = [
+  '#ecfdf5',
+  '#d1fae5',
+  '#a7f3d0',
+  '#6ee7b7',
+  '#34d399',
+  '#10b981',
+  '#059669',
+  '#047857',
+  '#065f46',
+  '#064e3b',
+];
+
+// Semantic Warning / Draft / PII / Pending: Amber (#D97706)
+const amber: MantineColorsTuple = [
+  '#fffbeb',
+  '#fef3c7',
+  '#fde68a',
+  '#fcd34d',
+  '#fbbf24',
+  '#f59e0b',
+  '#d97706',
+  '#b45309',
+  '#92400e',
+  '#78350f',
+];
+
+// Semantic Danger / Error / Destructive: Rose (#E11D48)
+const rose: MantineColorsTuple = [
+  '#fff1f2',
+  '#ffe4e6',
+  '#fecdd3',
+  '#fda4af',
+  '#fb7185',
+  '#f43f5e',
+  '#e11d48',
+  '#be123c',
+  '#9f1239',
+  '#881337',
+];
+
 const theme = createTheme({
   primaryColor: 'indigo',
+  primaryShade: { light: 6, dark: 5 },
   defaultRadius: 'md',
+  colors: {
+    gray: zinc,
+    dark: darkSlate,
+    indigo: indigoAccent,
+    teal: emerald,
+    orange: amber,
+    red: rose,
+  },
   fontFamily:
-    'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+    '"Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
   fontFamilyMonospace:
-    '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+    '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
   headings: {
-    fontWeight: '700',
+    fontWeight: '600',
+    fontFamily:
+      '"Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
   },
   components: {
     NavLink: {
       defaultProps: {
-        style: { borderRadius: 8 },
+        style: { borderRadius: 6 },
       },
     },
     Button: {
       defaultProps: {
-        fw: 600,
+        fw: 500,
+      },
+    },
+    Badge: {
+      defaultProps: {
+        radius: 'sm',
+        fw: 500,
+      },
+      styles: {
+        root: {
+          textTransform: 'none',
+          letterSpacing: '0em',
+        },
+      },
+    },
+    Card: {
+      defaultProps: {
+        radius: 'md',
       },
     },
   },

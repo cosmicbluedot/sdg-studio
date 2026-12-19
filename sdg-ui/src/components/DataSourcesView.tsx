@@ -108,28 +108,28 @@ function getTableRuleBadges(t: TableDef, config: ProjectConfig): TableRuleBadge[
     tags.push({ label: `Step History (${tc.lifecycleChain.steps.length})`, color: 'teal', section: 'lifecycle' });
   }
   if (tc.stateMachine?.states?.length) {
-    tags.push({ label: `Branching Flow (${tc.stateMachine.states.length})`, color: 'lime', section: 'state-machine' });
+    tags.push({ label: `Branching Flow (${tc.stateMachine.states.length})`, color: 'gray', section: 'state-machine' });
   }
   if ((tc.parentCardinalityRules?.length ?? 0) > 0) {
     tags.push({ label: `Child Count (${tc.parentCardinalityRules!.length})`, color: 'indigo', section: 'cardinality' });
   }
   if ((tc.siblingSplits?.length ?? 0) > 0) {
-    tags.push({ label: 'Exact Total', color: 'violet', section: 'splits' });
+    tags.push({ label: 'Exact Total', color: 'gray', section: 'splits' });
   }
   if ((tc.scopedForeignKeys?.length ?? 0) > 0) {
-    tags.push({ label: `Same Owner (${tc.scopedForeignKeys!.length})`, color: 'grape', section: 'scoped-fk' });
+    tags.push({ label: `Same Owner (${tc.scopedForeignKeys!.length})`, color: 'gray', section: 'scoped-fk' });
   }
   if ((tc.nonOverlappingRanges?.length ?? 0) > 0) {
-    tags.push({ label: `No Overlap (${tc.nonOverlappingRanges!.length})`, color: 'yellow', section: 'intervals' });
+    tags.push({ label: `No Overlap (${tc.nonOverlappingRanges!.length})`, color: 'orange', section: 'intervals' });
   }
   if ((tc.exclusiveGroups?.length ?? 0) > 0) {
     tags.push({ label: 'Either / Or', color: 'orange', section: 'xor' });
   }
   if ((tc.logicalUniqueKeys?.length ?? 0) > 0) {
-    tags.push({ label: 'No Duplicates', color: 'cyan', section: 'unique' });
+    tags.push({ label: 'No Duplicates', color: 'gray', section: 'unique' });
   }
   if ((tc.rowInvariants?.length ?? 0) > 0) {
-    tags.push({ label: `Row Check (${tc.rowInvariants!.length})`, color: 'pink', section: 'row-rules' });
+    tags.push({ label: `Row Check (${tc.rowInvariants!.length})`, color: 'gray', section: 'row-rules' });
   }
   if ((tc.linkedColumns?.length ?? 0) > 0) {
     tags.push({ label: `Linked Stats (${tc.linkedColumns!.length})`, color: 'indigo', section: 'linked-columns' });
@@ -138,13 +138,13 @@ function getTableRuleBadges(t: TableDef, config: ProjectConfig): TableRuleBadge[
     tags.push({ label: `Blank Group (${tc.nullGroups!.length})`, color: 'gray', section: 'null-groups' });
   }
   if ((tc.timeSeriesDrifts?.length ?? 0) > 0) {
-    tags.push({ label: `Time Drift (${tc.timeSeriesDrifts!.length})`, color: 'cyan', section: 'time-series' });
+    tags.push({ label: `Time Drift (${tc.timeSeriesDrifts!.length})`, color: 'gray', section: 'time-series' });
   }
   if ((tc.categoricalDependencies?.length ?? 0) > 0) {
-    tags.push({ label: `Category CPT (${tc.categoricalDependencies!.length})`, color: 'grape', section: 'cat-deps' });
+    tags.push({ label: `Category CPT (${tc.categoricalDependencies!.length})`, color: 'gray', section: 'cat-deps' });
   }
   if (tc.selfRefHierarchy != null) {
-    tags.push({ label: `Tree ≤ ${tc.selfRefHierarchy.maxDepth ?? 5}`, color: 'blue', section: 'hierarchy' });
+    tags.push({ label: `Tree ≤ ${tc.selfRefHierarchy.maxDepth ?? 5}`, color: 'indigo', section: 'hierarchy' });
   }
   return tags;
 }
@@ -322,7 +322,7 @@ export function DataSourcesView({
       setAddDsOpen(false);
       setDsId('');
       setDsName('');
-      notifications.show({ title: 'Data source added', message: 'You can now upload DDLs or connect a live DB to it.', color: 'green' });
+      notifications.show({ title: 'Data source added', message: 'You can now upload DDLs or connect a live DB to it.', color: 'teal' });
       await onRefresh();
     } catch (e) {
       notifications.show({ title: 'Could not add data source', message: String(e), color: 'red' });
@@ -365,7 +365,7 @@ export function DataSourcesView({
       setSrcCols([]);
       setTgtTable(null);
       setTgtCols([]);
-      notifications.show({ title: 'Mapping saved', message: 'Cross-table relationship added to dependency graph.', color: 'green' });
+      notifications.show({ title: 'Mapping saved', message: 'Cross-table relationship added to dependency graph.', color: 'teal' });
       await onRefresh();
     } catch (e) {
       notifications.show({ title: 'Mapping failed', message: String(e), color: 'red' });
@@ -408,7 +408,7 @@ export function DataSourcesView({
           <Group gap="xs" wrap="wrap">
             {canEdit && onOpenZeroPiiProfiler && (
               <Tooltip label="Learn curves, categories, correlations, and PII from a live DB, CSV, or air-gapped profile.json without storing raw rows">
-                <Button size="xs" variant="light" color="teal" leftSection={<Activity size={13} />} onClick={onOpenZeroPiiProfiler}>
+                <Button size="xs" variant="default" leftSection={<Activity size={13} />} onClick={onOpenZeroPiiProfiler}>
                   Zero-PII Profile
                 </Button>
               </Tooltip>
@@ -506,10 +506,10 @@ export function DataSourcesView({
                       </>
                     )}
                     {canEdit && dataSources.length > 1 && (
-                      <ActionIcon
+                      <ActionIcon className="sdg-danger-hover"
                         size="sm"
                         variant="subtle"
-                        color="red"
+                        color="gray"
                         aria-label="Remove data source"
                         onClick={() => handleRemoveDataSource(ds.id)}
                       >
@@ -936,11 +936,11 @@ export function DataSourcesView({
                           {s.childTable}.<b>{s.column}</b> → {s.parentTable}.<b>{s.column}</b>
                         </Text>
                         <Button
-                          size="compact-xs"
-                          color="teal"
-                          variant="light"
-                          loading={busy}
-                          leftSection={<Link2 size={12} />}
+             size="compact-xs"
+             
+             variant="default"
+             loading={busy}
+             leftSection={<Link2 size={12} />}
                           onClick={() => handleAcceptSuggestedMapping(s)}
                         >
                           Link
@@ -981,7 +981,7 @@ export function DataSourcesView({
                         </Table.Td>
                         <Table.Td>
                           {canEdit && (
-                            <ActionIcon variant="subtle" color="red" size="sm" onClick={() => handleRemoveMapping(m.name)}>
+                            <ActionIcon className="sdg-danger-hover" variant="subtle" color="gray" size="sm" onClick={() => handleRemoveMapping(m.name)}>
                               <Trash2 size={14} />
                             </ActionIcon>
                           )}

@@ -275,7 +275,7 @@ export function TableScopePicker({
             </Badge>
           )}
           {childCount > 0 && (
-            <Badge size="xs" variant="light" color="grape">
+            <Badge size="xs" variant="light" color="gray">
               +{childCount} child{childCount === 1 ? '' : 'ren'}
             </Badge>
           )}
@@ -401,7 +401,7 @@ export function TableScopePicker({
                           </Badge>
                         )}
                         {isChild && (
-                          <Badge size="xs" color="grape" variant="light">
+                          <Badge size="xs" color="gray" variant="light">
                             Child
                           </Badge>
                         )}
@@ -484,12 +484,12 @@ export function TableScopePicker({
           <Group gap={6} wrap="wrap">
             <Tooltip label="Walks live DB foreign keys upward to pull in every parent table required by your selected tables">
               <Button
-                size="compact-xs"
-                variant="light"
-                color="teal"
-                loading={resolving}
-                disabled={selectedTables.length === 0 || !jdbcUrl.trim()}
-                leftSection={<Sparkles size={12} />}
+        size="compact-xs"
+        variant="default"
+        
+        loading={resolving}
+        disabled={selectedTables.length === 0 || !jdbcUrl.trim()}
+        leftSection={<Sparkles size={12} />}
                 onClick={() => handleResolveDeps(false, 0)}
               >
                 + Required Parents
@@ -499,7 +499,7 @@ export function TableScopePicker({
               <Button
                 size="compact-xs"
                 variant="light"
-                color="grape"
+                color="gray"
                 loading={resolving}
                 disabled={selectedTables.length === 0 || !jdbcUrl.trim()}
                 leftSection={<GitBranch size={12} />}
@@ -512,7 +512,7 @@ export function TableScopePicker({
               <Button
                 size="compact-xs"
                 variant="subtle"
-                color="grape"
+                color="gray"
                 loading={resolving}
                 disabled={selectedTables.length === 0 || !jdbcUrl.trim()}
                 onClick={() => handleResolveDeps(true, 5)}

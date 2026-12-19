@@ -101,7 +101,24 @@ export function loadSessionCreds(workspace: string, dataSources: DataSourceConfi
   const firstDs = dataSources[0];
   try {
     const raw = window.sessionStorage.getItem(credStorageKey(workspace));
-    if (raw) return JSON.parse(raw) as SessionCreds;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SessionCreds>;
+      // Strip any legacy saved passwords immediately — passwords live in React memory only
+      if (parsed.sourcePass || parsed.targetPass) {
+        const sanitized = { ...parsed, sourcePass: '', targetPass: '' };
+        window.sessionStorage.setItem(credStorageKey(workspace), JSON.stringify(sanitized));
+      }
+      return {
+        sourceDsId: parsed.sourceDsId ?? firstDs?.id ?? 'default',
+        sourceUrl: parsed.sourceUrl ?? firstDs?.jdbcUrl ?? '',
+        sourceUser: parsed.sourceUser ?? '',
+        sourcePass: '',
+        targetUrl: parsed.targetUrl ?? '',
+        targetUser: parsed.targetUser ?? '',
+        targetPass: '',
+        targetLoadMode: parsed.targetLoadMode === 'CLEAN_AND_LOAD' ? 'CLEAN_AND_LOAD' : 'APPEND',
+      };
+    }
   } catch {
     // ignore storage errors
   }
@@ -119,7 +136,8 @@ export function loadSessionCreds(workspace: string, dataSources: DataSourceConfi
 
 export function saveSessionCreds(workspace: string, creds: SessionCreds): void {
   try {
-    window.sessionStorage.setItem(credStorageKey(workspace), JSON.stringify(creds));
+    const { sourcePass: _sp, targetPass: _tp, ...safe } = creds;
+    window.sessionStorage.setItem(credStorageKey(workspace), JSON.stringify(safe));
   } catch {
     // ignore storage errors
   }

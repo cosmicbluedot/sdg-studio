@@ -103,7 +103,7 @@ export function ValidationIssuesBanner({
 
       {warnings.length > 0 && (
         <Alert
-          color="yellow"
+          color="orange"
           variant="light"
           py={compact ? 8 : undefined}
           icon={<AlertTriangle size={16} />}
@@ -120,7 +120,7 @@ export function ValidationIssuesBanner({
                 <Group key={key} justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
                   <Stack gap={2} style={{ minWidth: 0 }}>
                     <Text size="xs">
-                      <Badge size="xs" color="yellow" variant="filled" mr={6}>
+                      <Badge size="xs" color="orange" variant="filled" mr={6}>
                         WARN
                       </Badge>
                       {iss.message}
@@ -136,7 +136,7 @@ export function ValidationIssuesBanner({
                       <Button
                         size="compact-xs"
                         variant="light"
-                        color="yellow"
+                        color="orange"
                         leftSection={<Wrench size={11} />}
                         loading={fixingKey === key}
                         style={{ flexShrink: 0 }}

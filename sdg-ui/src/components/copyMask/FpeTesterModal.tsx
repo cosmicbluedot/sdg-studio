@@ -307,7 +307,7 @@ export function FpeTesterModal({
           <Button size="xs" variant="default" onClick={onClose}>
             Close
           </Button>
-          <Button size="xs" color="teal" loading={busy} leftSection={<Play size={13} />} onClick={() => void handleRun()}>
+          <Button size="xs" color="indigo" loading={busy} leftSection={<Play size={13} />} onClick={() => void handleRun()}>
             Run Preview
           </Button>
         </Group>

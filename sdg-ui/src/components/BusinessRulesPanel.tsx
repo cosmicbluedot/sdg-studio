@@ -77,7 +77,7 @@ import {
   VisualConditionBuilder,
   type ParentColumnSource,
 } from './VisualConditionBuilder';
-import { BUSINESS_RULE_GUIDES, RuleExamplePopover } from './RuleExamplePopover';
+import { RULE_GUIDE_META, RuleExamplePopover } from './RuleExamplePopover';
 import { LinkedColumnsEditor } from './LinkedColumnsEditor';
 import {
   CategoricalDependenciesEditor,
@@ -1064,7 +1064,7 @@ export function BusinessRulesPanel({
   return (
     <Stack gap="sm">
       {!hasParentFks ? (
-        <Alert variant="light" color="blue" icon={<ShieldCheck size={16} />}>
+        <Alert variant="light" color="indigo" icon={<ShieldCheck size={16} />}>
           <Stack gap={6}>
             <Group justify="space-between" wrap="wrap" gap="xs">
               <Text size="xs" style={{ flex: 1 }}>
@@ -1234,7 +1234,7 @@ export function BusinessRulesPanel({
             <Accordion.Item value="cardinality">
               <Accordion.Control icon={<GitBranch size={16} />}>
                 <Group gap="xs">
-                  <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.cardinality.title}</Text>
+                  <Text fw={600} size="sm">{RULE_GUIDE_META.cardinality.title}</Text>
                   <RuleExamplePopover ruleId="cardinality" />
                   {pcrRules.length > 0 && <Badge size="xs" color="indigo">{pcrRules.length}</Badge>}
                 </Group>
@@ -1283,7 +1283,7 @@ export function BusinessRulesPanel({
                                     </ActionIcon>
                                   </Tooltip>
                                   <Tooltip label="Delete rule">
-                                    <ActionIcon size="xs" color="red" variant="subtle" onClick={() => {
+                                    <ActionIcon className="sdg-danger-hover" size="xs" color="gray" variant="subtle" onClick={() => {
                                       const prev = pcrRules;
                                       onUpdateTableConfig({ parentCardinalityRules: pcrRules.filter((_, idx) => idx !== i) });
                                       if (editingPcrIdx === i) resetPcrForm();
@@ -1370,7 +1370,7 @@ export function BusinessRulesPanel({
             <Accordion.Item value="lifecycle">
               <Accordion.Control icon={<Workflow size={16} />}>
                 <Group gap="xs">
-                  <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.lifecycle.title}</Text>
+                  <Text fw={600} size="sm">{RULE_GUIDE_META.lifecycle.title}</Text>
                   <RuleExamplePopover ruleId="lifecycle" />
                   {(lifecycle?.steps?.length ?? 0) > 0 && (
                     <Badge size="xs" color="teal">{lifecycle!.steps.length} steps</Badge>
@@ -1545,7 +1545,7 @@ export function BusinessRulesPanel({
                                       </ActionIcon>
                                     </Tooltip>
                                     <Tooltip label="Delete step">
-                                      <ActionIcon size="xs" variant="subtle" color="red" onClick={() => removeLifecycleStep(idx)}>
+                                      <ActionIcon className="sdg-danger-hover" size="xs" variant="subtle" color="gray" onClick={() => removeLifecycleStep(idx)}>
                                         <Trash2 size={11} />
                                       </ActionIcon>
                                     </Tooltip>
@@ -1620,10 +1620,10 @@ export function BusinessRulesPanel({
             <Accordion.Item value="state-machine">
               <Accordion.Control icon={<GitFork size={16} />}>
                 <Group gap="xs">
-                  <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['state-machine'].title}</Text>
+                  <Text fw={600} size="sm">{RULE_GUIDE_META['state-machine'].title}</Text>
                   <RuleExamplePopover ruleId="state-machine" />
                   {(stateMachine?.states?.length ?? 0) > 0 && (
-                    <Badge size="xs" color="lime">{stateMachine!.states.length} statuses</Badge>
+                    <Badge size="xs" color="gray">{stateMachine!.states.length} statuses</Badge>
                   )}
                 </Group>
               </Accordion.Control>
@@ -1800,7 +1800,7 @@ export function BusinessRulesPanel({
                         </Table.Thead>
                         <Table.Tbody>
                           {stateMachine!.states.map((st, idx) => (
-                            <Table.Tr key={idx} bg={editingSmStateIdx === idx ? 'var(--mantine-color-lime-light)' : undefined}>
+                            <Table.Tr key={idx} bg={editingSmStateIdx === idx ? 'var(--mantine-color-gray-light)' : undefined}>
                               <Table.Td fw={600}>
                                 <Group gap={6}>
                                   <Text size="xs" fw={600}>{st.name}</Text>
@@ -1819,7 +1819,7 @@ export function BusinessRulesPanel({
                                 ) : (
                                   <Group gap={4} wrap="wrap">
                                     {st.transitions.map((tr, ti) => (
-                                      <Badge key={ti} size="xs" variant="light" color="lime">
+                                      <Badge key={ti} size="xs" variant="light" color="gray">
                                         → {tr.to} ({tr.weight ?? 1}){tr.when ? ` if ${formatSpelToPlainEnglish(tr.when)}` : ''}
                                       </Badge>
                                     ))}
@@ -1830,12 +1830,12 @@ export function BusinessRulesPanel({
                                 <Table.Td>
                                   <Group gap={2} wrap="nowrap">
                                     <Tooltip label="Edit state">
-                                      <ActionIcon size="xs" variant="subtle" color="lime" onClick={() => startEditSmState(idx)}>
+                                      <ActionIcon size="xs" variant="subtle" color="gray" onClick={() => startEditSmState(idx)}>
                                         <Pencil size={11} />
                                       </ActionIcon>
                                     </Tooltip>
                                     <Tooltip label="Delete state">
-                                      <ActionIcon size="xs" variant="subtle" color="red" onClick={() => removeSmState(idx)}>
+                                      <ActionIcon className="sdg-danger-hover" size="xs" variant="subtle" color="gray" onClick={() => removeSmState(idx)}>
                                         <Trash2 size={11} />
                                       </ActionIcon>
                                     </Tooltip>
@@ -1891,7 +1891,7 @@ export function BusinessRulesPanel({
                                     key={ti}
                                     size="sm"
                                     variant="light"
-                                    color="lime"
+                                    color="gray"
                                     rightSection={
                                       <ActionIcon size={14} variant="transparent" color="red" onClick={() => setSmTransitions((prev) => prev.filter((_, i) => i !== ti))}>
                                         <X size={10} />
@@ -1906,7 +1906,7 @@ export function BusinessRulesPanel({
                             <Group align="flex-end" gap="xs" wrap="wrap">
                               <TextInput size="xs" label="Target State" placeholder="APPROVED" w={160} value={smTrTo} onChange={(e) => setSmTrTo(e.currentTarget.value)} />
                               <NumberInput size="xs" label="Weight" min={1} w={90} value={smTrWeight} onChange={setSmTrWeight} />
-                              <Button size="xs" variant="light" color="lime" leftSection={<Plus size={12} />} disabled={!smTrTo.trim()} onClick={addDraftTransition}>
+                              <Button size="xs" variant="light" color="gray" leftSection={<Plus size={12} />} disabled={!smTrTo.trim()} onClick={addDraftTransition}>
                                 Add Branch
                               </Button>
                             </Group>
@@ -1925,7 +1925,7 @@ export function BusinessRulesPanel({
                         <Group justify="flex-end">
                           <Button
                             size="xs"
-                            color={editingSmStateIdx != null ? 'lime' : undefined}
+                            color={editingSmStateIdx != null ? 'gray' : undefined}
                             leftSection={editingSmStateIdx != null ? <Check size={13} /> : <Plus size={13} />}
                             disabled={!smStateName.trim()}
                             onClick={saveSmState}
@@ -1944,9 +1944,9 @@ export function BusinessRulesPanel({
             <Accordion.Item value="splits">
               <Accordion.Control icon={<Percent size={16} />}>
                 <Group gap="xs">
-                  <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.splits.title}</Text>
+                  <Text fw={600} size="sm">{RULE_GUIDE_META.splits.title}</Text>
                   <RuleExamplePopover ruleId="splits" />
-                  {siblingSplits.length > 0 && <Badge size="xs" color="violet">{siblingSplits.length}</Badge>}
+                  {siblingSplits.length > 0 && <Badge size="xs" color="gray">{siblingSplits.length}</Badge>}
                 </Group>
               </Accordion.Control>
               <Accordion.Panel>
@@ -1967,7 +1967,7 @@ export function BusinessRulesPanel({
                       </Table.Thead>
                       <Table.Tbody>
                         {siblingSplits.map((s, i) => (
-                          <Table.Tr key={i} bg={editingSplitIdx === i ? 'var(--mantine-color-violet-light)' : undefined}>
+                          <Table.Tr key={i} bg={editingSplitIdx === i ? 'var(--mantine-color-gray-light)' : undefined}>
                             <Table.Td fw={500}>{s.name || `Split ${i + 1}`}</Table.Td>
                             <Table.Td>
                               <Badge size="xs" variant="light">
@@ -1980,12 +1980,12 @@ export function BusinessRulesPanel({
                               <Table.Td>
                                 <Group gap={4} wrap="nowrap">
                                   <Tooltip label="Edit split">
-                                    <ActionIcon size="xs" color="violet" variant="subtle" onClick={() => startEditSplit(i)}>
+                                    <ActionIcon size="xs" color="gray" variant="subtle" onClick={() => startEditSplit(i)}>
                                       <Pencil size={12} />
                                     </ActionIcon>
                                   </Tooltip>
                                   <Tooltip label="Delete split">
-                                    <ActionIcon size="xs" color="red" variant="subtle" onClick={() => {
+                                    <ActionIcon className="sdg-danger-hover" size="xs" color="gray" variant="subtle" onClick={() => {
                                       const prev = siblingSplits;
                                       onUpdateTableConfig({ siblingSplits: siblingSplits.filter((_, idx) => idx !== i) });
                                       if (editingSplitIdx === i) resetSplitForm();
@@ -2006,7 +2006,7 @@ export function BusinessRulesPanel({
                     <Card withBorder p="xs" radius="sm">
                       <Stack gap="xs">
                         <Group justify="space-between">
-                          <Text size="xs" fw={600} c={editingSplitIdx != null ? 'violet' : 'dimmed'}>
+                          <Text size="xs" fw={600} c={editingSplitIdx != null ? 'gray' : 'dimmed'}>
                             {editingSplitIdx != null ? `Editing Split #${editingSplitIdx + 1}` : 'Add Exact Total Split'}
                           </Text>
                           {editingSplitIdx != null && (
@@ -2058,9 +2058,9 @@ export function BusinessRulesPanel({
           <Accordion.Item value="scoped-fk">
             <Accordion.Control icon={<Link2 size={16} />}>
               <Group gap="xs">
-                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['scoped-fk'].title}</Text>
+                <Text fw={600} size="sm">{RULE_GUIDE_META['scoped-fk'].title}</Text>
                 <RuleExamplePopover ruleId="scoped-fk" />
-                {scopedFks.length > 0 && <Badge size="xs" color="grape">{scopedFks.length}</Badge>}
+                {scopedFks.length > 0 && <Badge size="xs" color="gray">{scopedFks.length}</Badge>}
               </Group>
             </Accordion.Control>
             <Accordion.Panel>
@@ -2074,11 +2074,11 @@ export function BusinessRulesPanel({
                     key={i}
                     justify="space-between"
                     p={8}
-                    bg={editingSfkIdx === i ? 'var(--mantine-color-grape-light)' : undefined}
+                    bg={editingSfkIdx === i ? 'var(--mantine-color-gray-light)' : undefined}
                     style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
                   >
                     <Group gap="xs" wrap="wrap">
-                      <Badge size="xs" color="grape" variant="light">Same-Owner</Badge>
+                      <Badge size="xs" color="gray" variant="light">Same-Owner</Badge>
                       <Text size="xs" fw={600}>{sfk.name || sfk.fkColumns.join(', ')}</Text>
                       <Code>{sfk.fkColumns.join(', ')} → parent.{sfk.matchColumn} == {sfk.localColumn}</Code>
                       <Badge size="xs" color="gray" variant="outline">{sfk.fallbackPolicy ?? 'NULL_IF_NULLABLE'}</Badge>
@@ -2086,14 +2086,14 @@ export function BusinessRulesPanel({
                     {canEdit && (
                       <Group gap={4}>
                         <Tooltip label="Edit rule">
-                          <ActionIcon size="xs" color="grape" variant="subtle" onClick={() => startEditSfk(i)}>
+                          <ActionIcon size="xs" color="gray" variant="subtle" onClick={() => startEditSfk(i)}>
                             <Pencil size={12} />
                           </ActionIcon>
                         </Tooltip>
                         <Tooltip label="Delete rule">
-                          <ActionIcon
+                          <ActionIcon className="sdg-danger-hover"
                             size="xs"
-                            color="red"
+                            color="gray"
                             variant="subtle"
                             onClick={() => {
                               const prev = scopedFks;
@@ -2114,7 +2114,7 @@ export function BusinessRulesPanel({
                     <Stack gap="xs">
                       {editingSfkIdx != null && (
                         <Group justify="space-between">
-                          <Text size="xs" fw={600} c="grape">Editing Same-Owner FK #{editingSfkIdx + 1}</Text>
+                          <Text size="xs" fw={600} c="gray">Editing Same-Owner FK #{editingSfkIdx + 1}</Text>
                           <Button size="compact-xs" variant="light" color="red" leftSection={<X size={11} />} onClick={resetSfkForm}>Cancel Edit</Button>
                         </Group>
                       )}
@@ -2164,7 +2164,7 @@ export function BusinessRulesPanel({
                       <Group justify="flex-end">
                         <Button
                           size="xs"
-                          color={editingSfkIdx != null ? 'grape' : undefined}
+                          color={editingSfkIdx != null ? 'gray' : undefined}
                           leftSection={editingSfkIdx != null ? <Check size={13} /> : <Plus size={13} />}
                           disabled={!sfkFkCol || !sfkMatchCol || !sfkLocalCol}
                           onClick={saveScopedFk}
@@ -2185,9 +2185,9 @@ export function BusinessRulesPanel({
           <Accordion.Item value="intervals">
             <Accordion.Control icon={<Calendar size={16} />}>
               <Group gap="xs">
-                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.intervals.title}</Text>
+                <Text fw={600} size="sm">{RULE_GUIDE_META.intervals.title}</Text>
                 <RuleExamplePopover ruleId="intervals" />
-                {nonOverlappingRanges.length > 0 && <Badge size="xs" color="yellow">{nonOverlappingRanges.length}</Badge>}
+                {nonOverlappingRanges.length > 0 && <Badge size="xs" color="orange">{nonOverlappingRanges.length}</Badge>}
               </Group>
             </Accordion.Control>
             <Accordion.Panel>
@@ -2201,11 +2201,11 @@ export function BusinessRulesPanel({
                     key={i}
                     justify="space-between"
                     p={8}
-                    bg={editingNrIdx === i ? 'var(--mantine-color-yellow-light)' : undefined}
+                    bg={editingNrIdx === i ? 'var(--mantine-color-orange-light)' : undefined}
                     style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
                   >
                     <Group gap="xs" wrap="wrap">
-                      <Badge size="xs" color="yellow" variant="light">
+                      <Badge size="xs" color="orange" variant="light">
                         {nr.contiguous ? 'Contiguous' : `Max ${nr.maxConcurrent ?? 1} concurrent`}
                       </Badge>
                       <Text size="xs" fw={600}>{nr.name || `${nr.startColumn}..${nr.endColumn}`}</Text>
@@ -2222,9 +2222,9 @@ export function BusinessRulesPanel({
                           </ActionIcon>
                         </Tooltip>
                         <Tooltip label="Delete schedule rule">
-                          <ActionIcon
+                          <ActionIcon className="sdg-danger-hover"
                             size="xs"
-                            color="red"
+                            color="gray"
                             variant="subtle"
                             onClick={() => {
                               const prev = nonOverlappingRanges;
@@ -2298,7 +2298,7 @@ export function BusinessRulesPanel({
                         <Switch size="xs" label="Business days (Mon–Fri)" pb={6} checked={nrBizDays} onChange={(e) => setNrBizDays(e.currentTarget.checked)} />
                         <Button
                           size="xs"
-                          color={editingNrIdx != null ? 'yellow' : undefined}
+                          color={editingNrIdx != null ? 'orange' : undefined}
                           leftSection={editingNrIdx != null ? <Check size={13} /> : <Plus size={13} />}
                           disabled={!nrStartCol || !nrEndCol || nrStartCol === nrEndCol}
                           onClick={saveNonOverlappingRange}
@@ -2318,7 +2318,7 @@ export function BusinessRulesPanel({
         <Accordion.Item value="xor">
           <Accordion.Control icon={<Split size={16} />}>
             <Group gap="xs">
-              <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.xor.title}</Text>
+              <Text fw={600} size="sm">{RULE_GUIDE_META.xor.title}</Text>
               <RuleExamplePopover ruleId="xor" />
               {exclusiveGroups.length > 0 && <Badge size="xs" color="orange">{exclusiveGroups.length}</Badge>}
             </Group>
@@ -2349,7 +2349,7 @@ export function BusinessRulesPanel({
                         </ActionIcon>
                       </Tooltip>
                       <Tooltip label="Delete XOR group">
-                        <ActionIcon size="xs" color="red" variant="subtle" onClick={() => {
+                        <ActionIcon className="sdg-danger-hover" size="xs" color="gray" variant="subtle" onClick={() => {
                           const prev = exclusiveGroups;
                           onUpdateTableConfig({ exclusiveGroups: exclusiveGroups.filter((_, idx) => idx !== i) });
                           if (editingXorIdx === i) resetXorForm();
@@ -2396,9 +2396,9 @@ export function BusinessRulesPanel({
         <Accordion.Item value="unique">
           <Accordion.Control icon={<KeyRound size={16} />}>
             <Group gap="xs">
-              <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.unique.title}</Text>
+              <Text fw={600} size="sm">{RULE_GUIDE_META.unique.title}</Text>
               <RuleExamplePopover ruleId="unique" />
-              {logicalUniques.length > 0 && <Badge size="xs" color="cyan">{logicalUniques.length}</Badge>}
+              {logicalUniques.length > 0 && <Badge size="xs" color="gray">{logicalUniques.length}</Badge>}
             </Group>
           </Accordion.Control>
           <Accordion.Panel>
@@ -2411,7 +2411,7 @@ export function BusinessRulesPanel({
                   key={i}
                   justify="space-between"
                   p={8}
-                  bg={editingLukIdx === i ? 'var(--mantine-color-cyan-light)' : undefined}
+                  bg={editingLukIdx === i ? 'var(--mantine-color-gray-light)' : undefined}
                   style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
                 >
                   <Group gap="xs">
@@ -2422,12 +2422,12 @@ export function BusinessRulesPanel({
                   {canEdit && (
                     <Group gap={4}>
                       <Tooltip label="Edit unique key">
-                        <ActionIcon size="xs" color="cyan" variant="subtle" onClick={() => startEditLuk(i)}>
+                        <ActionIcon size="xs" color="gray" variant="subtle" onClick={() => startEditLuk(i)}>
                           <Pencil size={12} />
                         </ActionIcon>
                       </Tooltip>
                       <Tooltip label="Delete unique key">
-                        <ActionIcon size="xs" color="red" variant="subtle" onClick={() => {
+                        <ActionIcon className="sdg-danger-hover" size="xs" color="gray" variant="subtle" onClick={() => {
                           const prev = logicalUniques;
                           onUpdateTableConfig({ logicalUniqueKeys: logicalUniques.filter((_, idx) => idx !== i) });
                           if (editingLukIdx === i) resetLukForm();
@@ -2445,7 +2445,7 @@ export function BusinessRulesPanel({
                   <Stack gap="xs">
                     {editingLukIdx != null && (
                       <Group justify="space-between">
-                        <Text size="xs" fw={600} c="cyan">Editing Unique Key #{editingLukIdx + 1}</Text>
+                        <Text size="xs" fw={600} c="gray">Editing Unique Key #{editingLukIdx + 1}</Text>
                         <Button size="compact-xs" variant="light" color="red" leftSection={<X size={11} />} onClick={resetLukForm}>Cancel Edit</Button>
                       </Group>
                     )}
@@ -2477,9 +2477,9 @@ export function BusinessRulesPanel({
         <Accordion.Item value="row-rules">
           <Accordion.Control icon={<Layers size={16} />}>
             <Group gap="xs">
-              <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['row-rules'].title}</Text>
+              <Text fw={600} size="sm">{RULE_GUIDE_META['row-rules'].title}</Text>
               <RuleExamplePopover ruleId="row-rules" />
-              {rowInvariants.length > 0 && <Badge size="xs" color="pink">{rowInvariants.length}</Badge>}
+              {rowInvariants.length > 0 && <Badge size="xs" color="gray">{rowInvariants.length}</Badge>}
             </Group>
           </Accordion.Control>
           <Accordion.Panel>
@@ -2492,7 +2492,7 @@ export function BusinessRulesPanel({
                   key={i}
                   justify="space-between"
                   p={8}
-                  bg={editingRiIdx === i ? 'var(--mantine-color-pink-light)' : undefined}
+                  bg={editingRiIdx === i ? 'var(--mantine-color-gray-light)' : undefined}
                   style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
                 >
                   <Group gap="xs">
@@ -2502,12 +2502,12 @@ export function BusinessRulesPanel({
                   {canEdit && (
                     <Group gap={4}>
                       <Tooltip label="Edit row rule">
-                        <ActionIcon size="xs" color="pink" variant="subtle" onClick={() => startEditRi(i)}>
+                        <ActionIcon size="xs" color="gray" variant="subtle" onClick={() => startEditRi(i)}>
                           <Pencil size={12} />
                         </ActionIcon>
                       </Tooltip>
                       <Tooltip label="Delete row rule">
-                        <ActionIcon size="xs" color="red" variant="subtle" onClick={() => {
+                        <ActionIcon className="sdg-danger-hover" size="xs" color="gray" variant="subtle" onClick={() => {
                           const prev = rowInvariants;
                           onUpdateTableConfig({ rowInvariants: rowInvariants.filter((_, idx) => idx !== i) });
                           if (editingRiIdx === i) resetRiForm();
@@ -2525,7 +2525,7 @@ export function BusinessRulesPanel({
                   <Stack gap="xs">
                     {editingRiIdx != null && (
                       <Group justify="space-between">
-                        <Text size="xs" fw={600} c="pink">Editing Row Rule #{editingRiIdx + 1}</Text>
+                        <Text size="xs" fw={600} c="gray">Editing Row Rule #{editingRiIdx + 1}</Text>
                         <Button size="compact-xs" variant="light" color="red" leftSection={<X size={11} />} onClick={resetRiForm}>Cancel Edit</Button>
                       </Group>
                     )}
@@ -2557,7 +2557,7 @@ export function BusinessRulesPanel({
           <Accordion.Item value="linked-columns">
             <Accordion.Control icon={<Link2 size={16} />}>
               <Group gap="xs">
-                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['linked-columns'].title}</Text>
+                <Text fw={600} size="sm">{RULE_GUIDE_META['linked-columns'].title}</Text>
                 <RuleExamplePopover ruleId="linked-columns" />
                 {linkedColumns.length > 0 && <Badge size="xs" color="indigo">{linkedColumns.length}</Badge>}
               </Group>
@@ -2580,7 +2580,7 @@ export function BusinessRulesPanel({
           <Accordion.Item value="null-groups">
             <Accordion.Control icon={<EyeOff size={16} />}>
               <Group gap="xs">
-                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['null-groups'].title}</Text>
+                <Text fw={600} size="sm">{RULE_GUIDE_META['null-groups'].title}</Text>
                 <RuleExamplePopover ruleId="null-groups" />
                 {nullGroups.length > 0 && <Badge size="xs" color="gray">{nullGroups.length}</Badge>}
               </Group>
@@ -2601,9 +2601,9 @@ export function BusinessRulesPanel({
           <Accordion.Item value="time-series">
             <Accordion.Control icon={<TrendingUp size={16} />}>
               <Group gap="xs">
-                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['time-series'].title}</Text>
+                <Text fw={600} size="sm">{RULE_GUIDE_META['time-series'].title}</Text>
                 <RuleExamplePopover ruleId="time-series" />
-                {timeSeriesDrifts.length > 0 && <Badge size="xs" color="cyan">{timeSeriesDrifts.length}</Badge>}
+                {timeSeriesDrifts.length > 0 && <Badge size="xs" color="gray">{timeSeriesDrifts.length}</Badge>}
               </Group>
             </Accordion.Control>
             <Accordion.Panel>
@@ -2623,9 +2623,9 @@ export function BusinessRulesPanel({
           <Accordion.Item value="cat-deps">
             <Accordion.Control icon={<ListTree size={16} />}>
               <Group gap="xs">
-                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES['cat-deps'].title}</Text>
+                <Text fw={600} size="sm">{RULE_GUIDE_META['cat-deps'].title}</Text>
                 <RuleExamplePopover ruleId="cat-deps" />
-                {categoricalDependencies.length > 0 && <Badge size="xs" color="grape">{categoricalDependencies.length}</Badge>}
+                {categoricalDependencies.length > 0 && <Badge size="xs" color="gray">{categoricalDependencies.length}</Badge>}
               </Group>
             </Accordion.Control>
             <Accordion.Panel>
@@ -2645,9 +2645,9 @@ export function BusinessRulesPanel({
           <Accordion.Item value="hierarchy">
             <Accordion.Control icon={<GitBranch size={16} />}>
               <Group gap="xs">
-                <Text fw={600} size="sm">{BUSINESS_RULE_GUIDES.hierarchy.title}</Text>
+                <Text fw={600} size="sm">{RULE_GUIDE_META.hierarchy.title}</Text>
                 <RuleExamplePopover ruleId="hierarchy" />
-                {selfRef != null && <Badge size="xs" color="blue">Max ≤ {selfRef.maxDepth ?? 5}</Badge>}
+                {selfRef != null && <Badge size="xs" color="indigo">Max ≤ {selfRef.maxDepth ?? 5}</Badge>}
               </Group>
             </Accordion.Control>
             <Accordion.Panel>

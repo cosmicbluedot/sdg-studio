@@ -64,7 +64,7 @@ import type {
   TeamDetailPageResponse,
   TeamSummaryRecord,
 } from '../types';
-import { roleBadgeColor } from './modals/AccessControlModal';
+import { roleBadgeColor } from '../utils/projectHelpers';
 
 interface AdminPortalViewProps {
   currentUserId: string | null;
@@ -642,7 +642,7 @@ export function AdminPortalView({
                 {summary?.isAppAdmin ? 'Platform Admin Portal' : 'Project Admin Portal'}
               </Title>
               {summary && (
-                <Badge size="xs" variant="light" color={summary.isAppAdmin ? 'violet' : 'indigo'}>
+                <Badge size="xs" variant="light" color={summary.isAppAdmin ? 'gray' : 'indigo'}>
                   {summary.isAppAdmin
                     ? 'APP_ADMIN · Full Platform'
                     : `PROJECT_ADMIN · ${summary.projectCount} administered (${summary.accessibleProjectCount} accessible in top menu)`}
@@ -748,7 +748,7 @@ export function AdminPortalView({
               Refresh
             </Button>
             <Button size="xs" variant="light" leftSection={<ArrowLeft size={13} />} onClick={onBackToWorkspace}>
-              Back to Workspace
+              Back to Project
             </Button>
           </Group>
         </Group>
@@ -926,10 +926,10 @@ export function AdminPortalView({
                                       Open
                                     </Button>
                                     <Tooltip label="Delete project">
-                                      <ActionIcon
+                                      <ActionIcon className="sdg-danger-hover"
                                         size="sm"
                                         variant="subtle"
-                                        color="red"
+                                        color="gray"
                                         onClick={() => handleDeleteProject(p.name)}
                                       >
                                         <Trash2 size={13} />
@@ -980,7 +980,7 @@ export function AdminPortalView({
                     </Group>
                     <Button
                       size="xs"
-                      color="teal"
+                      color="indigo"
                       leftSection={<Plus size={13} />}
                       onClick={() => setCreateTeamOpen(true)}
                     >
@@ -1031,7 +1031,7 @@ export function AdminPortalView({
                                   </Badge>
                                 </Table.Td>
                                 <Table.Td>
-                                  <Badge size="xs" variant="outline" color="cyan" tt="none">
+                                  <Badge size="xs" variant="outline" color="gray" tt="none">
                                     {t.projectCount.toLocaleString()}{' '}
                                     {t.projectCount === 1 ? 'project' : 'projects'}
                                   </Badge>
@@ -1047,10 +1047,10 @@ export function AdminPortalView({
                                       Manage
                                     </Button>
                                     <Tooltip label="Delete team">
-                                      <ActionIcon
+                                      <ActionIcon className="sdg-danger-hover"
                                         size="sm"
                                         variant="subtle"
-                                        color="red"
+                                        color="gray"
                                         onClick={() => handleDeleteTeam(t.teamName)}
                                       >
                                         <Trash2 size={13} />
@@ -1166,7 +1166,7 @@ export function AdminPortalView({
                                   </Table.Td>
                                   <Table.Td>
                                     {u.teamCount > 0 ? (
-                                      <Badge size="xs" variant="light" color="cyan" tt="none">
+                                      <Badge size="xs" variant="light" color="gray" tt="none">
                                         {u.teamCount} {u.teamCount === 1 ? 'team' : 'teams'}
                                       </Badge>
                                     ) : (
@@ -1177,7 +1177,7 @@ export function AdminPortalView({
                                   </Table.Td>
                                   <Table.Td>
                                     {u.appAdmin ? (
-                                      <Text size="xs" fw={600} c="violet">
+                                      <Text size="xs" fw={600} c="gray">
                                         All projects
                                       </Text>
                                     ) : u.projectCount > 0 ? (
@@ -1192,7 +1192,7 @@ export function AdminPortalView({
                                   </Table.Td>
                                   <Table.Td>
                                     {u.appAdmin ? (
-                                      <Badge size="xs" variant="light" color="violet">
+                                      <Badge size="xs" variant="light" color="gray">
                                         APP_ADMIN
                                       </Badge>
                                     ) : (
@@ -1308,7 +1308,7 @@ export function AdminPortalView({
                                       : ev.action.includes('TEAM') ||
                                           ev.action.includes('MEMBER') ||
                                           ev.action.includes('APP_ADMIN')
-                                        ? 'violet'
+                                        ? 'gray'
                                         : 'teal'
                                   }
                                 >
@@ -1349,7 +1349,7 @@ export function AdminPortalView({
                 </Alert>
 
                 {justCreatedToken && (
-                  <Alert color="green" variant="light" title="Copy your API token now — shown only once!">
+                  <Alert color="teal" variant="light" title="Copy your API token now — shown only once!">
                     <Group justify="space-between" wrap="nowrap" gap="xs">
                       <Code block style={{ flex: 1 }}>
                         {justCreatedToken.plaintextSecret}
@@ -1407,7 +1407,7 @@ export function AdminPortalView({
                     />
                     <Button
                       size="xs"
-                      color="teal"
+                      color="indigo"
                       leftSection={<Plus size={13} />}
                       loading={creatingToken}
                       disabled={!tokenName.trim()}
@@ -1455,7 +1455,7 @@ export function AdminPortalView({
                               {t.expiresAt ? new Date(t.expiresAt).toLocaleDateString() : 'Never'}
                             </Table.Td>
                             <Table.Td>
-                              <Badge size="xs" color={t.revokedAt ? 'red' : 'green'} variant="light">
+                              <Badge size="xs" color={t.revokedAt ? 'red' : 'teal'} variant="light">
                                 {t.revokedAt ? 'Revoked' : 'Active'}
                               </Badge>
                             </Table.Td>
@@ -1585,7 +1585,7 @@ export function AdminPortalView({
                   filteredDrawerProjectMembers.map((m) => (
                     <Table.Tr key={m.membershipId}>
                       <Table.Td>
-                        <Badge size="xs" variant="outline" color={m.principalType === 'GROUP' ? 'cyan' : 'gray'}>
+                        <Badge size="xs" variant="outline" color={m.principalType === 'GROUP' ? 'gray' : 'gray'}>
                           {m.principalType === 'GROUP' ? 'TEAM' : 'USER'}
                         </Badge>
                       </Table.Td>
@@ -1601,10 +1601,10 @@ export function AdminPortalView({
                         />
                       </Table.Td>
                       <Table.Td ta="right">
-                        <ActionIcon
+                        <ActionIcon className="sdg-danger-hover"
                           size="sm"
                           variant="subtle"
-                          color="red"
+                          color="gray"
                           onClick={() => handleRevokeProjectMember(m.membershipId)}
                         >
                           <Trash2 size={13} />
@@ -1676,7 +1676,7 @@ export function AdminPortalView({
                     />
                     <Button
                       size="xs"
-                      color="teal"
+                      color="indigo"
                       leftSection={<UserPlus size={13} />}
                       loading={drawerTeamBusy}
                       disabled={!drawerNewMemberEmail.trim()}
@@ -1827,7 +1827,7 @@ export function AdminPortalView({
                 </div>
                 <Switch
                   size="sm"
-                  color="violet"
+                  color="gray"
                   checked={drawerUserDetail.appAdmin}
                   disabled={drawerUserBusy || (drawerUserDetail.userId === currentUserId && drawerUserDetail.appAdmin)}
                   onChange={(e) => handleToggleUserAppAdmin(e.currentTarget.checked)}
@@ -1850,13 +1850,13 @@ export function AdminPortalView({
                       key={tn}
                       size="sm"
                       variant="light"
-                      color="cyan"
+                      color="gray"
                       tt="none"
                       rightSection={
                         <ActionIcon
                           size={14}
                           variant="transparent"
-                          color="cyan"
+                          color="gray"
                           onClick={() => handleRemoveDrawerUserFromTeam(tn)}
                         >
                           <X size={10} />
@@ -2003,7 +2003,7 @@ export function AdminPortalView({
             </Button>
             <Button
               size="xs"
-              color="teal"
+              color="indigo"
               loading={creatingTeam}
               disabled={!newTeamName.trim()}
               onClick={handleCreateTeam}

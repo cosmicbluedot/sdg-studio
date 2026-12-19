@@ -161,10 +161,10 @@ export function NullGroupsEditor({ table, tableConfig, canEdit, onUpdate }: Null
                 <ActionIcon size="sm" variant="subtle" aria-label="Edit blank-together group" onClick={() => startEdit(idx)}>
                   <Pencil size={13} />
                 </ActionIcon>
-                <ActionIcon
+                <ActionIcon className="sdg-danger-hover"
                   size="sm"
                   variant="subtle"
-                  color="red"
+                  color="gray"
                   aria-label="Delete blank-together group"
                   onClick={() => onUpdate(groups.filter((_, i) => i !== idx))}
                 >
@@ -363,7 +363,7 @@ export function TimeSeriesDriftsEditor({
                 <Text size="xs" fw={700}>
                   {d.name || `Drift #${idx + 1}`}
                 </Text>
-                <Badge size="xs" variant="light" color="cyan" ff="monospace">
+                <Badge size="xs" variant="light" color="gray" ff="monospace">
                   {d.column}
                 </Badge>
                 <Badge size="xs" variant="outline" color="gray">
@@ -399,10 +399,10 @@ export function TimeSeriesDriftsEditor({
                 <ActionIcon size="sm" variant="subtle" aria-label="Edit drift rule" onClick={() => startEdit(idx)}>
                   <Pencil size={13} />
                 </ActionIcon>
-                <ActionIcon
+                <ActionIcon className="sdg-danger-hover"
                   size="sm"
                   variant="subtle"
-                  color="red"
+                  color="gray"
                   aria-label="Delete drift rule"
                   onClick={() => onUpdate(drifts.filter((_, i) => i !== idx))}
                 >
@@ -685,7 +685,7 @@ export function CategoricalDependenciesEditor({
                 <Text size="xs" fw={700}>
                   {d.name || `Conditional Category #${idx + 1}`}
                 </Text>
-                <Badge size="xs" variant="light" color="grape">
+                <Badge size="xs" variant="light" color="gray">
                   {d.givenColumns.join(' + ')} → {d.targetColumn}
                 </Badge>
                 <Badge size="xs" variant="outline" color="gray">
@@ -707,10 +707,10 @@ export function CategoricalDependenciesEditor({
                 <ActionIcon size="sm" variant="subtle" aria-label="Edit conditional category" onClick={() => startEdit(idx)}>
                   <Pencil size={13} />
                 </ActionIcon>
-                <ActionIcon
+                <ActionIcon className="sdg-danger-hover"
                   size="sm"
                   variant="subtle"
-                  color="red"
+                  color="gray"
                   aria-label="Delete conditional category"
                   onClick={() => onUpdate(deps.filter((_, i) => i !== idx))}
                 >
@@ -801,10 +801,10 @@ export function CategoricalDependenciesEditor({
                       )
                     }
                   />
-                  <ActionIcon
+                  <ActionIcon className="sdg-danger-hover"
                     size="sm"
                     variant="subtle"
-                    color="red"
+                    color="gray"
                     aria-label={`Remove CPT row ${idx + 1}`}
                     disabled={rows.length <= 1}
                     onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}

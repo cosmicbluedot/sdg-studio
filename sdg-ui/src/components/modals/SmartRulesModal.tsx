@@ -63,7 +63,7 @@ export function SmartRulesModal({
             Cancel
           </Button>
           {suggestions.length > 0 && (
-            <Button color="teal" loading={applying} leftSection={<Sparkles size={14} />} onClick={onApply}>
+            <Button color="indigo" loading={applying} leftSection={<Sparkles size={14} />} onClick={onApply}>
               Apply {suggestions.length} Smart Rule{suggestions.length === 1 ? '' : 's'}
             </Button>
           )}
