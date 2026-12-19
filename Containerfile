@@ -47,6 +47,32 @@ COPY --chown=sdg:sdg examples /app/examples
 USER 10001
 ENTRYPOINT ["java", "-XX:+UseCompactObjectHeaders", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/sdg-cli.jar"]
 
+# Stage 3b (Optional): GraalVM 25 Native Image CLI Binary (build via: podman build --target cli-native -t sdg-cli-native -f Containerfile .)
+FROM ghcr.io/graalvm/native-image-community:25 AS cli-native-builder
+WORKDIR /native
+COPY --from=java-builder /workspace/sdg-cli/target/sdg-cli.jar ./sdg-cli.jar
+RUN native-image \
+    --no-fallback \
+    -Ob \
+    --parallelism=2 \
+    -J-Xmx3g \
+    --enable-url-protocols=http,https \
+    -H:+ReportExceptionStackTraces \
+    --initialize-at-build-time=org.slf4j,ch.qos.logback \
+    -jar /native/sdg-cli.jar \
+    -o /native/sdg
+
+FROM debian:bookworm-slim AS cli-native
+WORKDIR /app
+RUN groupadd -g 10001 sdg \
+    && useradd -u 10001 -g 10001 -m -s /sbin/nologin sdg \
+    && mkdir -p /app/workspaces /app/drivers /app/output /app/runs \
+    && chown -R sdg:sdg /app
+COPY --from=cli-native-builder --chown=sdg:sdg /native/sdg /usr/local/bin/sdg
+COPY --chown=sdg:sdg examples /app/examples
+USER 10001
+ENTRYPOINT ["/usr/local/bin/sdg"]
+
 # Stage 4: Full Web UI + Spring Boot 4 REST Server Runtime Image (Default target)
 FROM eclipse-temurin:25-jre-alpine AS server
 WORKDIR /app

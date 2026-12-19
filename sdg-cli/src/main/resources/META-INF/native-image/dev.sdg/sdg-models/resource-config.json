@@ -1,0 +1,11 @@
+{
+  "resources": {
+    "includes": [
+      { "pattern": ".*\\.yml$" },
+      { "pattern": ".*\\.yaml$" },
+      { "pattern": ".*\\.properties$" },
+      { "pattern": "META-INF/services/.*" },
+      { "pattern": "logback.*\\.xml$" }
+    ]
+  }
+}

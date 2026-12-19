@@ -20,7 +20,7 @@ jobs:
           cache-dependency-path: sdg-ui/package-lock.json
       - name: Build Web UI
         working-directory: sdg-ui
-        run: npm ci --no-audit --no-fund && npm run lint && npm test && npm run build && npm run check:budget
+        run: npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm test && npm run build && npm run check:budget
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -66,10 +66,14 @@ jobs:
           java-version: "25"
           distribution: graalvm
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build shaded CLI JAR & native image
+      - name: Build shaded CLI JAR, GraalVM native image & run native smoke check
         run: |
-          mvn -B -DskipTests -pl sdg-cli -am package
-          native-image --no-fallback -H:+ReportExceptionStackTraces -jar sdg-cli/target/sdg-cli.jar -o ${{ matrix.artifact }}
+          mvn -B -Pnative -DskipTests -pl sdg-cli -am package
+          cp sdg-cli/target/sdg ${{ matrix.artifact }}
+          chmod +x ${{ matrix.artifact }}
+          ./${{ matrix.artifact }} --version
+          ./${{ matrix.artifact }} validate -p examples/enterprise-invariants/sdg-project.yaml --json
+          ./${{ matrix.artifact }} benchmark --rows 5000 --formats IN_MEMORY,CSV --warmup 0 --iterations 1 --fpe-ops 5000 --json
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}

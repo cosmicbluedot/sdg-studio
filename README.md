@@ -4,7 +4,8 @@ An open-source (Apache 2.0 licensed), container-first synthetic data generator a
 
 > **Documentation:**
 > - **[Complete Illustrated User Guide & Business Rules Playbook](docs/USER_GUIDE.md)** — step-by-step walkthrough of every screen and action using `live-pg-mysql-multi-db` and `enterprise-invariants`, with fresh screenshots and a multi-industry Business Rules creation playbook.
-> - **[Application Setup & Operations Guide](docs/SETUP_AND_OPERATIONS_GUIDE.md)** — architecture diagrams, all runtime/auth/storage modes, Microsoft Entra ID & Keycloak SSO setup, DBA-governed DB mode (`--export-meta-ddl`), Kubernetes blueprint, and every `SDG_*` environment variable.
+> - **[Application Setup & Operations Guide](docs/SETUP_AND_OPERATIONS_GUIDE.md)** — architecture diagrams, all runtime/auth/storage modes, Microsoft Entra ID & Keycloak SSO setup, S3/MinIO artifact storage, server-side secret references (`env:`, `file:`, `vault:`, `aws-sm:`), DBA-governed DB mode (`--export-meta-ddl`), Kubernetes blueprint, and every `SDG_*` environment variable.
+> - **[Reproducible Scale Benchmarks](docs/BENCHMARKS.md)** — measured multi-table throughput (up to **180K rows/s** relational generation, **110K–123K rows/s** Apache Parquet, **205K–397K ops/s** bijective FPE masking, **66K rows/s** end-to-end PostgreSQL 19 `COPY FROM STDIN`, and **16 ms** GraalVM 25 Native CLI cold start / **41 ms** full schema validation — **17× faster** than JVM).
 
 ## Key Features
 
@@ -37,12 +38,11 @@ An open-source (Apache 2.0 licensed), container-first synthetic data generator a
   - **Test Data Vending API & TTL-Leased Pools** (stateless JSON/SQL/CSV vending + atomic `FOR UPDATE SKIP LOCKED` checkout/renew/release with optional surgical rollback).
   - **Signed HMAC-SHA256 Outbound Webhooks** (`run.completed`, `run.failed`, `schema.drift_detected`, `lease.expired_pending_rollback`) with exponential-backoff retries and SSRF host validation.
   - **Unified OpenAPI 3.1** (`/api/v1/openapi.json` & zero-JS `/api/v1/docs`), **PII Compliance Attestations** (`/api/v1/runs/{runId}/attestation?format=json|markdown|html`), zero-dependency **TypeScript** ([sdg-sdk-ts](sdg-sdk-ts/)) and **Python** ([sdg-sdk-python](sdg-sdk-python/)) SDKs, **`@SdgSeed`** / **`@SdgVend`** JUnit 5 Spring Boot 4 starter extensions, and IDE YAML autocomplete via [sdg-project.schema.json](sdg-project.schema.json).
-- **Enterprise Dev/QA Safety**:
+- **Enterprise Cloud Storage, Secrets & Dev/QA Safety**:
+  - **Pluggable Artifact Storage (`ArtifactStore` SPI)**: Local filesystem (`SDG_OUTPUT_DIR`) or stateless **S3-compatible object storage** (AWS S3, MinIO, Cloudflare R2, GCS S3-interop via zero-dependency AWS SigV4) with streaming ZIP downloads and readiness health checks.
+  - **Server-Side Named Secret References**: Use `env:SDG_DB_*` (prefix-allowlisted), `file:` (Kubernetes CSI confined under `/run/secrets`), `vault:` (HashiCorp Vault KV v2), or `aws-sm:` (AWS Secrets Manager via SigV4) anywhere DB credentials or masking secrets are accepted (`GET /api/v1/secrets/providers`).
   - **Table Modes**: `GENERATE`, `SKIP` (trigger-populated audit tables), `EXISTING_DB` (read real lookup keys without inserting), and `SEED_FILE` (load CSV reference tables).
-  - **Chunked DB commits** (avoids DB2 `SQLCODE -964` / SQL Server transaction log full errors).
-  - **Append mode** with live `IDENTITY`/`BIGSERIAL` key capture & automatic child FK remapping.
-  - **Surgical Run Rollback**: gzipped PK Run Manifests undo only your run's synthetic rows in reverse FK order.
-  - **Production Host Guard**, **Schema Drift Diffing**, **Privacy-Safe Aggregate Auto-Profiler** (zero PII rows copied), **Columnar Parent-Row Pools & Parallel Independent DAG Waves**, and **Generation Quality & Compliance Attestation Reports**.
+  - **Chunked DB commits** (avoids DB2 `SQLCODE -964` / SQL Server transaction log full errors), **Append mode** with live `IDENTITY`/`BIGSERIAL` key capture, **Surgical Run Rollback**, **Production Host Guard**, **Schema Drift Diffing**, **Columnar Parent-Row Pools & Parallel DAG Waves**, and **Generation Quality & Compliance Attestation Reports**.
 - **All Delivery Formats**: Direct JDBC batch insert, SQL scripts, CSV (FastCSV), JSON, NDJSON, and pure Java 25 NIO Apache Parquet.
 
 ---
@@ -79,10 +79,17 @@ podman compose --profile db2 up -d
 
 ## CLI & CI/CD Usage
 
-Build the standalone CLI image:
+Build the standalone JVM CLI image or the **GraalVM 25 Native Image CLI** binary:
 
 ```bash
+# Standard JVM CLI container
 podman build --target cli -t sdg-cli -f Containerfile .
+
+# Optional GraalVM 25 Native Image CLI binary (instant cold start)
+podman build --target cli-native -t sdg-cli-native -f Containerfile .
+
+# Run reproducible multi-scale benchmarks on your hardware
+./benchmarks/run-scale-benchmark.sh --with-postgres
 ```
 
 Run validations, drift checks, generation, and rollback locally or in CI/CD:
@@ -137,11 +144,14 @@ PostgreSQL and MySQL drivers are bundled out of the box. For internal or license
 ## Running Tests in Containers (Zero Host SDK Setup)
 
 ```bash
-# Full Java 25 Maven build & test suite
+# Full Java 25 Maven build & test suite (including ArchUnit & OpenAPI spec sync)
 podman compose --profile dev run --rm maven-dev mvn -B test
 
-# Frontend lint, Vitest, TypeScript & Vite production build + bundle budget check (Node 26 Active LTS)
-podman run --rm -v ./sdg-ui:/ui -w /ui node:26-alpine sh -c "npm ci --no-audit --no-fund && npm run lint && npm test && npm run build && npm run check:budget"
+# Frontend OpenAPI codegen sync, Biome lint, Vitest, TypeScript & Vite build + bundle budget (Node 26 Active LTS)
+podman run --rm -v ./sdg-ui:/ui -w /ui node:26-alpine sh -c "npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm test && npm run build && npm run check:budget"
+
+# Automated Playwright E2E smoke suite against running SDG Studio
+podman run --rm --network=host -v ./sdg-e2e:/e2e -w /e2e -e SDG_BASE_URL=http://localhost:8080 mcr.microsoft.com/playwright:v1.52.0-noble sh -c "npm ci --no-audit --no-fund && npx playwright test"
 ```
 
 ## License

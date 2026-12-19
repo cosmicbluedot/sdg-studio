@@ -29,6 +29,7 @@ import picocli.CommandLine.Mixin;
                 VendCommand.class,
                 CheckoutCommand.class,
                 ReleaseCommand.class,
+                BenchmarkCommand.class,
                 AutoComplete.GenerateCompletion.class
         }
 )
