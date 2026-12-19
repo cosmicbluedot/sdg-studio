@@ -6,10 +6,11 @@
 
 An open-source (Apache 2.0 licensed), container-first synthetic data generator and test-data platform for enterprise relational databases—built with **Java 25**, **Spring Boot 4**, **React 19 + Mantine 8 + CodeMirror 6 + React Flow**, and **Podman Compose**.
 
-> **Documentation:**
-> - **[Complete Illustrated User Guide & Business Rules Playbook](docs/USER_GUIDE.md)** — step-by-step walkthrough of every screen and action using `live-pg-mysql-multi-db` and `enterprise-invariants`, with fresh screenshots and a multi-industry Business Rules creation playbook.
-> - **[Application Setup & Operations Guide](docs/SETUP_AND_OPERATIONS_GUIDE.md)** — architecture diagrams, all runtime/auth/storage modes, Microsoft Entra ID & Keycloak SSO setup, S3/MinIO artifact storage, server-side secret references (`env:`, `file:`, `vault:`, `aws-sm:`), DBA-governed DB mode (`--export-meta-ddl`), Kubernetes blueprint, and every `SDG_*` environment variable.
+> **Documentation & Launch Resources:**
+> - **[Complete Illustrated User Guide & Field Reference Textbook](docs/USER_GUIDE.md)** — 14-chapter field-by-field handbook with 35+ fresh Retina screenshots covering every screen, all 15 value generators, statistical curves & copulas, all 12 cross-table business rules, Zero-PII profiling, FPE masking, Data Vending, Webhooks, RBAC, CLI, and SDKs.
+> - **[Application Setup & Operations Guide](docs/SETUP_AND_OPERATIONS_GUIDE.md)** — architecture diagrams, all runtime/auth/storage modes, Microsoft Entra ID & Keycloak SSO setup, S3/MinIO artifact storage, server-side secret references (`env:`, `file:`, `vault:` incl. K8s JWT auth, `aws-sm:`), AES-256-GCM webhook encryption, Redis SSE relay, DBA-governed DB mode (`--export-meta-ddl`), Kubernetes Helm Chart ([charts/sdg-studio](charts/sdg-studio/)), and every `SDG_*` environment variable.
 > - **[Reproducible Scale Benchmarks](docs/BENCHMARKS.md)** — measured multi-table throughput (up to **180K rows/s** relational generation, **110K–123K rows/s** Apache Parquet, **205K–397K ops/s** bijective FPE masking, **66K rows/s** end-to-end PostgreSQL 19 `COPY FROM STDIN`, and **16 ms** GraalVM 25 Native CLI cold start / **41 ms** full schema validation — **17× faster** than JVM).
+> - **[GitHub Action](action.yml)** · **[Helm Chart](charts/sdg-studio/)** · **[Contributing](CONTRIBUTING.md)** · **[Changelog](CHANGELOG.md)** · **[Security Policy](SECURITY.md)**
 
 ## Key Features
 

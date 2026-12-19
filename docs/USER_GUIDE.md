@@ -1,880 +1,759 @@
-# SDG Studio — Complete User Guide & End-to-End Walkthrough
+<p align="center">
+  <img src="images/talapatra-logo.png" alt="SDG Studio Talapatra Logo" width="200" />
+</p>
 
-Welcome to **SDG Studio**, an open-source (**Apache License 2.0**) enterprise synthetic test data generation, statistical modeling, data vending, and PII anonymization platform for relational databases (**IBM DB2 z/OS & LUW**, **Microsoft SQL Server 2025/2022**, **PostgreSQL 19+**, **MySQL 8.4 LTS**, and **Oracle**).
+# SDG Studio — The Complete User Guide & Field Reference
 
-> Looking for installation, environment variables, Microsoft Entra ID / Keycloak / Okta SSO setup, DBA-governed database mode (`--export-meta-ddl`), observability, multi-replica scale, or Kubernetes deployment? See the companion **[Application Setup, Configuration & Operations Guide](SETUP_AND_OPERATIONS_GUIDE.md)**.
-
----
-
-## How This Guide Is Organized
-
-This guide walks step by step through **every screen, rule engine, statistical model, masking policy, API, SDK, and CLI command** in SDG Studio using its bundled sample projects:
-
-* **Section 1 — Signing In, Navigation & Workspace Ergonomics:** OIDC BFF SSO / Dev Personas / Open mode, clean 8-item sidebar, History API deep links, `⌘K` Command Palette, 25-step Undo (`⌘Z`), pre-save **Review diff**, and optimistic-locking conflict resolution.
-* **Section 2 (Part I) — Building 100%-Legal Business Data (`enterprise-invariants`):** Follow a 9-table B2B SaaS Subscriptions, Cost-Center Billing & Payment Fulfillment platform through all **12 Business Rule patterns**, **32 contextual `(i)` scenario popovers**, live **Rule Conflict Detection & Auto-Fix**, completed **Quality Reports (`6/6 PASS`)**, and integrity-hashed **PII Compliance Attestation Certificates**.
-* **Section 3 (Part II) — Multi-Database Federation, Statistical Modeling & Zero-PII Profiling (`live-pg-mysql-multi-db` & `banking-db2-zos`):** Connect **3 live heterogeneous databases** (`pg-core`, `pg-billing`, `mysql-analytics`), run **Zero-PII Statistical Profiling** (with Differential Privacy ε and *k*-anonymity) and **Auto-PII Classification**, inspect the Interactive ER Graph (Light & Dark), master all **15 Column Generators**, **8 Numeric Distributions**, **Seasonal Date Patterns**, **Copulas (Gaussian & Student-*t*)**, **AR(1) Time-Series Drift**, **CPTs**, **Lookup CSVs**, **Parent Rollups**, **SCD Type 2**, **QA Scenarios**, **Connected Preview**, **Native Bulk Loaders**, and **Surgical Rollback**.
-* **Section 4 (Part III) — Templates, Platform Integrations, Copy & Mask, Smart Subsetting, FPE, RBAC & CLI:** Master **Templates & Quality Gates**, **CodeMirror 6 YAML**, **Data Vending API & TTL Pools**, **HMAC-SHA256 Webhooks**, **Version History**, **OpenAPI 3.1 & SDKs (`@sdg-studio/sdk`, `sdg-studio-client`, `@SdgSeed`/`@SdgVend`)**, **4-Step Copy & Mask** with **Smart Relational Subsetting** & **Format-Preserving Encryption (FPE)**, **Settings & JDBC Drivers**, **RBAC & Read-Only `VIEWER`**, **Enterprise Admin Portal**, and all **15 `sdg` CLI commands**.
-
-### Bundled Sample Projects (`examples/`)
-
-Six ready-to-explore sample projects seed automatically on first boot when the workspace store is empty:
-
-| Project | Dialect(s) | Tables | Key Features Demonstrated |
-|---|---|---|---|
-| **`enterprise-invariants`** | `POSTGRESQL` | 9 | Self-ref org tree, conditional child counts, step-by-step lifecycle, exact 100% splits, partial unique keys, `#fk` cross-parent date bounds, XOR payment rails, row checks, regulatory check-digit IDs, 6 verified invariants |
-| **`live-pg-mysql-multi-db`** | `POSTGRESQL` (×2) + `MYSQL` 8.4 | 5 | Live 3-database federation (`pg-core`, `pg-billing`, `mysql-analytics`), 3 cross-DB logical key mappings, correlated `US_ADDRESS` / `PERSON_EMAIL`, relative dates, computed totals |
-| **`banking-db2-zos`** | `DB2_ZOS` | 4 | DB2 z/OS DDL (`GENERATED ALWAYS AS IDENTITY`, `SYSTEM_TIME` temporal columns), `LEGACY_DATE` (`yyyyMMdd`), reusable templates, `delinquent_vip` QA scenario, JSON `PAYLOAD`, `SKIP` audit table, 3% edge-case injection |
-| **`ecommerce-postgres`** | `POSTGRESQL` | 4 | `SEED_FILE` (`categories.csv`), filtered FKs (`status IN ['ACTIVE']`), polymorphic FKs (`CUSTOMER`/`ORDER`), computed line totals, Data Vending scenarios |
-| **`enterprise-multi-db`** | `DB2_ZOS` + `SQL_SERVER` | 3 | Composite 2-column cross-database logical FK (`[TenantId, MemberId]`) bridging IBM DB2 z/OS and Microsoft SQL Server |
-| **`orders-sqlserver`** | `SQL_SERVER` | 3 | Raw multi-schema SQL Server DDL (`GO`, `IDENTITY`, `PERSISTED` computed `LineTotal`, `CHECK`, `UNIQUE`) ready for 1-click **Auto-Configure** |
+> **Version:** 1.0 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, and Spring Boot 4 Starter.
+>
+> **Companion Guides:** For deployment, Kubernetes Helm Chart, OIDC SSO setup, S3/Vault/Redis/AES-GCM configuration, and DBA-governed database migrations, see [Setup & Operations Guide](SETUP_AND_OPERATIONS_GUIDE.md). For measured scale performance, see [Benchmarks](BENCHMARKS.md).
 
 ---
 
-## Table of Contents
+## How to Use This Textbook
 
-1. [Signing In, Navigation, Routing & Global Ergonomics](#1-signing-in-navigation-routing--global-ergonomics)
-2. [PART I — Real-World Scenario: Building 100%-Legal Business Data (`enterprise-invariants`)](#2-part-i--real-world-scenario-building-100-legal-business-data-enterprise-invariants)
-   * [2.1 The Scenario & Why Naive Random Data Fails](#21-the-scenario--why-naive-random-data-fails)
-   * [2.2 Starting in Schema (`Data Sources & Tables`)](#22-starting-in-schema-data-sources--tables)
-   * [2.3 Rules Command Center, All 12 Patterns, `(i)` Scenario Popovers & Live Conflict Auto-Fix](#23-rules-command-center-all-12-patterns-i-scenario-popovers--live-conflict-auto-fix)
-   * [2.4 Rule 1 — Org Chart / Tree Depth Limit (`organizations`)](#24-rule-1--org-chart--tree-depth-limit-organizations)
-   * [2.5 Rule 2 — Child Row Count (By Parent) (`workspace_seats`)](#25-rule-2--child-row-count-by-parent-workspace_seats)
-   * [2.6 Rule 3 — Step-by-Step History & Live Rule Preview (`subscription_events`)](#26-rule-3--step-by-step-history--live-rule-preview-subscription_events)
-   * [2.7 Rule 4 — Add Up to an Exact Total & Double-Entry Balance (`cost_allocations`)](#27-rule-4--add-up-to-an-exact-total--double-entry-balance-cost_allocations)
-   * [2.8 Rule 5 — Multi-Parent Junction Tables & No Duplicate Values (`entitlements`)](#28-rule-5--multi-parent-junction-tables--no-duplicate-values-entitlements)
-   * [2.9 Rules 6 & 7 — Fill Only One Column (Either / Or), Row Must Pass a Check & Regulatory Checksums (`settlements`)](#29-rules-6--7--fill-only-one-column-either--or-row-must-pass-a-check--regulatory-checksums-settlements)
-   * [2.10 Advanced Constructive Engines — Same-Owner Tenant Scope, Branching Workflows & No Double-Booking](#210-advanced-constructive-engines--same-owner-tenant-scope-branching-workflows--no-double-booking)
-   * [2.11 Running the Generator, Proving 0 Violations & Downloading Compliance Attestations](#211-running-the-generator-proving-0-violations--downloading-compliance-attestations)
-   * [2.12 Business Rules Design Playbook, Industry Cookbook & Scale Architecture](#212-business-rules-design-playbook-industry-cookbook--scale-architecture)
-3. [PART II — Multi-Database Federation, Statistical Modeling & Zero-PII Profiling](#3-part-ii--multi-database-federation-statistical-modeling--zero-pii-profiling)
-   * [3.1 Multi-Database Data Sources, Scope, Schema Drift Auto-Heal & Cross-DB Mappings](#31-multi-database-data-sources-scope-schema-drift-auto-heal--cross-db-mappings)
-   * [3.2 Zero-PII Statistical Profiler (DP ε & *k*-Anonymity) and Auto-PII Scan](#32-zero-pii-statistical-profiler-dp-ε--k-anonymity-and-auto-pii-scan)
-   * [3.3 Interactive ER Graph (Light & Dark Mode) & Drag-to-Link](#33-interactive-er-graph-light--dark-mode--drag-to-link)
-   * [3.4 Table Editor, Population Modes, 7 Top-Level Tabs & All 15 Column Generators](#34-table-editor-population-modes-7-top-level-tabs--all-15-column-generators)
-   * [3.5 Column Rule Drawer: Curves, What-If Stress Overlays, Dynamic Dates, Weighted Mix & Extra Checks](#35-column-rule-drawer-curves-what-if-stress-overlays-dynamic-dates-weighted-mix--extra-checks)
-   * [3.6 Multivariate Statistical Rules (Copulas, AR(1) Drift, Null Groups, CPTs) & Fidelity Telemetry](#36-multivariate-statistical-rules-copulas-ar1-drift-null-groups-cpts--fidelity-telemetry)
-   * [3.7 Built-in Presets & Custom Lookup CSVs (Mismatched Column Names)](#37-built-in-presets--custom-lookup-csvs-mismatched-column-names)
-   * [3.8 Parent Rollups (Financial Totals, Filtered `FIRST`/`LAST` & 3-Level Cascades)](#38-parent-rollups-financial-totals-filtered-firstlast--3-level-cascades)
-   * [3.9 SCD Type 2 (Effective-Dated History Chains)](#39-scd-type-2-effective-dated-history-chains)
-   * [3.10 QA Scenarios (Guaranteed Test Personas)](#310-qa-scenarios-guaranteed-test-personas)
-   * [3.11 Connected Multi-Table Preview, Native Bulk Loaders, Direct DB Load & Surgical Rollback](#311-connected-multi-table-preview-native-bulk-loaders-direct-db-load--surgical-rollback)
-4. [PART III — Templates, Integrations, Copy & Mask, Subsetting, FPE, RBAC & CLI](#4-part-iii--templates-integrations-copy--mask-subsetting-fpe-rbac--cli)
-   * [4.1 Templates, Regulatory Checksums & Quality Gates](#41-templates-regulatory-checksums--quality-gates)
-   * [4.2 Integrate: CodeMirror 6 YAML, CI/CD, Data Vending API, Webhooks, Version History & OpenAPI 3.1](#42-integrate-codemirror-6-yaml-cicd-data-vending-api-webhooks-version-history--openapi-31)
-   * [4.3 Migrate (Copy & Mask): 4-Step PII Anonymization, Smart Relational Subsetting & FPE Sandbox](#43-migrate-copy--mask-4-step-pii-anonymization-smart-relational-subsetting--fpe-sandbox)
-   * [4.4 Settings: Defaults, Rename/Duplicate/Export/Import, RBAC, JDBC Drivers & Audit Log](#44-settings-defaults-renameduplicateexportimport-rbac-jdbc-drivers--audit-log)
-   * [4.5 Role-Based Access Control (PBAC), Read-Only `VIEWER` & Enterprise Admin Portal](#45-role-based-access-control-pbac-read-only-viewer--enterprise-admin-portal)
-   * [4.6 Complete Standalone CLI (`sdg`) Reference (All 15 Subcommands)](#46-complete-standalone-cli-sdg-reference-all-15-subcommands)
+This handbook is organized as a **complete, field-by-field textbook** covering every screen, button, toggle, statistical curve, business rule, PII masking strategy, API endpoint, and CLI command in SDG Studio.
 
----
-
-## 1. Signing In, Navigation, Routing & Global Ergonomics
-
-### Signing In (`oidc`, `dev`, or `none`)
-SDG Studio supports three authentication modes configured via `SDG_AUTH_MODE`:
-* **`oidc` (Enterprise SSO — Production Recommended):** Server-side **Backend-for-Frontend (BFF)** OIDC authentication with **Microsoft Entra ID**, **Keycloak**, **Okta**, or **Google Workspace**. Sessions use `HttpOnly; SameSite=Lax` cookies (`SDG_SESSION_TIMEOUT`, default `8h`) with zero tokens in browser JavaScript, SPA CSRF protection (`XSRF-TOKEN` cookie), and full OIDC RP-Initiated Logout (`end_session_endpoint`). Headless automation authenticates via `X-SDG-API-Key: sdg_pat_...` or OIDC `Authorization: Bearer <jwt>`.
-* **`dev` (Local Dev Role Switcher):** Default in `compose.yaml`. Switch instantaneously between all 5 demo personas (`APP_ADMIN`, `PROJECT_ADMIN`, `EDITOR`, `RUNNER`, `VIEWER`) from the top-right user menu with no external IdP.
-* **`none` (Open Local Quickstart):** Single-user local workstation mode with full privileges and no sign-in gate.
-
-![SDG Studio Enterprise OIDC Sign-In Gate](images/16-sso-signin-gate.png)
-
-> **Zero Credential Persistence:** SDG Studio **never creates or stores user passwords** (authentication and MFA remain in your corporate IdP), and database credentials entered in the UI live strictly in **React component memory only**—never saved to `sessionStorage`, `localStorage`, YAML, metadata DB, or logs.
-
-### Top Navigation Bar — Every Control
-
-| Control | Behavior |
-|---|---|
-| **Brand Lockup (`SDG Studio`)** | Clicking the logo or custom organization brand name (`SDG_APP_NAME`) navigates home to the active project's **Schema** view. |
-| **Project Selector** | Lists **only** projects granted to you, grouped into **My Projects** and **Sample Projects**, with inline role badges when auth is enabled. |
-| **`Sample` / `N DBs` / `vN` Badges** | Displayed on wide viewports (`xl+`). Click **`vN`** (the optimistic-locking revision pill; tooltip shows the active metadata storage engine) to jump straight to **Integrate → Version History**. |
-| **`Search or jump... ⌘K`** | Opens the Spotlight **Command Palette** (`⌘K` / `Ctrl+K`, collapses to a compact search icon below `lg`) to search any table, switch projects, or run 16 workspace actions. Press **`⌘⇧↵`** (`Ctrl+Shift+Enter`) outside text inputs to jump straight to **Runs**. |
-| **`Auto-Configure`** | Analyzes SQL types, column names, `CHECK` constraints, and foreign keys across 8 smart categories (`Code Set`, `Relative Date`, `Computed Formula`, `Pattern`, `Faker`, `Correlated Group`, `Parent Rollup`, `Cardinality`) and proposes non-destructive rules (`PROJECT_EDIT`). |
-| **`+ New Project`** | Creates a new private project where you are automatically granted `PROJECT_ADMIN` (`PROJECT_CREATE`). |
-| **User Profile Menu** | Shows your active **Role Badge**, email, provider (`DEV ROLE MODE` or OIDC provider), **Dev Persona Switcher** (`dev` mode), **Platform / Project Admin Portal** (`/admin`), **CI/CD API Tokens**, and **Sign Out** (`oidc` mode). |
-| **Theme Toggle (Moon / Sun)** | Toggles the Slate/Ink design system between Light Mode and Dark Mode across all screens, drawers, CodeMirror 6 YAML, and the ER Graph canvas. |
-
-### Clean Left Sidebar (8 Project Destinations)
-Drag the right border of the sidebar (`210px`–`420px`, persisted in `localStorage`). All project capabilities live in 8 concise sections with clean History API routes:
-
-| # | Sidebar Item | Route | Badge / Purpose |
-|---|---|---|---|
-| 1 | **`Schema`** | `/projects/:name/sources` | Total table count; displays an indented active-table pill directly underneath while editing a table (`/projects/:name/tables/:table`). |
-| 2 | **`Graph`** | `/projects/:name/diagram` | Interactive ER diagram (Light & Dark) with drag-to-link cross-DB keys and SVG export. |
-| 3 | **`Rules`** | `/projects/:name/business-rules` | Active project business rule count; 12 plain-English patterns, `(i)` popovers, and slide-over drawer. |
-| 4 | **`Templates`** | `/projects/:name/templates` | Templates + assertions + verification checks count. |
-| 5 | **`Integrate`** | `/projects/:name/yaml` | CodeMirror 6 YAML, CI/CD & Spring Boot snippets, Data Vending API, HMAC-SHA256 Webhooks, Version History, and OpenAPI 3.1 link. |
-| 6 | **`Runs`** | `/projects/:name/runs` | Project run count; launcher, Connected Graph Preview, Bulk Load report, Quality & Fidelity Report, Cancel, Rollback, and Compliance Attestation. |
-| 7 | **`Migrate`** | `/projects/:name/copy-mask` | Orange `{N} PII` badge when masking columns are configured; 4-step Copy & Mask, Smart Relational Subsetting, and FPE Sandbox. |
-| 8 | **`Settings`** | `/projects/:name/settings` | Project defaults, Rename/Duplicate/Export/Import/Delete, Members & Access, JDBC Drivers, and Audit Log. |
-
-*(Platform and scoped Project governance lives at `/admin` via the User Profile Menu. Legacy `#/p/...` and `#/admin` bookmarks automatically upgrade via `history.replaceState`.)*
-
-### Global Safety, Undo & Pre-Save Diff Controls
-* **Breadcrumb + Instant Table Switcher:** Opening any table pins a persistent breadcrumb bar (`← Back to Schema  |  project / Tables / [searchable table picker]`) plus an **`All Business Rules`** shortcut.
-* **25-Step Draft Undo (`⌘Z` / `Ctrl+Z`) & Sticky Unsaved Changes Bar:** Any draft rule or settings edit reveals a sticky bottom bar with **`Undo`**, **`Review diff`**, **`Discard Changes`**, and **`Save Changes ⌘S`** (plus a browser unload warning). Pressing `⌘Z` outside text inputs and CodeMirror steps backward through up to 25 draft states.
-* **Pre-Save Diff Review (`ConfigDiffModal`):** Click **`Review diff`** before saving to inspect exact `+added` / `-removed` lines with 3-line context hunks and save directly from the modal:
-
-![Pre-Save Review Diff Modal showing added and removed configuration lines](images/43-config-diff-modal.png)
-
-* **Optimistic Concurrency (`409 Conflict`):** Every save sends `If-Match` / `expectedVersion`. If a teammate saved a newer version first, SDG opens a `Concurrent Edit Conflict (409)` modal offering **`Reload Latest`** or **`Overwrite Anyway`**.
-* **Fast Recovery:** Deleting any business rule displays a 6-second **`Undo`** toast (multi-step histories and workflows require confirmation first), and pressing **`Esc`** exits any inline rule edit or modal immediately.
-
----
-
-## 2. PART I — Real-World Scenario: Building 100%-Legal Business Data (`enterprise-invariants`)
-
-### 2.1 The Scenario & Why Naive Random Data Fails
-
-Imagine your engineering and QA teams operate a **B2B SaaS Subscriptions, Cost-Center Billing & Payment Fulfillment** platform with **9 relational tables**:
+- **New to SDG Studio?** Read **Chapters 1, 2, 5, 6, 8, and 10** straight through using the pre-loaded `enterprise-invariants` sample project.
+- **Migrating & masking live data?** Go straight to **Chapters 3 and 11**.
+- **Integrating automated tests & CI/CD?** See **Chapters 12 and 14**.
+- **Managing teams, SSO roles, and compliance audits?** See **Chapter 13**.
 
 ```mermaid
-flowchart TD
-    ORG["public.organizations (Root + Self-Ref Tree)"]
-    PLANS["public.service_plans (Reference)"]
-    BANKS["public.bank_accounts (Reference)"]
-    CARDS["public.payment_cards (Reference)"]
+flowchart LR
+    Ingest["1. Schema & Profiling\nDDL · Live DB · Zero-PII Profile"]
+    Model["2. Table & Column Rules\n15 Generators · Curves · Copulas"]
+    Rules["3. Business Rules\n12 Cross-Table Invariants"]
+    Gates["4. Templates & Quality Gates\nConflict Analyzer · Assertions"]
+    Deliver["5. Generate / Copy & Mask / Vend\nSQL · CSV · Parquet · JDBC · API"]
+    Verify["6. Audit & Rollback\nQuality Report · Attestation · PK Manifest"]
 
-    SEATS["public.workspace_seats"]
-    EVENTS["public.subscription_events"]
-    ALLOC["public.cost_allocations"]
-    ENT["public.entitlements (2 Parents)"]
-    SETTLE["public.settlements (3 Parents)"]
-
-    ORG -->|"parent_org_id (tree)"| ORG
-    ORG -->|"org_id"| SEATS
-    ORG -->|"org_id"| EVENTS
-    ORG -->|"org_id"| ALLOC
-    ORG -->|"org_id"| ENT
-    PLANS -->|"plan_id"| ENT
-    ORG -->|"org_id"| SETTLE
-    BANKS -.->|"bank_account_id (XOR)"| SETTLE
-    CARDS -.->|"card_id (XOR)"| SETTLE
+    Ingest --> Model --> Rules --> Gates --> Deliver --> Verify
 ```
 
-**Why standard SQL-only / Faker generators immediately fail on this schema:**
-1. **Broken Organization Trees:** Random `parent_org_id` values create cycles (`Org A → Org B → Org A`) or 18-level nesting that breaks recursive queries.
-2. **Illegal Seat Quotas:** Random child counts give 5 seats to a `SOLO` org (allowed `0`!) and 0 seats to an `ENTERPRISE` org (requires `3–6`).
-3. **Impossible Event Timelines:** Random events generate `CLOSED` *before* `CREATED`, emit `CLOSED` on `ACTIVE` orgs, or schedule events on Sundays out of chronological order.
-4. **Penny-Drift Accounting Failures:** Random percentages in `cost_allocations` sum to `99.98%` or `142.30%` instead of exact `100.00%`.
-5. **Duplicate Active Entitlements & Out-of-Window Dates:** Random rows grant two simultaneous `ACTIVE` `SSO` entitlements to one org, or activate an entitlement outside its `service_plans` effective window `[eff_date, exp_date]`.
-6. **Corrupt Payment Rails & Fake Bank Numbers:** Random nullable FKs populate **both** `bank_account_id` and `card_id` (or neither!) on the same `settlements` row, generate negative amounts, or emit invalid routing/IBAN/card check digits rejected by payment middleware.
+### Table of Contents
 
-Below is how SDG Studio solves all 7 problems constructively on the first pass (`O(N)`) and proves **0 violations** in every Quality Report.
-
----
-
-### 2.2 Starting in Schema (`Data Sources & Tables`)
-
-Select **`enterprise-invariants (Sample)`** in the top Project Selector and open **`Schema`**. All 9 tables appear as scannable cards with row counts, column/FK/rollup counts, and clean badges for active business rules:
-
-![Schema hub showing all 9 enterprise-invariants table cards and business rule badges](images/25-enterprise-tables-hub.png)
-
-* Use the filter pills (**`All`**, **`With Rules (6)`**, **`Root Tables`**, **`Child Tables`**) or switch **`Cards` ↔ `List`** (automatically switches to `List` on schemas with > 24 tables).
-* Click **`Columns`** on any table card to edit column rules (for example, `bank_accounts.routing_num` uses `finance.routingNumber`, `bank_accounts.iban` uses `finance.validIban`, and `payment_cards.card_number` uses `finance.luhnCard` so every payment instrument passes real mathematical check digits).
-* Click **`Business Rules`** (or any rule pill) to jump straight into that table's Business Rules tab.
+1. [Getting Started, Sign-In, Navigation & Workspace Ergonomics](#1-getting-started-sign-in-navigation--workspace-ergonomics)
+2. [Data Sources, Schema Ingestion & Cross-Database Mappings (`Schema`)](#2-data-sources-schema-ingestion--cross-database-mappings-schema)
+3. [Zero-PII Statistical Profiling, Auto-PII Discovery & Schema Drift](#3-zero-pii-statistical-profiling-auto-pii-discovery--schema-drift)
+4. [Interactive Schema Map (`Graph`)](#4-interactive-schema-map-graph)
+5. [Table Studio — Table Modes, Row Counts, Skew & Presets](#5-table-studio--table-modes-row-counts-skew--presets)
+6. [Column Studio & All 15 Value Generators (Field-by-Field Reference)](#6-column-studio--all-15-value-generators-field-by-field-reference)
+7. [Statistical Modeling, Distribution Curves, Copulas & Fidelity](#7-statistical-modeling-distribution-curves-copulas--fidelity)
+8. [Business Rules, Cross-Table Lifecycles & Conflict Analyzer (`Rules`)](#8-business-rules-cross-table-lifecycles--conflict-analyzer-rules)
+9. [Reusable Column Templates & Declarative Quality Gates (`Templates`)](#9-reusable-column-templates--declarative-quality-gates-templates)
+10. [Running Generation, Bulk Loaders, Quality Reports & Rollback (`Runs`)](#10-running-generation-bulk-loaders-quality-reports--rollback-runs)
+11. [Copy & Mask Migration, Smart Subsetting & Format-Preserving Encryption (`Migrate`)](#11-copy--mask-migration-smart-subsetting--format-preserving-encryption-migrate)
+12. [YAML & CI/CD, Data Vending API, Webhooks & Platform API v1 (`Integrate`)](#12-yaml--cicd-data-vending-api-webhooks--platform-api-v1-integrate)
+13. [Project Settings, Revisions, JDBC Drivers & Enterprise RBAC (`Settings` & `Admin Portal`)](#13-project-settings-revisions-jdbc-drivers--enterprise-rbac-settings--admin-portal)
+14. [CLI, GraalVM Native Binary, GitHub Action & Official SDKs](#14-cli-graalvm-native-binary-github-action--official-sdks)
+15. [Appendix A: SpEL Expressions & Dynamic Date Token Reference](#appendix-a-spel-expressions--dynamic-date-token-reference)
+16. [Appendix B: Keyboard Shortcuts & Quick Troubleshooting](#appendix-b-keyboard-shortcuts--quick-troubleshooting)
 
 ---
 
-### 2.3 Rules Command Center, All 12 Patterns, `(i)` Scenario Popovers & Live Conflict Auto-Fix
+## 1. Getting Started, Sign-In, Navigation & Workspace Ergonomics
 
-Click **`Rules`** in the left sidebar to open **`Business Rules & Lifecycles`**—the project-wide command center for all domain constraints and structural statistical rules:
+### 1.1 Authentication Modes & the Sign-In Gate
 
-![Rules command center showing all 12 plain-English patterns and configured project rules](images/22-business-rules-overview.png)
+Depending on `SDG_AUTH_MODE`, SDG Studio opens in one of three modes:
 
-#### All 12 Plain-English Rule Patterns (Plus 2 Table-Specific Accordions)
-1. **Child Row Count (By Parent)** (`parentCardinalityRules`) — *Guided Wizard*
-2. **Step-by-Step History** (`lifecycleChain`) — *Guided Wizard*
-3. **Workflow with Branches & Loops** (`stateMachine`) — *Guided Wizard*
-4. **Add Up to an Exact Total** (`siblingSplits`: `PARTITION` or `BALANCED_PAIRS`) — *Guided Wizard*
-5. **Keep Within Same Owner / Tenant** (`scopedForeignKeys`) — *Guided Wizard*
-6. **No Double-Booking (Date Ranges)** (`nonOverlappingRanges`) — *Guided Wizard*
-7. **Fill Only One Column (Either / Or)** (`exclusiveGroups`) — *Guided Wizard*
-8. **No Duplicate Values** (`logicalUniqueKeys`) — *Guided Wizard*
-9. **Linked Columns (Move Together)** (`linkedColumns` — Gaussian / Student-*t* copulas) — *Direct Drawer*
-10. **Blank Together (Null Groups)** (`nullGroups`) — *Direct Drawer*
-11. **Time-Series Drift (AR(1))** (`timeSeriesDrifts`) — *Direct Drawer*
-12. **Conditional Categories (CPT)** (`categoricalDependencies`) — *Direct Drawer*
-*(Inside each table's `Business Rules & Lifecycles` tab, two additional accordions appear: **Row Must Pass a Check** [`rowInvariants`] and **Org Chart / Tree Depth Limit** [`selfRefHierarchy`, shown on self-referencing tables], making **14 total rule accordions**.)*
-
-#### Contextual `(i)` Scenario & Field-by-Field Example Popovers
-Click the **`(i)`** icon on **any** pattern card, wizard header, statistical editor, or table accordion (32 built-in guides across SDG Studio) to inspect a complete real-world scenario—tables involved, what breaks without the rule, exact example values for every input box, and what SDG generates:
-
-![Scenario and field-by-field example popover for Keep Within Same Owner Tenant](images/30-business-rules-info-popover.png)
-
-#### Live Rule Conflict Analyzer & 1-Click Auto-Fix (`ValidationIssuesBanner`)
-Every draft edit is validated live (300ms debounce) against **75 blocking `ERROR` codes** and **13 `WARNING` precedence codes** (e.g., `CHECK` vs. `RANGE` bounds, unsorted quantiles, non-PSD correlation matrices, lifecycle vs. state-machine clashes, impossible sibling splits). Blocking errors disable **`Run Generator`** until resolved; **9 deterministic quick-fix actions** (`RuleConflictFixer`: clamp range to CHECK, reset null/zero rate, sort quantiles, repair correlation matrix, merge linked columns, remove duplicate branches/rules, remove overridden curves) appear as 1-click fix buttons directly inside the banner and via `sdg validate --fix`.
-
-#### Inline Governance Controls
-* Toggle **`Quality Check`** (`Verified` / `Off`) inline on any configured rule to attach or detach an automated `BusinessInvariantConfig` verification check without double entry.
-* Click **`Edit Rule`** to open the **Slide-Over Rule Editor Drawer** on top of the overview, or click the external-link icon to open the full Table Editor.
-
----
-
-### 2.4 Rule 1 — Org Chart / Tree Depth Limit (`organizations`)
-
-* **Business Problem:** `organizations.parent_org_id` references `organizations.org_id`. Naive FK sampling creates cycles (`A → B → A`) and unbounded nesting depth.
-* **SDG Solution (`selfRefHierarchy`):** `SelfReferenceHierarchyTracker` builds a guaranteed **acyclic forest** in `O(1)` per row where root nodes have depth 1 and no node exceeds `Max Tree Depth`.
-* **Configuration:**
-  1. Open `public.organizations` → **`Business Rules & Lifecycles`** tab. Notice the parent/root table banner with 1-click links to all 5 child tables (`cost_allocations →`, `entitlements →`, `settlements →`, `subscription_events →`, `workspace_seats →`).
-  2. Expand **`Org Chart / Tree Depth Limit`**, set **`Max Tree Depth = 4`** and **`Top-Level Root Chance (%) = 10%`**.
-  3. On `organizations`'s **`Parent Rollups`** tab, `closed_date` uses `LAST(subscription_events.event_date WHERE event_type == 'CLOSED' ORDER BY event_seq)` so every churned org's `closed_date` matches its closing event date.
-
-![Organizations table showing child table links and Org Chart Tree Depth Limit configured to Max 4](images/29-business-rules-tree-rollup.png)
-
----
-
-### 2.5 Rule 2 — Child Row Count (By Parent) (`workspace_seats`)
-
-* **Business Problem:** Seat counts depend strictly on `organizations.plan_tier`: `ENTERPRISE` → **3–6** seats, `TEAM` → **exactly 2** collaborator seats, `SOLO` → **0** additional seats.
-* **SDG Solution (`parentCardinalityRules`):** Rules evaluate top-to-bottom per parent row (first match wins; unmatched parents receive `0` rows—equally effective for subtype tables like `auto_claims` / `home_claims`). Each rule also supports count shape curves (`UNIFORM`, `POISSON`, `NEGATIVE_BINOMIAL`) and fixed `columnOverrides`.
-* **Configuration (Guided Wizard):**
-  1. In **`Rules`**, click **`Child Row Count (By Parent)`** to open the Guided Wizard:
-     ![Guided Rule Creation Wizard for Child Row Count By Parent on public.workspace_seats](images/24-business-rules-wizard.png)
-  2. Pick **`public.workspace_seats`** (SDG automatically detects parent `public.organizations`).
-  3. Under **`2. When parent row matches`**, select `plan_tier` · `equals (=)` · `ENTERPRISE`, set **`Minimum = 3`**, **`Maximum = 6`**, keep **`Automatically verify 0 violations in Quality Report`** enabled, and click **`+ Create Business Rule`**.
-  4. Repeat for `TEAM` (`2..2`, overriding `seat_role = COLLABORATOR`) and `SOLO` (`0..0`). Press **`⌘S`** to save.
-
----
-
-### 2.6 Rule 3 — Step-by-Step History & Live Rule Preview (`subscription_events`)
-
-* **Business Problem:** Every organization's subscription history must begin with **1× `CREATED`** on `organizations.created_date`, optionally emit **0–3× `UPGRADED`** events **15–120 business days apart**, and end with **1× `CLOSED`** **30–180 days later** *only when* `organizations.account_status = CHURNED`.
-* **SDG Solution (`lifecycleChain`):** Constructively emits per-parent sequences (`event_seq = 1, 2, 3…`) with strictly monotonic dates anchored to a parent column. *(Also ideal for fixed per-parent role slot caps such as `1 OWNER + 0..1 BILLING_ADMIN + 1..4 MEMBER`.)*
-* **Configuration & Live Preview in the Slide-Over Drawer:**
-  1. In **`Rules`**, click **`Edit Rule`** on `public.subscription_events`.
-  2. Configure `Parent Table = public.organizations`, `Sequence # Column = event_seq`, `Increasing Event Date Column = event_date`, `Start Event Dates From = Start from organizations.created_date`, and toggle **`Snap lifecycle dates to business days (Mon–Fri)`**.
-  3. Add the ordered steps (`Account Created`, `Plan Upgrades & Renewals`, `Account Closed`). Reorder anytime with **`↑` / `↓`** or edit inline.
-  4. Click **`Test & Preview Rows`** at the top of the drawer to generate 8 live draft rows before saving:
-
-![Slide-over Rule Editor Drawer showing Step-by-Step History settings and 8 live preview rows](images/23-business-rules-drawer.png)
-
-Verify the preview directly: `org_id 10001` progresses cleanly `seq 1 CREATED (2021-04-13)` → `seq 2 UPGRADED (2021-08-02)` → `seq 3 UPGRADED (2021-09-21)` → `seq 4 UPGRADED (2021-11-08)`.
-
----
-
-### 2.7 Rule 4 — Add Up to an Exact Total & Double-Entry Balance (`cost_allocations`)
-
-* **Business Problem:** Each organization splits its monthly invoice across 1–4 department cost centers in `cost_allocations.allocation_pct`; totals like `99.99%` or `100.01%` fail accounting reconciliation.
-* **SDG Solution (`siblingSplits`):** Partitions the target total in **exact integer minor units** (cents/basis points) across sibling rows per parent with **zero floating-point drift**.
-* **Two Modes:**
-  * **`Split to Exact Total (e.g. 100%)`** (`PARTITION`): Set a fixed total (`100`) or bind **`Match Parent Column Total (optional)`** (e.g. `invoices.total_amount`), plus an optional **`Min Share per Row`**.
-  * **`Double-Entry Balance (Debits = Credits)`** (`BALANCED_PAIRS`): Guarantees `SUM(DEBIT) == SUM(CREDIT)` per parent (with an indicator column or signed `+/-` ledger lines summing to `0.00`).
-* Click the pencil icon anytime to edit inline (`Update Split`, `Cancel Edit`, or press **`Esc`**):
-
-![Inline editing Add Up to an Exact Total split rule on public.cost_allocations](images/27-business-rules-split-edit.png)
-
----
-
-### 2.8 Rule 5 — Multi-Parent Junction Tables & No Duplicate Values (`entitlements`)
-
-* **Business Problem:** `public.entitlements` links **2 parents** (`organizations` via `org_id` and `service_plans` via `plan_id`). Each org may hold **at most one `ACTIVE`** entitlement per `feature_module` (while historical `EXPIRED`/`REVOKED` rows may repeat), and `activated_on` must lie inside the linked plan's `[eff_date, exp_date]` window.
-* **SDG Solution (`Multi-Parent Context` + `logicalUniqueKeys`):**
-  * SDG detects all parent FKs, renders the **`Multi-Parent Table (2 parents)`** banner with a **`Primary driver`** picker (`public.organizations`), and exposes columns from **every linked parent** in conditions and expressions (`#parent['col']` for primary, `#fk['plan_id']['col']` for secondary parents).
-  * **`No Duplicate Values`** (`logicalUniqueKeys`) enforces unconditional or filtered uniqueness in memory during generation without requiring a physical SQL partial index.
-* Configure `Unique Columns = [org_id, feature_module]` with filter `status equals (=) ACTIVE` on `Business Rules & Lifecycles`, and set `activated_on` to `RANGE` from `#fk['plan_id']['eff_date']` to `#fk['plan_id']['exp_date']` on the **`Columns`** tab:
-
-![Multi-parent table banner and filtered No Duplicate Values rule on public.entitlements](images/26-business-rules-multiparent.png)
-
----
-
-### 2.9 Rules 6 & 7 — Fill Only One Column (Either / Or), Row Must Pass a Check & Regulatory Checksums (`settlements`)
-
-* **Business Problem:** `public.settlements` links to **3 parents** (`organizations`, `bank_accounts`, `payment_cards`). Every row must populate **either** `bank_account_id` **OR** `card_id` (never both, never neither), satisfy `amount > 0`, and point to payment instruments with real check digits.
-* **SDG Solution (`exclusiveGroups` + `rowInvariants`):**
-  * **`Fill Only One Column (Either / Or)`** (`exclusiveGroups`) enforces **EXACTLY 1** (`Required = ON`) or **AT MOST 1** (`Required = OFF`) populated branch while forcing sibling branches to `NULL`.
-  * **`Row Must Pass a Check`** (`rowInvariants`) evaluates custom row predicates—including **Column-vs-Column** checks via the **`Value | Another Column`** toggle—with automatic deterministic retry.
-
-![Fill Only One Column Either Or and Row Must Pass a Check on public.settlements](images/28-business-rules-xor-row.png)
-
----
-
-### 2.10 Advanced Constructive Engines — Same-Owner Tenant Scope, Branching Workflows & No Double-Booking
-
-Beyond the 7 rules in `enterprise-invariants`, SDG Studio ships **three additional enterprise constructive engines** inside **`Rules`** and each table's `Business Rules & Lifecycles` tab:
-
-![Workflow with Branches and Loops state machine editor in Business Rules panel](images/31-business-rules-state-machine-intervals.png)
-
-#### A. Keep Within Same Owner / Tenant (`scopedForeignKeys` + `SCOPED_FK`)
-Prevents cross-tenant diamond joins (e.g., ensuring a settlement for Org #12 only picks a `bank_account_id` owned by Org #12). `ScopedForeignKeyIndex` partitions target parent pools by `matchColumn` into an `O(1)` lookup map, supports 3 fallback policies (`NULL_IF_NULLABLE`, `ANY_PARENT`, `ERROR`), and verifies `0 cross-owner leaks`.
-```yaml
-scopedForeignKeys:
-  - name: Settlement bank account belongs to same org
-    fkColumns: [bank_account_id]
-    matchColumn: org_id
-    localColumn: org_id
-    fallbackPolicy: NULL_IF_NULLABLE
-```
-
-#### B. Workflow with Branches & Loops (`stateMachine` + `STATE_MACHINE`)
-Models non-linear workflows with weighted transitions, `#parent`/`#step` branch guards, lag curves (`UNIFORM`/`EXPONENTIAL`/`LOG_NORMAL`/`NORMAL`), Mon–Fri snapping, `maxTransitions`, and `maxVisitsPerState` loop caps (e.g., `SUBMITTED → MANUAL_AUDIT | IN_REVIEW → APPROVED | REJECTED → APPEALED → IN_REVIEW`). Verified via `STATE_MACHINE`.
-```yaml
-stateMachine:
-  name: Claim Adjudication Workflow
-  parentTable: claims
-  stateColumn: status
-  sequenceColumn: event_seq
-  dateColumn: event_date
-  anchorDateExpression: "#parent['filed_date']"
-  businessDaysOnly: true
-  initialState: SUBMITTED
-  maxTransitions: 10
-  maxVisitsPerState: 2
-  states:
-    - name: SUBMITTED
-      dayGapMin: 0
-      dayGapMax: 0
-      transitions:
-        - { to: MANUAL_AUDIT, weight: 60, when: "#parent['claim_amount'] > 10000" }
-        - { to: IN_REVIEW, weight: 40 }
-    - name: IN_REVIEW
-      dayGapMin: 1
-      dayGapMax: 5
-      transitions:
-        - { to: APPROVED, weight: 70 }
-        - { to: REJECTED, weight: 30 }
-    - name: APPROVED
-      terminal: true
-    - name: REJECTED
-      terminal: true
-```
-
-#### C. No Double-Booking (Date Ranges) (`nonOverlappingRanges` + `NON_OVERLAPPING_RANGE`)
-Schedules conflict-free `[startColumn, endColumn]` intervals per partition (`room_id`, `physician_id`, `rate_plan_id`) in `O(N log k)` using a min-heap (`O(1)` when `maxConcurrent: 1`). Supports shared capacity (`maxConcurrent > 1`), gapless back-to-back windows (`contiguous: true`), Mon–Fri snapping, and `blackoutDates` (`YYYY-MM-DD`). Verified via `NON_OVERLAPPING_RANGE`.
-```yaml
-nonOverlappingRanges:
-  - name: Exclusive room booking schedule
-    partitionColumns: [room_id]
-    startColumn: check_in_date
-    endColumn: check_out_date
-    anchorDateExpression: "#parent['open_date']"
-    minDurationDays: 2
-    maxDurationDays: 5
-    minGapDays: 1
-    maxGapDays: 4
-    maxConcurrent: 1
-    businessDaysOnly: true
-    blackoutDates: ["2026-07-04", "2026-12-25"]
-```
-
----
-
-### 2.11 Running the Generator, Proving 0 Violations & Downloading Compliance Attestations
-
-Open **`Runs`** in the left sidebar and click **`Run Generator`**. Live progress streams over Server-Sent Events (with a **`Cancel`** button for cooperative mid-run cancellation). Within **0.13 seconds**, SDG generates all **1,338 rows** across 9 tables (`10,619 rows/s`), cascades `organizations.closed_date` rollups, evaluates all 6 invariants, and renders the **Quality Report**:
-
-![Completed enterprise-invariants run proving 6 of 6 Business Invariants PASS with Statistical Fidelity](images/11-generate-runs.png)
-
-Every invariant verifies **0 violations (100% legal)**:
-* `PASS` — **ENTERPRISE orgs always have 3–6 seats** (`0 violations across 43 matching parents`)
-* `PASS` — **SOLO orgs always have 0 additional seats** (`0 violations across 39 matching parents`)
-* `PASS` — **Subscription lifecycle starts with CREATED and advances monotonically** (`0 violations across 100 lifecycle chains`)
-* `PASS` — **Cost-center allocations sum to exact 100.00%** (`0 violations across 100 sibling groups`)
-* `PASS` — **At most 1 ACTIVE entitlement per org + feature_module** (`0 duplicates across 135 rows`)
-* `PASS` — **Settlements use exactly one rail (`bank_account_id` XOR `card_id`)** (`0 XOR violations across 153 rows`)
-
-#### Signed PII Compliance Attestation Certificates
-Click **`Attestation`** next to **`Download All (.zip)`** (or call `GET /api/v1/runs/{runId}/attestation?format=json|markdown|html`, and `POST /api/v1/projects/{project}/profile/attestation` for Zero-PII profile certificates) to download an auditor-ready, print-friendly, **zero-JS CSP-strict** compliance certificate containing zero raw data rows, passwords, or secrets—recording the authenticated `Triggered By` identity, row count, seed, assertion status, FPE/masking summary, `0` PII leaks, and a canonical 64-character **SHA-256** digest (upgraded to **HMAC-SHA256** when `SDG_MASK_SECRET` is configured on the server):
-
-![PII Compliance Attestation Certificate showing authenticated Triggered By, 0 PII leaks, and SHA-256 integrity hash](images/35-compliance-attestation.png)
-
----
-
-### 2.12 Business Rules Design Playbook, Industry Cookbook & Scale Architecture
-
-When onboarding your own schema (**`+ New Project`** → upload DDL or connect Live DB → click **`Auto-Configure`**), map your business requirements with these 8 questions:
-
-| # | Business Question | Choose This SDG Rule |
+| Auth Mode | Experience | Typical Environment |
 |---|---|---|
-| 1 | *"Does the child row count depend on a parent column (tier, type, status) — or is it a subtype table?"* | **Child Row Count (By Parent)** (`parentCardinalityRules`) |
-| 2 | *"Must child rows follow a linear ordered timeline (`A → B* → C?`), or fixed per-parent role slots?"* | **Step-by-Step History** (`lifecycleChain`) |
-| 3 | *"Can a workflow branch conditionally (`APPROVED` vs. `REJECTED`) or loop (`APPEALED → IN_REVIEW`)?"* | **Workflow with Branches & Loops** (`stateMachine`) |
-| 4 | *"Must sibling rows sum to `100.00%`, match a parent total, or balance `DEBIT == CREDIT`?"* | **Add Up to an Exact Total** (`siblingSplits`) |
-| 5 | *"Must a foreign key stay within the same tenant/org/customer?"* | **Keep Within Same Owner / Tenant** (`scopedForeignKeys`) |
-| 6 | *"Must date ranges never double-book per resource (or run contiguous / with concurrency caps)?"* | **No Double-Booking (Date Ranges)** (`nonOverlappingRanges`) |
-| 7 | *"Must a row populate column A XOR B, avoid filtered duplicates, obey a row check, or limit tree depth?"* | **Either / Or** / **No Duplicate Values** / **Row Must Pass a Check** / **Org Chart / Tree Depth Limit** |
-| 8 | *"Must numeric columns correlate, move smoothly across time, go NULL together, or depend on parent categories?"* | **Linked Columns (Copula)** / **Time-Series Drift (AR(1))** / **Blank Together (Null Groups)** / **Conditional Categories (CPT)** |
+| `oidc` | Displays the **OIDC Sign-In Gate** with server-side `HttpOnly` session cookies (`JSESSIONID`) and zero browser-stored JWTs. | Shared QA, UAT, Production, or local Keycloak (`--profile auth`) |
+| `dev` | Opens immediately with a top-right **Role Switcher** (`Alex Admin`, `Jordan Project Admin`, `Sam Editor`, `Casey Runner`, `Morgan Auditor`). | Local development & RBAC demos |
+| `none` | Open single-user local workspace with no login wall. | Solo local workstation |
 
-#### Multi-Industry Reference Cookbook
+![OIDC Sign-In Gate showing the full Talapatra hero artwork and organization identity provider button](images/16-sso-signin-gate.png)
 
-| Industry | Plain-English Rules | SDG Studio Configuration |
+Six sample projects are seeded automatically on first boot so you can explore every dialect and rule immediately:
+- **`enterprise-invariants`** *(PostgreSQL, 9 tables)* — Flagship showcase of cross-table invariants, lifecycles, sibling splits, XOR settlement rails, unique partial keys, and tree depth limits.
+- **`live-pg-mysql-multi-db`** *(PostgreSQL + MySQL, 3 data sources)* — Multi-database schema with cross-DB logical key mappings (`sdg_core`, `sdg_billing`, `sdg_analytics`).
+- **`ecommerce-postgres`** *(PostgreSQL, 4 tables)* — Clean starter schema pre-loaded in `sdg_demo` for instant `Direct DB (JDBC)` and Copy & Mask tests.
+- **`banking-db2-zos`** *(IBM DB2 z/OS, 4 tables)* — Mainframe DDL features (`CHAR`, `DECIMAL`, `GENERATED ALWAYS AS IDENTITY`, `SKIP` audit tables, self-referencing branch hierarchy).
+- **`orders-sqlserver`** *(SQL Server)* — `PERSISTED` computed columns, composite keys, and SQL Server identity capture.
+- **`enterprise-multi-db`** *(DB2 + SQL Server + PostgreSQL)* — Large multi-dialect reference architecture.
+
+### 1.2 Global Header, Sidebar & Clean URL Routing
+
+Every page uses clean browser History API routes (`/projects/<project>/<section>`, `/projects/<project>/tables/<tableId>`, `/admin`), so browser Back/Forward buttons and direct team links always land on the exact screen.
+
+| Header Control | Purpose |
+|---|---|
+| **Talapatra Logo + Brand Name** | Click anytime to return to the active project's `Schema` home page. Brand name is customizable via `SDG_APP_NAME`. |
+| **Active Project Selector** | Switches projects immediately. Shows a `Sample` badge for bundled demos and a `v<N>` revision pill. |
+| **Search or jump... (`⌘K` / `Ctrl+K`)** | Opens the **Command Palette** to jump to any table, project, rule view, or quick action without touching the mouse. |
+| **Auto-Configure** | Runs SDG's deterministic **Smart Rule Suggester** across all columns and tables (previewing proposed rules before applying). |
+| **+ New Project** | Creates an empty project (choose name, primary SQL dialect, deterministic seed, and default row count) or imports a `.zip` project archive. |
+| **User Menu** | Shows your active persona/email, effective role, **Platform Admin Portal** link (`APP_ADMIN` / `PROJECT_ADMIN`), **CI/CD API Tokens**, and **Sign Out**. |
+| **Theme Toggle (Sun / Moon)** | Switches between **Light Mode** and **Dark Mode** (`#111318` Obsidian Slate), both verified to WCAG 2.1 AA contrast (`>= 4.5:1`). |
+
+![Dark Mode Command Palette (⌘K) hovering over the Schema Hub](images/47-command-palette-dark.png)
+
+### 1.3 Draft Safety, 25-Step Undo & Optimistic Concurrency
+
+SDG Studio never silently overwrites saved project configuration while you experiment:
+1. **Live Draft Banner & `⌘S` / `Ctrl+S`**: Editing any table, column, or business rule enters draft mode and surfaces a sticky save bar showing your unsaved change count, **Undo (`⌘Z`)** (up to 25 steps), **Review Diff**, **Revert**, and **Save (`⌘S`)**.
+2. **Pre-Save Diff Review**: Click **Review Diff** before saving to inspect a line-by-line unified diff of the exact YAML changes that will be persisted.
+3. **Optimistic Concurrency (`If-Match` / `409 Conflict`)**: Every save sends the `ETag` version (`"vN"`). If a teammate saved a newer revision while you were editing, SDG blocks the overwrite and offers **Reload Latest** or **Overwrite Anyway**.
+
+---
+
+## 2. Data Sources, Schema Ingestion & Cross-Database Mappings (`Schema`)
+
+The **Schema** hub is your project home screen. It displays every connected database source, every parsed table with live rule pills, and all cross-database logical relationships.
+
+![Schema Hub on enterprise-invariants showing Primary Database, action toolbar, and 9 table cards with plain-English rule pills](images/01-datasources.png)
+
+### 2.1 Top Action Toolbar & Table Explorer Controls
+
+| Control | What It Does |
+|---|---|
+| **Zero-PII Profile** | Opens the privacy-preserving statistical profiler (Live DB, CSV, or air-gapped `profile.json` — see Chapter 3). |
+| **Auto-PII Scan** | Scans schema metadata (and optional live samples) to detect PII columns and propose generation + masking rules (Chapter 3). |
+| **Table Scope** | Focuses large schemas (50–1,000+ tables) onto a chosen subset of core tables; SDG automatically includes required FK parents. |
+| **+ Add Data Source** | Adds an additional logical database (e.g., PostgreSQL + MySQL + DB2 z/OS) inside the same project. |
+| **Upload DDL** | Uploads `.sql` / `.ddl` files (multipart drag-and-drop or pasted SQL text) into that data source. |
+| **Live DB** | Opens the live JDBC introspection & discovery modal (Section 2.3). |
+| **View Toggle (`Cards` / `List`)** | Switches between scannable table cards (showing column count, row strategy, and active rule pills) and a compact tabular list. |
+| **Filter Pills (`All`, `With Rules`, `Root Tables`, `Child Tables`)** | Narrows the explorer instantly. Combine with the search box (`Search tables, schemas, or rules...`). |
+| **Card Actions (`Columns` / `Business Rules`)** | Jumps directly to that table's Column Studio or Business Rules tab. |
+
+### 2.2 Multi-Database Projects & Cross-DB Logical Key Mappings
+
+Real enterprise workflows span multiple databases that cannot share physical SQL `FOREIGN KEY` constraints (for example, a PostgreSQL core OLTP database feeding a PostgreSQL billing database and a MySQL analytics database).
+
+Switch to the **Logical & Cross-DB Mappings** tab (or drag between table ports in the **Graph** view) to define virtual foreign keys:
+
+![Multi-Database Schema Hub on live-pg-mysql-multi-db showing PostgreSQL and MySQL data sources](images/01b-datasources-mappings.png)
+
+| Logical Mapping Field | Description | Example |
 |---|---|---|
-| **Multi-Tenant SaaS & FinTech** | Same-org bank accounts, ACH XOR card, double-entry journals (`DEBIT == CREDIT`), valid ABA + IBAN check digits, correlated credit score ↔ credit limit. | `scopedForeignKeys` + `exclusiveGroups` + `siblingSplits` (`BALANCED_PAIRS`) + `finance.routingNumber` / `finance.validIban` + `linkedColumns` (Student-*t* copula) |
-| **Insurance Claims** | Subtype counts (`AUTO` → 1–3 `auto_claims`), branching adjudication with high-value audit guard & appeals loop, 100% co-insurance split, valid ISO 3779 VINs. | `parentCardinalityRules` + `stateMachine` (`when: "#parent['claim_amount'] > 10000"`) + `siblingSplits` + `auto.vin` |
-| **Hospitality & Healthcare** | Conflict-free room/clinic schedules skipping holidays, gapless seasonal rate windows, valid Luhn NPIs, realistic monthly demand seasonality. | `nonOverlappingRanges` (`maxConcurrent`, `blackoutDates`, `contiguous`) + `healthcare.npi` + `SEASONAL` date weights |
-| **E-Commerce & Logistics** | Monotonic order lifecycles, split payments equal to `orders.total_amount`, 1 `DEFAULT` address per customer, cascading order totals, blank-together shipping columns when `PENDING`. | `lifecycleChain` + `siblingSplits` (`Match orders.total_amount`) + `logicalUniqueKeys` + `Parent Rollup SUM` + `nullGroups` |
+| **Mapping Name** | Unique identifier for the virtual relationship. | `fk_analytics_orders_to_core_customer` |
+| **Child Table (Receives Keys)** | Fully qualified `[dataSource:]schema.table` that will draw matching key values. | `mysql_analytics:sdg_analytics.order_events` |
+| **Child Columns** | One or more columns on the child table (composite keys supported). | `customer_id` |
+| **Parent Table (Source of Truth)** | Fully qualified parent table whose generated keys are inherited. | `pg_core:public.customers` |
+| **Parent Columns** | Matching primary/unique columns on the parent table. | `customer_id` |
 
-> **Engineered for 50 to 1,000+ Tables:** `ParentProjectionAnalyzer` statically caches only referenced parent columns and evicts each parent pool from RAM as soon as its last child table finishes. `ColumnarRowPool` packs parent pools into 4,096-row typed primitive chunks (`int[]`, `long[]`, `double[]`, null `BitSet`s) rather than boxed `HashMap`s, and `DagWavePlanner` executes pure independent `GENERATE` table waves concurrently on Java 25 virtual threads with bit-exact deterministic topological replay.
+SDG's topological DAG planner orders generation across all data sources using both physical SQL FKs and logical mappings—so child rows in MySQL receive 100% matching parent keys generated in PostgreSQL.
 
----
+### 2.3 Live Database Introspection & Server-Side Secret References
 
-## 3. PART II — Multi-Database Federation, Statistical Modeling & Zero-PII Profiling
+Click **Live DB** on any data source card to inspect a live PostgreSQL, MySQL, SQL Server, IBM DB2 LUW/z/OS, or Oracle database over JDBC:
 
-Switch the Project Selector to **`live-pg-mysql-multi-db (Sample)`** to explore multi-database federation across **3 live databases** (`pg-core` PostgreSQL DB 1 + `pg-billing` PostgreSQL DB 2 + `mysql-analytics` MySQL 8.4), then pair it with **`banking-db2-zos (Sample)`** for statistical curves, mainframe legacy dates, and QA scenarios.
+![Live DB Connect modal showing JDBC URL, Username, Password or Secret Ref input, and clickable env:/file: server secret badges](images/44-live-db-secret-refs.png)
 
-### 3.1 Multi-Database Data Sources, Scope, Schema Drift Auto-Heal & Cross-DB Mappings
-
-Open **`Schema`** to view all 3 connected data sources and 5 federated tables:
-
-![Schema hub for enterprise-multi-db showing connected databases and table cards](images/01-datasources.png)
-
-* **`+ Add Data Source`:** Add heterogeneous databases (`DB2_ZOS`, `DB2_LUW`, `SQL_SERVER`, `POSTGRESQL`, `MYSQL`, `ORACLE`, `GENERIC`).
-* **`Upload DDL` / `Live DB`:** Drop `.sql` files or connect over JDBC (memory-only password) to **Test Connection**, **Discover Schemas**, browse/paste tables with **`TableScopePicker`** (`+ Required Parents`, `+ Parents & Direct Children`, `+ Full Child Tree`), **Introspect**, or run **Privacy-Safe Auto-Profile**.
-* **Automatic Schema Drift Detection & Auto-Heal:** Whenever a new DDL upload or live re-introspection changes existing tables, **`SchemaDriftModal`** opens automatically—listing added/removed tables, 7 column change types (`ADDED`, `REMOVED`, `TYPE_CHANGED`, `LENGTH_NARROWED/WIDENED`, `NULLABILITY_TIGHTENED/RELAXED`), 7 constraint change types (`PK`, `FK`, `UNIQUE`, `CHECK`), every impacted rule, and a 1-click **`Auto-Heal Draft Rules`** action (draft-only for review before saving).
-* **`Table Scope`:** Focus large 100–1,000+ table projects on your team's core tables while automatically retaining required FK parents.
-* Switch to **`Logical & Cross-DB Mappings (3)`** to inspect or create logical relationships spanning separate databases—or accept 1-click **`Suggested Cross-Database Links`**:
-
-![Logical and Cross-DB Key Mappings tab showing Suggested Cross-Database Links and 3 active mappings](images/01b-datasources-mappings.png)
-
----
-
-### 3.2 Zero-PII Statistical Profiler (DP ε & *k*-Anonymity) and Auto-PII Scan
-
-#### Zero-PII Statistical Profiler (`Zero-PII Profile` button in `Schema`)
-Learn real production distributions, correlations, null groups, parent-child count curves, CPTs, time-series drift, and PII columns **without ever storing or transferring raw production rows**:
-
-![Zero-PII Statistical Profiler modal showing CSV, Live DB, Air-Gapped profile.json tabs and Differential Privacy guardrails](images/36-zero-pii-profiler.png)
-
-* **3 Ingestion Modes:**
-  1. **`Upload CSV(s)`:** Streamed in memory only; raw rows never touch disk.
-  2. **`Live Database`:** Read-only JDBC (`setMaxRows` / `setFetchSize` + pure-aggregate cardinality queries); password never stored.
-  3. **`Import profile.json (Air-Gapped)`:** Run `sdg profile` inside an isolated production VPC to produce an aggregate-only `profile.json`, then upload or paste it here.
-* **Privacy & Sampling Guardrails:**
-  * **Differential Privacy (ε):** Optional Laplace noise (`0.5`–`10`, default `2.0`; CLI `0.1`–`100.0`) on counts/histograms plus **PAVA isotonic monotonicity** on quantiles so P10 ≤ P50 ≤ P90 stays mathematically valid.
-  * ***k*-Anonymity Minimum:** Default `5` — folds rare category values below *k* into `__OTHER__` or suppresses them.
-  * **Bounded Reservoir & PII Suppression:** Configurable `Max rows / table` (`100`–`25,000`, default `5,000`) and **`Suppress PII histograms`** (enabled by default).
-* **Selective Draft Application:** Review the 4 KPI summary cards (`Tables Profiled`, `Curves & Categories`, `Relationships Found` via Cramér's V and Jaccard index, `PII Columns Detected`), pick any combination of 11 apply checkboxes, download `profile.json`, and click **`Apply to Project Draft`**.
-
-#### Auto-PII Classification & Rule Binding (`Auto-PII Scan` button in `Schema`)
-Scans schema metadata (and content regexes/check digits like Luhn PAN, ISO 7064 mod-97 IBAN, SSN, EIN, email, phone, IPv4, ZIP when run through the profiler) to classify columns by **Category**, **Sensitivity** (`High` / `Medium` / `Low`), and **Confidence** (`Name` / `Content` / `Name + Content`), binding realistic synthetic Faker/Pattern rules and Copy & Mask strategies in one click:
-
-![Auto-PII Classification and Rule Binding modal showing classified columns, sensitivity, synthetic rules, and mask strategies](images/37-auto-pii-modal.png)
-
----
-
-### 3.3 Interactive ER Graph (Light & Dark Mode) & Drag-to-Link
-
-Click **`Graph`** in the left sidebar to explore physical SQL foreign keys (solid indigo lines) alongside logical / cross-database mappings (animated dashed teal `(mapped)` lines):
-
-![Interactive ER Schema Map in Light Mode showing compact cardinality badges, right-side self-ref loop, and Rules Overlay chips](images/02-er-schema-map.png)
-
-* **Hover, Click & Inspect:** Hover any table node to spotlight its lineage, or hover any edge to spotlight ONLY the connected source and target column rows and show the bottom-left **Relationship HUD**. Click any edge to open the **Relationship Inspector Drawer** (with 1-click links to tune child row counts/skew, tree depth, or same-owner scoping). Click any editable column directly inside a table card to jump straight to that column in the **Live Split-Pane Table Studio**, or click a table header to open the **Quick Table Inspector** drawer.
-* **Drag-to-Link (`SCHEMA_EDIT`):** Drag any column's side handle onto another table's column handle to open the **Link Tables** modal (with smart PK detection and **`Swap Parent ↔ Child`**).
-* **Toolbar Controls:** Multi-DB legend pills, **`Project` / `+ FK` / `All`** scope control (when scoped), **`Rules`** overlay toggle (active business rule chips directly on table cards), **`FK Labels`** toggle (compact cardinality vs. full column pairs), searchable **`Focus table...`**, **`Horizontal` / `Vertical`** auto-layout, **`SVG`** export, and **`Reset`**.
-
-Click the Moon icon in the top-right header for synchronized **Dark Mode** across the ER canvas and MiniMap (shown on the 9-table `enterprise-invariants` graph):
-
-![Interactive ER Schema Map in Dark Mode on enterprise-invariants with MiniMap](images/15-dark-mode-er-map.png)
-
----
-
-### 3.4 Table Editor, Population Modes, 7 Top-Level Tabs & All 15 Column Generators
-
-Click **`Columns`** on any table in `Schema` (or jump via the ER Graph, Breadcrumb Table Switcher, or `⌘K`) to open the **Live Split-Pane Table Studio**. All 7 table tabs (`Columns`, `Rules`, `Presets`, `Lookups`, `SCD Type 2`, `Rollups`, `Scenarios`) stay on a single non-wrapping strip, and clicking any column (or navigating with **`j` / `k` / `↑` / `↓`**, **`↵`** to inspect, and **`Esc`** to close) opens the docked **Live Column Inspector** right beside the table with an auto-updating **`Live Sample Values`** strip and zero darkened overlay (automatically falling back to a slide-out Drawer on narrower screens):
-
-![Live Split-Pane Table Studio for CORE.MEMBER showing single-row tabs and docked Live Column Inspector](images/03-table-rules-editor.png)
-
-* **4 Table Population Modes:**
-  * **`GENERATE` (`Generate synthetic rows`)** — full constraint-aware generation.
-  * **`SKIP` (`Skip table`)** — omit DB-trigger-populated audit tables.
-  * **`EXISTING_DB` (`Use existing rows from live DB`)** — sample real reference/lookup keys without inserting.
-  * **`SEED_FILE` (`Load static rows from CSV file`)** — load deterministic reference data from an uploaded CSV.
-* **Row Count Strategies (for `GENERATE`):** **Fixed row count**, **Per parent record** (`min..max` with **`UNIFORM`**, **`POISSON`**, or **`NEGATIVE_BINOMIAL`** count curves, plus **`Uniform`** vs. **`80/20 Skew (Zipf)`** parent distribution), or automatic business-rule driven counts.
-* **7 Top-Level Tabs:** **`Columns`**, **`Business Rules & Lifecycles`**, **`Built-in Presets`**, **`Custom Lookup CSVs`**, **`SCD Type 2`**, **`Parent Rollups`**, and **`QA Scenarios`**.
-
-#### All 15 Built-In Column Generators (`GeneratorType`)
-
-| Generator | Best Used For | Example Configuration | Example Output |
-|---|---|---|---|
-| **Auto (`AUTO`)** | Smart inference from SQL type, length, `CHECK` constraints, and name | `CHECK (status IN ('ACTIVE','PENDING'))` | `ACTIVE`, `PENDING` |
-| **Sequence (`SEQUENCE`)** | Zero-padded IDs or monotonic counters | `%09d` starting from `200000001` | `200000001`, `200000002` |
-| **Pattern Mask (`PATTERN`)** | Fixed masks (`#` digit, `?` upper, `a` lower, `*` alnum) | `INV-####-????` | `INV-4821-KQZR` |
-| **Regex (`REGEX`)** | Custom regular-expression codes | `[A-Z]{3}-[0-9]{6}` | `TXN-849201` |
-| **Random String (`STRING`)** | Length bounds + explicit character set | `8..12`, `ALPHANUMERIC_UPPER` | `K9P2M8QX4R` |
-| **Weighted Code Set (`CODE_SET`)** | Enumerated business codes with explicit weights | `ACTIVE (75)`, `PENDING (15)`, `SUSPENDED (10)` | 75% `ACTIVE` |
-| **Number / Date Range (`RANGE`)** | 8 numeric curves + zero-inflation + What-If overlay, or seasonal/dynamic dates | `0..75000` (`LOG_NORMAL`), `TODAY-6m..TODAY` | `16042.50`, `2026-08-14` |
-| **Relative Date (`RELATIVE_DATE`)** | Anchored after another column (`afterColumn` / `#parent`) with lag curve (`UNIFORM`, `EXPONENTIAL`, `LOG_NORMAL`, `NORMAL`) | `+15..45d` after `invoice_date` | `due_date ≥ invoice_date` |
-| **Legacy Date (`LEGACY_DATE`)** | Mainframe/DB2 integer or text dates (`yyyyMMdd`, auto-warns on numeric leading-zero loss) | `yyyyMMdd` on `DECIMAL(8,0)` | `20260415` |
-| **Faker (`FAKER`)** | Datafaker 3 names/companies + mathematical regulatory check-digit IDs | `finance.luhnCard`, `finance.validIban`, `auto.vin` | Valid check-digit IDs |
-| **Conditional (`CONDITIONAL`)** | Multi-branch `If / Else If / Else` (`cases[]`) over `#row`, `#parent`, or `#fk` | If `risk >= 750` → `25k..100k`; Else if `>= 600` → `5k..25k` | Tiered values |
-| **Weighted Mix (`WEIGHTED_MIX`)** | Blend 2+ sub-generators on one column by weight (`variants[]`) | `80%` Normal (`10..500`) + `20%` Outlier (`5000..50000`) | Realistic bimodal data |
-| **Formula (`COMPUTED`)** | Sandboxed read-only SpEL across `#row`, `#parent`, or `#fk` | `#row['quantity'] * #row['unit_price']` | Exact computed total |
-| **Payload (`PAYLOAD`)** | Valid JSON/XML templates with `{{row.col}}`, `{{uuid}}`, `{{enum:...}}` | `{"status":"{{row.status}}","ref":"{{uuid}}"}` | Valid JSON/XML payload |
-| **Fixed Value (`CONSTANT`)** | Static literal or dynamic date token | `USD` or `TODAY-1d` | `USD` |
-
----
-
-### 3.5 Column Rule Drawer: Curves, What-If Stress Overlays, Dynamic Dates, Weighted Mix & Extra Checks
-
-Click any editable column row (or **`Edit`**) to open the right-hand **Live Column Inspector** (docked split-pane on desktop, slide-out Drawer on smaller viewports). While editing, the **`Sample Preview`** table below highlights the active column in sync—click any preview column header to jump directly to its rule.
-
-#### Legacy Dates, Dynamic Date Tokens & Extra Column Checks
-On `banking-db2-zos` → `CORE.MEMBER.ENROLL_DATE_NUM`, configure `Legacy Date` (`yyyyMMdd`), dynamic date tokens (`TODAY`, `CURRENT_DATE`, `NOW`, `START_OF_MONTH`, `END_OF_MONTH`, `START_OF_YEAR`, `END_OF_YEAR` plus offsets `d`, `w`, `m`, `y`, `h`, `min`), and column-level **`Extra Checks`** (automatically synced with **`Rules`** and the **Quality Report**):
-
-![Live Split-Pane Column Inspector on ENROLL_DATE_NUM showing Legacy Date, synced Extra Checks, and live Sample Preview](images/10-rule-drawer.png)
-
-> **DB2 `SYSTEM_TIME` Tip:** Because DB-managed columns like `SYS_START` are populated by the database at insert time, set `ENROLL_DATE_NUM`'s End Date to `TODAY-1d` to guarantee `ENROLL_DATE_NUM < SYS_START`. Pin a **Reference Date** in **`Settings → General & Defaults`** for 100% reproducible CI runs.
-
-#### Statistical Range Editor & Live Curve Preview (`StatisticalRangeEditor`)
-On any numeric `RANGE` column (shown on `BILLING.ACCOUNT.BALANCE_AMT`), shape values with **8 statistical distributions** (`UNIFORM`, `NORMAL`, `LOG_NORMAL`, `BETA` [Left-Skewed / Right-Skewed / U-Shaped], `PARETO` [80/20], `POISSON`, `NEGATIVE_BINOMIAL`, and `EMPIRICAL` percentile breakpoints):
-
-![Statistical Range Editor drawer showing Log-Normal curve preview, P10 Median P90, Zero-Inflation, Fit from Pasted Numbers, and What-If overlay](images/38-statistical-curve-drawer.png)
-
-* Tune intuitive **`Typical (Median)`**, **`Low 10% (P10)`**, **`High 90% (P90)`** (or expand **`Advanced: Mean & Std Dev`**).
-* Add **`Exact-Zero Chance`** (`zeroRate`, e.g., 70% of discounts are `0.00`).
-* Click **`Fit from Pasted Numbers`** to estimate a curve directly from pasted sample numbers (raw values are immediately discarded on the server).
-* Expand **`What-If / Stress Test Overlay`** (`Shift Median %`, `Spread / Volatility ×`, `Outlier Chance %`, `Outlier Min/Max ×`) to simulate inflation shocks or tail-risk stress tests while watching the live SVG **`Shape Preview`** curve update in real time.
-
-#### `Weighted Mix`, Multi-Branch `If / Else If / Else` & Column-vs-Column Extra Checks
-Choose **`Weighted Mix`** to combine multiple sub-generators by weight with live percentage badges, or **`Conditional`** to build an ordered `If / Else If / Else` ladder. Right below inside the same drawer, **`Extra Checks & Business Rules on <column>`** lets you attach `Value` or **`Another Column`** predicates without leaving the column:
-
-![Column Rule Editor Drawer showing Weighted Mix slices and Extra Checks with Value vs Another Column toggle](images/32-column-drawer-weighted-checks.png)
-
-#### Row-Relative Dynamic Date Bounds & Seasonal Date Patterns
-When a `DATE` or `TIMESTAMP` column uses row-relative `#fk['plan_id']['eff_date']` or `#parent['created_date']` bounds, the drawer collapses the live shape preview into a crisp relative-range strip with an on-demand **`Preview shape`** toggle (shown in Dark Mode on `enterprise-invariants` → `entitlements.activated_on`):
-
-![Dark mode Column Rule Drawer showing collapsed relative-range preview for row-relative foreign key date bounds](images/34-dark-dynamic-date-drawer.png)
-
-For fixed or `TODAY`-anchored date ranges, select **`SEASONAL`** under **Date Distribution** to apply presets (`BUSINESS_HOURS`, `MONTH_END_SURGE`, `Q4_RETAIL`, `WEEKEND_HEAVY`, `GROWTH_TREND`, `CUSTOM`), custom 7-weekday / 12-month / 24-hour weights, **`Yearly Trend %`**, **`Month-End Boost ×`**, and **`Spike / Anomaly Windows`**.
-
----
-
-### 3.6 Multivariate Statistical Rules (Copulas, AR(1) Drift, Null Groups, CPTs) & Fidelity Telemetry
-
-Inside **`Rules`** (or any table's `Business Rules & Lifecycles` tab), configure four multivariate statistical engines that work seamlessly alongside business invariants:
-
-1. **Linked Columns (Move Together) (`linkedColumns`):**
-   * Models joint correlation across 2+ numeric/date columns within the same table or across `parent.<col>` / `fk.<fkCol>.<col>` using a **Conditional Gaussian Copula** (default) or a heavy-tailed **Student-*t* Copula** (`tailDegreesOfFreedom` `6`, `3`, or `2.5` so extreme joint crashes/spikes occur together).
-   * Features pairwise correlation sliders (`-0.95` to `+0.95`), **`Check & Repair Matrix`** (nearest positive-semidefinite projection for conflicting 3+ column triangles), **`Repeat-Parent / Sibling Consistency`** (`withinParentConsistency` `0.00–0.99`), and a live **`ScatterPreviewChart`**.
-2. **Blank Together (Null Groups) (`nullGroups`):**
-   * Keeps optional columns all `NULL` together or all populated together at a configured `nullRate`, optionally gated by a SpEL `when` predicate (e.g., shipping columns blank when `status == 'PENDING'`).
-3. **Time-Series Drift (AR(1)) (`timeSeriesDrifts`):**
-   * Evolves per-entity balances, MRR, or telemetry smoothly across sequential rows via an AR(1) process (`autocorrelation` φ ∈ `[-0.99, 1.0]`, where `1.0` is a random walk) with `driftPerStep`, `driftPctPerStep`, `shockStdDev`, `min`/`max`, `initialValue`/`initialExpression`, and a live **`DriftPreviewChart`**.
-4. **Conditional Categories (CPT) (`categoricalDependencies`):**
-   * Samples weighted categorical outcomes conditioned on local or parent/FK columns (`givenColumns` → `targetColumn` with `|`-joined lookup keys and `*` fallback).
-
-#### Statistical Fidelity Telemetry (Constant-Memory Quality Report)
-Every generation run tracks a constant-memory 2,048-item Algorithm-R reservoir and Welford moments (`StatisticalFidelityMonitor`) and scores generated data directly inside **`Runs → Quality Report → Statistical Fidelity`**:
-* **Numeric Curves, Cardinality & Date Lags:** **Kolmogorov–Smirnov distance (`ksDistance`)**, observed vs. target P10 / Median / P90, and `% Match` (`PASS` / `DRIFT` / `LOW_SAMPLE`).
-* **Linked Column Pairs:** **Spearman rank correlation** mapped to latent copula `r` (`targetR` vs. `observedR`) plus Student-*t* **top-10% joint tail `%`**.
-* **Categoricals, Seasonal Dates & CPTs:** **Total Variation Distance (`TVD`)**.
-* **Time-Series Drift:** Observed vs. target **Lag-1 autocorrelation (φ)** and step drift.
-
----
-
-### 3.7 Built-in Presets & Custom Lookup CSVs (Mismatched Column Names)
-
-* **`Built-in Presets` Tab:** Bind **`PERSON_EMAIL`** (consistent First Name + Last Name + Email) or **`US_ADDRESS`** (consistent Street + City + State + ZIP). Add multiple presets when a table carries separate billing and shipping addresses.
-* **`Custom Lookup CSVs` Tab:** Upload any reference CSV (offices, rate cards, ICD-10 codes, GL accounts)—CSV column headers **do not** need to match your SQL column names. Map each **DB Column ← CSV Header** and optionally pick a **Weight Column** for weighted frequency sampling:
-
-![Custom Lookup CSVs tab on core.members](images/04-lookup-csv.png)
-
----
-
-### 3.8 Parent Rollups (Financial Totals, Filtered `FIRST`/`LAST` & 3-Level Cascades)
-
-Switch to `billing.invoices` via the Breadcrumb Table Switcher and open **`Parent Rollups`**:
-
-![Parent Rollups tab on billing.invoices showing SUM COUNT MIN MAX AVG FIRST LAST with optional WHERE](images/05-parent-rollups.png)
-
-* Supports **`SUM`**, **`COUNT`**, **`MIN`**, **`MAX`**, **`AVG`**, **`FIRST`**, and **`LAST`**, plus optional SpEL **`WHERE`** filters and **`Order By`** columns.
-* **Multi-Level Cascading Rollups:** SDG evaluates rollups bottom-up (up to 3 levels, e.g. `invoice_items` → `invoices` → `accounts`) and emits deferred parent `UPDATE`s so every financial hierarchy balances to the cent.
-
----
-
-### 3.9 SCD Type 2 (Effective-Dated History Chains)
-
-Open the **`SCD Type 2`** tab on any dimension or history table to generate contiguous, non-overlapping effective-dated version chains per entity:
-
-![SCD Type 2 tab configured on billing.invoices with sticky Unsaved Changes bar](images/06-scd2.png)
-
-Toggle **`Enable SCD Type 2`** and configure **Entity Key Column**, **Effective Date Column**, **Expiration Date Column**, optional **Current Flag Column** (`Y`/`N`, `true`/`false`, `1`/`0`), **Open End Date** (`9999-12-31`), **History Start Date** (`TODAY-2y`), and **Min/Max Versions / Entity**.
-
----
-
-### 3.10 QA Scenarios (Guaranteed Test Personas)
-
-Switch to `banking-db2-zos` → `CORE.MEMBER` and open **`QA Scenarios`** to guarantee an exact number of edge-case or VIP test personas in every run (such as 25 `delinquent_vip` rows with overridden `STATUS_CODE` and `RISK_SCORE`), tracked by name in every Quality Report:
-
-![QA Scenarios tab on CORE.MEMBER showing delinquent_vip guaranteed test persona](images/07-qa-scenarios.png)
-
----
-
-### 3.11 Connected Multi-Table Preview, Native Bulk Loaders, Direct DB Load & Surgical Rollback
-
-Switch back to `live-pg-mysql-multi-db` and open **`Runs`**. Click **`Preview Graph`** to inspect a live parent → child FK-consistent slice spanning all 3 databases (`pg-core`, `pg-billing`, `mysql-analytics`) before executing a full load:
-
-![Connected Multi-Table Preview modal showing FK-consistent rows across 3 databases](images/12-connected-graph-preview.png)
-
-* **6 Delivery Formats:** Pick any combination of **`SQL Script`**, **`CSV`** (with optional **`Include offline native bulk loader scripts`** generating ready-to-run `bulk-loaders/` scripts: PostgreSQL `psql \copy`, MySQL `LOAD DATA LOCAL INFILE`, SQL Server `bcp`, Oracle `sqlldr` `.ctl`, DB2 `LOAD CLIENT FROM ... OF DEL`), **`JSON`**, **`NDJSON`**, **`Parquet`** (pure Java 25 NIO), and **`Direct DB (JDBC)`**.
-* **Table Scope:** Run **`All Tables`**, **`Project Scope`**, or **`Custom Slice`** (pick specific tables + optional dependent children; SDG pulls required FK parents automatically).
-* **Direct DB Native Bulk Loaders & Safety:**
-  * Per-datasource **`Test Connection`** and **`Copy credentials to all`** (for multi-DB projects), with **`Password (memory only)`**.
-  * **Write Mode:** **`APPEND`** (captures live `IDENTITY`/`BIGSERIAL` keys and remaps child FKs automatically) or **`CLEAN_AND_LOAD`**.
-  * **Load Engine (`BulkLoadMode`):** **`AUTO`** (selects native `PG_COPY`, opt-in in-memory `MYSQL_LOAD_DATA`, `MSSQL_BULK_COPY`, or tuned `JDBC_BATCH_TUNED` / `JDBC_BATCH`, with automatic safe fallback shown in `BulkLoadReportCard`), **`NATIVE_ONLY`**, or **`JDBC_BATCH`**.
-  * **Production Host Guard:** Refuses Direct DB writes to hosts matching `protectedHostPatterns` (default `(?i).*prod.*`, `(?i).*prd.*`) unless explicitly overridden.
-  * **Surgical PK-Manifest Rollback:** Every Direct DB run records a gzipped PK manifest (`*.manifest.jsonl.gz`). Open the run's **`Rollback`** tab to surgically delete *only* that run's inserted rows in reverse FK order.
-
----
-
-## 4. PART III — Templates, Integrations, Copy & Mask, Subsetting, FPE, RBAC & CLI
-
-### 4.1 Templates, Regulatory Checksums & Quality Gates
-
-Open **`Templates`** in the left sidebar to manage reusable generators and CI/CD pass/fail contracts across three sections:
-
-![Templates and Quality Gates view showing Reusable Column Templates, Quality-Gate Assertions, and Active Business-Rule Verification Checks](images/08-templates-quality-gates.png)
-
-1. **Reusable Column Templates & Wildcard Patterns:** Define `PATTERN`, `SEQUENCE`, `REGEX`, `FAKER`, `STRING`, or `RANGE` rules once and bind them across tables by name or wildcard (`*_MEMBER_ID`, `*_IBAN`).
-2. **Quality-Gate Assertions:** Set automated post-run thresholds (`Min Rows`, `Max Rows`, `Max Null %`, `Min Distinct`). `sdg generate` exits with code **`2`** in CI/CD if any assertion fails.
-3. **Active Business-Rule Verification Checks:** Plain-English inventory of every cross-table invariant attached from **`Rules`** (click **`Manage in Business Rules →`** to toggle or edit).
-
-#### Built-In Regulatory Check-Digit `FAKER` Providers
-
-| Provider | Format & Mathematical Checksum |
+| Field / Action | Valid Values & Behavior |
 |---|---|
-| `finance.luhnCard` | 16-digit Luhn-valid test card (`4242...`) |
-| `finance.routingNumber` | 9-digit US ABA routing number (mod-10 weighted checksum) |
-| `finance.validIban` | ISO 13616 IBAN (`DE`, `GB`, `FR`, `NL`) passing exact **mod-97** check |
-| `finance.cusip` | 9-character CUSIP passing mod-10 check digit |
-| `finance.isin` | 12-character ISO 6166 ISIN passing Luhn check digit |
-| `healthcare.npi` | 10-digit US Healthcare NPI passing Luhn with `80840` prefix |
-| `auto.vin` | 17-character ISO 3779 VIN (no `I`/`O`/`Q`) with position-9 check digit |
-| `id.validSsn` | Syntactically valid non-reserved US SSN (`001–665` / `667–899`) *(plus `id.testSsn` and `id.testEin` UI presets)* |
+| **Dialect** | `POSTGRESQL`, `MYSQL`, `SQLSERVER`, `DB2_LUW`, `DB2_ZOS`, `ORACLE`. Controls identifier quoting and JDBC metadata queries. |
+| **JDBC URL** | Validated by `JdbcSecurityValidator` (blocks 35 dangerous driver/JNDI/RCE tokens and all cloud metadata IPs). Example: `jdbc:postgresql://sdg-postgres:5432/sdg_demo`. |
+| **Username** | Database login with read-only metadata privilege (`SELECT` on catalog views). |
+| **Password or Secret Ref** | Enter a temporary session password (held in browser memory only, never persisted to YAML or DB) **or click a server-side secret ref pill** such as `env:SDG_DB_QA_PASSWORD`, `file:qa_db_password`, `vault:secret/data/sdg/qa#db_pass`, or `aws-sm:prod/sdg/db#password`. Server-resolved pointers mean raw passwords never enter browser JS. |
+| **Test Connection** | Verifies network reachability, driver availability, and DB product version. |
+| **Discover Schemas / Tables** | Lists accessible schemas and tables so you can pick exact tables without importing thousands of unrelated catalog tables. |
+| **Include FK Dependencies** | Automatically resolves and selects upstream FK parent tables (and optional downstream children to configurable depth) so your introspected graph is referentially complete. |
+| **Introspect Tables** | Extracts tables, columns, exact SQL types/precisions, `NOT NULL`, `PK`, `FK`, `UNIQUE`, `CHECK`, and `IDENTITY` metadata into the project schema. |
 
 ---
 
-### 4.2 Integrate: CodeMirror 6 YAML, CI/CD, Data Vending API, Webhooks, Version History & OpenAPI 3.1
+## 3. Zero-PII Statistical Profiling, Auto-PII Discovery & Schema Drift
 
-Open **`Integrate`** in the left sidebar (or click the **`vN`** pill in the top bar) to access all 5 engineering integration tabs plus the **`OpenAPI 3.1`** explorer link and metadata engine badge:
+### 3.1 Zero-PII Statistical Profiler (`Zero-PII Profile`)
 
-#### Tab 1 — `sdg-project.yaml` (CodeMirror 6) & Tab 2 — `CI/CD & Spring Boot`
-Syntax-highlighted YAML editor with line numbers, Dark/Light OneDark sync, `Mod-s` save, **`Copy YAML`**, **`Download`**, **`Revert`**, and **`Save YAML`**. For IDE autocomplete and validation in VS Code / IntelliJ, reference [sdg-project.schema.json](../sdg-project.schema.json) (JSON Schema draft 2020-12).
+When you want synthetic data to mirror real production shapes—skewed order totals, realistic null rates, seasonal booking spikes, correlated columns—**without ever copying a single raw production row into SDG Studio**, use the **Zero-PII Statistical Profiler**:
 
-![Integrate tab showing CodeMirror 6 YAML specification editor and OpenAPI 3.1 link](images/09-yaml-cicd.png)
+![Zero-PII Statistical Profiler modal showing Live DB, CSV Upload, and Air-Gapped profile.json Import tabs plus Privacy & Apply settings](images/36-zero-pii-profiler.png)
 
-Tab 2 (**`CI/CD & Spring Boot`**) generates ready-to-copy snippets pre-filled with your active project and seed for **CLI / Podman**, **GitHub Actions**, **GitLab CI**, and **Spring Boot 4** (`@SdgSeed` and `@SdgVend`):
+#### Three Profiling Sources
 
-```java
-@SpringBootTest
-@SdgSeed(project = "classpath:sdg/sdg-project.yaml", seed = 42,
-         bulkLoadMode = BulkLoadMode.AUTO, rollbackAfter = true)
-class OrderServiceIT { ... }
+| Tab | How It Works | Best For |
+|---|---|---|
+| **Live DB (Read-Only)** | Streams bounded sample aggregates in read-only mode (`JdbcSecurityValidator` enforced) and immediately discards raw values in memory, keeping only statistical summaries (`min`, `max`, quantiles, histogram, Spearman $\rho$, null/zero rates, top-K categories). | Non-prod / replica DBs reachable from SDG Studio |
+| **Upload CSV** | Streams uploaded `.csv` exports through `CsvProfileExtractor` strictly in memory (files are never saved to disk) to fit curves and distributions. | Quick local exports or analyst extracts |
+| **Import `profile.json` (Air-Gapped)** | Imports a pure statistical JSON file exported inside a locked-down production enclave (zero PII leaves production). You can also download a signed **Profile Compliance Attestation** proving zero raw rows were transferred. | Strictly air-gapped regulated banking/healthcare environments |
 
-// Or check out an exclusive TTL-leased slice from a running SDG Studio server:
-@Test
-@SdgVend(project = "ecommerce-postgres", scenario = "active-customer", ttlSeconds = 600)
-void createsOrderWithIsolatedCustomer(VendingLease lease) {
-    var customers = lease.tables().get("shop.customers");
-    // Lease is automatically released (and rolled back if DB-seeded) after the test!
-}
+#### Privacy & Apply Options Reference
+
+| Setting | Default | What It Controls |
+|---|---|---|
+| **Differential Privacy ($\varepsilon$)** | Optional (`off` or $\varepsilon \in [0.1, 10.0]$) | Adds calibrated Laplace noise to bucket counts, histograms, and quantiles for formal $\varepsilon$-differential privacy. Lower $\varepsilon$ = stronger privacy; higher $\varepsilon$ = tighter statistical fidelity. |
+| **$k$-Anonymity Min Bucket Count** | `5` (configurable) | Suppresses rare categorical buckets or tail groups occurring fewer than $k$ times so unique outliers (e.g., a single billionaire customer or rare diagnosis code) can never leak into `profile.json`. |
+| **Max Sample Rows per Table** | `50,000` | Caps streaming read volume so profiling finishes in seconds without stressing source databases. |
+| **Fit Univariate Curves** | `On` | Auto-fits `NORMAL`, `LOG_NORMAL`, `BETA`, `GAMMA`, `EXPONENTIAL`, `PARETO`, or `EMPIRICAL_QUANTILES` plus `zeroRate` and `nullRate` onto numeric columns. |
+| **Detect Linked-Column Copulas** | `On` | Computes pairwise Spearman rank correlations ($\rho$) and configures Gaussian / Student-*t* `linkedColumns` rules when $|\rho|$ exceeds threshold. |
+| **Extract Seasonal Date Weights** | `On` | Learns month-of-year and day-of-week histograms on `DATE`/`TIMESTAMP` columns. |
+| **Overwrite Existing Custom Rules** | `Off` | When off, preserves hand-crafted column rules and only populates unconfigured columns. Always outputs a **draft** until you click **Save (`⌘S`)**. |
+
+### 3.2 Hybrid Auto-PII Discovery (`Auto-PII Scan`)
+
+Click **Auto-PII Scan** to classify sensitive columns automatically using hybrid schema-name heuristics, SQL type signals, and optional statistical value patterns:
+
+![Auto-PII Discovery modal listing detected PII columns, confidence levels, and recommended generation & masking strategies](images/37-auto-pii-modal.png)
+
+| Field / Control | What It Does |
+|---|---|
+| **Detected PII Table** | Lists every column flagged with PII category (`EMAIL`, `PHONE`, `SSN`, `CREDIT_CARD`, `IBAN`, `PERSON_NAME`, `STREET_ADDRESS`, `DOB`, `IP_ADDRESS`, etc.), confidence badge (`HIGH` / `MEDIUM`), and rationale. |
+| **Apply Realistic Synthetic Generators** | Configures appropriate non-real generators (`FAKER`, valid check-digit `REGEX`/regulatory IDs) for **Generate** runs. |
+| **Apply Copy & Mask Policy** | Populates `masking.tables` with deterministic HMAC-SHA256 or **Format-Preserving Encryption (`FPE_*`)** strategies for **Migrate** runs. |
+| **Overwrite Existing Rules** | Leave off to protect manually curated rules; enable to replace all matched columns in one click. |
+
+### 3.3 Schema Drift Detection & Draft-Only Auto-Healing
+
+When upstream DDLs evolve (columns renamed, narrowed, made `NOT NULL`, or dropped), SDG compares your baseline DDL against the updated DDL or live DB:
+- **In the UI**: Re-uploading a DDL or introspecting a changed DB displays an **Impacted Rules** breakdown (`BREAKING`, `WARNING`, `INFO`) and offers **Auto-Heal Draft**, which removes references to dropped columns, narrows out-of-bounds ranges, and updates renamed references in your unsaved draft so you can inspect the diff before saving.
+- **In CI/CD**: Run `sdg diff --baseline v1.sql --current v2.sql --dialect POSTGRESQL --fail-on-breaking` (or use SDG's reusable GitHub Action — Chapter 14) to fail pull requests before breaking schema changes hit QA.
+
+---
+
+## 4. Interactive Schema Map (`Graph`)
+
+Click **Graph** in the left sidebar to explore your entire relational architecture as an interactive Entity-Relationship diagram powered by React Flow.
+
+![Interactive ER Schema Map on enterprise-invariants showing 9 tables, cardinality pills, and layout toolbar](images/02-er-schema-map.png)
+
+### 4.1 Toolbar & Canvas Interactions
+
+| Control / Gesture | Behavior |
+|---|---|
+| **FK Labels** | Toggles edge labels between cardinality ratios (`1 : N`, `1 : 1–3`, `self-ref`) and exact column-pair mappings (`org_id → org_id`). |
+| **Rules Overlay** | Displays active business-rule badges (`Lifecycle`, `Exact Total`, `Either/Or`, `No Duplicates`, `Tree ≤ 4`) directly on every table node. |
+| **Focus table...** | Smoothly pans, zooms, and highlights a specific table plus its immediate parent and child neighborhood while dimming unrelated tables. |
+| **Horizontal / Vertical** | Re-computes the hierarchical DAG layout left-to-right (ideal for wide screens) or top-to-bottom. |
+| **SVG Export** | Downloads a crisp vector `.svg` diagram of your entire schema for architecture docs and design reviews. |
+| **Reset** | Resets manual node drags, zoom level, and active focus filter. |
+| **Click Any Column** | Jumps straight into that table's Column Studio with that column's Inspector already open. |
+| **Click Any Edge / Label** | Opens the **Relationship Inspector Drawer** (below). |
+| **Drag Between Node Dots** | Creates a new **Cross-DB or Logical Foreign Key Mapping** interactively via modal. |
+
+![ER Graph Relationship Inspector Drawer showing Physical SQL Foreign Key metadata, Parent/Child columns, and Parent sampling skew](images/49-er-relationship-drawer.png)
+
+### 4.2 Dark Mode & Rules Overlay
+
+![Dark Mode ER Schema Map with active Rules overlay badges](images/15-dark-mode-er-map.png)
+
+---
+
+## 5. Table Studio — Table Modes, Row Counts, Skew & Presets
+
+Clicking any table card in **Schema** (or a table node in **Graph**) opens **Table Studio** — your single workspace for everything governing that table.
+
+![Table Studio for public.entitlements showing Table Mode, Row-Count Strategy, Parent Distribution (Uniform vs 80/20 Skew), and Columns table](images/03-table-rules-editor.png)
+
+### 5.1 Breadcrumb Navigation & Header Controls
+
+- **`← Back to Schema`** returns to the project hub; the inline **Table Switcher dropdown** (`public.entitlements`) lets you hop between any table in one click without losing your draft.
+- **`Preview Sample Rows`** runs the real Java 25 generation engine against your **unsaved draft** and renders a sticky-first-column live preview table (plus any invariant warnings).
+- **`Revert` / `Save Table Rules`** manages draft state cleanly alongside global `⌘S` / `⌘Z`.
+- **Active Business Rules banner** summarizes every table-level rule currently attached to this table with a 1-click **Open Business Rules Tab** shortcut.
+
+### 5.2 Table Population Modes (`How should SDG populate this table?`)
+
+| Mode (`table.mode`) | Behavior | When to Use |
+|---|---|---|
+| **`GENERATE`** *(Default)* | Generates synthetic rows using column rules, FK inheritance, and business rules. | Standard transactional & master tables |
+| **`SKIP`** | Emits **zero** rows and skips SQL `INSERT` / JDBC load for this table. | Trigger-populated audit tables (e.g., `BILLING.ACCOUNT_AUDIT`), materialized views, or external read-only tables |
+| **`EXISTING_DB`** | Queries real primary/unique keys from an existing target database without inserting any rows into this table. | Shared reference/lookup tables (e.g., ISO country codes, live chart of accounts) that child synthetic tables must reference |
+| **`SEED_FILE`** | Loads exact reference rows from an uploaded `.csv` file (`Upload Seed CSV`) and exposes their keys to downstream FK child tables. | Deterministic catalog/lookup tables shipped inside Git alongside `sdg-project.yaml` |
+
+### 5.3 Row-Count Strategy & 80/20 Zipf Skew
+
+| Control | Options & Exact Semantics |
+|---|---|
+| **Row Count Strategy** | • **Fixed row count**: Generates an exact integer `rowCount` (e.g., `100` organizations). Ideal for root tables.<br>• **Per parent record**: Generates `min..max` child rows per row in a chosen parent table (e.g., `1` to `4` entitlements per `public.organizations`). Automatically adapts when parent size scales! |
+| **Count Distribution Curve** *(Per-Parent mode)* | Controls how child counts vary between `min` and `max`: **Flat count** (Uniform), **Bell curve (Normal)**, **Poisson (event counts)**, **Right-skewed (Log-Normal)**, or **Heavy-tail (Pareto)**. |
+| **Parent Distribution (`Uniform` vs `80/20 Skew (Zipf)`)** | • **`Uniform`**: Every parent row receives roughly equal child rows.<br>• **`80/20 Skew (Zipf)`**: Follows a power-law Zipf distribution where ~20% of parent records ("whale accounts" / hot tenants) receive ~80% of child rows—critical for catching database hot-partition bugs, N+1 queries, and skewed index plans in QA! |
+
+### 5.4 Table Studio Sub-Tabs
+
+| Tab | What You Configure Here |
+|---|---|
+| **Columns (`N`)** | Inspect & edit every column's generator, statistical shape, and inline column checks (Chapter 6). Filter by `All`, `Custom Rules`, `PK / FK`, or `CHECK / ENUM`. Navigate rows with `↑` / `↓` and press `Enter` to inspect. |
+| **Rules (`N`)** | Configure all table-scoped Business Rules & Lifecycles in collapsible accordions (Chapter 8). |
+| **Presets (`N`)** | **Correlated Column Groups** (`US_ADDRESS`: coherent City + State + ZIP; `PERSON_EMAIL`: `firstName.lastName@domain` derived from sibling name columns) and **Edge-Case / Boundary Injection** (`edgeCaseRate` injecting valid min/max extremes, empty strings, Unicode/accents, leap-day dates, and SQL-safe punctuation). |
+| **Lookups (`N`)** | Define reusable per-table custom lookup lists or seed CSV value mappings. |
+| **SCD Type 2** | Configure Slowly Changing Dimension Type 2 effective-dating (`businessKeyColumns`, `effectiveFromColumn`, `effectiveToColumn`, `isCurrentColumn`, open-ended sentinel date `9999-12-31`, gapless contiguous history per business key). |
+| **QA Scenarios** | Create named test personas/slices (e.g., `vip-overdue-account`, `zero-balance-sandbox`) with deterministic row counts and column overrides injected right alongside your normal dataset. |
+
+![Table Studio Presets and QA Scenarios tab](images/07-qa-scenarios.png)
+
+---
+
+## 6. Column Studio & All 15 Value Generators (Field-by-Field Reference)
+
+Clicking any column row (or pressing `Enter` while navigating the column table) opens the **Viewport-Docked Column Inspector** on the right side of the screen.
+
+![Viewport-Docked Column Inspector on public.entitlements.status showing Live Sample Values, Value Generator, Weighted Code Set, Extra Checks, and pinned footer](images/32-column-drawer-weighted-checks.png)
+
+### 6.1 Inspector Anatomy & 3-Layer Precedence
+
+- **Header**: Displays column name, SQL type & precision (`DECIMAL(10, 2)`, `VARCHAR(16)`), and close button.
+- **Live Sample Values**: Shows 5 live preview values generated directly from your current unsaved column rule, with a **Refresh** button to draw a fresh sample.
+- **Independent Body Scroll + Pinned Footer**: Scrolls cleanly inside the viewport height below the header while **Reset to Auto** (clears custom overrides without closing) and **Done** stay pinned at the bottom.
+- **3-Layer Rule Precedence**:
+  1. **Layer 1 — Schema Inference (`AUTO`)**: Primary key sequences, foreign-key parent lookup, `NOT NULL`, `VARCHAR(N)` truncation, `DECIMAL(p, s)` precision, and SQL `CHECK` constraint bounds.
+  2. **Layer 2 — Column Value Generator**: Your explicit generator rule (any of the 15 types below) + `nullRate` + statistical curve.
+  3. **Layer 3 — Business Rules & Invariants**: Cross-column / cross-table rules (`lifecycleChain`, `stateMachine`, `siblingSplits`, `exclusiveGroups`, `nonOverlappingRanges`, `rowInvariants`) automatically govern owned columns and display a linked badge right inside the Column Inspector.
+
+### 6.2 Complete Field Reference for All 15 Value Generators
+
+| # | Generator Type | Key Fields | Syntax / Valid Values | Example & Notes |
+|---|---|---|---|---|
+| 1 | **`AUTO`** | *(none — schema driven)* | Inherits PK sequence, FK parent pool, SQL `CHECK`, `ENUM`, or column-name smart defaults (`email`, `first_name`, `created_at`). | Default for every column until customized. |
+| 2 | **`SEQUENCE`** | `format`, `start`, `step` | `format`: Java printf string (`%d`, `%09d`, `ORD-%06d`). `start`: initial integer (`1`, `100001`). `step`: increment (`1`, `10`). | `format: "INV-%06d"`, `start: 1000` → `INV-001000`, `INV-001001`. Guarantees uniqueness without collisions. |
+| 3 | **`PATTERN`** | `pattern` | `#` = digit `0–9`; `?` = uppercase `A–Z`; `a` = lowercase `a–z`; `@` = alphanumeric; `*` = literal escape. | `ACC-####-??` → `ACC-4821-KQ`. Fast, deterministic, length-exact. |
+| 4 | **`REGEX`** | `pattern` | Standard regular expression subset (`[A-Z]{2}[0-9]{6}`, `(US|CA|UK)-[0-9]{4}`). Also pairs with built-in **Regulatory Check-Digit Presets**: `LUHN_CARD`, `IBAN_MOD97`, `US_NPI`, `VIN`, `CUSIP`, `ISIN`, `ABA_ROUTING`, `VALID_SSN`. | Produces mathematically valid check digits (passes Luhn, mod-97, VIN check-digit validators). |
+| 5 | **`STRING`** | `prefix`, `suffix`, `minLength`, `maxLength`, `charset` | `charset`: `ALPHANUMERIC`, `ALPHA`, `NUMERIC`, `HEX`, `WORDS`. Clamped automatically to DDL `VARCHAR(N)`. | `prefix: "USR_"`, `minLength: 8`, `maxLength: 12`. |
+| 6 | **`CODE_SET`** | `values` (`value`, `weight`) | Map or weighted list of allowed enum values. Weights normalize automatically (do not need to sum to 100). | `ACTIVE: 65`, `TRIAL: 20`, `EXPIRED: 15`. Ideal for status codes, tiers, regions. |
+| 7 | **`RANGE`** | `min`, `max`, `scale`/`decimals`, `distribution`, `businessDaysOnly`, `seasonalWeights` | **Numeric**: decimal/integer bounds + curve (Chapter 7).<br>**Date/Timestamp**: ISO `YYYY-MM-DD`, dynamic offsets (`TODAY-30d`, `START_OF_YEAR`), or cross-table expressions (`#fk['plan_id']['eff_date']`, `#parent['created_on']`). | See Dark Mode example below (`activated_on` dynamically bounded by `#fk['plan_id']['eff_date']` .. `#fk['plan_id']['exp_date']`). |
+| 8 | **`RELATIVE_DATE`** | `baseColumn`, `minDays`, `maxDays`, `businessDaysOnly`, `dayGapDistribution` | Offsets a date/timestamp relative to another column on the same row or `#parent['col']`. Supports negative (earlier) or positive (later) day lags + statistical lag curves. | `shipped_at` = `ordered_at` + `1..5` business days (Log-Normal lag). |
+| 9 | **`LEGACY_DATE`** | `format`, `min`, `max`, `baseColumn` | Generates mainframe/legacy numeric or string dates (`yyyyMMdd`, `yyyyMM`, `yyMMdd`, `CYYMMDD` DB2/AS400). Automatically warns if numeric column strips leading zeros. | `20260415` stored in `INTEGER` / `DECIMAL(8,0)` DB2 z/OS column. |
+| 10 | **`FAKER`** | `provider` | Datafaker 3 dot-path expression: `name.firstName`, `name.lastName`, `name.fullName`, `internet.emailAddress`, `company.name`, `address.city`, `address.stateAbbr`, `address.zipCode`, `phone.phoneNumber`, `finance.iban`, `lorem.sentence`. | Seeded deterministically from project seed + row index. |
+| 11 | **`PAYLOAD`** | `template`, `format` (`JSON` / `XML`) | Template string interpolating row/parent tokens (`{{row.id}}`, `{{row.status}}`, `{{faker.company.name}}`). | Generates valid structured JSON/JSONB or XML payloads referencing live sibling columns. |
+| 12 | **`CONDITIONAL`** | `cases[]` (`when`, `thenRule`), `otherwiseRule` | Ordered `If / Else If / Else` branches where each `when` is a sandboxed SpEL boolean expression (`#parent['tier'] == 'ENTERPRISE'`, `#row['amount'] > 1000`) and each `thenRule` is any full nested column generator. | Tiered pricing, country-specific postal formats, status-dependent nullability. |
+| 13 | **`WEIGHTED_MIX`** | `variants[]` (`weight`, `rule`) | Mixture model selecting one nested generator per row by probability weight. | 85% normal orders (`$10–$250` Log-Normal) + 12% bulk orders (`$500–$5,000`) + 3% edge-case `$0.01` test rows. |
+| 14 | **`COMPUTED`** | `expression` | Sandboxed read-only SpEL formula (`SimpleEvaluationContext.forReadOnlyDataBinding()`). Can reference `#row['col']`, `#parent['col']`, `#fk['fk_col']['attr']`, `#seq`. | `#row['qty'] * #row['unit_price']`, `#parent['currency']`, `#row['subtotal'] * 0.0825`. Automatically topologically ordered after referenced columns! |
+| 15 | **`CONSTANT`** | `value` | Fixed scalar literal (`"USD"`, `0`, `true`, `null`). | Tenant flags, schema version markers, constant currency codes. |
+
+![Dark Mode Viewport-Docked Column Inspector on public.entitlements.activated_on showing #fk dynamic date bounds, quick date presets, Business Days toggle, and Extra Column Checks](images/34-dark-dynamic-date-drawer.png)
+
+### 6.3 Extra Checks & Business Rules Inside the Column Inspector
+
+At the bottom of every Column Inspector, the **Extra Checks & Business Rules on `<column>`** panel lets you attach **multiple non-conflicting checks** directly onto that column (e.g., `ENROLL_DATE_NUM < SYS_START`, `amount > 0`, `discount_pct <= 50`) using the visual condition builder:
+- **Value mode**: Compare column against a constant (`=`, `!=`, `>`, `>=`, `<`, `<=`, `IS NOT NULL`).
+- **Another Column mode**: Pick any sibling column in the table (`activated_on >= created_on`) without writing SpEL.
+- **Custom expression mode**: Enter any sandboxed SpEL predicate (`#row['net_amt'] <= #row['gross_amt']`).
+- Every check added here is stored in the table's `rowInvariants` list—100% synced with the **Rules** hub, **Conflict Analyzer**, and post-run **Quality Report** assertions.
+
+---
+
+## 7. Statistical Modeling, Distribution Curves, Copulas & Fidelity
+
+Real production data is rarely flat/uniform. SDG Studio includes a native Java 25 statistical modeling engine (`dev.sdg.core.stats`) shared identically by both live UI previews and data generation so previews never drift from generated output.
+
+![Viewport-Docked Column Inspector on settlements.amount showing live Statistical Shape Preview, P10/Median/P90 percentiles, Fit from Pasted Numbers, and What-If Overlay](images/38-statistical-curve-drawer.png)
+
+### 7.1 Single-Column Distribution Curves (`Value Shape`)
+
+| Distribution | Shape | Typical Domain Examples | Key Parameters |
+|---|---|---|---|
+| **Uniform (`UNIFORM`)** | Flat across `[min, max]` | Random IDs, uniform test sweeps | `min`, `max` |
+| **Normal (`NORMAL`)** | Symmetric bell curve | Heights, lab measurements, SLA durations | `mean`, `stdDev` (truncated cleanly to `[min, max]`) |
+| **Log-Normal (`LOG_NORMAL`)** | Right-skewed positive tail | Order totals, salaries, claim payouts, invoice amounts | `median` (or `mean`), `skew` / `sigma` |
+| **Exponential (`EXPONENTIAL`)** | Rapid decay from minimum | Inter-arrival times, support ticket gaps | `lambda` / `mean` |
+| **Beta (`BETA`)** | Flexible bounded `[0, 1]` shape (U-shaped, J-shaped, unimodal) | Conversion rates, completion percentages, risk scores | `alpha`, `beta` |
+| **Gamma (`GAMMA`)** | Flexible skewed positive waiting times | Multi-stage fulfillment durations, aggregate loss | `shape (k)`, `scale (θ)` |
+| **Pareto (`PARETO`)** | Heavy power-law tail | Whale customer spend, top-heavy enterprise usage | `alpha` (tail index), `scale` |
+| **Empirical Quantiles (`EMPIRICAL_QUANTILES`)** | Non-parametric exact curve learned from production | Complex multi-modal distributions imported via Zero-PII Profiler | Quantile knots (`p01..p99`) |
+
+#### Additional Single-Column Statistical Controls
+- **Zero-Inflation (`zeroRate`)**: Injects an exact fraction of zeros (`0.00`) alongside a continuous positive curve (e.g., 68% of accounts carry `$0` overdue balance, while the remaining 32% follow a Log-Normal distribution).
+- **Null Rate (`nullRate`)**: Controls exact nullable sparsity (`0%–100%`; automatically disabled on `NOT NULL` columns).
+- **Seasonal Date Weights**: On `DATE`/`TIMESTAMP` columns, apply 12-month weights (e.g., Q4 retail spike) and 7-day-of-week weights (e.g., weekday B2B volume vs quiet weekends), plus **Business days only (Mon–Fri)**.
+- **Fit from Pasted Numbers**: Paste 5–500 sample numbers (from a spreadsheet or SQL query); SDG runs a Kolmogorov-Smirnov goodness-of-fit comparison across candidate distributions, reports the fit score %, and auto-fills the best-matching curve parameters in 1 click.
+- **What-If / Stress Test Overlay**: Multiply mean/median or spread (`stdDev` / `skew`) by a stress factor (e.g., `1.5×` Black Friday surge or `2×` volatility) without losing your baseline profiled curve.
+
+### 7.2 Multivariate & Cross-Column Statistical Rules
+
+| Rule | Mathematical Engine | What It Captures |
+|---|---|---|
+| **Linked Columns (Copula)** | **Gaussian Copula** or heavy-tail **Student-*t* Copula** ($\nu$ degrees of freedom) using Cholesky decomposition | Preserves exact rank correlations ($\rho$) between multiple columns *while keeping each column's own marginal curve* (e.g., `credit_score` negatively correlated with `apr_rate` at $\rho = -0.72$, with extreme tail co-movement under Student-*t*!). Includes **1-Click Nearest-PSD Matrix Repair** (Higham projection) whenever user-entered pairwise correlations aren't positive semi-definite. |
+| **Blank Together (Null Groups)** | Joint Bernoulli null coupling | Columns that are null or populated as an atomic unit (e.g., `cancelled_at`, `cancel_reason`, and `refund_amount` are all `NULL` together on active orders and all populated together on cancelled orders). |
+| **Time-Series Drift (AR(1))** | First-order autoregressive process per parent entity | Smooth sequential trajectories across a parent's chronological child rows (`autocorrelation`, `driftPerStep`, `driftPctPerStep`, `shockStdDev`, `anchor` mean-reversion — e.g., monthly account balances or sensor readings). |
+| **Conditional Categories (CPT)** | Directed Acyclic Conditional Probability Table | Categorical probabilities conditioned on parent/sibling values (e.g., `tier = ENTERPRISE` → 70% `ANNUAL` billing, while `tier = STARTER` → 85% `MONTHLY`). Cycle-checked automatically by `RuleConflictAnalyzer`. |
+
+### 7.3 Live Statistical Fidelity Telemetry
+
+Every completed run measures observed vs. configured statistics in `StatisticalFidelityMonitor` and reports them inside the **Quality Report**:
+- **Numeric Columns**: Target vs. observed `mean`, `median`, `stdDev`, `zeroRate`, and Kolmogorov-Smirnov (`KS`) distance.
+- **Copula Pairs**: Target Spearman $\rho$ vs. observed $\rho$ and absolute drift.
+- **Categorical & Seasonal**: Total Variation Distance (`TVD`) between configured weights and realized frequencies.
+- **Rule Fidelity**: Realized null-group coupling rate, AR(1) lag-1 autocorrelation, and count/day-gap accuracy.
+
+---
+## 8. Business Rules, Cross-Table Lifecycles & Conflict Analyzer (`Rules`)
+
+SQL DDL captures column types and foreign keys, but real applications enforce rich **cross-table business invariants** (e.g., *"Enterprise orgs have 3–6 seats while Solo orgs have 0"*, *"Cost allocations per org sum to exactly 100.00%"*, *"Settlements use a bank account OR a card, never both"*, *"Bookings on the same room never overlap"*).
+
+SDG Studio generates data **constructively** in $O(N)$ / $O(N \log k)$ time so every invariant passes by construction rather than brute-force rejection sampling.
+
+![Project-wide Business Rules Hub showing all 12 plain-English Pattern Cards and the Active Rules summary table](images/22-business-rules-overview.png)
+
+### 8.1 Exploring, Learning & Creating Rules
+
+- **12 Plain-English Pattern Cards**: Each card includes a clickable **`(i)` Example Popover** showing a real-world scenario, before/after table rows, and field-by-field guidance before you configure anything:
+
+![Click-to-open Rule Example Popover explaining a business rule pattern with sample input/output rows](images/30-business-rules-info-popover.png)
+
+- **Guided Rule Creation Wizard**: Click any pattern card to launch the step-by-step **Rule Wizard** (pick target table, configure fields, and optionally toggle a matching Quality-Gate assertion):
+
+![Guided Business Rule Creation Wizard modal](images/24-business-rules-wizard.png)
+
+- **Slide-Over Rule Editor Drawer**: Click **Edit Rule** on any active rule in the project table to tweak fields immediately without leaving the **Rules** hub (or click **Open Full Table** to jump straight into Table Studio):
+
+![Slide-Over Rule Editor Drawer open directly on top of the Business Rules Hub](images/23-business-rules-drawer.png)
+
+### 8.2 Complete Field Reference for All 12 Business Rule Patterns
+
+| # | Pattern Name (`YAML` Key) | Key Fields | Exact Behavior & Multi-Industry Example |
+|---|---|---|---|
+| 1 | **Child Row Count (By Parent)** (`parentCardinalityRules`) | `parentTable`, `parentCondition` (SpEL), `minRows`, `maxRows`, `countDistribution`, `childOverrides` | Controls how many child rows each matching parent gets—including `0` for subtype routing!<br>• **SaaS**: `#parent['plan_tier'] == 'ENTERPRISE'` → `3..6` `workspace_seats`; `SOLO` → `0`.<br>• **Insurance**: `#parent['policy_type'] == 'AUTO'` → `1..3` `auto_claims`; `HOME` → `0`. |
+| 2 | **Step-by-Step History** (`lifecycleChain`) | `parentTable`, `sequenceColumn`, `timestampColumn`, `statusColumn`, `steps[]` (`status`, `minCount`, `maxCount`, `probability`, `minDaysAfterPrev`, `maxDaysAfterPrev`, `columnOverrides`) | Emits strictly ordered monotonic histories per parent.<br>• **Subscriptions**: `CREATED (1) → UPGRADED (0..2) → CLOSED (0..1)` with strictly increasing `event_ts`.<br>• **Role Slots**: `1 OWNER + 0..1 BILLING_ADMIN + 1..4 MEMBER` per organization. |
+| 3 | **Workflow with Branches & Loops** (`stateMachine`) | `parentTable`, `stateColumn`, `timestampColumn`, `initialState`, `transitions[]` (`from`, `to`, `weight`, `guard` SpEL, `minDays`, `maxDays`, `businessDaysOnly`, `overrides`), `maxSteps`, `maxVisitsPerState` | Weighted Markov state machine with parent/step guards and bounded retry loops.<br>• **Claims / Approvals**: `SUBMITTED → IN_REVIEW → APPROVED / REJECTED → APPEALED → IN_REVIEW` (`maxVisitsPerState: 2`, Mon–Fri date snapping). |
+| 4 | **Keep Within Same Owner / Tenant** (`scopedForeignKeys`) | `fkName` / `childColumns`, `ownerColumn`, `parentOwnerColumn`, `fallbackPolicy` (`NULL_IF_NULLABLE`, `ANY_PARENT`, `ERROR`) | $O(1)$ owner-partitioned FK sampler eliminating cross-tenant leaks in diamond joins.<br>• **Multi-Tenant SaaS**: `entitlements.plan_id` only references `service_plans` belonging to the same `org_id` / region. |
+| 5 | **No Double-Booking (Date Ranges)** (`nonOverlappingRanges`) | `groupByColumns`, `startColumn`, `endColumn`, `minDurationDays`, `maxDurationDays`, `minGapDays`, `maxGapDays`, `contiguous` (gapless), `maxConcurrent`, `businessDaysOnly`, `blackoutDates` | $O(N \log k)$ min-heap interval scheduler.<br>• **Hospitality / Healthcare**: Room or operating-theater schedules with `maxConcurrent: 1` and holiday blackouts.<br>• **Rate Cards**: `contiguous: true` ensures `next.eff_date = prev.exp_date + 1 day` with zero gaps or overlaps. |
+| 6 | **Add Up to an Exact Total** (`siblingSplits`) | `parentTable`, `amountColumn`, `targetTotal` (`100.00` or `#parent['total_amount']`), `scale`, `minShare`, `doubleEntrySideColumn`, `debitValue`, `creditValue` | Partition-with-exact-remainder arithmetic guaranteeing zero penny drift.<br>• **Cost Allocation**: `cost_allocations.allocation_pct` sums to exact `100.00` per org.<br>• **Banking Ledger**: Double-entry `SUM(DEBIT) == SUM(CREDIT)` per journal batch. |
+| 7 | **Fill Only One Column (Either / Or)** (`exclusiveGroups`) | `columns[]`, `requireOne` (`true` = exact XOR; `false` = at most one) | Populates exactly one column in the group and sets the rest to `NULL`.<br>• **Payments**: `settlements` populates either `bank_account_id` OR `card_id`, never both and never neither. |
+| 8 | **No Duplicate Values** (`logicalUniqueKeys`) | `name`, `columns[]`, `whereCondition` (optional partial unique filter) | Enforces composite uniqueness (even without a physical SQL `UNIQUE` index) and conditional partial uniqueness.<br>• **SaaS**: At most one `ACTIVE` entitlement per `(org_id, feature_module)`. |
+| 9 | **Row Must Pass a Check** (`rowInvariants`) | `name`, `expression` (SpEL or visual builder), `maxRetries` | Validates cross-column predicates on every row with targeted regeneration on failure.<br>• **Banking / Enrollment**: `#row['enroll_date_num'] < #row['sys_start']`, `#row['amount'] > 0`. Syncs bidirectionally with Column Inspector's **Extra Checks**. |
+| 10 | **Org Chart / Tree Depth Limit** (`selfRefHierarchy`) | `parentFkColumn`, `maxDepth`, `rootFraction`, `depthColumn` (optional) | Guarantees acyclic self-referencing trees bounded to `maxDepth` (e.g., `organizations.parent_org_id` depth $\le 4$, `CORE.BRANCH.PARENT_BRANCH`). |
+| 11 | **Parent Summary Rollups** (`parentRollups`) | `childTable`, `aggregate` (`SUM`, `COUNT`, `MIN`, `MAX`, `FIRST`, `LAST`), `childColumn`, `parentColumn`, `filterCondition`, `orderByColumn` | Back-computes exact parent aggregates after child waves complete—supports filtered rollups and up to 3-level cascading rollups (`line_items → orders → customers`). |
+| 12 | **Statistical Cross-Column Rules** | `linkedColumns` (copula), `nullGroups` (Blank Together), `timeSeriesRules` (AR(1) drift), `categoricalDependencies` (CPT) | Captures joint correlations, coupled nulls, sequential trajectories, and conditional category probabilities (Chapter 7). |
+
+### 8.3 Conflict Analyzer & 1-Click Quick-Fixes
+
+Before you run generation, SDG's `RuleConflictAnalyzer` inspects every table, column, curve, and business rule continuously against your unsaved draft:
+- **Detects**: Impossible `RANGE` vs. SQL `CHECK` bounds, `nullRate > 0` on `NOT NULL` columns, hard-rule column ownership collisions, cyclic categorical CPTs, non-PSD correlation matrices, and incompatible date bounds.
+- **1-Click Quick-Fixes**: Every blocking `ERROR` or `WARNING` with a deterministic repair exposes a **Fix** button (and `sdg validate --fix` in CLI) that patches the draft cleanly in one click.
+
+---
+
+## 9. Reusable Column Templates & Declarative Quality Gates (`Templates`)
+
+The **Templates** view houses two project-wide governance tools:
+
+![Templates and Quality Gates view showing reusable column templates and declarative Quality-Gate Assertions](images/08-templates-quality-gates.png)
+
+### 9.1 Reusable Column Templates
+
+Define standard column generator recipes once (e.g., `US_PHONE_E164`, `ISO_CURRENCY`, `VALID_IBAN`, `ENTERPRISE_EMAIL`) and attach them across dozens of tables by name (`templateRef`). Updating the template updates every referencing column consistently.
+
+### 9.2 Declarative Quality-Gate Assertions (`invariants`)
+
+Quality Gates are **independent post-generation proof checks** evaluated over the final generated dataset (both in the UI Quality Report and in CI/CD via `sdg generate --report-json`). If any assertion has $> 0$ violations, the report flags `FAILED` and CI exits non-zero.
+
+| Assertion Type | Required Fields | What It Verifies |
+|---|---|---|
+| **`ROW_CHECK`** | `table`, `expression` (SpEL) | Every row in `table` satisfies `expression` (`0 violations (100% legal)`). |
+| **`CARDINALITY`** | `parentTable`, `childTable`, `parentCondition`, `min`, `max` | Every parent matching `parentCondition` owns between `min` and `max` child rows. |
+| **`SIBLING_SUM`** | `table`, `groupBy`, `column`, `expectedTotal` (or `#parent['col']`), `tolerance` | Every sibling group sums to the exact expected total within tolerance (`0.00`). |
+| **`UNIQUE`** | `table`, `columns[]`, `where` (optional) | Zero duplicate tuples across the table (or matching subset). |
+| **`EXCLUSIVE_OR`** | `table`, `columns[]`, `requireOne` | Exactly one (or at most one) column populated per row. |
+| **`LIFECYCLE_ORDER`** | `table`, `groupBy`, `timestampColumn`, `statusColumn`, `startStatus` | Every entity's history starts with `startStatus` and advances monotonically. |
+| **`NO_OVERLAP`** | `table`, `groupBy`, `startColumn`, `endColumn`, `maxConcurrent` | Zero overlapping intervals exceeding `maxConcurrent`. |
+| **`TREE_DEPTH`** | `table`, `idColumn`, `parentColumn`, `maxDepth` | Zero cycles and maximum tree depth $\le$ `maxDepth`. |
+
+---
+
+## 10. Running Generation, Bulk Loaders, Quality Reports & Rollback (`Runs`)
+
+Click **Runs** to preview connected graphs, generate multi-format datasets, bulk-load directly into Dev/QA databases, inspect Quality & Statistical Fidelity reports, download artifacts, generate PII Compliance Attestations, or surgically roll back loaded rows.
+
+![Runs view showing Output Format toggles, Direct DB (JDBC) target card with Load Engine, Seed, Custom Slice, and Project Runs history](images/11-generate-runs.png)
+
+### 10.1 Run Launcher Fields Reference
+
+| Field / Toggle | Options & Behavior |
+|---|---|
+| **Output Formats** | Select one or more simultaneously: **`SQL Script`** (dialect-correct batched `INSERT`s), **`CSV`** (FastCSV RFC 4180), **`JSON`**, **`NDJSON`** (streaming newline-delimited JSON), **`Parquet`** (pure Java 25 NIO Apache Parquet — zero Hadoop dependency), and **`Direct DB (JDBC)`**. |
+| **Seed** | Any 64-bit integer (`2026`). Same schema + same config + same seed = **100% bit-for-bit reproducible dataset** across laptops, servers, and CI. |
+| **All Tables (`N`) / Custom Slice** | Run the full project or pick specific anchor tables (+ optional child tables; SDG automatically includes required FK parents). |
+| **Preview Graph** | Runs an in-memory multi-table preview before executing a full job so you can inspect linked parent → child rows side by side (below). |
+| **Direct DB (JDBC) Target Card** | One card per Data Source (`POSTGRESQL`, `MYSQL`, etc.). Accepts `JDBC URL`, `Username`, `Password (memory only)` or server secret ref (`env:`/`file:`/`vault:`/`aws-sm:`), and **Test Connection**. |
+| **Write Mode** | • **`APPEND`**: Appends synthetic rows cleanly alongside existing QA data, capturing live `IDENTITY`/`BIGSERIAL` keys and recording a gzipped PK rollback manifest.<br>• **`CLEAN_AND_LOAD`**: Deletes existing rows in reverse FK order before loading a fresh slate. |
+| **Load Engine** | • **`Auto (Fastest Native Bulk)`** (`AUTO`): Uses **PostgreSQL `COPY FROM STDIN`** (~66K rows/s), tuned JDBC batching (`rewriteBatchedStatements`, `reWriteBatchedInserts`), or gated MySQL `LOAD DATA LOCAL INFILE` with automatic fallback.<br>• **`Native Bulk Only`** (`NATIVE_ONLY`): Fails fast if native bulk path is unavailable.<br>• **`JDBC Batch (Standard)`** (`JDBC_BATCH`): Portable chunked JDBC commits (avoids DB2 `SQLCODE -964` / SQL Server log-full errors).<br>• Optional **Generate Offline Bulk Scripts**: Emits ready-to-run `psql \copy`, `bcp`, DB2 `LOAD`, or Oracle `sqlldr` control files alongside CSVs. |
+| **Allow protected production host patterns** | Disabled by default. `ProductionGuard` blocks JDBC URLs containing `prod`, `prd`, `live`, `production`, or `master` unless explicitly overridden. |
+
+![Connected-Graph Preview modal showing referentially linked sample rows across multiple tables](images/12-connected-graph-preview.png)
+
+### 10.2 Live Run Stream, Quality Report, Downloads, Attestation & Rollback
+
+When you click **Run Generator**, SDG launches the job asynchronously (`202 Accepted`) on a Java 25 Virtual Thread and streams live progress over **Server-Sent Events** (`/api/v1/runs/{runId}/events` — cross-replica via PostgreSQL `LISTEN/NOTIFY` or Redis Pub/Sub). You can click **Cancel** at any time to cooperatively halt execution.
+
+![Completed Run Quality Report showing 1,338 rows in 0.15s, 100% FK Integrity, ALL PASS Quality-Gate Assertions, Attestation, and Download All (.zip)](images/48-runs-quality-report.png)
+
+| Run Inspector Element | What It Shows / Does |
+|---|---|
+| **Summary KPIs** | Total Rows generated, Duration (seconds & ms), Throughput (`rows/s`), and **FK Integrity** (`100% Pass`). |
+| **Quality-Gate Assertions** | Every declarative invariant evaluated with exact violation counts (`0 violations across 43 matching parents (100% legal)`) and an overall **`ALL PASS` / `FAILED`** badge. |
+| **Statistical Fidelity Summary** | Realized vs. configured mean/median/KS/Spearman $\rho$/TVD metrics across modeled columns and rules. |
+| **Per-Table Row Distribution** | Table-by-table row counts, relative share bars, and bulk-loader telemetry (`PostgreSQL COPY`, rows/sec, chunk count). |
+| **Downloads (`N`) & Download All (`.zip`)** | Stream individual `.sql`/`.csv`/`.json`/`.ndjson`/`.parquet` artifacts (with inline file preview modal) or download a single streaming `.zip` bundle (works identically on local filesystem and stateless S3/MinIO storage). |
+| **Attestation** | Downloads a cryptographically signed **Compliance Attestation Certificate** (HTML print-ready, JSON, or Markdown — upgraded to HMAC-SHA256 when `SDG_MASK_SECRET` is configured). |
+| **Surgical Rollback** *(JDBC runs)* | Deletes **only** the exact primary keys inserted by this run in reverse topological order using its gzipped manifest (`*.manifest.jsonl.gz`) — leaving all pre-existing QA data untouched! |
+
+![Compliance Attestation Certificate showing authenticated Triggered By actor and cryptographic SHA-256 / HMAC-SHA256 integrity digest](images/35-compliance-attestation.png)
+
+---
+
+## 11. Copy & Mask Migration, Smart Subsetting & Format-Preserving Encryption (`Migrate`)
+
+When QA or performance testing requires realistic structure from a real Source database **with every PII column cryptographically anonymized in flight**, use the 4-step **Copy & Mask (Migrate)** studio.
+
+> **Free Step Navigation + Action Guardrails:** You can click freely between all 4 steps at any time—for example, Security/Data Governance `EDITOR`s can author and save Step 2 PII masking policies offline without DB credentials, and DevOps engineers can jump to Step 4 to copy the CI/CD CLI command. Destructive/live execution actions on Steps 3 and 4 remain safely guarded until required connections are valid.
+
+### 11.1 Step 1 — Connections, Scope, FK Mode & Smart Relational Subsetting
+
+![Copy & Mask Step 1 showing Source and Target JDBC connections, Password/Secret Ref inputs, FK Mode, and table scope](images/13-copy-mask-step1.png)
+
+| Field | Options & Guidance |
+|---|---|
+| **Source Database** | Read-only JDBC connection (`JDBC URL`, `Username`, `Password` or server secret ref like `vault:`/`file:`/`env:`). Passwords stay in browser session memory only (`Zero Saved Passwords`). |
+| **Target Database** | Destination Dev/QA DB (`ProductionGuard` blocks prod hosts; distinct Source/Target guard prevents accidental self-overwrite unless explicitly overridden). |
+| **Output Formats** | Choose `JDBC` (Direct DB) and/or `SQL`, `CSV`, `JSON`, `NDJSON`, `Parquet`. |
+| **FK Handling Mode** | • **`FK_COHERENT`** *(Recommended)*: Automatically resolves FK-parent closure so every copied child row brings along its exact parent keys with zero orphans.<br>• **`SUSPEND_TARGET_FKS`**: Generates & runs dialect-specific FK suspend/re-enable DDL around bulk copy (previewed in Step 3 before execution).<br>• **`SELF_CONTAINED`**: Copies selected tables independently without traversing parent FKs. |
+| **Table Scope & `WHERE` Filters** | Copy **All Tables**, **Project Scope**, or **Custom Table Selection**, with per-table row caps (`defaultMaxRowsPerTable`, `0` = unlimited), `batchCommitSize`, `parallelism`, and SQL-injection-guarded per-table `WHERE` clauses (`SqlSafetyGuard`). |
+| **Masking Salt / Secret** | Optional session secret or server secret ref (`env:`/`file:`/`vault:`/`aws-sm:`) mixed into HMAC-SHA256 and FPE keys so masked tokens are deterministic across runs yet impossible to reverse without the key. |
+
+#### Smart Relational Subsetting
+
+Toggle **Smart Relational Subsetting** on Step 1 to slice a massive multi-terabyte database down to a compact, 100% referentially intact QA slice (e.g., *"5% of `public.organizations` where `plan_tier = 'ENTERPRISE'`"*):
+
+![Smart Relational Subsetting panel showing anchor table, percentage/row cap, sanitized WHERE predicate, and upward/downward closure preview](images/41-migrate-smart-subset.png)
+
+- **Anchor Table**: Starting table for the slice (e.g., `organizations` or `customers`).
+- **Slice Mode**: Exact row count (`e.g., 500 rows`), deterministic hash percentage (`e.g., 5%`), or sanitized `WHERE` predicate.
+- **Closure Direction**: Automatically traverses **downward** to child transactional tables and **upward** to every required parent/lookup key (`0` orphans guaranteed). Click **Plan / Estimate** to preview the graph plan and live read-only row counts without returning any raw PKs.
+
+### 11.2 Step 2 — Per-Table PII Policy & Format-Preserving Encryption (FPE)
+
+![Copy & Mask Step 2 showing Per-Table PII Policy editor, Auto-Detect PII, Test FPE button, and column masking dropdowns](images/14-copy-mask-step2.png)
+
+Click **Auto-Detect PII** to pre-select sensitive columns automatically, or toggle any column manually and pick its deterministic masking strategy. Because every strategy is keyed and deterministic, the same source email or SSN masks to the **exact same anonymized token across every table** (preserving join keys!).
+
+#### Complete Masking Strategy Reference
+
+| Category | Strategy | Behavior & Guarantees |
+|---|---|---|
+| **Format-Preserving Encryption (Bijective FF1/Feistel — Zero Collisions, PK/FK/UNIQUE Safe)** | **`FPE_FORMAT`** | Preserves exact character class & casing (`A–Z` → `A–Z`, `a–z` → `a–z`, `0–9` → `0–9`, punctuation/delimiters untouched). Configurable `tweak`, `preservePrefixLength`, `preserveSuffixLength`. |
+| | **`FPE_CREDIT_CARD`** | Preserves issuer BIN prefix (default first 6 digits) and recalculates a **valid Luhn check digit** while bijectively permuting the account payload. |
+| | **`FPE_SSN`** | Preserves `-` delimiters (`###-##-####`) and maps strictly to valid non-reserved SSN digit ranges. |
+| | **`FPE_IBAN`** | Preserves the 2-letter ISO country prefix and recalculates valid **ISO 7064 mod-97** check digits. |
+| | **`FPE_INTEGER`** | Bijective integer permutation over `[minValue, maxValue]` — preserves integer type, range, and strict 1-to-1 uniqueness for numeric PKs & FKs. |
+| **Keyed HMAC-SHA256 Realistic Anonymizers** | **`HASH_EMAIL`** | Deterministic realistic fake email (`first.last.<hash>@example.test`), preserving domain format. |
+| | **`NAME_MASK`** | Deterministic realistic first/last/full name from curated pools. |
+| | **`PHONE_MASK`** | Deterministic format-matching phone number (`+1-555-...`). |
+| | **`ADDRESS_MASK`** | Deterministic street/city/postal anonymization. |
+| | **`DATE_SHIFT`** | Deterministic bounded date perturbation (`±N` days) preserving chronological ordering and age brackets. |
+| | **`HASH_STRING` / `REDACT` / `NULLIFY`** | Fixed-length hex digest, constant redaction (`***REDACTED***`), or `NULL`. |
+
+Click **Test FPE** (or the gear icon on any FPE column) to open the **Deterministic FPE & Masking Sandbox**, where you can paste sample inputs and inspect masked outputs, decrypted round-trip verification, collision freedom, and Luhn / mod-97 validity live in memory:
+
+![Deterministic FPE & Masking Sandbox modal showing sample inputs, masked outputs, round-trip verification, and Luhn/IBAN validation](images/42-fpe-tester-modal.png)
+
+> **PII Separation of Duties:** Only `EDITOR` or `PROJECT_ADMIN` can save changes to a project's PII masking policy (`Save Policy`). At run time, a `RUNNER` can execute the migration—and can add *extra* masking—but the backend rejects (`403 Forbidden`, logged to `sdg_audit_log`) any attempt by a `RUNNER` to omit or weaken a saved masked column!
+
+### 11.3 Step 3 — Dry-Run Masked Preview & Target Pre-Flight Check
+
+![Copy & Mask Step 3 Dry-Run Masked Preview showing read-only pre-flight check](images/45-migrate-step3-dry-run.png)
+
+Click **Run Dry-Run Preview** to read up to 5 real rows per table in read-only mode, apply your HMAC/FPE policy in memory, verify **Zero PII Leak Verified** (no raw masked value echoed verbatim), inspect Target DB table/column compatibility, and review any planned FK suspend statements—without writing a single row.
+
+### 11.4 Step 4 — Pre-Flight Readiness Strip, Execution, Rollback & CI/CD CLI
+
+![Copy & Mask Step 4 showing the clickable Pre-Flight Readiness Strip, Start Migration button, and ready-to-paste CI/CD CLI command](images/46-migrate-step4-preflight.png)
+
+- **Pre-Flight Readiness Strip**: Displays live status badges for **Source DB**, **Target DB** (or `File export only`), **PII Policy count**, and **Dry-Run status**. Clicking any incomplete badge jumps straight back to that exact step; **Start Migration** automatically disables if a required Source or Target JDBC URL is missing.
+- **Live Execution & Verification**: Streams Virtual-Thread progress, executes post-load `SELECT COUNT(*)` verification on the target DB, records a surgical PK rollback manifest, and offers a 1-click **Compliance Attestation** certificate.
+- **CI/CD & Scheduled Refresh CLI Command**: Copy the exact `sdg copy-mask ...` command (using `$SDG_SRC_PASS` / `$SDG_TGT_PASS` env variables — never plaintext passwords) straight into your nightly pipeline.
+
+---
+
+## 12. YAML & CI/CD, Data Vending API, Webhooks & Platform API v1 (`Integrate`)
+
+The **Integrate** hub bridges visual design with GitOps, automated testing, and platform automation across three tabs.
+
+### 12.1 YAML & CI/CD Editor Tab
+
+![Integrate YAML & CI/CD tab showing CodeMirror 6 YAML editor, live validation, and CI/CD CLI commands](images/09-yaml-cicd.png)
+
+- **CodeMirror 6 YAML Editor**: Full syntax highlighting, line numbers, search, undo/redo, and IDE autocomplete backed by [sdg-project.schema.json](../sdg-project.schema.json) (JSON Schema draft 2020-12).
+- **Pre-Save Diff & Optimistic Locking**: Saves use `PUT /api/v1/projects/{project}/config/yaml` with `If-Match` version protection and automatic Revision snapshots.
+- **Ready-to-Copy CI/CD Snippets**: Copy `sdg validate`, `sdg diff --fail-on-breaking`, and `sdg generate` commands pre-populated with your active project name.
+
+### 12.2 Test Data Vending API & TTL-Leased Scenario Pools Tab
+
+![Integrate Data Vending API tab showing Stateless Vend and Pre-Warmed TTL-Leased Scenario Pools](images/39-integrate-vending-api.png)
+
+Instead of running heavy full-database seed scripts before every Playwright/JUnit/pytest test, tests call SDG Studio's **Data Vending API** on demand:
+
+| Mode | Canonical Endpoint | How It Works |
+|---|---|---|
+| **Stateless Vend** | `POST /api/v1/projects/{project}/vend` | Generates a self-contained mini-graph (`JSON`, `SQL`, or `CSV`) in milliseconds using a fresh or fixed seed, supporting `Idempotency-Key` safe retries. |
+| **Scenario Pool CRUD** | `GET/POST/PUT/DELETE /api/v1/projects/{project}/scenarios[/{slug}]` | Define named scenarios (e.g., `active-enterprise-buyer`) with `subsetTables`, `rowsPerTable`, `outputFormat`, `defaultTtlSeconds`, `burnAfterUse`, `poolTargetSize`, and `autoReplenish`. |
+| **Pre-Warm / Refill** | `POST /api/v1/projects/{project}/scenarios/{slug}/refill` | Pre-generates ready-to-serve slices (coordinated across replicas via `sdg_dist_locks`). |
+| **Atomic Checkout** | `POST /api/v1/projects/{project}/scenarios/{slug}/checkout` | Atomically leases an exclusive slice (`SELECT ... FOR UPDATE SKIP LOCKED` on PostgreSQL/MySQL; optimistic CAS on DB2/SQL Server/Oracle) so parallel CI workers **never collide on the same test record**. |
+| **Renew / Release** | `POST /api/v1/projects/{project}/leases/{leaseId}/{renew,release}` | Extends TTL or releases the lease cleanly (optionally triggering surgical DB rollback when the slice was loaded via JDBC). |
+
+### 12.3 Outbound HMAC-SHA256 Signed Webhooks Tab
+
+![Integrate Webhooks tab showing webhook registration, subscribed events, masked signing secret, and synchronous test ping](images/33-integrate-webhooks.png)
+
+| Webhook Field / Behavior | Details |
+|---|---|
+| **Target URL** | HTTPS/HTTP receiver URL validated by `JdbcSecurityValidator` against SSRF & cloud metadata hosts. Up to 25 webhooks per project. |
+| **Subscribed Events** | `run.completed`, `run.failed`, `schema.drift_detected`, `lease.expired_pending_rollback` (plus synchronous `webhook.test` ping via **Test** button). |
+| **Signing Secret (`whsec_*`)** | Revealed once on creation, masked on subsequent reads, and **AES-256-GCM envelope-encrypted at rest** when `SDG_ENCRYPTION_KEY` is configured. |
+| **Delivery & Retries** | Dispatched on Virtual Threads (`5s` connect, `10s` read, redirects disabled) with 3 exponential-backoff retries (`1s`, `4s`, `16s`). |
+| **Signature Verification** | Compute `HMAC-SHA256(signingSecret, X-SDG-Timestamp + "." + rawBody)` with constant-time equality against `X-SDG-Signature: sha256=<hex>` (helpers built into both TS & Python SDKs: `verifyWebhookSignature`). |
+
+### 12.4 Unified OpenAPI 3.1 Contract (`/api/v1/docs` & `/api/v1/openapi.json`)
+
+Every `/api/v1/projects/**`, `/api/v1/runs/**`, and `/api/v1/secrets/providers` endpoint is documented in SDG Studio's unified OpenAPI 3.1.0 specification (**29 paths**, **26 named DTO schemas**) with a built-in zero-JS interactive viewer at `/api/v1/docs`:
+
+![Zero-JS Interactive OpenAPI 3.1 API Documentation page at /api/v1/docs](images/40-openapi-docs.png)
+
+---
+
+## 13. Project Settings, Revisions, JDBC Drivers & Enterprise RBAC (`Settings` & `Admin Portal`)
+
+### 13.1 Project Settings, Revision History & Access Control
+
+![Project Settings view showing Project Access Control, Rename/Clone/Export/Delete lifecycle actions, Revisions, and Audit Log](images/20-project-settings-access.png)
+
+| Settings Capability | What It Does |
+|---|---|
+| **Lifecycle Actions** | **Rename Project** (`PATCH /api/v1/projects/{project}`), **Clone Project**, **Export Project `.zip`**, and **Delete Project** (can be disabled globally via `SDG_ALLOW_PROJECT_DELETE=false`). |
+| **Revision History & Restore** | Every config/YAML save creates an immutable versioned snapshot (`v1`, `v2`, `v3`...) with author, timestamp, summary, and 1-click **Restore** (creating a new forward revision without losing history). |
+| **Project Memberships** | Grant `VIEWER`, `RUNNER`, `EDITOR`, or `PROJECT_ADMIN` to individual users or Teams/IdP Groups. A **Last-`PROJECT_ADMIN` Guard** prevents accidentally locking out all admins on a project. |
+| **Project Audit Log** | Immutable chronological trail of saves, runs, rollbacks, membership changes, and blocked RBAC/PII separation-of-duties attempts. |
+
+### 13.2 Runtime JDBC Drivers (`Settings → JDBC Drivers`)
+
+![Settings JDBC Drivers tab showing bundled PostgreSQL and MySQL drivers, bulk loader support badges, and runtime JAR upload](images/20b-settings-drivers.png)
+
+- **Bundled out of the box**: PostgreSQL (`42.7.15` with native `COPY` bulk support) and MySQL Connector/J.
+- **Enterprise proprietary drivers (IBM DB2 `jcc-*.jar` + license JAR, Microsoft SQL Server `mssql-jdbc-*.jar`, Oracle `ojdbc11.jar`)**:
+  - **Dev/QA hot-upload**: `APP_ADMIN` can upload `.jar` files directly in the UI (verified for PKZip magic bytes `50 4B 03 04`, hot-loaded with zero restart).
+  - **Hardened Production (`oidc` mode)**: Runtime uploads securely default **off** (`SDG_ALLOW_DRIVER_UPLOAD` unset = `false` in `oidc`); mount vetted JARs read-only into `/app/ext-drivers:ro`.
+
+### 13.3 Platform Admin Portal (`APP_ADMIN` / `PROJECT_ADMIN`)
+
+Open **Platform Admin Portal** from the top-right user menu to manage the entire deployment across five tabs:
+
+![Platform Admin Portal showing All Projects, Teams & Groups, Users & App Admins, Global Audit Log, and CI/CD API Tokens](images/17-admin-portal-projects.png)
+
+| Admin Tab | Capabilities |
+|---|---|
+| **All Projects** | Server-side paginated overview of every project, dialect, revision count, and member count; click any row to jump directly to it. |
+| **Teams & Groups** | Create/delete internal teams and add/remove user emails (unioned automatically with OIDC IdP `groups` claims). |
+| **Users & App Admins** | Inspect any user's effective project roles, team memberships, and grant/revoke global `APP_ADMIN`. |
+| **Global Audit Log** | Searchable, paginated audit trail across every project, user, and API token. |
+| **CI/CD API Tokens** | Mint scoped **`sdg_pat_...`** personal/service tokens (SHA-256 hashed at rest, revealed once, optional project scope and expiration) and revoke compromised tokens immediately. |
+| **Role Guide** | Opens the interactive RBAC capability drawer summarizing all 5 roles. |
+
+### 13.4 Complete 5-Role RBAC Matrix & Separation of Duties
+
+| Capability | `VIEWER` | `RUNNER` | `EDITOR` | `PROJECT_ADMIN` | `APP_ADMIN` |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Read schema, ER graph, rules, run history & reports | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Execute `Generate`, `Copy & Mask`, `Vend`, `Checkout`, `Rollback` | ✗ (`403`) | ✓ | ✓ | ✓ | ✓ |
+| Edit DDLs, column/business rules, YAML & save PII masking policies | ✗ (`403`) | ✗ (`403`) | ✓ | ✓ | ✓ |
+| Override/weaken a saved PII masking column at run time | ✗ (`403`) | ✗ (`403` audited) | ✓ | ✓ | ✓ |
+| Manage project memberships, webhooks, rename/clone/delete project | ✗ (`403`) | ✗ (`403`) | ✗ (`403`) | ✓ | ✓ |
+| Manage teams, global users, `APP_ADMIN`, JDBC drivers, Prometheus metrics | ✗ (`403`) | ✗ (`403`) | ✗ (`403`) | ✗ (`403`) | ✓ |
+
+When a `VIEWER` (such as `auditor@sdg.local` in the demo realm) signs in, the UI switches cleanly to Read-Only mode while the backend enforces every permission independently at the API Policy Enforcement Point (`403 Forbidden`):
+
+![VIEWER persona (auditor@sdg.local) showing Read-Only lockout banner and disabled mutation controls](images/21-viewer-readonly-pii.png)
+
+---
+
+## 14. CLI, GraalVM Native Binary, GitHub Action & Official SDKs
+
+### 14.1 `sdg` CLI Complete Command Reference
+
+Available as a standard JVM container (`sdg-cli`) or an instant-start **GraalVM 25 Native Image** (`sdg-cli-native` — **16 ms** `--version`, **41 ms** 9-table `validate`). All commands support global `--json`, `--quiet`, `--verbose`, and `--no-color` (plus `NO_COLOR`).
+
+| Command | Example | Purpose |
+|---|---|---|
+| `sdg init` | `sdg init ./my-proj --dialect POSTGRESQL` | Scaffolds a ready-to-run `sdg-project.yaml` and starter DDL. |
+| `sdg doctor` | `sdg doctor --json` | Audits local JVM/native runtime, bundled/external JDBC drivers, and `SDG_URL` server readiness. |
+| `sdg validate` | `sdg validate -p sdg-project.yaml --fix --json` | Runs full DDL parsing + `RuleConflictAnalyzer`; `--fix` applies deterministic quick-fixes. |
+| `sdg diff` | `sdg diff --baseline v1.sql --current v2.sql --dialect DB2_ZOS --fail-on-breaking` | Detects schema drift and exits non-zero on breaking changes in PR CI. |
+| `sdg generate` | `sdg generate -p sdg-project.yaml -f SQL,CSV,PARQUET -o ./out --seed 2026 --report-md ./out/report.md` | Generates synthetic data + Quality & Statistical Fidelity reports (or loads via `-f JDBC` using `--password-env` / `--password-stdin` / `env:VAR`). |
+| `sdg copy-mask` | `sdg copy-mask -p sdg-project.yaml --source-url ... --target-url ... --fk-mode FK_COHERENT` | Executes Copy & Mask migration with HMAC-SHA256 / FPE masking and Smart Subsetting. |
+| `sdg rollback` | `sdg rollback --manifest ./runs/<id>.manifest.jsonl.gz --jdbc-url ... --user sdg --password-env DB_PASS` | Surgically deletes only the exact PKs inserted by a prior JDBC run. |
+| `sdg vend` / `checkout` / `release` | `sdg checkout -p ecommerce-postgres -s active-customer --holder ci-1` | Calls a running SDG Studio server (`SDG_URL` + `SDG_API_KEY`) to vend or lease test data slices. |
+| `sdg benchmark` | `sdg benchmark --rows 100000 --formats IN_MEMORY,PARQUET --fpe-ops 100000 --json` | Runs reproducible multi-table throughput, FPE, and Parquet benchmarks on your hardware. |
+| `sdg generate-completion` | `source <(sdg generate-completion)` | Installs interactive Bash/Zsh tab completion. |
+
+### 14.2 Reusable GitHub Action (`action.yml`)
+
+Drop SDG Studio's root [action.yml](../action.yml) directly into any repository's pull-request workflow to gate breaking schema drift and business-rule invariants with an automatic GitHub Step Summary:
+
+```yaml
+name: Synthetic Data Quality & Schema Drift Gate
+on: [pull_request]
+
+jobs:
+  sdg-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./ # or <org>/sdg-studio@v1
+        with:
+          project: examples/enterprise-invariants/sdg-project.yaml
+          command: validate-and-generate
+          baseline-ddl: db/baseline.sql
+          current-ddl: db/current.sql
+          dialect: POSTGRESQL
+          fail-on-breaking: "true"
+          formats: SQL,CSV
+          seed: "2026"
 ```
 
-#### Tab 3 — `Data Vending API` (Stateless Slices & Atomic TTL-Leased Pools)
-Serve referentially intact synthetic mini-graphs on demand (JSON, SQL, or CSV) or pre-warm exclusive **TTL-leased scenario pools** (`FOR UPDATE SKIP LOCKED` on PostgreSQL/MySQL, optimistic CAS on SQL Server/DB2/Oracle/H2) so parallel Playwright, pytest, and JUnit CI workers never collide on shared test records:
+### 14.3 Official SDKs & Spring Boot 4 Test Starter
 
-![Integrate Data Vending API tab showing interactive stateless vend controls and curl, Playwright, and JUnit snippets](images/39-integrate-vending-api.png)
-
-* **Scenarios & Pools:** Define reusable scenarios (`Subset Tables`, `Rows/Table`, `JSON`/`SQL`/`CSV`, `Seed Mode` [`SEQUENTIAL`/`RANDOM`/`FIXED`], `Default TTL` `30–86400s`, `Pool Target Size` `0–200`, `Burn after use`, `Auto-replenish`) with 1-click **`Refill`** and **`Checkout`**.
-* **Leases & Pool Items:** Track `AVAILABLE`, `CHECKED_OUT`, `CONSUMED`, and `EXPIRED_PENDING_ROLLBACK` leases (30-second background reaper), **`Renew`** active leases, or **`Release / Rollback`** DB-seeded leases by supplying ephemeral one-time target credentials.
-* **Platform API v1 Paths:** All data vending endpoints live cleanly under `POST /api/v1/projects/{project}/vend`, `/api/v1/projects/{project}/scenarios/{slug}/checkout`, and `/api/v1/projects/{project}/leases/{leaseId}/release` (unified with every other project and run endpoint in `/api/v1/openapi.json`).
-
-#### Tab 4 — `Webhooks` (Signed Outbound HMAC-SHA256)
-Register up to 25 HTTPS/HTTP endpoints per project for **`run.completed`**, **`run.failed`**, **`schema.drift_detected`**, and **`lease.expired_pending_rollback`**:
-
-![Integrate Outbound Webhooks tab showing HMAC-SHA256 headers and subscribed event chips](images/33-integrate-webhooks.png)
-
-* Auto-generates a `whsec_...` signing secret (displayed once on creation, masked `whsec_••••xxxx` afterward).
-* Every delivery includes `X-SDG-Event`, `X-SDG-Delivery`, `X-SDG-Timestamp`, and `X-SDG-Signature: sha256=<hex>` (HMAC-SHA256 over `timestamp + "." + body`), runs on virtual threads with 3 exponential-backoff retries (`1s`, `4s`, `16s`), blocks cloud metadata / SSRF targets, and offers a synchronous **`Test`** ping.
-
-#### Tab 5 — `Version History (vN)`
-Every saved YAML change creates an immutable SHA-256 snapshot—inspect any prior revision and click **`Restore vN`** non-destructively:
-
-![Integrate Version History tab showing immutable SHA-256 revisions and Restore button](images/09b-yaml-version-history.png)
-
-#### Unified OpenAPI 3.1 Spec, Zero-JS Explorer & Zero-Dependency SDKs
-Click **`OpenAPI 3.1`** in the `Integrate` header (or open `/api/v1/docs` and `/api/v1/openapi.json` directly—both work offline/air-gapped with zero external CDN scripts under strict CSP):
-
-![Server-rendered zero-JS OpenAPI 3.1 Platform API v1 Explorer at /api/v1/docs](images/40-openapi-docs.png)
-
-Zero-dependency typed clients wrap all Platform API v1 endpoints:
-* **TypeScript ([`sdg-sdk-ts`](../sdg-sdk-ts/)) — `@sdg-studio/sdk` (Node 18+, Deno, Bun, browsers):**
-  ```ts
-  import { SdgClient } from '@sdg-studio/sdk';
-  const sdg = new SdgClient({ baseUrl: process.env.SDG_URL ?? 'http://localhost:8080', apiKey: process.env.SDG_API_KEY });
-  const lease = await sdg.vending.checkout('ecommerce-postgres', 'active-customer', { holder: 'playwright-1', ttlSeconds: 600 });
-  try { /* run test with lease.tables */ } finally { await sdg.vending.release('ecommerce-postgres', lease.lease.leaseId); }
-  ```
-* **Python ([`sdg-sdk-python`](../sdg-sdk-python/)) — `sdg-studio-client` (Python 3.10+):**
-  ```python
-  from sdg_client import SdgClient
-  client = SdgClient("http://localhost:8080", api_key=os.environ["SDG_API_KEY"])
-  with client.lease("ecommerce-postgres", "active-customer", holder="pytest-1", ttl_seconds=600) as checked_out:
-      print(checked_out["tables"])  # automatically released on context exit
-  ```
+- **TypeScript SDK (`sdg-sdk-ts`, `@sdg-studio/sdk`)**: Zero-dependency typed client (`SdgClient` with `projects`, `runs`, `vending`, `webhooks`, `verifyWebhookSignature`, `SdgApiError`).
+- **Python SDK (`sdg-sdk-python`, `sdg-studio-client`)**: Zero-dependency Python 3.10+ client (`SdgClient`, `with client.lease(...):` context manager, `wait_for_run`, `verify_webhook_signature`).
+- **Spring Boot 4 Starter (`sdg-spring-boot-starter`)**: JUnit 5 `@SdgSeed(project = "enterprise-invariants", bulkLoadMode = BulkLoadMode.AUTO, rollbackAfter = true)` for embedded transactional test seeding and `@SdgVend(project = "ecommerce-postgres", scenario = "active-customer")` injecting a live `VendingLease` parameter that auto-releases after the test.
 
 ---
 
-### 4.3 Migrate (Copy & Mask): 4-Step PII Anonymization, Smart Relational Subsetting & FPE Sandbox
+## Appendix A: SpEL Expressions & Dynamic Date Token Reference
 
-Open **`Migrate`** in the left sidebar to stream real rows from a **Read-Only Source DB**, optionally carve a referentially intact slice via **Smart Relational Subsetting**, deterministically mask PII via keyed **HMAC-SHA256** or bijective **Format-Preserving Encryption (FPE)**, prove **0 PII leaks**, and write to a Target Dev/QA DB or masked export files.
+All SpEL expressions run strictly inside Spring's sandboxed `SimpleEvaluationContext.forReadOnlyDataBinding()` (zero reflective method invocation or RCE surface).
 
-#### Step 1 — Connections, FK Strategy, Parallel Workers & Smart Relational Subsetting
-![Copy and Mask Step 1 showing Read-Only Source DB, Target Destination, Load Engine, and FK Handling Strategy](images/13-copy-mask-step1.png)
+### Context Variables
 
-* **Memory-Only Credentials & Guards:** Source/Target passwords and optional HMAC salt stay strictly in React memory. Source connections run `setReadOnly(true)`, Target connections enforce the Production Host Guard, and Source == Target self-overwrite is blocked by default.
-* **3 FK Handling Modes:** **`FK-Coherent Subset`** (`FK_COHERENT`), **`Suspend Target FKs`** (`DISABLE_TARGET_FKS`, auto-restored in a `finally` block with optional re-validation), or **`Ignore FKs`** (`IGNORE_FKS`), plus **`Preserve original source PK / Identity IDs`**.
-* **Throughput:** Configure **All rows (`0`)** or per-table cap, **Batch Commit Size** (`100–50,000`, default `2,000`), **Parallel Table Workers** (`1x` / `2x` / `4x` / `8x`), **Load Engine** (`AUTO` / `NATIVE_ONLY` / `JDBC_BATCH`), and sanitized per-table `WHERE` filters.
+| Variable | Available In | Description & Example |
+|---|---|---|
+| `#row['col']` | `COMPUTED`, `CONDITIONAL`, `rowInvariants`, `logicalUniqueKeys` | Value of another column on the current row (e.g., `#row['net_amt'] <= #row['gross_amt']`). |
+| `#parent['col']` | Child `COMPUTED`, `CONDITIONAL`, `RANGE`, `RELATIVE_DATE`, `parentCardinalityRules`, `stateMachine` | Value of a column on the primary parent row (e.g., `#parent['currency']`, `#parent['plan_tier'] == 'ENTERPRISE'`). |
+| `#fk['fk_col']['attr']` | Multi-parent diamond tables (`COMPUTED`, `CONDITIONAL`, `RANGE`) | Value of an attribute on **any** specific parent referenced by `fk_col` (e.g., `#fk['plan_id']['eff_date']`). |
+| `#seq` | `COMPUTED` | 1-based generation row sequence index within the current table. |
+| `#step` | `lifecycleChain`, `stateMachine` | 0-based step index within the current parent's lifecycle chain. |
 
-Scroll down in Step 1 to enable **Smart Relational Subsetting (Anchor Slice)**—slice a tiny consistent subset (e.g., 5% of orders or a single tenant) from one anchor table, walk child descendants downward, and transitively close all required parent FKs and self-referencing ancestors upward with **zero orphans** and **zero upward-to-downward explosion**:
+### Dynamic Date & Timestamp Tokens
 
-![Smart Relational Subsetting panel showing Anchor Slice settings and offline Graph Plan with ANCHOR, DOWNWARD_CHILD, and UPWARD_PARENT closure](images/41-migrate-smart-subset.png)
-
-* Choose **`% of Anchor`** (`0.01–100%`), **`Row Count`**, or **`WHERE Only`**, add optional **`Full-Copy Reference Tables`** (e.g., currencies/countries), **`Exclude Tables from Downward Walk`** (e.g., noisy audit logs), **`Max Downward Depth`**, **`Max Children / Parent`**, and **`Safety Cap / Table`**.
-* Click **`Preview Graph Plan (Offline)`** to inspect the exact table traversal roles (`ANCHOR`, `DOWNWARD_CHILD`, `DOWNWARD_AND_UPWARD`, `UPWARD_PARENT`, `FULL_COPY`), or **`Estimate Live Row Counts`** (aggregate counts only—zero raw rows or PKs leave the server).
-
-#### Step 2 — Per-Table PII Masking Policy (24 Strategies) & FPE Sandbox
-![Copy and Mask Step 2 showing Auto-Detected PII columns and masking strategy selectors](images/14-copy-mask-step2.png)
-
-* Click **`Auto-Detect PII Columns`** and pick from **24 deterministic masking strategies**:
-  * **19 Keyed HMAC-SHA256 / Redaction Strategies:** `FIRST_NAME`, `LAST_NAME`, `FULL_NAME`, `EMAIL`, `EMAIL_PRESERVE_DOMAIN`, `PHONE`, `SSN`, `ADDRESS`, `CITY`, `ZIP`, `COMPANY`, `ACCOUNT_CODE`, `CREDIT_CARD`, `DATE_SHIFT`, `NUMERIC_NOISE`, `NULLIFY`, `CONSTANT`, `TEXT_REDACT`, `HASH_PRESERVE_FORMAT`.
-  * **5 Bijective Format-Preserving Encryption (FPE) Strategies** *(10-round unbalanced Feistel + HMAC-SHA256 PRF + Black–Rogaway cycle walking; 0 collisions, ideal for `UNIQUE`/PK/FK columns, reversible with key)*: **`FPE_FORMAT`** (preserves mixed-radix digits/upper/lower/punctuation), **`FPE_CREDIT_CARD`** (preserves BIN prefix, last-4, and Luhn check digit), **`FPE_SSN`**, **`FPE_IBAN`** (preserves country code and valid mod-97 check digits), and **`FPE_INTEGER`** (bounded `[minValue, maxValue]`). Click the gear icon next to any FPE column to configure **`Shared Tweak / Domain`**, **`Keep Prefix`**, **`Keep Suffix`**, **`Min/Max Value`**, and check-digit preservation.
-* **PII Separation of Duties:** Once an `EDITOR` or `PROJECT_ADMIN` saves a PII masking policy, a `RUNNER` can execute migrations using it **but cannot disable, omit, or weaken any saved PII mask** (`403 Forbidden` + `PII_POLICY_VIOLATION_BLOCKED` audit entry).
-
-Click **`Test FPE`** to open the in-memory **Deterministic FPE & Masking Sandbox**—verify exact format preservation, Luhn/IBAN check digits, tweak isolation, encrypt → decrypt round-trip, and `0 collisions` before running a migration:
-
-![Deterministic FPE and Masking Sandbox verifying Format preservation, Round-trip bijection, and 0 collisions](images/42-fpe-tester-modal.png)
-
-#### Steps 3 & 4 — Dry-Run Zero-PII-Leak Preview & Audited Execution
-* **Step 3 (`Dry-Run Preview`):** Samples ≤ 5 real rows per table in memory (read-only), runs masking, proves **`Zero PII Leak Verified`**, validates target schema compatibility, and previews any FK-suspend DDL statements before writing a single row.
-* **Step 4 (`Run & Audit`):** Streams live progress over SSE, displays **Rows Copied**, **PII Values Masked**, **Throughput**, **PII Leak Audit**, **Target Live DB Count**, **`BulkLoadReportCard`**, **`Download Artifacts (.zip)`**, 1-click **`Rollback Target DB`**, and a ready-to-copy `sdg copy-mask` CLI command.
-
----
-
-### 4.4 Settings: Defaults, Rename/Duplicate/Export/Import, RBAC, JDBC Drivers & Audit Log
-
-Open **`Settings`** in the left sidebar to manage the active project across 4 tabs and 4 compact header actions (**`Rename`**, **`Duplicate`**, **`Export (.zip)`**, **`Import (.zip)`**):
-
-![Settings General and Defaults tab showing project actions, locale, reference date, seed, edge-case injection, and Danger Zone](images/20-project-settings-access.png)
-
-1. **`General & Defaults`:** Configure **Datafaker Locale** (`en-US`, `en-GB`, `en-IN`, `de-DE`, `fr-FR`, `es-MX`, `pt-BR`, `ja-JP`), **Reference Date (`TODAY`)**, **Default Seed**, **Default Rows / Table**, **Edge-Case Injection (%)** (`0–50%`, injecting quotes like `O'Brien`, max-length strings, leap days `2024-02-29`, and numeric min/max boundaries while honoring `CHECK` constraints), and **Danger Zone** (**`Delete Project`**, disabled globally when `SDG_ALLOW_PROJECT_DELETE=false`).
-2. **`Members & Access (N)`:** Grant, edit, or revoke per-project roles (`PROJECT_ADMIN`, `EDITOR`, `RUNNER`, `VIEWER`) for **User Emails** or **Teams / Groups** (protected by Last-Admin lockout guards), with an expandable **Role Permissions Reference**.
-3. **`JDBC Drivers`:** View bundled PostgreSQL and MySQL driver status alongside native bulk-loader capability badges, and hot-upload enterprise JDBC JARs (`jcc-*.jar`, `mssql-jdbc-*.jar`, `ojdbc11.jar`) without restarting SDG (`APP_ADMIN` only; disabled by default when `SDG_AUTH_MODE=oidc`, override via `SDG_ALLOW_DRIVER_UPLOAD`):
-
-![Settings JDBC Drivers tab showing bundled PostgreSQL and MySQL drivers, bulk loader badges, and enterprise driver upload](images/20b-settings-drivers.png)
-
-4. **`Audit Log (N)`** (`PROJECT_ADMIN` / `APP_ADMIN`): Project-scoped compliance trail of access changes, config saves/restores, webhook changes, masking runs, and blocked PII violations.
-
----
-
-### 4.5 Role-Based Access Control (PBAC), Read-Only `VIEWER` & Enterprise Admin Portal
-
-#### Capability Matrix (12 Permissions × 4 Project Roles + Global `APP_ADMIN`)
-
-| Role | Scope | Allowed Actions | Blocked Actions |
-|---|---|---|---|
-| **`VIEWER`** | Per-project | `PROJECT_READ`, `RUN_READ`: inspect schemas, ER graph, rules, YAML, saved PII policies (read-only), previews, and runs. | Cannot edit schemas/rules/YAML, execute runs, create projects, mint tokens, or upload drivers. |
-| **`RUNNER`** | Per-project | `VIEWER` + `RUN_EXECUTE`, `RUN_COPY_MASK_EXECUTE`, `RUN_ROLLBACK`, mint project-scoped `RUNNER` API tokens. | Cannot edit schemas/rules/YAML; **PII Separation of Duties** blocks weakening saved PII masks (`403`). |
-| **`EDITOR`** | Per-project | `RUNNER` + `PROJECT_EDIT`, `PII_POLICY_EDIT`, `SCHEMA_EDIT`, `REVISION_RESTORE`, register webhooks, manage vending scenarios. | Cannot manage memberships, rename/delete projects, read Audit Log, or open Admin Portal. |
-| **`PROJECT_ADMIN`** | Per-project | `EDITOR` + `MEMBERSHIP_MANAGE`, `PROJECT_DELETE`, `AUDIT_READ`, rename/delete project, **Scoped Project Admin Portal**. | Cannot access unassigned projects, global Teams/Users, DBA DDL export, or upload server-wide drivers. |
-| **`APP_ADMIN`** | Global | Full **Platform Admin Portal** across all projects, `sdg_teams`, `sdg_users`, Global Audit Log, JDBC Drivers, and offline DBA DDL export. | Cannot self-demote or remove the last remaining `APP_ADMIN`. |
-
-#### Read-Only `VIEWER` Experience (`auditor@sdg.local`)
-When signed in as a `VIEWER`, SDG Studio hides all write/run buttons, scopes the Project Selector strictly to granted projects, shows a persistent read-only banner, and presents a read-only **`Saved PII Masking Policy`** view on **`Migrate`**:
-
-![Read-Only VIEWER experience showing read-only banner and Saved PII Masking Policy card](images/21-viewer-readonly-pii.png)
-
-#### Enterprise Admin Portal (`/admin`, via User Profile Menu)
-Built for **1,000+ users, 30+ teams, and 100+ projects** with server-side SQL pagination, filtering, and slide-over inspector drawers (`APP_ADMIN` sees all 5 tabs; `PROJECT_ADMIN` sees a scoped 3-tab view):
-
-![Platform Admin Portal All Projects tab with KPI strip, DBA DDL export, Role Guide, and Access actions](images/17-admin-portal-projects.png)
-
-* **Tab 1 — `All Projects`:** Filter by search or dialect, download offline **`DBA DDL`** scripts (`postgresql`, `mssql`, `db2`, `db2_zos`, `oracle`, `mysql`), open **`Role Guide`**, or click **`Access >`** to edit project memberships in a drawer.
-* **Tab 2 — `Teams & Groups`** (`APP_ADMIN`): Define reusable internal DB teams (`sdg_teams`)—works even when Microsoft Entra ID / OIDC emits zero group claims (SDG automatically unions IdP groups ∪ DB teams by verified email):
-
-![Admin Portal Teams and Groups tab with Slide-Over Internal DB Team Inspector Drawer](images/18-admin-portal-teams-drawer.png)
-
-* **Tab 3 — `Users & App Admins`** (`APP_ADMIN`): Server-paginated user search with **`User Access Inspector`** drawer to toggle global `APP_ADMIN`, edit DB team memberships, and audit **Effective Project Access** (`DIRECT` vs. `TEAM:...`):
-
-![Admin Portal Users and App Admins tab with Slide-Over User Access Inspector Drawer](images/19-admin-portal-user-drawer.png)
-
-* **Tab 4 — `Global Audit Log`:** Searchable compliance trail filterable by **Security & Denials**, **RBAC & Teams**, and **Projects & Runs**.
-* **Tab 5 — `CI/CD API Tokens` (`sdg_pat_...`):** Mint project-scoped API tokens (default `90` days, max `365` days; shown once, stored as SHA-256 hex digest) for `X-SDG-API-Key` or `Authorization: Bearer` automation.
-
----
-
-### 4.6 Complete Standalone CLI (`sdg`) Reference (All 15 Subcommands)
-
-Run via the shaded JAR (`java -jar sdg-cli/target/sdg-cli.jar ...`), the non-root container image (`podman build --target cli -t sdg-cli -f Containerfile .`), or a GraalVM native release binary.
-
-#### Global Flags, Secret Resolution & Exit Codes
-* **Global Flags (inherited by every command):** `--json` (machine-readable output), `-q` / `--quiet`, `-v` / `--verbose`, `--no-color` (also respects `NO_COLOR` env var; interactive TTY displays live progress bars).
-* **Zero-Hardcode Secret Precedence (`SecretResolver`):** `(1) --password-stdin` → `(2) --password-env VAR` (process env, then `<projectDir>/.env`, then `./.env`) → `(3) env:VAR` inline → `(4) literal flag`. Vending commands default to `SDG_URL` and `SDG_API_KEY`.
-* **Exit Codes:** `0` = success · `1` = runtime/usage/validation error (or warning under `validate --strict`) · `2` = CI quality-gate failure (`diff --fail-on-breaking`, failed `generate` quality-gate assertion, or failed `copy-mask` PII leak check).
-
-#### All 15 Subcommands
-
-| Command | Purpose & Key Flags |
+| Token | Resolves To |
 |---|---|
-| `init [dir]` | Scaffold starter `sdg-project.yaml` and `schema.sql` (`-n`/`--name`, `--dialect`, `--force`). |
-| `doctor` | Inspect Java 25 runtime, heap, loaded JDBC drivers, and optional server readiness (`--drivers-dir`, `--server-url`, `--json`). |
-| `inspect` | Summarize tables, columns, PKs, FKs, and `CHECK` constraints from DDL or live DB (`-p`, `-d`, `--dialect`, `--jdbc-url`, `--schema`). |
-| `validate` | Validate `sdg-project.yaml` with Rust/`uv`-style diagnostics (`-p`, `--strict`, **`--fix`** applies up to 10 rounds of `RuleConflictFixer` quick-fixes and saves YAML). |
-| `diff` *(alias `drift`)* | Compare `--baseline` DDL against `--current` DDL or live DB and list impacted rules (`--fail-on-breaking` exits `2`). |
-| `plan` | Print topological insert order, reverse delete order, and deferred cycle FKs (`-p`, `-d`). |
-| `profile` | Run Zero-PII profiling against live DB or `--csv` files (`--out-profile`, `--epsilon`, `--k-anonymity`, `--max-rows`, `--apply-masking`). |
-| `apply-profile` | Apply an air-gapped `profile.json` onto `sdg-project.yaml` (`-p`, `--profile`, `--overwrite`, `--no-pii`, `--apply-masking`). |
-| `generate` | Generate to `JDBC`, `SQL`, `CSV`, `JSON`, `NDJSON`, `PARQUET` (`-f`, `-o`, `--seed`, `--load-mode`, `--bulk-mode`, `--allow-local-infile`, `--bulk-scripts`, `--manifest-dir`, `--report-json`, `--report-md`). |
-| `copy-mask` | Stream Source DB → HMAC-SHA256 / FPE masking + optional Smart Relational Subsetting → Target DB/files (`--fk-mode`, `--parallelism 1–8`, `--mask-secret-env`, `--anchor-table`, `--subset-mode`, `--subset-percent`/`--subset-rows`/`--subset-where`, `--subset-dry-run`). |
-| `rollback` | Surgically delete prior JDBC run rows via `--manifest <run>.manifest.jsonl.gz` (`--jdbc-url`, `--chunk-size`). |
-| `vend` | Vend a stateless mini-graph from a running SDG server (`-p`, `--rows`, `--format`, `--tables`, `--idempotency-key`, `--server-url`, `--api-key`). |
-| `checkout` | Atomically check out an exclusive TTL lease from a vending scenario (`-p`, `-s`, `--holder`, `--ttl`, `--format`, `--idempotency-key`). |
-| `release` | Release or burn an active vending lease (`-p`, `-l`, `--burn`, `--skip-rollback`). |
-| `generate-completion` | Emit Bash/Zsh tab-completion script (`source <(sdg generate-completion)`). |
-
-#### Common CLI Recipes
-
-```bash
-# 1. Scaffold a project, verify runtime/drivers, and install shell completions
-sdg init ./payments-test --dialect POSTGRESQL
-sdg doctor --server-url http://localhost:8080 --json
-source <(sdg generate-completion)
-
-# 2. Validate rules (and auto-fix deterministic conflicts) + check breaking schema drift in CI
-sdg validate -p examples/enterprise-invariants/sdg-project.yaml --fix --json
-sdg diff --baseline ddls/v1.sql --current ddls/v2.sql --dialect DB2_ZOS --fail-on-breaking
-
-# 3. Air-gapped Zero-PII profiling (inside prod VPC) -> apply profile in Dev/QA
-sdg profile --jdbc-url "jdbc:postgresql://prod-ro:5432/app" --user ro_user --password-env PROD_RO_PASS \
-  --epsilon 2.0 --k-anonymity 5 --out-profile ./profile.json
-sdg apply-profile -p ./sdg-project.yaml --profile ./profile.json --apply-masking
-
-# 4. Generate files + offline native bulk scripts + Quality Report proving 0 violations
-sdg generate -p examples/enterprise-invariants/sdg-project.yaml \
-  -f SQL,CSV,PARQUET --bulk-scripts -o ./output/invariants-run --seed 2026 \
-  --report-json ./output/invariants-run/quality-report.json \
-  --report-md ./output/invariants-run/quality-report.md
-
-# 5. Direct DB load with native bulk loader + surgical PK-manifest rollback
-sdg generate -p examples/ecommerce-postgres/sdg-project.yaml \
-  -f JDBC --jdbc-url "jdbc:postgresql://qa-pg:5432/sdg_demo" --user sdg --password-env QA_DB_PASS \
-  --load-mode APPEND --bulk-mode AUTO --manifest-dir ./runs
-sdg rollback --manifest ./runs/<run-id>.manifest.jsonl.gz \
-  --jdbc-url "jdbc:postgresql://qa-pg:5432/sdg_demo" --user sdg --password-env QA_DB_PASS
-
-# 6. Copy & Mask with Smart Relational Subsetting (5% anchor slice) & 4x parallel workers
-sdg copy-mask -p workspaces/ecommerce-postgres/sdg-project.yaml \
-  --source-url "jdbc:postgresql://staging:5432/appdb" --source-user ro_user --source-password-env SRC_PASS \
-  --target-url "jdbc:postgresql://qa:5432/appdb" --target-user qa_user --target-password-env TGT_PASS \
-  --mask-secret-env SDG_MASK_SECRET --fk-mode FK_COHERENT --parallelism 4 \
-  --anchor-table shop.customers --subset-mode PERCENT --subset-percent 5 -f JDBC,SQL
-
-# 7. Vend, check out, and release isolated test data slices in CI
-export SDG_URL="http://localhost:8080" SDG_API_KEY="sdg_pat_..."
-sdg vend -p ecommerce-postgres --rows 2 --format SQL --idempotency-key ci-job-42
-sdg checkout -p ecommerce-postgres -s active-customer --holder ci-worker-1 --ttl 600 --json
-sdg release -p ecommerce-postgres -l <lease-id>
-```
+| `TODAY` / `NOW` | Current UTC date (`YYYY-MM-DD`) or timestamp. |
+| `TODAY-30d` / `TODAY+90d` | Offset by days (`d`), weeks (`w`), months (`m`), years (`y`), hours (`h`), or minutes (`min`). |
+| `START_OF_MONTH` / `END_OF_MONTH` | First or last day of the current month (supports offsets like `START_OF_MONTH-3m`). |
+| `START_OF_YEAR` / `END_OF_YEAR` | January 1 or December 31 of the current year. |
+| `#fk['plan_id']['eff_date']` | Dynamic parent date bound evaluated per row (collapses gracefully in Curve Preview until clicked). |
 
 ---
 
-For deployment topologies, all `SDG_*` environment variables, the 15-table enterprise Liquibase metadata schema, Entra ID / Keycloak / Okta setup, observability & Prometheus metrics, multi-replica scaling, security controls, and Kubernetes manifests, continue to the **[Application Setup, Configuration & Operations Guide](SETUP_AND_OPERATIONS_GUIDE.md)**.
+## Appendix B: Keyboard Shortcuts & Quick Troubleshooting
+
+### Keyboard Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| **`⌘K`** / **`Ctrl+K`** | Open global Command Palette (jump to any table, project, view, or action) |
+| **`⌘S`** / **`Ctrl+S`** | Save unsaved draft changes (sends optimistic `If-Match` version header) |
+| **`⌘Z`** / **`Ctrl+Z`** | Undo last draft edit (up to 25 steps) |
+| **`↑`** / **`↓`** + **`Enter`** | Navigate columns in Table Studio and open the docked Column Inspector |
+| **`Esc`** | Close active modal, drawer, popover, or Command Palette |
+
+### Quick Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `Direct DB (JDBC)` fails with `relation "..." does not exist` | Target DB doesn't have the project's DDL tables created yet | Run the project's `schema.sql` against the target DB first (in Compose, `ecommerce-postgres` & `enterprise-invariants` live in `sdg_demo`, and `live-pg-mysql-multi-db` lives in `sdg_core` / `sdg_billing` / `sdg_analytics`). |
+| `409 Conflict` on save | Another user or tab saved a newer revision | Click **Reload Latest** to merge cleanly, or **Overwrite Anyway** to force a new revision. |
+| `403 Forbidden (PII Separation of Duties)` | A `RUNNER` tried to omit or weaken a saved masked column | Expected guardrail; ask an `EDITOR` or `PROJECT_ADMIN` to update the saved PII policy. |
+| `Start Migration` disabled on Copy & Mask Step 4 | Missing Source JDBC URL, or `JDBC` output checked with blank Target URL | Click the orange pill in the **Pre-Flight Readiness Strip** to jump straight to Step 1. |
+| `403` on private JDBC host or webhook | `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false` or cloud metadata IP | Use an allowed host, or enable `SDG_ALLOW_PRIVATE_JDBC_HOSTS=true` strictly on trusted internal networks. |
