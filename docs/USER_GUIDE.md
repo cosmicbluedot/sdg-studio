@@ -168,7 +168,7 @@ When you want synthetic data to mirror real production shapes—skewed order tot
 
 | Tab | How It Works | Best For |
 |---|---|---|
-| **Live DB (Read-Only)** | Streams bounded sample aggregates in read-only mode (`JdbcSecurityValidator` enforced) and immediately discards raw values in memory, keeping only statistical summaries (`min`, `max`, quantiles, histogram, Spearman $\rho$, null/zero rates, top-K categories). | Non-prod / replica DBs reachable from SDG Studio |
+| **Live DB (Read-Only)** | Streams bounded sample aggregates in read-only mode (`JdbcSecurityValidator` enforced) and immediately discards raw values in memory, keeping only statistical summaries (`min`, `max`, quantiles, histogram, Spearman ρ, null/zero rates, top-K categories). | Non-prod / replica DBs reachable from SDG Studio |
 | **Upload CSV** | Streams uploaded `.csv` exports through `CsvProfileExtractor` strictly in memory (files are never saved to disk) to fit curves and distributions. | Quick local exports or analyst extracts |
 | **Import `profile.json` (Air-Gapped)** | Imports a pure statistical JSON file exported inside a locked-down production enclave (zero PII leaves production). You can also download a signed **Profile Compliance Attestation** proving zero raw rows were transferred. | Strictly air-gapped regulated banking/healthcare environments |
 
@@ -176,11 +176,11 @@ When you want synthetic data to mirror real production shapes—skewed order tot
 
 | Setting | Default | What It Controls |
 |---|---|---|
-| **Differential Privacy ($\varepsilon$)** | Optional (`off` or $\varepsilon \in [0.1, 10.0]$) | Adds calibrated Laplace noise to bucket counts, histograms, and quantiles for formal $\varepsilon$-differential privacy. Lower $\varepsilon$ = stronger privacy; higher $\varepsilon$ = tighter statistical fidelity. |
-| **$k$-Anonymity Min Bucket Count** | `5` (configurable) | Suppresses rare categorical buckets or tail groups occurring fewer than $k$ times so unique outliers (e.g., a single billionaire customer or rare diagnosis code) can never leak into `profile.json`. |
+| **Differential Privacy (ε — Epsilon)** | Optional (`off` or ε in `0.1–10.0`) | Adds calibrated Laplace noise to bucket counts, histograms, and quantiles for formal ε-differential privacy. Lower ε = stronger privacy; higher ε = tighter statistical fidelity. |
+| ***k*-Anonymity Min Bucket Count** | `5` (configurable) | Suppresses rare categorical buckets or tail groups occurring fewer than *k* times so unique outliers (e.g., a single billionaire customer or rare diagnosis code) can never leak into `profile.json`. |
 | **Max Sample Rows per Table** | `50,000` | Caps streaming read volume so profiling finishes in seconds without stressing source databases. |
 | **Fit Univariate Curves** | `On` | Auto-fits `NORMAL`, `LOG_NORMAL`, `BETA`, `GAMMA`, `EXPONENTIAL`, `PARETO`, or `EMPIRICAL_QUANTILES` plus `zeroRate` and `nullRate` onto numeric columns. |
-| **Detect Linked-Column Copulas** | `On` | Computes pairwise Spearman rank correlations ($\rho$) and configures Gaussian / Student-*t* `linkedColumns` rules when $|\rho|$ exceeds threshold. |
+| **Detect Linked-Column Copulas** | `On` | Computes pairwise Spearman rank correlations (ρ) and configures Gaussian / Student-*t* `linkedColumns` rules when `abs(ρ)` exceeds threshold. |
 | **Extract Seasonal Date Weights** | `On` | Learns month-of-year and day-of-week histograms on `DATE`/`TIMESTAMP` columns. |
 | **Overwrite Existing Custom Rules** | `Off` | When off, preserves hand-crafted column rules and only populates unconfigured columns. Always outputs a **draft** until you click **Save (`⌘S`)**. |
 
@@ -356,7 +356,7 @@ Real production data is rarely flat/uniform. SDG Studio includes a native Java 2
 
 | Rule | Mathematical Engine | What It Captures |
 |---|---|---|
-| **Linked Columns (Copula)** | **Gaussian Copula** or heavy-tail **Student-*t* Copula** ($\nu$ degrees of freedom) using Cholesky decomposition | Preserves exact rank correlations ($\rho$) between multiple columns *while keeping each column's own marginal curve* (e.g., `credit_score` negatively correlated with `apr_rate` at $\rho = -0.72$, with extreme tail co-movement under Student-*t*!). Includes **1-Click Nearest-PSD Matrix Repair** (Higham projection) whenever user-entered pairwise correlations aren't positive semi-definite. |
+| **Linked Columns (Copula)** | **Gaussian Copula** or heavy-tail **Student-*t* Copula** (ν degrees of freedom) using Cholesky decomposition | Preserves exact rank correlations (ρ) between multiple columns *while keeping each column's own marginal curve* (e.g., `credit_score` negatively correlated with `apr_rate` at ρ = -0.72, with extreme tail co-movement under Student-*t*!). Includes **1-Click Nearest-PSD Matrix Repair** (Higham projection) whenever user-entered pairwise correlations aren't positive semi-definite. |
 | **Blank Together (Null Groups)** | Joint Bernoulli null coupling | Columns that are null or populated as an atomic unit (e.g., `cancelled_at`, `cancel_reason`, and `refund_amount` are all `NULL` together on active orders and all populated together on cancelled orders). |
 | **Time-Series Drift (AR(1))** | First-order autoregressive process per parent entity | Smooth sequential trajectories across a parent's chronological child rows (`autocorrelation`, `driftPerStep`, `driftPctPerStep`, `shockStdDev`, `anchor` mean-reversion — e.g., monthly account balances or sensor readings). |
 | **Conditional Categories (CPT)** | Directed Acyclic Conditional Probability Table | Categorical probabilities conditioned on parent/sibling values (e.g., `tier = ENTERPRISE` → 70% `ANNUAL` billing, while `tier = STARTER` → 85% `MONTHLY`). Cycle-checked automatically by `RuleConflictAnalyzer`. |
@@ -365,7 +365,7 @@ Real production data is rarely flat/uniform. SDG Studio includes a native Java 2
 
 Every completed run measures observed vs. configured statistics in `StatisticalFidelityMonitor` and reports them inside the **Quality Report**:
 - **Numeric Columns**: Target vs. observed `mean`, `median`, `stdDev`, `zeroRate`, and Kolmogorov-Smirnov (`KS`) distance.
-- **Copula Pairs**: Target Spearman $\rho$ vs. observed $\rho$ and absolute drift.
+- **Copula Pairs**: Target Spearman ρ vs. observed ρ and absolute drift.
 - **Categorical & Seasonal**: Total Variation Distance (`TVD`) between configured weights and realized frequencies.
 - **Rule Fidelity**: Realized null-group coupling rate, AR(1) lag-1 autocorrelation, and count/day-gap accuracy.
 
@@ -374,7 +374,7 @@ Every completed run measures observed vs. configured statistics in `StatisticalF
 
 SQL DDL captures column types and foreign keys, but real applications enforce rich **cross-table business invariants** (e.g., *"Enterprise orgs have 3–6 seats while Solo orgs have 0"*, *"Cost allocations per org sum to exactly 100.00%"*, *"Settlements use a bank account OR a card, never both"*, *"Bookings on the same room never overlap"*).
 
-SDG Studio generates data **constructively** in $O(N)$ / $O(N \log k)$ time so every invariant passes by construction rather than brute-force rejection sampling.
+SDG Studio generates data **constructively** in `O(N)` / `O(N log k)` time so every invariant passes by construction rather than brute-force rejection sampling.
 
 ![Project-wide Business Rules Hub showing all 12 plain-English Pattern Cards and the Active Rules summary table](images/22-business-rules-overview.png)
 
@@ -399,13 +399,13 @@ SDG Studio generates data **constructively** in $O(N)$ / $O(N \log k)$ time so e
 | 1 | **Child Row Count (By Parent)** (`parentCardinalityRules`) | `parentTable`, `parentCondition` (SpEL), `minRows`, `maxRows`, `countDistribution`, `childOverrides` | Controls how many child rows each matching parent gets—including `0` for subtype routing!<br>• **SaaS**: `#parent['plan_tier'] == 'ENTERPRISE'` → `3..6` `workspace_seats`; `SOLO` → `0`.<br>• **Insurance**: `#parent['policy_type'] == 'AUTO'` → `1..3` `auto_claims`; `HOME` → `0`. |
 | 2 | **Step-by-Step History** (`lifecycleChain`) | `parentTable`, `sequenceColumn`, `timestampColumn`, `statusColumn`, `steps[]` (`status`, `minCount`, `maxCount`, `probability`, `minDaysAfterPrev`, `maxDaysAfterPrev`, `columnOverrides`) | Emits strictly ordered monotonic histories per parent.<br>• **Subscriptions**: `CREATED (1) → UPGRADED (0..2) → CLOSED (0..1)` with strictly increasing `event_ts`.<br>• **Role Slots**: `1 OWNER + 0..1 BILLING_ADMIN + 1..4 MEMBER` per organization. |
 | 3 | **Workflow with Branches & Loops** (`stateMachine`) | `parentTable`, `stateColumn`, `timestampColumn`, `initialState`, `transitions[]` (`from`, `to`, `weight`, `guard` SpEL, `minDays`, `maxDays`, `businessDaysOnly`, `overrides`), `maxSteps`, `maxVisitsPerState` | Weighted Markov state machine with parent/step guards and bounded retry loops.<br>• **Claims / Approvals**: `SUBMITTED → IN_REVIEW → APPROVED / REJECTED → APPEALED → IN_REVIEW` (`maxVisitsPerState: 2`, Mon–Fri date snapping). |
-| 4 | **Keep Within Same Owner / Tenant** (`scopedForeignKeys`) | `fkName` / `childColumns`, `ownerColumn`, `parentOwnerColumn`, `fallbackPolicy` (`NULL_IF_NULLABLE`, `ANY_PARENT`, `ERROR`) | $O(1)$ owner-partitioned FK sampler eliminating cross-tenant leaks in diamond joins.<br>• **Multi-Tenant SaaS**: `entitlements.plan_id` only references `service_plans` belonging to the same `org_id` / region. |
-| 5 | **No Double-Booking (Date Ranges)** (`nonOverlappingRanges`) | `groupByColumns`, `startColumn`, `endColumn`, `minDurationDays`, `maxDurationDays`, `minGapDays`, `maxGapDays`, `contiguous` (gapless), `maxConcurrent`, `businessDaysOnly`, `blackoutDates` | $O(N \log k)$ min-heap interval scheduler.<br>• **Hospitality / Healthcare**: Room or operating-theater schedules with `maxConcurrent: 1` and holiday blackouts.<br>• **Rate Cards**: `contiguous: true` ensures `next.eff_date = prev.exp_date + 1 day` with zero gaps or overlaps. |
+| 4 | **Keep Within Same Owner / Tenant** (`scopedForeignKeys`) | `fkName` / `childColumns`, `ownerColumn`, `parentOwnerColumn`, `fallbackPolicy` (`NULL_IF_NULLABLE`, `ANY_PARENT`, `ERROR`) | `O(1)` owner-partitioned FK sampler eliminating cross-tenant leaks in diamond joins.<br>• **Multi-Tenant SaaS**: `entitlements.plan_id` only references `service_plans` belonging to the same `org_id` / region. |
+| 5 | **No Double-Booking (Date Ranges)** (`nonOverlappingRanges`) | `groupByColumns`, `startColumn`, `endColumn`, `minDurationDays`, `maxDurationDays`, `minGapDays`, `maxGapDays`, `contiguous` (gapless), `maxConcurrent`, `businessDaysOnly`, `blackoutDates` | `O(N log k)` min-heap interval scheduler.<br>• **Hospitality / Healthcare**: Room or operating-theater schedules with `maxConcurrent: 1` and holiday blackouts.<br>• **Rate Cards**: `contiguous: true` ensures `next.eff_date = prev.exp_date + 1 day` with zero gaps or overlaps. |
 | 6 | **Add Up to an Exact Total** (`siblingSplits`) | `parentTable`, `amountColumn`, `targetTotal` (`100.00` or `#parent['total_amount']`), `scale`, `minShare`, `doubleEntrySideColumn`, `debitValue`, `creditValue` | Partition-with-exact-remainder arithmetic guaranteeing zero penny drift.<br>• **Cost Allocation**: `cost_allocations.allocation_pct` sums to exact `100.00` per org.<br>• **Banking Ledger**: Double-entry `SUM(DEBIT) == SUM(CREDIT)` per journal batch. |
 | 7 | **Fill Only One Column (Either / Or)** (`exclusiveGroups`) | `columns[]`, `requireOne` (`true` = exact XOR; `false` = at most one) | Populates exactly one column in the group and sets the rest to `NULL`.<br>• **Payments**: `settlements` populates either `bank_account_id` OR `card_id`, never both and never neither. |
 | 8 | **No Duplicate Values** (`logicalUniqueKeys`) | `name`, `columns[]`, `whereCondition` (optional partial unique filter) | Enforces composite uniqueness (even without a physical SQL `UNIQUE` index) and conditional partial uniqueness.<br>• **SaaS**: At most one `ACTIVE` entitlement per `(org_id, feature_module)`. |
 | 9 | **Row Must Pass a Check** (`rowInvariants`) | `name`, `expression` (SpEL or visual builder), `maxRetries` | Validates cross-column predicates on every row with targeted regeneration on failure.<br>• **Banking / Enrollment**: `#row['enroll_date_num'] < #row['sys_start']`, `#row['amount'] > 0`. Syncs bidirectionally with Column Inspector's **Extra Checks**. |
-| 10 | **Org Chart / Tree Depth Limit** (`selfRefHierarchy`) | `parentFkColumn`, `maxDepth`, `rootFraction`, `depthColumn` (optional) | Guarantees acyclic self-referencing trees bounded to `maxDepth` (e.g., `organizations.parent_org_id` depth $\le 4$, `CORE.BRANCH.PARENT_BRANCH`). |
+| 10 | **Org Chart / Tree Depth Limit** (`selfRefHierarchy`) | `parentFkColumn`, `maxDepth`, `rootFraction`, `depthColumn` (optional) | Guarantees acyclic self-referencing trees bounded to `maxDepth` (e.g., `organizations.parent_org_id` depth ≤ 4, `CORE.BRANCH.PARENT_BRANCH`). |
 | 11 | **Parent Summary Rollups** (`parentRollups`) | `childTable`, `aggregate` (`SUM`, `COUNT`, `MIN`, `MAX`, `FIRST`, `LAST`), `childColumn`, `parentColumn`, `filterCondition`, `orderByColumn` | Back-computes exact parent aggregates after child waves complete—supports filtered rollups and up to 3-level cascading rollups (`line_items → orders → customers`). |
 | 12 | **Statistical Cross-Column Rules** | `linkedColumns` (copula), `nullGroups` (Blank Together), `timeSeriesRules` (AR(1) drift), `categoricalDependencies` (CPT) | Captures joint correlations, coupled nulls, sequential trajectories, and conditional category probabilities (Chapter 7). |
 
@@ -429,7 +429,7 @@ Define standard column generator recipes once (e.g., `US_PHONE_E164`, `ISO_CURRE
 
 ### 9.2 Declarative Quality-Gate Assertions (`invariants`)
 
-Quality Gates are **independent post-generation proof checks** evaluated over the final generated dataset (both in the UI Quality Report and in CI/CD via `sdg generate --report-json`). If any assertion has $> 0$ violations, the report flags `FAILED` and CI exits non-zero.
+Quality Gates are **independent post-generation proof checks** evaluated over the final generated dataset (both in the UI Quality Report and in CI/CD via `sdg generate --report-json`). If any assertion has > 0 violations, the report flags `FAILED` and CI exits non-zero.
 
 | Assertion Type | Required Fields | What It Verifies |
 |---|---|---|
@@ -440,7 +440,7 @@ Quality Gates are **independent post-generation proof checks** evaluated over th
 | **`EXCLUSIVE_OR`** | `table`, `columns[]`, `requireOne` | Exactly one (or at most one) column populated per row. |
 | **`LIFECYCLE_ORDER`** | `table`, `groupBy`, `timestampColumn`, `statusColumn`, `startStatus` | Every entity's history starts with `startStatus` and advances monotonically. |
 | **`NO_OVERLAP`** | `table`, `groupBy`, `startColumn`, `endColumn`, `maxConcurrent` | Zero overlapping intervals exceeding `maxConcurrent`. |
-| **`TREE_DEPTH`** | `table`, `idColumn`, `parentColumn`, `maxDepth` | Zero cycles and maximum tree depth $\le$ `maxDepth`. |
+| **`TREE_DEPTH`** | `table`, `idColumn`, `parentColumn`, `maxDepth` | Zero cycles and maximum tree depth ≤ `maxDepth`. |
 
 ---
 
@@ -475,7 +475,7 @@ When you click **Run Generator**, SDG launches the job asynchronously (`202 Acce
 |---|---|
 | **Summary KPIs** | Total Rows generated, Duration (seconds & ms), Throughput (`rows/s`), and **FK Integrity** (`100% Pass`). |
 | **Quality-Gate Assertions** | Every declarative invariant evaluated with exact violation counts (`0 violations across 43 matching parents (100% legal)`) and an overall **`ALL PASS` / `FAILED`** badge. |
-| **Statistical Fidelity Summary** | Realized vs. configured mean/median/KS/Spearman $\rho$/TVD metrics across modeled columns and rules. |
+| **Statistical Fidelity Summary** | Realized vs. configured mean/median/KS/Spearman ρ/TVD metrics across modeled columns and rules. |
 | **Per-Table Row Distribution** | Table-by-table row counts, relative share bars, and bulk-loader telemetry (`PostgreSQL COPY`, rows/sec, chunk count). |
 | **Downloads (`N`) & Download All (`.zip`)** | Stream individual `.sql`/`.csv`/`.json`/`.ndjson`/`.parquet` artifacts (with inline file preview modal) or download a single streaming `.zip` bundle (works identically on local filesystem and stateless S3/MinIO storage). |
 | **Attestation** | Downloads a cryptographically signed **Compliance Attestation Certificate** (HTML print-ready, JSON, or Markdown — upgraded to HMAC-SHA256 when `SDG_MASK_SECRET` is configured). |

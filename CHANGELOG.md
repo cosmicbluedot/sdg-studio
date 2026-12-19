@@ -29,7 +29,7 @@ Initial production release of **SDG Studio** (Apache License 2.0) — a containe
 
 #### Statistical Modeling, Zero-PII Profiling & Format-Preserving Encryption
 - **Univariate & Multivariate Statistical Modeling**: Empirical quantiles, zero-inflated distributions, Gaussian and Student-*t* copulas, seasonal date weights, lag-1 time-series drift, conditional categorical dependencies, what-if sliders, and live Statistical Fidelity telemetry.
-- **Air-Gapped Zero-PII Profiler**: Extracts distribution profiles (`profile.json`) from live databases or CSVs with zero raw rows, optional differential privacy ($\varepsilon$), and *k*-anonymity bucket suppression.
+- **Air-Gapped Zero-PII Profiler**: Extracts distribution profiles (`profile.json`) from live databases or CSVs with zero raw rows, optional differential privacy (ε), and *k*-anonymity bucket suppression.
 - **Format-Preserving Encryption (FPE)**: Bijective, deterministic FPE masking (`FPE_FORMAT`, `FPE_CREDIT_CARD`, `FPE_SSN`, `FPE_IBAN`, `FPE_INTEGER`) running at 205K–397K ops/s.
 
 #### Copy & Mask, Smart Subsetting & Safety Guardrails
