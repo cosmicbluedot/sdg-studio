@@ -31,6 +31,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -289,5 +290,23 @@ class HttpSecurityHardeningIntegrationTest {
                 true, Boolean.FALSE, false, true, List.of(), null, null, "auto",
                 null, new SdgProperties.AuthProperties("none", null));
         assertThat(noneExplicitOff.isDriverUploadAllowed()).isFalse();
+    }
+
+    @Test
+    void forwardsCleanSpaHistoryRoutesIncludingDottedTableNamesToIndexHtml() throws Exception {
+        mvc.perform(get("/projects/banking-db2-zos/tables/CORE.MEMBER")
+                        .header(DevPersonaFilter.HEADER_NAME, "admin"))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("/index.html"));
+
+        mvc.perform(get("/admin")
+                        .header(DevPersonaFilter.HEADER_NAME, "admin"))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("/index.html"));
+
+        mvc.perform(get("/projects/demo/runs")
+                        .header(DevPersonaFilter.HEADER_NAME, "admin"))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("/index.html"));
     }
 }

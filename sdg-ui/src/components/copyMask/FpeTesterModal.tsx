@@ -42,7 +42,6 @@ function defaultSamplesFor(strategy: MaskStrategy): string {
       return 'DE89 3704 0044 0532 0130 00\nGB82 WEST 1234 5698 7654 32';
     case 'FPE_INTEGER':
       return '1001\n1002\n1042\n9876';
-    case 'FPE_FORMAT':
     default:
       return 'ACC-0048291\nACC-0048292\nCust-AbC-90210';
   }

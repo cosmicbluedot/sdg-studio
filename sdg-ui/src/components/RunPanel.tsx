@@ -125,61 +125,10 @@ interface RunPanelProps {
   onRunCountChange?: (count: number) => void;
 }
 
-function sessionKey(workspace: string): string {
-  return `sdg.jdbcTargets.${workspace}`;
-}
-
-function persistTargetsWithoutPasswords(workspace: string, map: Record<string, JdbcTargetSpec>): void {
-  try {
-    const sanitized: Record<string, Omit<JdbcTargetSpec, 'password'>> = {};
-    for (const [k, v] of Object.entries(map)) {
-      const { password: _pw, ...rest } = v;
-      sanitized[k] = rest;
-    }
-    window.sessionStorage.setItem(sessionKey(workspace), JSON.stringify(sanitized));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function buildInitialTargets(workspace: string, dataSources: DataSourceConfig[]): Record<string, JdbcTargetSpec> {
-  let saved: Record<string, JdbcTargetSpec> = {};
-  try {
-    const raw = window.sessionStorage.getItem(sessionKey(workspace));
-    if (raw) {
-      saved = JSON.parse(raw) as Record<string, JdbcTargetSpec>;
-      // Scrub any legacy stored passwords from sessionStorage
-      if (Object.values(saved).some((v) => Boolean(v?.password))) {
-        persistTargetsWithoutPasswords(workspace, saved);
-      }
-    }
-  } catch {
-    // ignore storage errors
-  }
-
-  const result: Record<string, JdbcTargetSpec> = {};
-  const list =
-    dataSources.length > 0
-      ? dataSources
-      : [{ id: 'default', name: 'Default Database', dialect: 'GENERIC' as const, ddlFiles: [] }];
-
-  for (const ds of list) {
-    const prev = saved[ds.id];
-    const url = prev?.jdbcUrl || ds.jdbcUrl || '';
-    const isLocalDemo = url.includes('sdg-postgres') || url.includes('sdg-mysql');
-    result[ds.id] = {
-      jdbcUrl: url,
-      username: prev?.username ?? (isLocalDemo ? 'sdg' : ''),
-      // Keep target DB passwords strictly in React memory — never persisted to sessionStorage
-      password: '',
-      loadMode: prev?.loadMode ?? 'APPEND',
-      allowProdOverride: prev?.allowProdOverride ?? false,
-      bulkLoadMode: prev?.bulkLoadMode ?? 'AUTO',
-      allowLocalInfile: prev?.allowLocalInfile ?? false,
-    };
-  }
-  return result;
-}
+import {
+  loadInitialRunTargets as buildInitialTargets,
+  persistRunTargetsWithoutPasswords as persistTargetsWithoutPasswords,
+} from './runs/runTargetStorage';
 
 export function RunPanel({
   workspace,

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   Badge,
   Button,
   Card,
+  Center,
   Code,
   CopyButton,
   Grid,
@@ -13,7 +14,6 @@ import {
   Stack,
   Tabs,
   Text,
-  Textarea,
   Title,
   UnstyledButton,
 } from '@mantine/core';
@@ -21,7 +21,13 @@ import { notifications } from '@mantine/notifications';
 import { Check, Copy, Database, Download, FileCode2, History, RotateCcw, Terminal, Zap } from 'lucide-react';
 import { api } from '../api';
 import type { ProjectRevision, TableDef } from '../types';
-import { DataVendingTab } from './DataVendingTab';
+
+const DataVendingTab = lazy(() =>
+  import('./DataVendingTab').then((m) => ({ default: m.DataVendingTab }))
+);
+const YamlCodeEditor = lazy(() =>
+  import('./YamlCodeEditor').then((m) => ({ default: m.YamlCodeEditor }))
+);
 
 export type YamlViewTab = 'yaml' | 'cicd' | 'vending' | 'history';
 
@@ -238,15 +244,22 @@ export function YamlCiCdView({
                 )}
               </Group>
             </Group>
-            <Textarea
-              autosize
-              minRows={18}
-              maxRows={30}
-              readOnly={!canEdit}
-              className="sdg-code-editor"
-              value={yamlText}
-              onChange={(e) => canEdit && onYamlChange(e.currentTarget.value)}
-            />
+            <Suspense
+              fallback={
+                <Center mih={360}>
+                  <Loader size="sm" color="indigo" />
+                </Center>
+              }
+            >
+              <YamlCodeEditor
+                value={yamlText}
+                readOnly={!canEdit}
+                onChange={(val) => canEdit && onYamlChange(val)}
+                onSave={() => {
+                  if (canEdit && isYamlDirty) onSaveYaml();
+                }}
+              />
+            </Suspense>
           </Stack>
         </Tabs.Panel>
 
@@ -274,7 +287,15 @@ export function YamlCiCdView({
         {/* Tab 3: Test Data Vending API & TTL-Leased Pools */}
         <Tabs.Panel value="vending">
           {activeTab === 'vending' && (
-            <DataVendingTab workspace={workspace} tables={tables} canEdit={canEdit} canRun={canRun} />
+            <Suspense
+              fallback={
+                <Center mih={240}>
+                  <Loader size="sm" color="indigo" />
+                </Center>
+              }
+            >
+              <DataVendingTab workspace={workspace} tables={tables} canEdit={canEdit} canRun={canRun} />
+            </Suspense>
           )}
         </Tabs.Panel>
 
@@ -283,7 +304,7 @@ export function YamlCiCdView({
           <Stack gap="sm">
             <Text size="xs" c="dimmed">
               Every saved change to <strong>sdg-project.yaml</strong> creates an immutable snapshot. Inspect any version or restore it non-destructively.
-              Security &amp; access audit events live in <strong>Settings &amp; Access → Audit Log</strong>.
+              Security &amp; access audit events live in <strong>Settings → Audit Log</strong>.
             </Text>
             {loadingRevs ? (
               <Group justify="center" py="xl">

@@ -32,7 +32,6 @@ export function roleBadgeColor(role?: string | null): string {
       return 'indigo';
     case 'RUNNER':
       return 'teal';
-    case 'EDITOR':
     default:
       return 'gray';
   }

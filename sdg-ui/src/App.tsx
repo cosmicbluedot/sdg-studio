@@ -15,22 +15,17 @@ import {
   Loader,
   Menu,
   Modal,
-  MultiSelect,
   NavLink,
   Paper,
-  PasswordInput,
   Select,
   Stack,
   Text,
-  Textarea,
-  TextInput,
   ThemeIcon,
   Title,
   Tooltip,
   UnstyledButton,
   useMantineColorScheme,
 } from '@mantine/core';
-import { Dropzone } from '@mantine/dropzone';
 import { notifications } from '@mantine/notifications';
 import {
   AlertTriangle,
@@ -40,6 +35,7 @@ import {
   FileCode2,
   FolderKanban,
   GitBranch,
+  GitCompareArrows,
   History,
   KeyRound,
   Layers,
@@ -58,8 +54,7 @@ import {
   Sparkles,
   Sun,
   Table2,
-  Trash2,
-  Upload,
+  Undo2,
   UserCheck,
 } from 'lucide-react';
 import { ApiConflictError, api } from './api';
@@ -67,10 +62,12 @@ import { AuthzProvider } from './auth/AuthzContext';
 import type { BusinessRuleSectionId } from './components/BusinessRulesPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import type { SettingsViewTab } from './components/ProjectSettingsView';
-import { TableScopePicker } from './components/TableScopePicker';
 import { ValidationIssuesBanner } from './components/ValidationIssuesBanner';
 import type { YamlViewTab } from './components/YamlCiCdView';
+import { useSidebarResize } from './hooks/useSidebarResize';
+import { queryClient, queryKeys } from './queryClient';
 import { countProjectBusinessRules, roleBadgeColor } from './utils/projectHelpers';
+import { buildRoutePath, parseRoute, SECTION_LABELS, type NavSection } from './utils/routing';
 
 const AdminPortalView = lazy(() =>
   import('./components/AdminPortalView').then((m) => ({ default: m.AdminPortalView }))
@@ -120,10 +117,27 @@ const SmartRulesModal = lazy(() =>
 const ZeroPiiProfilerModal = lazy(() =>
   import('./components/modals/ZeroPiiProfilerModal').then((m) => ({ default: m.ZeroPiiProfilerModal }))
 );
+const UploadDdlModal = lazy(() =>
+  import('./components/modals/UploadDdlModal').then((m) => ({ default: m.UploadDdlModal }))
+);
+const LiveDbConnectModal = lazy(() =>
+  import('./components/modals/LiveDbConnectModal').then((m) => ({ default: m.LiveDbConnectModal }))
+);
+const ConfigDiffModal = lazy(() =>
+  import('./components/modals/ConfigDiffModal').then((m) => ({ default: m.ConfigDiffModal }))
+);
+const ProjectScopeModal = lazy(() =>
+  import('./components/modals/ProjectLifecycleModals').then((m) => ({ default: m.ProjectScopeModal }))
+);
+const DeleteProjectModal = lazy(() =>
+  import('./components/modals/ProjectLifecycleModals').then((m) => ({ default: m.DeleteProjectModal }))
+);
+const NewProjectModal = lazy(() =>
+  import('./components/modals/ProjectLifecycleModals').then((m) => ({ default: m.NewProjectModal }))
+);
 import {
   formatSqlTableName,
   formatTableId,
-  resolveProjectScope,
   type AuthMeResponse,
   type DialectType,
   type ProjectConfig,
@@ -135,81 +149,13 @@ import {
   type WorkspaceSummary,
 } from './types';
 
-const DIALECTS: { value: DialectType; label: string }[] = [
-  { value: 'DB2_ZOS', label: 'IBM DB2 for z/OS' },
-  { value: 'DB2_LUW', label: 'IBM DB2 LUW' },
-  { value: 'SQL_SERVER', label: 'SQL Server' },
-  { value: 'POSTGRESQL', label: 'PostgreSQL' },
-  { value: 'MYSQL', label: 'MySQL / MariaDB' },
-  { value: 'ORACLE', label: 'Oracle' },
-  { value: 'GENERIC', label: 'Generic SQL' },
-];
-
-type NavSection = 'sources' | 'diagram' | 'business-rules' | 'rules' | 'templates' | 'yaml' | 'runs' | 'copy-mask' | 'settings' | 'admin';
-
-const VALID_NAV_SECTIONS: Set<NavSection> = new Set([
-  'sources',
-  'diagram',
-  'business-rules',
-  'rules',
-  'templates',
-  'yaml',
-  'runs',
-  'copy-mask',
-  'settings',
-  'admin',
-]);
-
-const SECTION_LABELS: Record<NavSection, string> = {
-  sources: 'Schema',
-  diagram: 'Graph',
-  'business-rules': 'Rules',
-  rules: 'Table Rules',
-  templates: 'Templates',
-  yaml: 'Integrate',
-  runs: 'Runs',
-  'copy-mask': 'Migrate',
-  settings: 'Settings',
-  admin: 'Admin',
-};
-
 interface NavEntry {
   section: NavSection;
   table: string | null;
   label: string;
 }
 
-function parseRouteHash(): { ws?: string; section?: NavSection; table?: string } {
-  const raw = window.location.hash.replace(/^#\/?/, '');
-  if (!raw) return {};
-  const parts = raw.split('/').map((p) => {
-    try {
-      return decodeURIComponent(p);
-    } catch {
-      return p;
-    }
-  });
-  if (parts[0] === 'admin') return { section: 'admin' };
-  if (parts[0] !== 'p' || !parts[1]) return {};
-  const ws = parts[1];
-  if (parts[2] === 'tables' && parts[3]) {
-    return { ws, section: 'rules', table: parts[3] };
-  }
-  const sec = parts[2] as NavSection | undefined;
-  if (sec && VALID_NAV_SECTIONS.has(sec)) {
-    return { ws, section: sec };
-  }
-  return { ws };
-}
-
-function buildRouteHash(ws: string | null, section: NavSection, table: string | null): string {
-  if (section === 'admin') return '#/admin';
-  if (!ws) return '#/';
-  if (section === 'rules' && table) {
-    return `#/p/${encodeURIComponent(ws)}/tables/${encodeURIComponent(table)}`;
-  }
-  return `#/p/${encodeURIComponent(ws)}/${section}`;
-}
+const MAX_UNDO_STEPS = 25;
 
 export function App() {
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
@@ -219,6 +165,8 @@ export function App() {
   const [schema, setSchema] = useState<SchemaResponse | null>(null);
   const [config, setConfig] = useState<ProjectConfig | null>(null);
   const [savedConfig, setSavedConfig] = useState<ProjectConfig | null>(null);
+  const [undoStack, setUndoStack] = useState<ProjectConfig[]>([]);
+  const [diffOpen, setDiffOpen] = useState(false);
   const [yamlText, setYamlText] = useState('');
   const [savedYamlText, setSavedYamlText] = useState('');
   const [projectRunCount, setProjectRunCount] = useState(0);
@@ -228,52 +176,13 @@ export function App() {
   const [piiModalOpen, setPiiModalOpen] = useState(false);
   const [scopeDraft, setScopeDraft] = useState<string[]>([]);
   const [savingScope, setSavingScope] = useState(false);
-  const [selectedTable, setSelectedTable] = useState<string | null>(() => parseRouteHash().table ?? null);
+  const [selectedTable, setSelectedTable] = useState<string | null>(() => parseRoute().table ?? null);
   const [focusRuleSection, setFocusRuleSection] = useState<BusinessRuleSectionId | null>(null);
-  const [section, setSection] = useState<NavSection>(() => parseRouteHash().section ?? 'sources');
+  const [section, setSection] = useState<NavSection>(() => parseRoute().section ?? 'sources');
   const [navHistory, setNavHistory] = useState<NavEntry[]>([]);
   const [globalSaving, setGlobalSaving] = useState(false);
-  const applyingHashRef = useRef(false);
-
-  // Resizable left sidebar state
-  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
-    try {
-      const saved = Number(window.localStorage.getItem('sdg.sidebarWidth'));
-      return Number.isFinite(saved) && saved >= 210 && saved <= 420 ? saved : 246;
-    } catch {
-      return 246;
-    }
-  });
-  const [resizingSidebar, setResizingSidebar] = useState(false);
-
-  function handleStartSidebarResize(e: React.MouseEvent) {
-    e.preventDefault();
-    setResizingSidebar(true);
-    const startX = e.clientX;
-    const startWidth = sidebarWidth;
-    let latestWidth = startWidth;
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-
-    const onMouseMove = (ev: MouseEvent) => {
-      latestWidth = Math.min(420, Math.max(210, startWidth + (ev.clientX - startX)));
-      setSidebarWidth(latestWidth);
-    };
-    const onMouseUp = () => {
-      setResizingSidebar(false);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      try {
-        window.localStorage.setItem('sdg.sidebarWidth', String(Math.round(latestWidth)));
-      } catch {
-        // ignore storage errors
-      }
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-    };
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-  }
+  const applyingRouteRef = useRef(false);
+  const { sidebarWidth, resizingSidebar, handleStartSidebarResize } = useSidebarResize(246, 210, 420);
 
   // Auth, RBAC & Access Control state
   const [authMe, setAuthMe] = useState<AuthMeResponse | null>(null);
@@ -405,11 +314,26 @@ export function App() {
     };
   }, [activeWs, config, schema]);
 
+  function handleConfigDraftChange(next: ProjectConfig) {
+    if (config && JSON.stringify(config) !== JSON.stringify(next)) {
+      const snapshot = structuredClone(config);
+      setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_STEPS - 1)), snapshot]);
+    }
+    setConfig(next);
+  }
+
+  function handleUndoDraft() {
+    if (undoStack.length === 0) return;
+    const previous = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    setConfig(previous);
+  }
+
   async function handleApplyValidationFix(fix: ValidationQuickFix) {
     if (!activeWs || !config) return;
     try {
       const res = await api.applyValidationFix(activeWs, config, fix);
-      setConfig(res.config);
+      handleConfigDraftChange(res.config);
       setLiveValidationIssues(res.issues);
       notifications.show({
         color: 'teal',
@@ -425,44 +349,54 @@ export function App() {
     }
   }
 
-  // Sync active project, section, and selected table to the URL hash (supports Refresh & browser Back/Forward!)
+  // Sync active project, section, and selected table to clean History API URLs (upgrading legacy #/p/... hashes via replaceState)
   useEffect(() => {
-    if (applyingHashRef.current || !activeWs) return;
-    const targetHash = buildRouteHash(activeWs, section, selectedTable);
-    if (window.location.hash !== targetHash) {
-      window.history.pushState(null, '', targetHash);
+    if (applyingRouteRef.current || (!activeWs && section !== 'admin')) return;
+    const targetPath = buildRoutePath(activeWs, section, selectedTable);
+    const hasLegacyHash = window.location.hash.startsWith('#/');
+    if (window.location.pathname !== targetPath || hasLegacyHash) {
+      if (hasLegacyHash || window.location.pathname === '/') {
+        window.history.replaceState(null, '', targetPath);
+      } else {
+        window.history.pushState(null, '', targetPath);
+      }
     }
   }, [activeWs, section, selectedTable]);
 
   useEffect(() => {
-    const onHashChange = () => {
-      const parsed = parseRouteHash();
+    const onRouteChange = () => {
+      const parsed = parseRoute();
       if (!parsed.section && !parsed.ws) return;
-      applyingHashRef.current = true;
+      applyingRouteRef.current = true;
       if (parsed.ws && parsed.ws !== activeWs && workspaces.some((w) => w.name === parsed.ws)) {
         switchProject(parsed.ws, parsed.table).finally(() => {
           if (parsed.section) setSection(parsed.section);
-          applyingHashRef.current = false;
+          applyingRouteRef.current = false;
         });
       } else {
         if (parsed.table) setSelectedTable(parsed.table);
         if (parsed.section) setSection(parsed.section);
         window.setTimeout(() => {
-          applyingHashRef.current = false;
+          applyingRouteRef.current = false;
         }, 0);
       }
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('popstate', onRouteChange);
+    window.addEventListener('hashchange', onRouteChange);
+    return () => {
+      window.removeEventListener('popstate', onRouteChange);
+      window.removeEventListener('hashchange', onRouteChange);
+    };
   }, [activeWs, workspaces]);
 
   async function loadWorkspaces(selectName?: string) {
     const list = await api.listWorkspaces();
     setWorkspaces(list);
-    const hashRoute = parseRouteHash();
-    const chosen = selectName ?? activeWs ?? hashRoute.ws ?? list[0]?.name ?? null;
+    void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+    const initialRoute = parseRoute();
+    const chosen = selectName ?? activeWs ?? initialRoute.ws ?? list[0]?.name ?? null;
     if (chosen && list.some((w) => w.name === chosen)) {
-      await switchProject(chosen, chosen === hashRoute.ws ? hashRoute.table : undefined);
+      await switchProject(chosen, chosen === initialRoute.ws ? initialRoute.table : undefined);
     } else if (list.length > 0) {
       await switchProject(list[0].name);
     } else {
@@ -481,6 +415,8 @@ export function App() {
     setSchema(null);
     setConfig(null);
     setSavedConfig(null);
+    setUndoStack([]);
+    setDiffOpen(false);
     setSelectedTable(null);
     setNavHistory([]);
     setDriftDiff(null);
@@ -494,6 +430,7 @@ export function App() {
     setSchema(s);
     setConfig(cfgRes.data);
     setSavedConfig(structuredClone(cfgRes.data));
+    setUndoStack([]);
     setProjectVersion(cfgRes.version);
     setYamlText(y);
     setSavedYamlText(y);
@@ -518,6 +455,7 @@ export function App() {
     setSchema(s);
     setConfig(cfgRes.data);
     setSavedConfig(structuredClone(cfgRes.data));
+    setUndoStack([]);
     setProjectVersion(cfgRes.version);
     setYamlText(y);
     setSavedYamlText(y);
@@ -578,7 +516,7 @@ export function App() {
         setSection('sources');
       }
       notifications.show({
-        title: `Switched persona`,
+        title: 'Switched persona',
         message: `Active as ${updated.user?.displayName ?? email} (${updated.user?.appAdmin ? 'APP_ADMIN' : updated.user?.groups?.[0] ?? 'USER'})`,
         color: 'indigo',
       });
@@ -615,6 +553,7 @@ export function App() {
       notifications.show({ title: 'Project deleted', message: `Removed project "${toDelete}"`, color: 'gray' });
       const remaining = await api.listWorkspaces();
       setWorkspaces(remaining);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
       if (remaining.length > 0) {
         await switchProject(remaining[0].name);
       } else {
@@ -656,10 +595,12 @@ export function App() {
       const freshYaml = await api.getConfigYaml(activeWs);
       setConfig(saved);
       setSavedConfig(structuredClone(saved));
+      setUndoStack([]);
       if (version != null) setProjectVersion(version);
       setYamlText(freshYaml);
       setSavedYamlText(freshYaml);
       setSchema(await api.getSchema(activeWs));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projectSchema(activeWs) });
     } catch (e) {
       if (e instanceof ApiConflictError) {
         setConflictState({
@@ -677,6 +618,7 @@ export function App() {
   function handleRevertConfig() {
     if (!savedConfig) return;
     setConfig(structuredClone(savedConfig));
+    setUndoStack([]);
     notifications.show({ title: 'Changes reverted', message: 'Restored last saved table rules.', color: 'gray' });
   }
 
@@ -691,10 +633,12 @@ export function App() {
       const freshYaml = await api.getConfigYaml(activeWs);
       setConfig(saved);
       setSavedConfig(structuredClone(saved));
+      setUndoStack([]);
       if (version != null) setProjectVersion(version);
       setYamlText(freshYaml);
       setSavedYamlText(freshYaml);
       setSchema(await api.getSchema(activeWs));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projectSchema(activeWs) });
       notifications.show({
         title: 'YAML Saved',
         message: `sdg-project.yaml saved as v${version ?? (projectVersion ?? 1)}`,
@@ -1009,6 +953,22 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         void handleGlobalSave();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && section !== 'yaml' && undoStack.length > 0) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable ||
+            target.closest('.cm-content'))
+        ) {
+          return;
+        }
+        e.preventDefault();
+        handleUndoDraft();
       }
     };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -1021,7 +981,7 @@ export function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [hasUnsaved, config, yamlText, section, activeWs, projectVersion]);
+  }, [hasUnsaved, config, yamlText, section, activeWs, projectVersion, undoStack]);
 
   function openProjectScopeModal() {
     setScopeDraft(config?.projectTables ?? []);
@@ -1668,7 +1628,7 @@ export function App() {
                 config={config}
                 isDirty={isConfigDirty}
                 canEdit={canEditActive}
-                onConfigChange={setConfig}
+                onConfigChange={handleConfigDraftChange}
                 onSaveConfig={handleSaveConfig}
                 onRevertConfig={handleRevertConfig}
                 onJumpToTable={(fq, focusSec) =>
@@ -1683,7 +1643,7 @@ export function App() {
                 config={config}
                 isDirty={isConfigDirty}
                 canEdit={canEditActive}
-                onConfigChange={setConfig}
+                onConfigChange={handleConfigDraftChange}
                 onSaveConfig={handleSaveConfig}
                 onRevertConfig={handleRevertConfig}
                 onOpenBusinessRules={() => navigateTo('business-rules', { pushHistory: true })}
@@ -1703,7 +1663,7 @@ export function App() {
                   focusRuleSection={focusRuleSection}
                   validationIssues={liveValidationIssues}
                   onApplyFix={handleApplyValidationFix}
-                  onConfigChange={setConfig}
+                  onConfigChange={handleConfigDraftChange}
                   onSaveConfig={handleSaveConfig}
                   onRevertConfig={handleRevertConfig}
                   onJumpToTable={(fq, focusSec) =>
@@ -1765,7 +1725,7 @@ export function App() {
                 isDirty={isConfigDirty}
                 canEditPolicy={canEditActive}
                 canRun={canRunActive}
-                onConfigChange={setConfig}
+                onConfigChange={handleConfigDraftChange}
                 onSaveConfig={handleSaveConfig}
                 onRevertConfig={handleRevertConfig}
                 onRunCreated={() => {
@@ -1784,7 +1744,7 @@ export function App() {
                 canCreateProject={canCreateProjects}
                 allowProjectDelete={canDeleteActive}
                 initialTab={settingsInitialTab}
-                onConfigChange={setConfig}
+                onConfigChange={handleConfigDraftChange}
                 onSaveConfig={handleSaveConfig}
                 onRevertConfig={handleRevertConfig}
                 onRenamed={async (newName) => {
@@ -1850,6 +1810,26 @@ export function App() {
                 </Text>
               </Group>
               <Group gap="xs">
+                {!(section === 'yaml' && isYamlDirty) && undoStack.length > 0 && (
+                  <Tooltip label={`Undo last rule edit (${undoStack.length} available) · ⌘Z`} withArrow>
+                    <Button
+                      size="xs"
+                      variant="default"
+                      leftSection={<Undo2 size={13} />}
+                      onClick={handleUndoDraft}
+                    >
+                      Undo
+                    </Button>
+                  </Tooltip>
+                )}
+                <Button
+                  size="xs"
+                  variant="default"
+                  leftSection={<GitCompareArrows size={13} />}
+                  onClick={() => setDiffOpen(true)}
+                >
+                  Review diff
+                </Button>
                 <Button
                   size="xs"
                   variant="light"
@@ -1878,247 +1858,101 @@ export function App() {
         )}
       </AppShell.Main>
 
-      {/* Manage Project Table Scope Modal (for large 100-1000+ table schemas) */}
-      <Modal
-        opened={scopeModalOpen}
-        onClose={() => setScopeModalOpen(false)}
-        size="lg"
-        title="Manage Project Table Scope"
-      >
-        <Stack gap="md">
-          <Alert color="indigo" variant="light" py={8}>
-            <Text size="xs">
-              Pick the core tables your project actually uses (e.g., 30 tables out of a 1,000-table schema). The <b>Sidebar</b>, <b>ER Schema Map</b>, <b>Generate &amp; Runs</b>, and <b>Copy &amp; Mask</b> will default to your project scope while letting you toggle to <b>+ FK Dependencies</b> or <b>All Tables</b> anytime.
-            </Text>
-          </Alert>
-
-          <MultiSelect
-            label={`Core Project Tables (${scopeDraft.length} selected of ${schema?.tables.length ?? 0})`}
-            placeholder="Leave empty to include all tables..."
-            searchable
-            clearable
-            maxDropdownHeight={280}
-            data={(schema?.tables ?? []).map((t) => formatTableId(t.id))}
-            value={scopeDraft}
-            onChange={setScopeDraft}
-          />
-
-          {scopeDraft.length > 0 && schema && (() => {
-            const preview = resolveProjectScope(schema.tables, scopeDraft);
-            return (
-              <Group gap="xs">
-                <Badge size="sm" color="indigo" variant="filled">
-                  {preview.coreIds.size} Core Project Tables
-                </Badge>
-                {preview.fkDepIds.size > 0 && (
-                  <Badge size="sm" color="teal" variant="light">
-                    +{preview.fkDepIds.size} Auto-Resolved FK Parent{preview.fkDepIds.size === 1 ? '' : 's'}
-                  </Badge>
-                )}
-                <Badge size="sm" color="gray" variant="light">
-                  {schema.tables.length - preview.corePlusFkIds.size} Hidden by Default
-                </Badge>
-              </Group>
-            );
-          })()}
-
-          <Group justify="space-between" mt="xs">
-            <Button variant="subtle" size="xs" color="gray" onClick={() => setScopeDraft([])}>
-              Clear Scope (Show All)
-            </Button>
-            <Group gap="xs">
-              <Button variant="default" size="xs" onClick={() => setScopeModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button color="indigo" size="xs" loading={savingScope} onClick={handleSaveProjectScope}>
-                Save Project Scope
-              </Button>
-            </Group>
-          </Group>
-        </Stack>
-      </Modal>
-
-      {/* Delete Project Confirmation Modal */}
-      <Modal opened={deleteWsOpen} onClose={() => setDeleteWsOpen(false)} title="Delete Project">
-        <Stack gap="sm">
-          <Alert color="red" icon={<AlertTriangle size={16} />} title="Permanent Action">
-            Are you sure you want to permanently delete project <b>{activeWs}</b> along with its saved DDLs, column rules, and configuration?
-          </Alert>
-          <Text size="xs" c="dimmed">
-            Tip: In shared or production deployments, project deletion can be restricted via <code>SDG_ALLOW_PROJECT_DELETE=false</code> (and admin RBAC in a future release).
-          </Text>
-          <Group justify="flex-end" mt="xs">
-            <Button variant="default" onClick={() => setDeleteWsOpen(false)}>
-              Cancel
-            </Button>
-            <Button color="red" loading={deletingWs} leftSection={<Trash2 size={14} />} onClick={handleDeleteWorkspace}>
-              Delete Project
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
-
-      {/* New Project Modal */}
-      <Modal opened={newWsOpen} onClose={() => setNewWsOpen(false)} title="Create New Project">
-        <Stack gap="sm">
-          <TextInput
-            label="Project Name"
-            placeholder="claims-platform"
-            value={newWsName}
-            onChange={(e) => setNewWsName(e.currentTarget.value)}
-          />
-          <Select
-            label="Primary SQL Dialect (you can add more data sources after creation)"
-            data={DIALECTS}
-            value={newWsDialect}
-            onChange={(v) => setNewWsDialect((v as DialectType) ?? 'DB2_ZOS')}
-          />
-          <Group justify="flex-end" mt="xs">
-            <Button variant="default" onClick={() => setNewWsOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleCreateWorkspace} disabled={!newWsName.trim()}>
-              Create Project
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
-
-      {/* Upload / Paste DDL Modal */}
-      <Modal
-        opened={ddlOpen}
-        onClose={() => setDdlOpen(false)}
-        title={`Upload or Paste SQL DDL${ddlTargetDs ? ` (${ddlTargetDs})` : ''}`}
-        size="lg"
-      >
-        <Stack gap="md">
-          <Dropzone onDrop={handleUploadDdlFiles} accept={['text/plain', '.sql']}>
-            <Group justify="center" gap="md" mih={90} style={{ pointerEvents: 'none' }}>
-              <Upload size={26} />
-              <div>
-                <Text size="sm" fw={600}>
-                  Drop DBeaver / SQL DDL files here or click to browse
-                </Text>
-                <Text size="xs" c="dimmed">
-                  Supports DB2 z/OS, DB2 LUW, SQL Server, PostgreSQL, MySQL, and Oracle DDLs
-                </Text>
-              </div>
-            </Group>
-          </Dropzone>
-
-          <TextInput label="Or paste DDL as filename" value={ddlPasteName} onChange={(e) => setDdlPasteName(e.currentTarget.value)} />
-          <Textarea
-            minRows={8}
-            ff="monospace"
-            placeholder="CREATE TABLE CORE.MEMBER ( ... );"
-            value={ddlPasteSql}
-            onChange={(e) => setDdlPasteSql(e.currentTarget.value)}
-          />
-          <Group justify="flex-end">
-            <Button onClick={handlePasteDdl} disabled={!ddlPasteSql.trim()}>
-              Parse &amp; Save DDL
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
-
-      {/* Live DB Introspect & Privacy-Safe Auto-Profile Modal */}
-      <Modal
-        opened={dbModalOpen}
-        onClose={() => setDbModalOpen(false)}
-        title={`Connect Live Database${dbTargetDs ? ` (${dbTargetDs})` : ''}`}
-        size="xl"
-      >
-        <Stack gap="sm">
-          <TextInput label="JDBC URL" value={dbUrl} onChange={(e) => setDbUrl(e.currentTarget.value)} />
-          <Group grow>
-            <TextInput label="Username" autoComplete="off" value={dbUser} onChange={(e) => setDbUser(e.currentTarget.value)} />
-            <PasswordInput label="Password" autoComplete="new-password" value={dbPass} onChange={(e) => setDbPass(e.currentTarget.value)} />
-          </Group>
-
-          <Stack gap={6}>
-            <Group justify="space-between" align="flex-end">
-              <Text size="sm" fw={500}>
-                Schema Filter
-              </Text>
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                leftSection={<Search size={12} />}
-                loading={dbDiscovering}
-                disabled={!dbUrl.trim()}
-                onClick={handleDiscoverSchemas}
-              >
-                Discover Schemas
-              </Button>
-            </Group>
-            {dbDiscoveredSchemas.length > 0 ? (
-              <MultiSelect
-                searchable
-                clearable
-                placeholder="Pick one or more schemas (leave empty for all)"
-                data={Array.from(
-                  new Set([
-                    ...dbDiscoveredSchemas,
-                    ...dbSchemas
-                      .split(',')
-                      .map((s) => s.trim())
-                      .filter(Boolean),
-                  ])
-                )}
-                value={dbSchemas
-                  .split(',')
-                  .map((s) => s.trim())
-                  .filter(Boolean)}
-                onChange={(vals) => {
-                  setDbSchemas(vals.join(', '));
-                  setDbDiscoveredTables([]);
-                }}
-              />
-            ) : (
-              <TextInput
-                placeholder="CORE, BILLING (or click Discover Schemas)"
-                value={dbSchemas}
-                onChange={(e) => setDbSchemas(e.currentTarget.value)}
-              />
-            )}
-          </Stack>
-
-          <TableScopePicker
-            discoveredTables={dbDiscoveredTables}
-            selectedTables={dbSelectedTables}
-            onChange={setDbSelectedTables}
-            onDiscoverTables={handleDiscoverTables}
-            discovering={dbDiscovering}
-            jdbcUrl={dbUrl}
-            username={dbUser}
-            password={dbPass}
-            dialect={schema?.dataSources.find((d) => d.id === dbTargetDs)?.dialect ?? config?.dialect}
-            schemas={dbSchemas
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean)}
-          />
-
-          <Group justify="space-between" mt="sm">
-            <Button variant="default" loading={dbBusy} onClick={() => handleLiveDbAction('test')}>
-              Test Connection
-            </Button>
-            <Group gap="xs">
-              <Button variant="light" loading={dbBusy} onClick={() => handleLiveDbAction('introspect')}>
-                {dbSelectedTables.length > 0
-                  ? `Introspect ${dbSelectedTables.length} Table${dbSelectedTables.length === 1 ? '' : 's'}`
-                  : 'Introspect All Tables'}
-              </Button>
-              <Button color="indigo" loading={dbBusy} onClick={() => handleLiveDbAction('profile')}>
-                Privacy-Safe Auto-Profile
-              </Button>
-            </Group>
-          </Group>
-        </Stack>
-      </Modal>
-
       <Suspense fallback={null}>
+        {scopeModalOpen && (
+          <ProjectScopeModal
+            opened={scopeModalOpen}
+            tables={schema?.tables ?? []}
+            scopeDraft={scopeDraft}
+            saving={savingScope}
+            onClose={() => setScopeModalOpen(false)}
+            onChange={setScopeDraft}
+            onSave={handleSaveProjectScope}
+          />
+        )}
+
+        {deleteWsOpen && (
+          <DeleteProjectModal
+            opened={deleteWsOpen}
+            projectName={activeWs}
+            deleting={deletingWs}
+            onClose={() => setDeleteWsOpen(false)}
+            onConfirm={handleDeleteWorkspace}
+          />
+        )}
+
+        {newWsOpen && (
+          <NewProjectModal
+            opened={newWsOpen}
+            name={newWsName}
+            dialect={newWsDialect}
+            onClose={() => setNewWsOpen(false)}
+            onNameChange={setNewWsName}
+            onDialectChange={setNewWsDialect}
+            onCreate={handleCreateWorkspace}
+          />
+        )}
+
+        {ddlOpen && (
+          <UploadDdlModal
+            opened={ddlOpen}
+            targetDs={ddlTargetDs}
+            pasteName={ddlPasteName}
+            pasteSql={ddlPasteSql}
+            onClose={() => setDdlOpen(false)}
+            onDropFiles={handleUploadDdlFiles}
+            onPasteNameChange={setDdlPasteName}
+            onPasteSqlChange={setDdlPasteSql}
+            onPasteSubmit={handlePasteDdl}
+          />
+        )}
+
+        {dbModalOpen && (
+          <LiveDbConnectModal
+            opened={dbModalOpen}
+            targetDs={dbTargetDs}
+            dbUrl={dbUrl}
+            dbUser={dbUser}
+            dbPass={dbPass}
+            dbSchemas={dbSchemas}
+            dbDiscoveredSchemas={dbDiscoveredSchemas}
+            dbDiscoveredTables={dbDiscoveredTables}
+            dbSelectedTables={dbSelectedTables}
+            dbDiscovering={dbDiscovering}
+            dbBusy={dbBusy}
+            dialect={schema?.dataSources.find((d) => d.id === dbTargetDs)?.dialect ?? config?.dialect}
+            onClose={() => setDbModalOpen(false)}
+            onUrlChange={setDbUrl}
+            onUserChange={setDbUser}
+            onPassChange={setDbPass}
+            onSchemasChange={setDbSchemas}
+            onClearDiscoveredTables={() => setDbDiscoveredTables([])}
+            onSelectedTablesChange={setDbSelectedTables}
+            onDiscoverSchemas={handleDiscoverSchemas}
+            onDiscoverTables={handleDiscoverTables}
+            onAction={handleLiveDbAction}
+          />
+        )}
+
+        {diffOpen && (
+          <ConfigDiffModal
+            opened={diffOpen}
+            title={
+              section === 'yaml' && isYamlDirty
+                ? 'Review diff · sdg-project.yaml'
+                : `Review diff · ${activeWs ?? 'project'} config`
+            }
+            beforeText={section === 'yaml' && isYamlDirty ? savedYamlText : JSON.stringify(savedConfig ?? {}, null, 2)}
+            afterText={section === 'yaml' && isYamlDirty ? yamlText : JSON.stringify(config ?? {}, null, 2)}
+            saving={globalSaving}
+            onClose={() => setDiffOpen(false)}
+            onSave={async () => {
+              await handleGlobalSave();
+              setDiffOpen(false);
+            }}
+          />
+        )}
+
         {smartModalOpen && (
           <SmartRulesModal
             opened={smartModalOpen}
@@ -2169,7 +2003,7 @@ export function App() {
             canEdit={canEditActive}
             driftDiff={driftDiff}
             onApplyHealed={(nextCfg, issues, actions) => {
-              setConfig(nextCfg);
+              handleConfigDraftChange(nextCfg);
               setLiveValidationIssues(issues);
               notifications.show({
                 color: 'teal',
@@ -2193,7 +2027,7 @@ export function App() {
             config={config}
             canEdit={canEditActive}
             onApplyDraft={(nextCfg, issues, summary) => {
-              setConfig(nextCfg);
+              handleConfigDraftChange(nextCfg);
               setLiveValidationIssues(issues);
               notifications.show({ color: 'teal', title: 'Profile applied to draft', message: summary });
             }}
@@ -2208,7 +2042,7 @@ export function App() {
             config={config}
             canEdit={canEditActive}
             onApplyDraft={(nextCfg, issues, summary) => {
-              setConfig(nextCfg);
+              handleConfigDraftChange(nextCfg);
               setLiveValidationIssues(issues);
               notifications.show({ color: 'teal', title: 'PII rules applied to draft', message: summary });
             }}

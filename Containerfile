@@ -6,7 +6,7 @@ WORKDIR /ui
 COPY sdg-ui/package.json sdg-ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY sdg-ui ./
-RUN npm run build
+RUN npm run lint && npm test && npm run build && npm run check:budget
 
 # Stage 2: Build & Test Java 25 + Spring Boot 4 Multi-Module Maven Project
 FROM maven:3.9-eclipse-temurin-25 AS java-builder

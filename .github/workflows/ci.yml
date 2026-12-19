@@ -18,11 +18,14 @@ jobs:
           cache: npm
           cache-dependency-path: sdg-ui/package-lock.json
 
-      - name: Build Web UI
+      - name: Lint, Test, Build & Check Bundle Budget (Web UI)
         working-directory: sdg-ui
         run: |
           npm ci --no-audit --no-fund
+          npm run lint
+          npm test
           npm run build
+          npm run check:budget
 
       - name: Set up JDK 25
         uses: actions/setup-java@v4

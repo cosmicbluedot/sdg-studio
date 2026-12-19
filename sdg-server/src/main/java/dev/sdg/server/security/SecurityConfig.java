@@ -131,6 +131,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(
                                 "/", "/index.html", "/assets/**", "/favicon.ico", "/*.svg", "/*.png",
+                                "/projects", "/projects/**", "/admin", "/admin/**",
                                 "/actuator/health", "/actuator/health/**",
                                 "/api/auth/me", "/api/auth/logout",
                                 "/oauth2/**", "/login/**"

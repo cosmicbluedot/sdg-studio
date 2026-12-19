@@ -742,7 +742,10 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
     if (liveNodes.length === 0) return;
     const W = 280;
     const H = 220;
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
     for (const n of liveNodes) {
       minX = Math.min(minX, n.position.x);
       minY = Math.min(minY, n.position.y);

@@ -33,6 +33,9 @@ export default defineConfig({
           if (pkg === 'react' || pkg === 'react-dom' || pkg === 'scheduler') {
             return 'vendor-react';
           }
+          if (pkg === 'codemirror' || pkg.startsWith('@codemirror/') || pkg.startsWith('@lezer/')) {
+            return 'vendor-codemirror';
+          }
           if (pkg === '@xyflow/react' || pkg === '@xyflow/system' || pkg.startsWith('d3-')) {
             return 'vendor-xyflow';
           }
