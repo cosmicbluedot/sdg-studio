@@ -4,6 +4,7 @@ import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.parser.JdbcSchemaIntrospector;
 import dev.sdg.core.security.JdbcSecurityValidator;
+import dev.sdg.server.security.ServerSecretService;
 import org.springframework.stereotype.Service;
 
 import java.sql.Connection;
@@ -14,25 +15,41 @@ import java.util.Map;
 
 /**
  * Stateless read-only JDBC connectivity, schema/table discovery, and FK dependency resolution service.
+ * Resolves server-side secret references ({@code env:}, {@code file:}, {@code vault:}, {@code aws-sm:})
+ * transparently before opening any connection.
  */
 @Service
 public class LiveDatabaseService {
 
+    private final ServerSecretService secrets;
+
+    public LiveDatabaseService(ServerSecretService secrets) {
+        this.secrets = secrets;
+    }
+
     /**
-     * Validates the JDBC URL via {@link JdbcSecurityValidator} and opens a JDBC connection.
+     * Validates the JDBC URL via {@link JdbcSecurityValidator}, resolves any secret references,
+     * and opens a JDBC connection.
      */
     public Connection openValidatedConnection(String jdbcUrl, String username, String password) throws SQLException {
-        JdbcSecurityValidator.validateJdbcUrl(jdbcUrl);
-        return DriverManager.getConnection(jdbcUrl, username, password);
+        String resolvedUrl = secrets.resolve(jdbcUrl);
+        JdbcSecurityValidator.validateJdbcUrl(resolvedUrl);
+        return DriverManager.getConnection(resolvedUrl, secrets.resolve(username), secrets.resolve(password));
     }
 
     public ApiDtos.DbTestResponse testConnection(ApiDtos.DbConnectionRequest req) {
+        String resolvedUrl;
+        String resolvedUser;
+        String resolvedPass;
         try {
-            JdbcSecurityValidator.validateJdbcUrl(req.jdbcUrl());
-        } catch (SecurityException se) {
+            resolvedUrl = secrets.resolve(req.jdbcUrl());
+            JdbcSecurityValidator.validateJdbcUrl(resolvedUrl);
+            resolvedUser = secrets.resolve(req.username());
+            resolvedPass = secrets.resolve(req.password());
+        } catch (RuntimeException se) {
             return new ApiDtos.DbTestResponse(false, null, null, se.getMessage());
         }
-        try (Connection conn = DriverManager.getConnection(req.jdbcUrl(), req.username(), req.password())) {
+        try (Connection conn = DriverManager.getConnection(resolvedUrl, resolvedUser, resolvedPass)) {
             var meta = conn.getMetaData();
             return new ApiDtos.DbTestResponse(true, meta.getDatabaseProductName(), meta.getDatabaseProductVersion(), null);
         } catch (SQLException e) {
@@ -41,9 +58,10 @@ public class LiveDatabaseService {
     }
 
     public ApiDtos.DbDiscoverResponse discoverSchemas(ApiDtos.DbConnectionRequest req) {
-        JdbcSecurityValidator.validateJdbcUrl(req.jdbcUrl());
-        DialectType effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectFromJdbcUrl(req.jdbcUrl());
-        try (Connection conn = DriverManager.getConnection(req.jdbcUrl(), req.username(), req.password())) {
+        String resolvedUrl = secrets.resolve(req.jdbcUrl());
+        JdbcSecurityValidator.validateJdbcUrl(resolvedUrl);
+        DialectType effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectFromJdbcUrl(resolvedUrl);
+        try (Connection conn = DriverManager.getConnection(resolvedUrl, secrets.resolve(req.username()), secrets.resolve(req.password()))) {
             List<String> schemas = new JdbcSchemaIntrospector().discoverSchemas(conn, effective);
             return new ApiDtos.DbDiscoverResponse(schemas, null);
         } catch (SQLException e) {
@@ -52,9 +70,10 @@ public class LiveDatabaseService {
     }
 
     public ApiDtos.DbDiscoverResponse discoverTables(ApiDtos.DbConnectionRequest req) {
-        JdbcSecurityValidator.validateJdbcUrl(req.jdbcUrl());
-        DialectType effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectFromJdbcUrl(req.jdbcUrl());
-        try (Connection conn = DriverManager.getConnection(req.jdbcUrl(), req.username(), req.password())) {
+        String resolvedUrl = secrets.resolve(req.jdbcUrl());
+        JdbcSecurityValidator.validateJdbcUrl(resolvedUrl);
+        DialectType effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectFromJdbcUrl(resolvedUrl);
+        try (Connection conn = DriverManager.getConnection(resolvedUrl, secrets.resolve(req.username()), secrets.resolve(req.password()))) {
             List<String> tables = new JdbcSchemaIntrospector().discoverTables(conn, effective, req.schemas());
             return new ApiDtos.DbDiscoverResponse(tables, null);
         } catch (SQLException e) {
@@ -63,12 +82,13 @@ public class LiveDatabaseService {
     }
 
     public ApiDtos.ResolveDependenciesResponse resolveTableDependencies(ApiDtos.ResolveDependenciesRequest req) {
-        JdbcSecurityValidator.validateJdbcUrl(req.jdbcUrl());
-        DialectType effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectFromJdbcUrl(req.jdbcUrl());
+        String resolvedUrl = secrets.resolve(req.jdbcUrl());
+        JdbcSecurityValidator.validateJdbcUrl(resolvedUrl);
+        DialectType effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectFromJdbcUrl(resolvedUrl);
         boolean incParents = req.includeParents() == null || req.includeParents();
         boolean incChildren = Boolean.TRUE.equals(req.includeChildren());
         int depth = req.childDepth() != null ? Math.clamp(req.childDepth(), 1, 8) : 1;
-        try (Connection conn = DriverManager.getConnection(req.jdbcUrl(), req.username(), req.password())) {
+        try (Connection conn = DriverManager.getConnection(resolvedUrl, secrets.resolve(req.username()), secrets.resolve(req.password()))) {
             JdbcSchemaIntrospector.DependencyResolution res = new JdbcSchemaIntrospector().resolveTableDependencies(
                     conn, effective, req.schemas(), req.selectedTables(), incParents, incChildren, depth
             );

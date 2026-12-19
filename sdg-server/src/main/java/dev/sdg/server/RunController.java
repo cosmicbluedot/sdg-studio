@@ -1,8 +1,9 @@
 package dev.sdg.server;
 
 import dev.sdg.exporters.JdbcRunRollback;
+import dev.sdg.server.storage.ArtifactStore;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -11,7 +12,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.List;
 
 @RestController
@@ -84,14 +84,17 @@ public class RunController {
     public ResponseEntity<Resource> downloadArtifact(
             @PathVariable String runId,
             jakarta.servlet.http.HttpServletRequest request
-    ) {
+    ) throws IOException {
         String prefix = "/api/runs/" + runId + "/files/";
         String relPath = request.getRequestURI().substring(request.getRequestURI().indexOf(prefix) + prefix.length());
-        Path file = jobService.resolveArtifact(runId, relPath);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + file.getFileName() + "\"")
-                .contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .body(new FileSystemResource(file));
+        ArtifactStore.ArtifactStream artifact = jobService.openArtifact(runId, relPath);
+        ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + artifact.filename() + "\"")
+                .contentType(MediaType.APPLICATION_OCTET_STREAM);
+        if (artifact.contentLength() >= 0) {
+            builder.contentLength(artifact.contentLength());
+        }
+        return builder.body(new InputStreamResource(artifact.inputStream()));
     }
 
     @PostMapping("/runs/{runId}/rollback")

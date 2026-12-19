@@ -31,6 +31,17 @@ public interface RunStore {
 
     Path resolveArtifact(String runId, String relativeFile);
 
+    default ArtifactStore.ArtifactStream openArtifact(String runId, String relativeFile) throws IOException {
+        Path file = resolveArtifact(runId, relativeFile);
+        return new ArtifactStore.ArtifactStream(
+                file.getFileName().toString(),
+                java.nio.file.Files.size(file),
+                java.nio.file.Files.newInputStream(file)
+        );
+    }
+
+    default void publishRunArtifacts(RunRecord record) throws IOException {}
+
     void streamRunZip(String runId, OutputStream out) throws IOException;
 
     List<ApiDtos.ExportedFileInfo> collectFileDetails(Path outputDir) throws IOException;

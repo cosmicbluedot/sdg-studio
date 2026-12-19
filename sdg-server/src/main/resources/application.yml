@@ -41,6 +41,33 @@ sdg:
     requests-per-minute: ${SDG_RATE_LIMIT_RPM:600}
     vend-requests-per-minute: ${SDG_RATE_LIMIT_VEND_RPM:1200}
   storage-mode: ${SDG_STORAGE_MODE:auto}
+  artifacts:
+    # Artifact storage backend: filesystem (local disk / shared PVC) | s3 (AWS S3, MinIO, R2, GCS S3-compat)
+    backend: ${SDG_ARTIFACTS_BACKEND:filesystem}
+    s3:
+      endpoint: ${SDG_S3_ENDPOINT:}
+      bucket: ${SDG_S3_BUCKET:}
+      region: ${SDG_S3_REGION:us-east-1}
+      prefix: ${SDG_S3_PREFIX:sdg-artifacts}
+      access-key: ${SDG_S3_ACCESS_KEY:}
+      secret-key: ${SDG_S3_SECRET_KEY:}
+      session-token: ${SDG_S3_SESSION_TOKEN:}
+      path-style: ${SDG_S3_PATH_STYLE:true}
+      delete-local-after-upload: ${SDG_S3_DELETE_LOCAL_AFTER_UPLOAD:true}
+  secrets:
+    # Server-side named DB secret references: env:<VAR>, file:<name>, vault:<kv2-path#key>, aws-sm:<secret#key>
+    allow-env-refs: ${SDG_SECRETS_ALLOW_ENV:true}
+    allowed-env-prefixes: ${SDG_SECRET_ENV_PREFIXES:SDG_SECRET_,SDG_DB_}
+    allow-file-refs: ${SDG_SECRETS_ALLOW_FILE:true}
+    files-base-dir: ${SDG_SECRET_FILES_DIR:/run/secrets}
+    vault-addr: ${SDG_VAULT_ADDR:}
+    vault-token: ${SDG_VAULT_TOKEN:}
+    vault-namespace: ${SDG_VAULT_NAMESPACE:}
+    aws-region: ${SDG_AWS_SECRETS_REGION:us-east-1}
+    aws-access-key: ${SDG_AWS_SECRETS_ACCESS_KEY:}
+    aws-secret-key: ${SDG_AWS_SECRETS_SECRET_KEY:}
+    aws-session-token: ${SDG_AWS_SECRETS_SESSION_TOKEN:}
+    aws-endpoint: ${SDG_AWS_SECRETS_ENDPOINT:}
   meta-db:
     url: ${SDG_META_DB_URL:}
     username: ${SDG_META_DB_USER:}

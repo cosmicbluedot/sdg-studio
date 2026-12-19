@@ -7,6 +7,7 @@ import dev.sdg.server.SdgProperties;
 import dev.sdg.server.security.InMemorySecurityRepository;
 import dev.sdg.server.security.JdbcSecurityRepository;
 import dev.sdg.server.security.SecurityRepository;
+import dev.sdg.server.security.ServerSecretService;
 import dev.sdg.server.vending.FilesystemVendingStore;
 import dev.sdg.server.vending.JdbcVendingStore;
 import dev.sdg.server.vending.VendingStore;
@@ -64,27 +65,44 @@ public class StorageConfiguration {
     }
 
     @Bean
-    public FilesystemArtifactStore artifactStore(SdgProperties props) throws IOException {
+    public FilesystemArtifactStore filesystemArtifactStore(SdgProperties props) throws IOException {
         return new FilesystemArtifactStore(props);
+    }
+
+    @Bean
+    @org.springframework.context.annotation.Primary
+    public ArtifactStore artifactStore(
+            SdgProperties props,
+            FilesystemArtifactStore filesystemArtifactStore
+    ) {
+        if (props.artifacts().isS3()) {
+            S3ArtifactStore s3Store = new S3ArtifactStore(filesystemArtifactStore, props.artifacts().s3());
+            log.info("SDG artifact backend: {}", s3Store.backendLabel());
+            return s3Store;
+        }
+        log.info("SDG artifact backend: {}", filesystemArtifactStore.backendLabel());
+        return filesystemArtifactStore;
     }
 
     @Bean(destroyMethod = "close")
     public StorageBackend storageBackend(
             SdgProperties props,
-            FilesystemArtifactStore artifactStore,
+            FilesystemArtifactStore filesystemArtifactStore,
+            ArtifactStore artifactStore,
+            ServerSecretService secrets,
             ResourceLoader resourceLoader
     ) throws Exception {
         if (!props.isDatabaseStorageEnabled()) {
             log.info("SDG storage mode: FILESYSTEM (workspacesDir={})", props.workspacesDir());
             return new StorageBackend(
                     new FilesystemWorkspaceStore(props),
-                    new FilesystemRunStore(artifactStore),
+                    new FilesystemRunStore(filesystemArtifactStore, artifactStore),
                     new LoggingAuditStore(),
                     new InMemorySecurityRepository(),
-                    new FilesystemVendingStore(artifactStore),
-                    new FilesystemIdempotencyStore(artifactStore),
+                    new FilesystemVendingStore(filesystemArtifactStore),
+                    new FilesystemIdempotencyStore(filesystemArtifactStore),
                     new InMemoryDistributedLockStore(),
-                    new FilesystemWebhookStore(artifactStore),
+                    new FilesystemWebhookStore(filesystemArtifactStore),
                     "Local Filesystem",
                     null
             );
@@ -105,8 +123,8 @@ public class StorageConfiguration {
         HikariConfig hc = new HikariConfig();
         hc.setPoolName("sdg-meta-pool");
         hc.setJdbcUrl(meta.url());
-        if (!meta.username().isBlank()) hc.setUsername(meta.username());
-        if (!meta.password().isEmpty()) hc.setPassword(meta.password());
+        if (!meta.username().isBlank()) hc.setUsername(secrets.resolve(meta.username()));
+        if (!meta.password().isEmpty()) hc.setPassword(secrets.resolve(meta.password()));
         if (!meta.driverClassName().isBlank()) hc.setDriverClassName(meta.driverClassName());
         if (!meta.schema().isBlank()) hc.setSchema(meta.schema());
         hc.setMaximumPoolSize(meta.maxPoolSize());

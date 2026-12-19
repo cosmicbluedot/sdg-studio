@@ -12,6 +12,7 @@ import dev.sdg.server.jobs.RunEventBroadcaster;
 import dev.sdg.server.security.AuthorizationService;
 import dev.sdg.server.security.Permission;
 import dev.sdg.server.security.SdgPrincipal;
+import dev.sdg.server.storage.ArtifactStore;
 import dev.sdg.server.storage.AuditStore;
 import dev.sdg.server.storage.ContentHashing;
 import dev.sdg.server.storage.IdempotencyStore;
@@ -282,6 +283,12 @@ public class GenerationJobService {
         RunRecord record = requireRun(runId);
         authz.requirePermission(record.workspace(), Permission.RUN_READ);
         return runStore.resolveArtifact(runId, relativeFile);
+    }
+
+    public ArtifactStore.ArtifactStream openArtifact(String runId, String relativeFile) throws IOException {
+        RunRecord record = requireRun(runId);
+        authz.requirePermission(record.workspace(), Permission.RUN_READ);
+        return runStore.openArtifact(runId, relativeFile);
     }
 
     public void streamRunZip(String runId, OutputStream out) throws IOException {

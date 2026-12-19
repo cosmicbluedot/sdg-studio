@@ -528,7 +528,7 @@ public class WorkspaceService {
 
         DialectType effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectFromJdbcUrl(req.jdbcUrl());
         SchemaModel liveSchema;
-        try (Connection conn = DriverManager.getConnection(req.jdbcUrl(), req.username(), req.password())) {
+        try (Connection conn = liveDatabaseService.openValidatedConnection(req.jdbcUrl(), req.username(), req.password())) {
             liveSchema = new JdbcSchemaIntrospector().introspect(conn, effective, req.schemas(), req.includeTables());
         }
 
@@ -578,7 +578,7 @@ public class WorkspaceService {
         ProjectConfig cfg = getConfig(safeName);
         DialectType effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectFromJdbcUrl(req.jdbcUrl());
 
-        try (Connection conn = DriverManager.getConnection(req.jdbcUrl(), req.username(), req.password())) {
+        try (Connection conn = liveDatabaseService.openValidatedConnection(req.jdbcUrl(), req.username(), req.password())) {
             SchemaModel schema = new JdbcSchemaIntrospector().introspect(conn, effective, req.schemas(), req.includeTables());
             if (!cfg.getDataSources().isEmpty() && req.dataSourceId() != null && !req.dataSourceId().isBlank()) {
                 liveSchemaCache.put(liveCacheKey(safeName, req.dataSourceId()), schema);

@@ -59,6 +59,19 @@ public final class PlatformOpenApiBuilder {
                         "total", Map.of("type", "integer")
                 )
         ));
+        schemas.put("SecretProvidersResponse", Map.of(
+                "type", "object",
+                "description", "Enabled server-side named secret reference backends (zero secret values returned)",
+                "properties", Map.of(
+                        "envEnabled", Map.of("type", "boolean"),
+                        "allowedEnvPrefixes", Map.of("type", "array", "items", Map.of("type", "string")),
+                        "fileEnabled", Map.of("type", "boolean"),
+                        "filesBaseDir", Map.of("type", "string"),
+                        "vaultEnabled", Map.of("type", "boolean"),
+                        "awsSecretsEnabled", Map.of("type", "boolean"),
+                        "examples", Map.of("type", "array", "items", Map.of("type", "string"))
+                )
+        ));
 
         spec.put("components", Map.of(
                 "securitySchemes", Map.of(
@@ -206,6 +219,13 @@ public final class PlatformOpenApiBuilder {
         paths.put("/api/v1/projects/{project}/webhooks/{webhookId}/test", Map.of(
                 "post", op("Webhooks", "Send a signed webhook.test ping", List.of(pathParam("project"), pathParam("webhookId")),
                         Map.of("200", Map.of("description", "Delivery outcome")))
+        ));
+        paths.put("/api/v1/secrets/providers", Map.of(
+                "get", op("Security", "List enabled server-side secret reference providers (env:, file:, vault:, aws-sm:)", List.of(),
+                        Map.of("200", Map.of(
+                                "description", "Enabled secret providers (no secret values)",
+                                "content", Map.of("application/json", Map.of("schema", Map.of("$ref", "#/components/schemas/SecretProvidersResponse")))
+                        )))
         ));
 
         spec.put("paths", paths);

@@ -1,5 +1,7 @@
 package dev.sdg.cli;
 
+import dev.sdg.core.security.SecretReferenceResolver;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -60,6 +62,23 @@ public final class SecretResolver {
                 throw new IllegalArgumentException("Referenced secret 'env:" + key + "' is not set in environment or .env.");
             }
             return val;
+        }
+        if (SecretReferenceResolver.isSecretReference(directValue)) {
+            SecretReferenceResolver resolver = new SecretReferenceResolver(new SecretReferenceResolver.Config(
+                    true,
+                    java.util.List.of(),
+                    true,
+                    Path.of(System.getenv().getOrDefault("SDG_SECRET_FILES_DIR", "/run/secrets")),
+                    System.getenv().getOrDefault("SDG_VAULT_ADDR", ""),
+                    System.getenv().getOrDefault("SDG_VAULT_TOKEN", ""),
+                    System.getenv().getOrDefault("SDG_VAULT_NAMESPACE", ""),
+                    System.getenv().getOrDefault("SDG_AWS_SECRETS_REGION", System.getenv().getOrDefault("AWS_REGION", "us-east-1")),
+                    System.getenv().getOrDefault("SDG_AWS_SECRETS_ACCESS_KEY", System.getenv().getOrDefault("AWS_ACCESS_KEY_ID", "")),
+                    System.getenv().getOrDefault("SDG_AWS_SECRETS_SECRET_KEY", System.getenv().getOrDefault("AWS_SECRET_ACCESS_KEY", "")),
+                    System.getenv().getOrDefault("SDG_AWS_SECRETS_SESSION_TOKEN", System.getenv().getOrDefault("AWS_SESSION_TOKEN", "")),
+                    System.getenv().getOrDefault("SDG_AWS_SECRETS_ENDPOINT", "")
+            ));
+            return resolver.resolve(directValue);
         }
         return directValue;
     }

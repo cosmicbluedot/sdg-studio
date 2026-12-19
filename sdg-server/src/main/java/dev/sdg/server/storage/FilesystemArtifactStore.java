@@ -31,6 +31,16 @@ public class FilesystemArtifactStore implements ArtifactStore {
     public Path runsRoot() { return runsRoot; }
 
     @Override
+    public String backendLabel() {
+        return "Local Filesystem (" + outputRoot + ")";
+    }
+
+    @Override
+    public boolean isHealthy() {
+        return Files.isWritable(outputRoot) && Files.isWritable(runsRoot);
+    }
+
+    @Override
     public Path allocateOutputDir(String safeWorkspace, String runId) throws IOException {
         Path runOutDir = outputRoot.resolve(safeWorkspace).resolve(runId).normalize();
         if (!runOutDir.startsWith(outputRoot)) {
@@ -88,7 +98,7 @@ public class FilesystemArtifactStore implements ArtifactStore {
                     .filter(f -> !f.getFileName().toString().startsWith("."))
                     .sorted().toList()) {
                 String rel = runOutputDir.relativize(p).toString().replace('\\', '/');
-                out.add(new ApiDtos.ExportedFileInfo(rel, categorize(rel), Files.size(p)));
+                out.add(new ApiDtos.ExportedFileInfo(rel, ArtifactStore.categorize(rel), Files.size(p)));
             }
             return List.copyOf(out);
         }
@@ -106,17 +116,5 @@ public class FilesystemArtifactStore implements ArtifactStore {
                 }
             }
         } catch (Exception ignored) {}
-    }
-
-    private static String categorize(String rel) {
-        String lower = rel.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("quality-report")) return "REPORT";
-        if (lower.startsWith("bulk-loaders/") || lower.endsWith(".ctl") || lower.endsWith(".sh")) return "BULK_SCRIPT";
-        if (lower.endsWith(".sql")) return "SQL";
-        if (lower.endsWith(".csv")) return "CSV";
-        if (lower.endsWith(".ndjson")) return "NDJSON";
-        if (lower.endsWith(".json")) return "JSON";
-        if (lower.endsWith(".parquet")) return "PARQUET";
-        return "OTHER";
     }
 }

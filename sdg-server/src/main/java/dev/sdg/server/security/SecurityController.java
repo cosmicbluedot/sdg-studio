@@ -33,19 +33,27 @@ public class SecurityController {
     private final AuthorizationService authz;
     private final AuditStore auditStore;
     private final WorkspaceService workspaceService;
+    private final ServerSecretService secretService;
 
     public SecurityController(
             SdgProperties props,
             SecurityRepository securityRepo,
             AuthorizationService authz,
             AuditStore auditStore,
-            WorkspaceService workspaceService
+            WorkspaceService workspaceService,
+            ServerSecretService secretService
     ) {
         this.props = props;
         this.securityRepo = securityRepo;
         this.authz = authz;
         this.auditStore = auditStore;
         this.workspaceService = workspaceService;
+        this.secretService = secretService;
+    }
+
+    @GetMapping("/v1/secrets/providers")
+    public ServerSecretService.SecretProvidersResponse secretProviders() {
+        return secretService.describeProviders();
     }
 
     public record AuthMeResponse(

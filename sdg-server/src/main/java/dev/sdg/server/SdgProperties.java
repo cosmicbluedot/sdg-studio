@@ -1,6 +1,7 @@
 package dev.sdg.server;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 import java.util.List;
 
@@ -22,8 +23,85 @@ public record SdgProperties(
         String storageMode,
         MetaDbProperties metaDb,
         AuthProperties auth,
-        RateLimitProperties rateLimit
+        RateLimitProperties rateLimit,
+        ArtifactProperties artifacts,
+        SecretProperties secrets
 ) {
+    public record S3Properties(
+            String endpoint,
+            String bucket,
+            String region,
+            String prefix,
+            String accessKey,
+            String secretKey,
+            String sessionToken,
+            Boolean pathStyle,
+            Boolean deleteLocalAfterUpload
+    ) {
+        public S3Properties {
+            endpoint = endpoint == null ? "" : endpoint.trim();
+            bucket = bucket == null ? "" : bucket.trim();
+            region = (region == null || region.isBlank()) ? "us-east-1" : region.trim();
+            prefix = prefix == null ? "sdg-artifacts" : prefix.trim();
+            accessKey = accessKey == null ? "" : accessKey.trim();
+            secretKey = secretKey == null ? "" : secretKey.trim();
+            sessionToken = sessionToken == null ? "" : sessionToken.trim();
+            pathStyle = pathStyle == null ? Boolean.TRUE : pathStyle;
+            deleteLocalAfterUpload = deleteLocalAfterUpload == null ? Boolean.TRUE : deleteLocalAfterUpload;
+        }
+
+        public boolean isPathStyle() { return Boolean.TRUE.equals(pathStyle); }
+        public boolean isDeleteLocalAfterUpload() { return Boolean.TRUE.equals(deleteLocalAfterUpload); }
+    }
+
+    public record ArtifactProperties(
+            String backend,
+            S3Properties s3
+    ) {
+        public ArtifactProperties {
+            backend = (backend == null || backend.isBlank()) ? "filesystem" : backend.trim().toLowerCase();
+            s3 = s3 == null ? new S3Properties("", "", "us-east-1", "sdg-artifacts", "", "", "", true, true) : s3;
+        }
+
+        public boolean isS3() { return "s3".equals(backend); }
+    }
+
+    public record SecretProperties(
+            Boolean allowEnvRefs,
+            List<String> allowedEnvPrefixes,
+            Boolean allowFileRefs,
+            String filesBaseDir,
+            String vaultAddr,
+            String vaultToken,
+            String vaultNamespace,
+            String awsRegion,
+            String awsAccessKey,
+            String awsSecretKey,
+            String awsSessionToken,
+            String awsEndpoint
+    ) {
+        public SecretProperties {
+            allowEnvRefs = allowEnvRefs == null ? Boolean.TRUE : allowEnvRefs;
+            allowedEnvPrefixes = (allowedEnvPrefixes == null || allowedEnvPrefixes.isEmpty())
+                    ? List.of("SDG_SECRET_", "SDG_DB_")
+                    : allowedEnvPrefixes.stream().map(String::trim).filter(s -> !s.isEmpty()).toList();
+            allowFileRefs = allowFileRefs == null ? Boolean.TRUE : allowFileRefs;
+            filesBaseDir = (filesBaseDir == null || filesBaseDir.isBlank()) ? "/run/secrets" : filesBaseDir.trim();
+            vaultAddr = vaultAddr == null ? "" : vaultAddr.trim();
+            vaultToken = vaultToken == null ? "" : vaultToken.trim();
+            vaultNamespace = vaultNamespace == null ? "" : vaultNamespace.trim();
+            awsRegion = (awsRegion == null || awsRegion.isBlank()) ? "us-east-1" : awsRegion.trim();
+            awsAccessKey = awsAccessKey == null ? "" : awsAccessKey.trim();
+            awsSecretKey = awsSecretKey == null ? "" : awsSecretKey.trim();
+            awsSessionToken = awsSessionToken == null ? "" : awsSessionToken.trim();
+            awsEndpoint = awsEndpoint == null ? "" : awsEndpoint.trim();
+        }
+
+        public boolean isEnvRefsAllowed() { return Boolean.TRUE.equals(allowEnvRefs); }
+        public boolean isFileRefsAllowed() { return Boolean.TRUE.equals(allowFileRefs); }
+        public boolean isVaultConfigured() { return !vaultAddr.isBlank() && !vaultToken.isBlank(); }
+        public boolean isAwsSecretsConfigured() { return !awsAccessKey.isBlank() && !awsSecretKey.isBlank(); }
+    }
     public record RateLimitProperties(
             Boolean enabled,
             Integer requestsPerMinute,
@@ -115,6 +193,7 @@ public record SdgProperties(
         public boolean isNone() { return !isOidc() && !isDev(); }
     }
 
+    @ConstructorBinding
     public SdgProperties {
         appName = (appName == null || appName.isBlank()) ? "SDG Studio" : appName.trim();
         workspacesDir = workspacesDir == null ? "./workspaces" : workspacesDir;
@@ -135,6 +214,34 @@ public record SdgProperties(
         metaDb = metaDb == null ? new MetaDbProperties("", "", "", "", "", "auto", 10) : metaDb;
         auth = auth == null ? new AuthProperties("none", null) : auth;
         rateLimit = rateLimit == null ? new RateLimitProperties(true, 600, 1200) : rateLimit;
+        artifacts = artifacts == null ? new ArtifactProperties("filesystem", null) : artifacts;
+        secrets = secrets == null ? new SecretProperties(true, null, true, "/run/secrets", "", "", "", "us-east-1", "", "", "", "") : secrets;
+    }
+
+    /** Backwards-compatible constructor omitting artifact & secret sub-blocks. */
+    public SdgProperties(
+            String appName,
+            String workspacesDir,
+            String driversDir,
+            String outputDir,
+            String runsDir,
+            String examplesDir,
+            Boolean allowProjectDelete,
+            Boolean allowDriverUpload,
+            Boolean allowMysqlLocalInfile,
+            Boolean allowPrivateJdbcHosts,
+            List<String> corsAllowedOrigins,
+            Integer maxConcurrentRuns,
+            Integer runStaleTimeoutSeconds,
+            String storageMode,
+            MetaDbProperties metaDb,
+            AuthProperties auth,
+            RateLimitProperties rateLimit
+    ) {
+        this(appName, workspacesDir, driversDir, outputDir, runsDir, examplesDir,
+                allowProjectDelete, allowDriverUpload, allowMysqlLocalInfile, allowPrivateJdbcHosts,
+                corsAllowedOrigins, maxConcurrentRuns, runStaleTimeoutSeconds, storageMode,
+                metaDb, auth, rateLimit, null, null);
     }
 
     public boolean isProjectDeleteAllowed() {

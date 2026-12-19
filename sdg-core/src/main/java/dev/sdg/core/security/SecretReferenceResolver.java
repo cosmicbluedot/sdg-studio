@@ -1,0 +1,315 @@
+package dev.sdg.core.security;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.*;
+import java.util.function.Function;
+
+/**
+ * Resolves server-side and CLI named secret references without persisting cleartext passwords.
+ *
+ * <p>Supported reference schemes:
+ * <ul>
+ *   <li>{@code env:SDG_DB_QA_PASS} — process environment variable (enforces {@code allowedEnvPrefixes} allowlist in server mode so unrelated server secrets such as OIDC client secrets cannot be exfiltrated)</li>
+ *   <li>{@code file:qa_db_pass} or {@code file:/run/secrets/qa_db_pass} — Kubernetes CSI / Docker / Podman mounted secret file strictly confined under {@code filesBaseDir}</li>
+ *   <li>{@code vault:secret/data/sdg/qa-pg#password} (or {@code vault:secret/sdg/qa-pg#password}) — HashiCorp Vault KV v2 HTTP API</li>
+ *   <li>{@code aws-sm:prod/qa-db#password} (or {@code aws-sm:prod/qa-db}) — AWS Secrets Manager via pure-Java SigV4</li>
+ * </ul>
+ * Values not starting with one of the above prefixes are returned verbatim.</p>
+ */
+public final class SecretReferenceResolver {
+
+    public static final String PREFIX_ENV = "env:";
+    public static final String PREFIX_FILE = "file:";
+    public static final String PREFIX_VAULT = "vault:";
+    public static final String PREFIX_AWS_SM = "aws-sm:";
+    private static final long MAX_SECRET_FILE_BYTES = 64 * 1024;
+
+    public record Config(
+            boolean allowEnvRefs,
+            List<String> allowedEnvPrefixes,
+            boolean allowFileRefs,
+            Path filesBaseDir,
+            String vaultAddr,
+            String vaultToken,
+            String vaultNamespace,
+            String awsRegion,
+            String awsAccessKey,
+            String awsSecretKey,
+            String awsSessionToken,
+            String awsEndpoint
+    ) {
+        public Config {
+            allowedEnvPrefixes = allowedEnvPrefixes == null ? List.of() : List.copyOf(allowedEnvPrefixes);
+            filesBaseDir = filesBaseDir == null ? Path.of("/run/secrets") : filesBaseDir;
+            vaultAddr = vaultAddr == null ? "" : trimTrailingSlash(vaultAddr.trim());
+            vaultToken = vaultToken == null ? "" : vaultToken.trim();
+            vaultNamespace = vaultNamespace == null ? "" : vaultNamespace.trim();
+            awsRegion = (awsRegion == null || awsRegion.isBlank()) ? "us-east-1" : awsRegion.trim();
+            awsAccessKey = awsAccessKey == null ? "" : awsAccessKey.trim();
+            awsSecretKey = awsSecretKey == null ? "" : awsSecretKey.trim();
+            awsSessionToken = awsSessionToken == null ? "" : awsSessionToken.trim();
+            awsEndpoint = awsEndpoint == null ? "" : trimTrailingSlash(awsEndpoint.trim());
+        }
+
+        public boolean isVaultConfigured() { return !vaultAddr.isBlank() && !vaultToken.isBlank(); }
+        public boolean isAwsSecretsConfigured() { return !awsAccessKey.isBlank() && !awsSecretKey.isBlank(); }
+    }
+
+    private final Config config;
+    private final Function<String, String> envLookup;
+    private final HttpClient http;
+    private final JsonMapper mapper = JsonMapper.builder().build();
+
+    public SecretReferenceResolver(Config config) {
+        this(config, System::getenv, HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(8))
+                .build());
+    }
+
+    public SecretReferenceResolver(Config config, Function<String, String> envLookup, HttpClient http) {
+        this.config = Objects.requireNonNull(config);
+        this.envLookup = Objects.requireNonNull(envLookup);
+        this.http = Objects.requireNonNull(http);
+    }
+
+    public static boolean isSecretReference(String value) {
+        if (value == null) return false;
+        String trimmed = value.trim();
+        return trimmed.startsWith(PREFIX_ENV)
+                || trimmed.startsWith(PREFIX_FILE)
+                || trimmed.startsWith(PREFIX_VAULT)
+                || trimmed.startsWith(PREFIX_AWS_SM);
+    }
+
+    /**
+     * Resolves {@code rawValue} if it starts with a supported secret scheme; otherwise returns it unchanged.
+     */
+    public String resolve(String rawValue) {
+        if (rawValue == null || rawValue.isEmpty()) {
+            return rawValue;
+        }
+        String trimmed = rawValue.trim();
+        if (trimmed.startsWith(PREFIX_ENV)) {
+            return resolveEnv(trimmed.substring(PREFIX_ENV.length()).trim());
+        }
+        if (trimmed.startsWith(PREFIX_FILE)) {
+            return resolveFile(trimmed.substring(PREFIX_FILE.length()).trim());
+        }
+        if (trimmed.startsWith(PREFIX_VAULT)) {
+            return resolveVault(trimmed.substring(PREFIX_VAULT.length()).trim());
+        }
+        if (trimmed.startsWith(PREFIX_AWS_SM)) {
+            return resolveAwsSecretsManager(trimmed.substring(PREFIX_AWS_SM.length()).trim());
+        }
+        return rawValue;
+    }
+
+    private String resolveEnv(String varName) {
+        if (!config.allowEnvRefs()) {
+            throw new SecurityException("Environment secret references (env:) are disabled on this server.");
+        }
+        if (varName.isEmpty() || !varName.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+            throw new IllegalArgumentException("Invalid env secret reference name.");
+        }
+        if (!config.allowedEnvPrefixes().isEmpty()) {
+            boolean allowed = config.allowedEnvPrefixes().stream().anyMatch(varName::startsWith);
+            if (!allowed) {
+                throw new SecurityException(
+                        "Environment secret '" + varName + "' is not permitted. Allowed prefixes: "
+                                + String.join(", ", config.allowedEnvPrefixes()));
+            }
+        }
+        String val = envLookup.apply(varName);
+        if (val == null) {
+            throw new IllegalArgumentException("Environment secret 'env:" + varName + "' is not set.");
+        }
+        return val;
+    }
+
+    private String resolveFile(String refPath) {
+        if (!config.allowFileRefs()) {
+            throw new SecurityException("File secret references (file:) are disabled on this server.");
+        }
+        if (refPath.isEmpty()) {
+            throw new IllegalArgumentException("File secret reference path is required.");
+        }
+        Path base = config.filesBaseDir().toAbsolutePath().normalize();
+        Path requested = Path.of(refPath);
+        Path candidate = requested.isAbsolute()
+                ? requested.normalize()
+                : base.resolve(refPath).normalize();
+        if (!candidate.startsWith(base)) {
+            throw new SecurityException("File secret reference must stay inside configured secrets directory.");
+        }
+        try {
+            if (!Files.isRegularFile(candidate)) {
+                throw new IllegalArgumentException("File secret not found: file:" + refPath);
+            }
+            Path realBase = base.toRealPath();
+            Path realFile = candidate.toRealPath();
+            if (!realFile.startsWith(realBase)) {
+                throw new SecurityException("File secret symlink escapes configured secrets directory.");
+            }
+            if (Files.size(realFile) > MAX_SECRET_FILE_BYTES) {
+                throw new IllegalArgumentException("File secret exceeds maximum size (64 KB).");
+            }
+            return stripTrailingNewlines(Files.readString(realFile, StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not read file secret: " + e.getMessage());
+        }
+    }
+
+    private String resolveVault(String ref) {
+        if (!config.isVaultConfigured()) {
+            throw new SecurityException("HashiCorp Vault secret references (vault:) are not configured on this server.");
+        }
+        if (ref.isEmpty()) {
+            throw new IllegalArgumentException("Vault secret path is required (e.g. vault:secret/data/sdg/qa#password).");
+        }
+        String pathPart = ref;
+        String field = "password";
+        int hashIdx = ref.indexOf('#');
+        if (hashIdx >= 0) {
+            pathPart = ref.substring(0, hashIdx).trim();
+            String f = ref.substring(hashIdx + 1).trim();
+            if (!f.isEmpty()) field = f;
+        }
+        while (pathPart.startsWith("/")) pathPart = pathPart.substring(1);
+        if (pathPart.isEmpty() || pathPart.contains("..")) {
+            throw new IllegalArgumentException("Invalid Vault secret path.");
+        }
+
+        // Support both KV v2 explicit 'mount/data/path' and shorthand 'mount/path'
+        String apiPath = pathPart.contains("/data/") ? pathPart : insertKv2DataSegment(pathPart);
+        URI uri = URI.create(config.vaultAddr() + "/v1/" + apiPath);
+
+        HttpRequest.Builder req = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(10))
+                .header("X-Vault-Token", config.vaultToken())
+                .header("Accept", "application/json")
+                .GET();
+        if (!config.vaultNamespace().isBlank()) {
+            req.header("X-Vault-Namespace", config.vaultNamespace());
+        }
+        try {
+            HttpResponse<String> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                throw new IllegalStateException("Vault returned HTTP " + resp.statusCode() + " for secret reference.");
+            }
+            JsonNode root = mapper.readTree(resp.body());
+            JsonNode data = root.path("data");
+            // KV v2 wraps payload in data.data; KV v1 puts keys directly in data
+            JsonNode payload = data.has("data") && data.get("data").isObject() ? data.get("data") : data;
+            JsonNode valNode = payload.get(field);
+            if (valNode == null || valNode.isNull()) {
+                throw new IllegalArgumentException("Vault secret did not contain field '" + field + "'.");
+            }
+            return valNode.asText();
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while querying HashiCorp Vault.");
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to fetch secret from HashiCorp Vault: " + e.getMessage());
+        }
+    }
+
+    private String resolveAwsSecretsManager(String ref) {
+        if (!config.isAwsSecretsConfigured()) {
+            throw new SecurityException("AWS Secrets Manager (aws-sm:) is not configured on this server.");
+        }
+        if (ref.isEmpty()) {
+            throw new IllegalArgumentException("AWS Secrets Manager secret ID is required (e.g. aws-sm:qa/db#password).");
+        }
+        String secretId = ref;
+        String jsonKey = null;
+        int hashIdx = ref.indexOf('#');
+        if (hashIdx >= 0) {
+            secretId = ref.substring(0, hashIdx).trim();
+            String k = ref.substring(hashIdx + 1).trim();
+            if (!k.isEmpty()) jsonKey = k;
+        }
+        if (secretId.isEmpty()) {
+            throw new IllegalArgumentException("AWS Secrets Manager secret ID is required.");
+        }
+
+        String ep = config.awsEndpoint().isBlank()
+                ? "https://secretsmanager." + config.awsRegion() + ".amazonaws.com/"
+                : config.awsEndpoint() + "/";
+        URI uri = URI.create(ep);
+        try {
+            byte[] payload = mapper.writeValueAsBytes(Map.of("SecretId", secretId));
+            AwsSigV4Signer.Credentials creds = new AwsSigV4Signer.Credentials(
+                    config.awsAccessKey(), config.awsSecretKey(), config.awsSessionToken()
+            );
+            Map<String, String> headers = AwsSigV4Signer.signHeaders(
+                    "POST",
+                    uri,
+                    config.awsRegion(),
+                    "secretsmanager",
+                    creds,
+                    payload,
+                    Map.of(
+                            "Content-Type", "application/x-amz-json-1.1",
+                            "X-Amz-Target", "secretsmanager.GetSecretValue"
+                    )
+            );
+            HttpRequest.Builder req = HttpRequest.newBuilder(uri)
+                    .timeout(Duration.ofSeconds(10))
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(payload));
+            headers.forEach(req::header);
+
+            HttpResponse<String> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                throw new IllegalStateException("AWS Secrets Manager returned HTTP " + resp.statusCode() + " for secret reference.");
+            }
+            JsonNode root = mapper.readTree(resp.body());
+            String secretString = root.path("SecretString").asText(null);
+            if (secretString == null) {
+                throw new IllegalArgumentException("AWS secret does not contain a SecretString value.");
+            }
+            if (jsonKey == null) {
+                return secretString;
+            }
+            JsonNode secretJson = mapper.readTree(secretString);
+            JsonNode fieldNode = secretJson.get(jsonKey);
+            if (fieldNode == null || fieldNode.isNull()) {
+                throw new IllegalArgumentException("AWS secret JSON did not contain key '" + jsonKey + "'.");
+            }
+            return fieldNode.asText();
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while querying AWS Secrets Manager.");
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to fetch secret from AWS Secrets Manager: " + e.getMessage());
+        }
+    }
+
+    private static String insertKv2DataSegment(String path) {
+        int slash = path.indexOf('/');
+        if (slash <= 0 || slash == path.length() - 1) return path;
+        return path.substring(0, slash) + "/data/" + path.substring(slash + 1);
+    }
+
+    private static String stripTrailingNewlines(String s) {
+        int end = s.length();
+        while (end > 0 && (s.charAt(end - 1) == '\n' || s.charAt(end - 1) == '\r')) {
+            end--;
+        }
+        return s.substring(0, end);
+    }
+
+    private static String trimTrailingSlash(String s) {
+        return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
+    }
+}

@@ -16,6 +16,7 @@ import dev.sdg.exporters.parquet.ParquetExporter;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
+import dev.sdg.server.security.ServerSecretService;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
 import org.slf4j.Logger;
@@ -44,17 +45,20 @@ public class GenerationOrchestrator {
     private final RunStore runStore;
     private final RunEventBroadcaster broadcaster;
     private final SdgProperties props;
+    private final ServerSecretService secrets;
 
     public GenerationOrchestrator(
             WorkspaceService workspaceService,
             RunStore runStore,
             RunEventBroadcaster broadcaster,
-            SdgProperties props
+            SdgProperties props,
+            ServerSecretService secrets
     ) {
         this.workspaceService = workspaceService;
         this.runStore = runStore;
         this.broadcaster = broadcaster;
         this.props = props;
+        this.secrets = secrets;
     }
 
     public void validateRequest(ApiDtos.GenerateRequest req) {
@@ -157,6 +161,7 @@ public class GenerationOrchestrator {
             List<ApiDtos.ExportedFileInfo> details = runStore.collectFileDetails(record.outputDir());
             record.setFileDetails(details);
             record.setExportedFiles(details.stream().map(ApiDtos.ExportedFileInfo::path).toList());
+            runStore.publishRunArtifacts(record);
             record.setStatus("COMPLETED");
             record.setFinishedAt(Instant.now());
             runStore.persist(record);
@@ -201,10 +206,10 @@ public class GenerationOrchestrator {
             if (!Files.exists(manifestPath)) continue;
 
             ApiDtos.JdbcTargetSpec spec = (req.jdbcTargets() != null) ? req.jdbcTargets().get(dsId) : null;
-            String url = spec != null && spec.jdbcUrl() != null && !spec.jdbcUrl().isBlank()
-                    ? spec.jdbcUrl() : req.jdbcUrl();
-            String user = spec != null && spec.username() != null ? spec.username() : req.username();
-            String pass = spec != null && spec.password() != null ? spec.password() : req.password();
+            String url = secrets.resolve(spec != null && spec.jdbcUrl() != null && !spec.jdbcUrl().isBlank()
+                    ? spec.jdbcUrl() : req.jdbcUrl());
+            String user = secrets.resolve(spec != null && spec.username() != null ? spec.username() : req.username());
+            String pass = secrets.resolve(spec != null && spec.password() != null ? spec.password() : req.password());
             if (url == null || url.isBlank()) {
                 throw new IllegalArgumentException("Missing JDBC URL for rolling back data source: " + dsId);
             }
@@ -226,9 +231,10 @@ public class GenerationOrchestrator {
 
     private SchemaModel resolveExecutionSchema(String workspace, ProjectConfig cfg, ApiDtos.GenerateRequest req) throws Exception {
         if (Boolean.TRUE.equals(req.introspectLive()) && req.jdbcUrl() != null && !req.jdbcUrl().isBlank()) {
-            JdbcSecurityValidator.validateJdbcUrl(req.jdbcUrl());
-            var dialect = cfg.getDialect() != null ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(req.jdbcUrl());
-            try (Connection introConn = DriverManager.getConnection(req.jdbcUrl(), req.username(), req.password())) {
+            String resolvedUrl = secrets.resolve(req.jdbcUrl());
+            JdbcSecurityValidator.validateJdbcUrl(resolvedUrl);
+            var dialect = cfg.getDialect() != null ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(resolvedUrl);
+            try (Connection introConn = DriverManager.getConnection(resolvedUrl, secrets.resolve(req.username()), secrets.resolve(req.password()))) {
                 return new JdbcSchemaIntrospector().introspect(introConn, dialect, req.schemas());
             }
         }
@@ -249,10 +255,11 @@ public class GenerationOrchestrator {
             String dsId = entry.getKey();
             ApiDtos.JdbcTargetSpec spec = entry.getValue();
             if (spec == null || spec.jdbcUrl() == null || spec.jdbcUrl().isBlank()) continue;
-            JdbcSecurityValidator.validateJdbcUrl(spec.jdbcUrl());
+            String resolvedSpecUrl = secrets.resolve(spec.jdbcUrl());
+            JdbcSecurityValidator.validateJdbcUrl(resolvedSpecUrl);
 
             DialectType dsDialect = schema.dataSourceDialects().getOrDefault(
-                    dsId, DialectRegistry.detectFromJdbcUrl(spec.jdbcUrl()));
+                    dsId, DialectRegistry.detectFromJdbcUrl(resolvedSpecUrl));
             boolean allowLocalInfile = spec.allowLocalInfile() != null
                     ? spec.allowLocalInfile()
                     : Boolean.TRUE.equals(req.allowLocalInfile());
@@ -263,8 +270,8 @@ public class GenerationOrchestrator {
                     false,
                     allowLocalInfile
             );
-            String targetUrl = BulkLoadOptions.optimizeJdbcUrl(spec.jdbcUrl(), dsDialect, bulkOpts);
-            Connection conn = DriverManager.getConnection(targetUrl, spec.username(), spec.password());
+            String targetUrl = BulkLoadOptions.optimizeJdbcUrl(resolvedSpecUrl, dsDialect, bulkOpts);
+            Connection conn = DriverManager.getConnection(targetUrl, secrets.resolve(spec.username()), secrets.resolve(spec.password()));
             openConnections.add(conn);
 
             connectionsByDs.put(dsId, conn);
@@ -300,15 +307,16 @@ public class GenerationOrchestrator {
         if (req.jdbcUrl() == null || req.jdbcUrl().isBlank()) {
             throw new IllegalArgumentException("jdbcUrl is required for Direct DB (JDBC) export");
         }
-        JdbcSecurityValidator.validateJdbcUrl(req.jdbcUrl());
+        String resolvedUrl = secrets.resolve(req.jdbcUrl());
+        JdbcSecurityValidator.validateJdbcUrl(resolvedUrl);
         DialectType targetDialect = cfg.getDialect() != null
-                ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(req.jdbcUrl());
+                ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(resolvedUrl);
         boolean allowLocalInfile = Boolean.TRUE.equals(req.allowLocalInfile());
         enforceLocalInfilePolicy(allowLocalInfile);
         BulkLoadOptions bulkOpts = BulkLoadOptions.of(
                 req.bulkLoadMode(), cfg.getChunkCommitSize(), false, allowLocalInfile);
-        String targetUrl = BulkLoadOptions.optimizeJdbcUrl(req.jdbcUrl(), targetDialect, bulkOpts);
-        Connection conn = DriverManager.getConnection(targetUrl, req.username(), req.password());
+        String targetUrl = BulkLoadOptions.optimizeJdbcUrl(resolvedUrl, targetDialect, bulkOpts);
+        Connection conn = DriverManager.getConnection(targetUrl, secrets.resolve(req.username()), secrets.resolve(req.password()));
         openConnections.add(conn);
         connectionsByDs.put("default", conn);
         dialectsByDs.put("default", targetDialect);

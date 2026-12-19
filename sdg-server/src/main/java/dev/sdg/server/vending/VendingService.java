@@ -106,6 +106,7 @@ public class VendingService {
     private final DistributedLockStore lockStore;
     private final AuthorizationService authz;
     private final SdgProperties props;
+    private final dev.sdg.server.security.ServerSecretService secrets;
     private final MeterRegistry meters;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
     private final String instanceId = "node-" + UUID.randomUUID().toString().substring(0, 12);
@@ -131,6 +132,7 @@ public class VendingService {
             DistributedLockStore lockStore,
             AuthorizationService authz,
             SdgProperties props,
+            dev.sdg.server.security.ServerSecretService secrets,
             MeterRegistry meters,
             org.springframework.context.ApplicationEventPublisher eventPublisher
     ) {
@@ -142,6 +144,7 @@ public class VendingService {
         this.lockStore = lockStore;
         this.authz = authz;
         this.props = props;
+        this.secrets = secrets;
         this.meters = meters;
         this.eventPublisher = eventPublisher;
         this.vendRequestsCounter = Counter.builder("sdg.vend.requests")
@@ -782,7 +785,7 @@ public class VendingService {
         record.setStatus("RUNNING");
         runStore.register(record);
 
-        try (Connection conn = DriverManager.getConnection(optUrl, target.username(), target.password());
+        try (Connection conn = DriverManager.getConnection(optUrl, secrets.resolve(target.username()), secrets.resolve(target.password()));
              JdbcBatchExporter exporter = new JdbcBatchExporter(
                      conn, optUrl, cfg, tgtDialect, plan, JdbcBatchExporter.LoadMode.APPEND,
                      Boolean.TRUE.equals(target.allowProdOverride()),
@@ -813,7 +816,7 @@ public class VendingService {
                 .orElseThrow(() -> new NoSuchElementException("Rollback run manifest not found: " + manifestRunId));
         Path manifest = record.manifestsByDataSource().values().stream().findFirst()
                 .orElseThrow(() -> new IllegalStateException("No manifest recorded for run: " + manifestRunId));
-        try (Connection conn = DriverManager.getConnection(target.jdbcUrl(), target.username(), target.password())) {
+        try (Connection conn = DriverManager.getConnection(target.jdbcUrl(), secrets.resolve(target.username()), secrets.resolve(target.password()))) {
             JdbcRunRollback.RollbackResult res = new JdbcRunRollback().rollback(conn, manifest, 2_000);
             record.setStatus("ROLLED_BACK");
             runStore.persist(record);

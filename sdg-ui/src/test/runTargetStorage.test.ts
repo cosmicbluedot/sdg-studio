@@ -66,4 +66,38 @@ describe('sessionStorage credential hygiene', () => {
     expect(window.sessionStorage.getItem(credStorageKey('demo'))).not.toContain('old-src');
     expect(window.sessionStorage.getItem(credStorageKey('demo'))).not.toContain('old-tgt');
   });
+
+  it('preserves safe server-side secret references (env:, file:, vault:, aws-sm:) without storing literal passwords', () => {
+    persistRunTargetsWithoutPasswords('demo', {
+      primary: {
+        jdbcUrl: 'jdbc:postgresql://qa.local:5432/app',
+        username: 'sdg',
+        password: 'vault:secret/sdg/qa#password',
+        loadMode: 'APPEND',
+        allowProdOverride: false,
+        bulkLoadMode: 'AUTO',
+        allowLocalInfile: false,
+      },
+    });
+    const raw = window.sessionStorage.getItem(runTargetSessionKey('demo')) ?? '';
+    expect(raw).toContain('vault:secret/sdg/qa#password');
+    expect(raw).not.toContain('"password"');
+
+    const loaded = loadInitialRunTargets('demo', [{ id: 'primary', name: 'Primary', dialect: 'POSTGRESQL', ddlFiles: [] }]);
+    expect(loaded.primary.password).toBe('vault:secret/sdg/qa#password');
+
+    saveSessionCreds('demo', {
+      sourceDsId: 'src',
+      sourceUrl: 'jdbc:postgresql://src:5432/db',
+      sourceUser: 'reader',
+      sourcePass: 'env:SDG_DB_SRC_PASS',
+      targetUrl: 'jdbc:postgresql://tgt:5432/db',
+      targetUser: 'writer',
+      targetPass: 'raw-literal-secret',
+      targetLoadMode: 'APPEND',
+    });
+    const credsLoaded = loadSessionCreds('demo', []);
+    expect(credsLoaded.sourcePass).toBe('env:SDG_DB_SRC_PASS');
+    expect(credsLoaded.targetPass).toBe('');
+  });
 });

@@ -1,0 +1,200 @@
+package dev.sdg.server.storage;
+
+import com.sun.net.httpserver.HttpServer;
+import dev.sdg.server.ApiDtos;
+import dev.sdg.server.SdgProperties;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class S3ArtifactStoreTest {
+
+    @TempDir
+    Path tempDir;
+
+    private HttpServer mockS3;
+    private Map<String, byte[]> objects;
+    private List<String> authHeadersSeen;
+    private S3ArtifactStore store;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        objects = new ConcurrentHashMap<>();
+        authHeadersSeen = Collections.synchronizedList(new ArrayList<>());
+
+        mockS3 = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mockS3.createContext("/sdg-test-bucket", exchange -> {
+            String auth = exchange.getRequestHeaders().getFirst("Authorization");
+            if (auth != null) authHeadersSeen.add(auth);
+
+            String method = exchange.getRequestMethod();
+            String rawPath = exchange.getRequestURI().getRawPath();
+            String key = rawPath.length() > "/sdg-test-bucket/".length()
+                    ? URLDecoder.decode(rawPath.substring("/sdg-test-bucket/".length()), StandardCharsets.UTF_8)
+                    : "";
+
+            if ("HEAD".equals(method) && key.isEmpty()) {
+                exchange.sendResponseHeaders(200, -1);
+                exchange.close();
+                return;
+            }
+            if ("PUT".equals(method)) {
+                byte[] body = exchange.getRequestBody().readAllBytes();
+                objects.put(key, body);
+                exchange.sendResponseHeaders(200, -1);
+                exchange.close();
+                return;
+            }
+            if ("DELETE".equals(method)) {
+                objects.remove(key);
+                exchange.sendResponseHeaders(204, -1);
+                exchange.close();
+                return;
+            }
+            if ("GET".equals(method) && key.isEmpty()) {
+                String query = exchange.getRequestURI().getRawQuery();
+                String prefix = "";
+                if (query != null) {
+                    for (String p : query.split("&")) {
+                        if (p.startsWith("prefix=")) {
+                            prefix = URLDecoder.decode(p.substring(7), StandardCharsets.UTF_8);
+                        }
+                    }
+                }
+                StringBuilder xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult><IsTruncated>false</IsTruncated>");
+                for (Map.Entry<String, byte[]> e : new TreeMap<>(objects).entrySet()) {
+                    if (e.getKey().startsWith(prefix)) {
+                        xml.append("<Contents><Key>").append(e.getKey()).append("</Key><Size>")
+                                .append(e.getValue().length).append("</Size></Contents>");
+                    }
+                }
+                xml.append("</ListBucketResult>");
+                byte[] out = xml.toString().getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/xml");
+                exchange.sendResponseHeaders(200, out.length);
+                exchange.getResponseBody().write(out);
+                exchange.close();
+                return;
+            }
+            if ("GET".equals(method)) {
+                byte[] data = objects.get(key);
+                if (data == null) {
+                    exchange.sendResponseHeaders(404, -1);
+                } else {
+                    exchange.sendResponseHeaders(200, data.length);
+                    exchange.getResponseBody().write(data);
+                }
+                exchange.close();
+                return;
+            }
+            exchange.sendResponseHeaders(405, -1);
+            exchange.close();
+        });
+        mockS3.start();
+
+        String endpoint = "http://127.0.0.1:" + mockS3.getAddress().getPort();
+        SdgProperties props = new SdgProperties(
+                "SDG Studio",
+                tempDir.resolve("ws").toString(),
+                tempDir.resolve("drv").toString(),
+                tempDir.resolve("out").toString(),
+                tempDir.resolve("runs").toString(),
+                tempDir.resolve("ex").toString(),
+                true, true, false, true, List.of(), 4, 120, "filesystem", null, null, null
+        );
+        FilesystemArtifactStore local = new FilesystemArtifactStore(props);
+        SdgProperties.S3Properties s3Props = new SdgProperties.S3Properties(
+                endpoint,
+                "sdg-test-bucket",
+                "us-east-1",
+                "artifacts",
+                "TESTACCESS",
+                "TESTSECRET",
+                "",
+                true,
+                true
+        );
+        store = new S3ArtifactStore(local, s3Props);
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (mockS3 != null) mockS3.stop(0);
+    }
+
+    @Test
+    void publishesListsStreamsZipsAndDeletesRunArtifactsViaSigV4S3() throws IOException {
+        assertThat(store.isHealthy()).isTrue();
+        assertThat(store.backendLabel()).isEqualTo("S3 (s3://sdg-test-bucket/artifacts)");
+
+        Path runDir = store.allocateOutputDir("acme", "run-001");
+        Files.writeString(runDir.resolve("orders.sql"), "INSERT INTO orders VALUES (1);\n");
+        Files.createDirectories(runDir.resolve("bulk-loaders"));
+        Files.writeString(runDir.resolve("bulk-loaders/load.sh"), "#!/bin/sh\necho ok\n");
+        Files.writeString(runDir.resolve(".sdg-run-meta.json"), "{\"hidden\":true}");
+
+        store.publishRunArtifacts("acme", "run-001", runDir);
+
+        // Local scratch directory cleaned up when deleteLocalAfterUpload=true
+        assertThat(Files.exists(runDir)).isFalse();
+        assertThat(objects).containsKeys(
+                "artifacts/acme/run-001/orders.sql",
+                "artifacts/acme/run-001/bulk-loaders/load.sh"
+        );
+        assertThat(objects).doesNotContainKey("artifacts/acme/run-001/.sdg-run-meta.json");
+        assertThat(authHeadersSeen).allMatch(h -> h.startsWith("AWS4-HMAC-SHA256 Credential=TESTACCESS/"));
+
+        // Any stateless replica lists artifacts from S3
+        List<ApiDtos.ExportedFileInfo> listed = store.listRunArtifacts("acme", "run-001", runDir);
+        assertThat(listed).extracting(ApiDtos.ExportedFileInfo::path, ApiDtos.ExportedFileInfo::category)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("bulk-loaders/load.sh", "BULK_SCRIPT"),
+                        org.assertj.core.groups.Tuple.tuple("orders.sql", "SQL")
+                );
+
+        // Stream single artifact from S3
+        try (ArtifactStore.ArtifactStream s = store.openArtifact("acme", "run-001", runDir, "orders.sql")) {
+            assertThat(s.filename()).isEqualTo("orders.sql");
+            String body = new String(s.inputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(body).isEqualTo("INSERT INTO orders VALUES (1);\n");
+        }
+
+        // Reject path traversal
+        assertThatThrownBy(() -> store.openArtifact("acme", "run-001", runDir, "../other/secret.sql"))
+                .isInstanceOf(NoSuchElementException.class);
+
+        // Stream full ZIP directly from S3 objects
+        ByteArrayOutputStream zipBuf = new ByteArrayOutputStream();
+        store.streamRunZip("acme", "run-001", runDir, zipBuf);
+        Map<String, String> entries = new LinkedHashMap<>();
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zipBuf.toByteArray()))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                entries.put(entry.getName(), new String(zis.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        assertThat(entries).containsOnlyKeys("bulk-loaders/load.sh", "orders.sql");
+        assertThat(entries.get("orders.sql")).contains("INSERT INTO orders");
+
+        // Workspace deletion removes S3 objects
+        store.deleteWorkspaceOutputs("acme");
+        assertThat(objects).isEmpty();
+    }
+}

@@ -29,7 +29,8 @@ public class FilesystemRunStore implements RunStore {
     private static final Logger log = LoggerFactory.getLogger(FilesystemRunStore.class);
     private static final String RUN_META_FILE = ".sdg-run-meta.json";
 
-    private final FilesystemArtifactStore artifactStore;
+    private final FilesystemArtifactStore localStore;
+    private final ArtifactStore artifactStore;
     private final Map<String, RunRecord> runs = new ConcurrentHashMap<>();
     private final JsonMapper metaMapper = JsonMapper.builder()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
@@ -53,6 +54,11 @@ public class FilesystemRunStore implements RunStore {
     ) {}
 
     public FilesystemRunStore(FilesystemArtifactStore artifactStore) {
+        this(artifactStore, artifactStore);
+    }
+
+    public FilesystemRunStore(FilesystemArtifactStore localStore, ArtifactStore artifactStore) {
+        this.localStore = localStore;
         this.artifactStore = artifactStore;
         loadPersistedRuns();
     }
@@ -131,10 +137,37 @@ public class FilesystemRunStore implements RunStore {
     }
 
     @Override
+    public ArtifactStore.ArtifactStream openArtifact(String runId, String relativeFile) throws IOException {
+        RunRecord record = runs.get(runId);
+        if (record == null) throw new NoSuchElementException("Run not found: " + runId);
+        return artifactStore.openArtifact(
+                WorkspaceService.sanitizeWorkspaceName(record.workspace()),
+                record.runId(),
+                record.outputDir(),
+                relativeFile
+        );
+    }
+
+    @Override
+    public void publishRunArtifacts(RunRecord record) throws IOException {
+        if (record == null) return;
+        artifactStore.publishRunArtifacts(
+                WorkspaceService.sanitizeWorkspaceName(record.workspace()),
+                record.runId(),
+                record.outputDir()
+        );
+    }
+
+    @Override
     public void streamRunZip(String runId, OutputStream out) throws IOException {
         RunRecord record = runs.get(runId);
         if (record == null) throw new NoSuchElementException("Run not found: " + runId);
-        artifactStore.streamDirectoryZip(record.outputDir(), out);
+        artifactStore.streamRunZip(
+                WorkspaceService.sanitizeWorkspaceName(record.workspace()),
+                record.runId(),
+                record.outputDir(),
+                out
+        );
     }
 
     @Override
@@ -144,7 +177,7 @@ public class FilesystemRunStore implements RunStore {
 
     private void loadPersistedRuns() {
         int loaded = 0;
-        Path outputRoot = artifactStore.outputRoot();
+        Path outputRoot = localStore.outputRoot();
         try (Stream<Path> wsDirs = Files.list(outputRoot)) {
             for (Path wsDir : wsDirs.filter(Files::isDirectory).toList()) {
                 try (Stream<Path> runDirs = Files.list(wsDir)) {

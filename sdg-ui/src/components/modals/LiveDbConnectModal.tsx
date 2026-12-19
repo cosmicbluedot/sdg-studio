@@ -69,8 +69,8 @@ export function LiveDbConnectModal({
         <Group grow>
           <TextInput label="Username" autoComplete="off" value={dbUser} onChange={(e) => onUserChange(e.currentTarget.value)} />
           <PasswordInput
-            label="Password (memory only)"
-            placeholder="Never saved"
+            label="Password or Secret Ref"
+            placeholder="Memory only, or env:SDG_DB_PASS / file: / vault: / aws-sm:"
             autoComplete="new-password"
             value={dbPass}
             onChange={(e) => onPassChange(e.currentTarget.value)}

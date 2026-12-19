@@ -22,6 +22,7 @@ import dev.sdg.exporters.parquet.ParquetExporter;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
+import dev.sdg.server.security.ServerSecretService;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
 import org.springframework.stereotype.Component;
@@ -46,17 +47,20 @@ public class CopyMaskOrchestrator {
     private final RunStore runStore;
     private final RunEventBroadcaster broadcaster;
     private final SdgProperties props;
+    private final ServerSecretService secrets;
 
     public CopyMaskOrchestrator(
             WorkspaceService workspaceService,
             RunStore runStore,
             RunEventBroadcaster broadcaster,
-            SdgProperties props
+            SdgProperties props,
+            ServerSecretService secrets
     ) {
         this.workspaceService = workspaceService;
         this.runStore = runStore;
         this.broadcaster = broadcaster;
         this.props = props;
+        this.secrets = secrets;
     }
 
     public void validateRequest(ApiDtos.CopyMaskRequest req) {
@@ -94,7 +98,7 @@ public class CopyMaskOrchestrator {
                 ? req.sourceDialect()
                 : DialectRegistry.detectFromJdbcUrl(req.sourceJdbcUrl());
         long seed = req.seed() != null ? req.seed() : (saved != null && saved.getSeed() != null ? saved.getSeed() : cfg.getSeed());
-        DataMasker masker = new DataMasker(seed, Locale.forLanguageTag(cfg.getLocale()), req.maskSecret());
+        DataMasker masker = new DataMasker(seed, Locale.forLanguageTag(cfg.getLocale()), secrets.resolve(req.maskSecret()));
 
         MaskingConfig.FkHandlingMode fkMode = req.fkMode() != null
                 ? req.fkMode()
@@ -117,10 +121,17 @@ public class CopyMaskOrchestrator {
 
         Connection targetConn = null;
         DialectType tgtDialect = srcDialect;
-        try (Connection sourceConn = DriverManager.getConnection(req.sourceJdbcUrl(), req.sourceUsername(), req.sourcePassword())) {
+        try (Connection sourceConn = DriverManager.getConnection(
+                secrets.resolve(req.sourceJdbcUrl()),
+                secrets.resolve(req.sourceUsername()),
+                secrets.resolve(req.sourcePassword()))) {
             if (req.targetJdbcUrl() != null && !req.targetJdbcUrl().isBlank()) {
-                tgtDialect = DialectRegistry.detectFromJdbcUrl(req.targetJdbcUrl());
-                targetConn = DriverManager.getConnection(req.targetJdbcUrl(), req.targetUsername(), req.targetPassword());
+                String resolvedTargetUrl = secrets.resolve(req.targetJdbcUrl());
+                tgtDialect = DialectRegistry.detectFromJdbcUrl(resolvedTargetUrl);
+                targetConn = DriverManager.getConnection(
+                        resolvedTargetUrl,
+                        secrets.resolve(req.targetUsername()),
+                        secrets.resolve(req.targetPassword()));
             }
             return new JdbcCopyAndMaskRunner().previewAndPreflight(
                     sourceConn, srcDialect, targetConn, tgtDialect, plan, opts, masks, masker,
@@ -149,7 +160,7 @@ public class CopyMaskOrchestrator {
                 ? req.sourceDialect()
                 : DialectRegistry.detectFromJdbcUrl(req.sourceJdbcUrl());
         long seed = req.seed() != null ? req.seed() : (saved != null && saved.getSeed() != null ? saved.getSeed() : cfg.getSeed());
-        DataMasker masker = new DataMasker(seed, Locale.forLanguageTag(cfg.getLocale()), req.maskSecret());
+        DataMasker masker = new DataMasker(seed, Locale.forLanguageTag(cfg.getLocale()), secrets.resolve(req.maskSecret()));
 
         MaskingConfig.FkHandlingMode fkMode = req.fkMode() != null
                 ? req.fkMode()
@@ -216,7 +227,10 @@ public class CopyMaskOrchestrator {
 
         try {
             if (hasTargetJdbc) {
-                coordTargetConn = DriverManager.getConnection(optimizedTargetUrl, req.targetUsername(), req.targetPassword());
+                coordTargetConn = DriverManager.getConnection(
+                        optimizedTargetUrl,
+                        secrets.resolve(req.targetUsername()),
+                        secrets.resolve(req.targetPassword()));
                 if (fkMode == MaskingConfig.FkHandlingMode.DISABLE_TARGET_FKS) {
                     coordFkManager = new TargetFkManager(coordTargetConn, tgtDialect, scopedTables, revalidate);
                     coordFkManager.suspendForeignKeys();
@@ -259,7 +273,10 @@ public class CopyMaskOrchestrator {
                     allSinks.add(singleJdbcExporter);
                     manifestPathForRun = singleJdbcExporter.manifestPath();
                 }
-                try (Connection sourceConn = DriverManager.getConnection(req.sourceJdbcUrl(), req.sourceUsername(), req.sourcePassword());
+                try (Connection sourceConn = DriverManager.getConnection(
+                        secrets.resolve(req.sourceJdbcUrl()),
+                        secrets.resolve(req.sourceUsername()),
+                        secrets.resolve(req.sourcePassword()));
                      CompositeRowSink composite = new CompositeRowSink(allSinks)) {
                     summary = runner.execute(
                             sourceConn, srcDialect, plan, opts, masks, masker, composite,
@@ -304,6 +321,7 @@ public class CopyMaskOrchestrator {
             }
 
             List<ApiDtos.ExportedFileInfo> details = runStore.collectFileDetails(record.outputDir());
+            runStore.publishRunArtifacts(record);
             record.setStatus("COMPLETED");
             record.setFinishedAt(Instant.now());
             record.setCurrentTable(null);
@@ -388,7 +406,10 @@ public class CopyMaskOrchestrator {
                 : null;
 
         JdbcCopyAndMaskRunner.TableSinkSupplier targetFactory = hasTargetJdbc ? (table -> {
-            Connection workerTgt = DriverManager.getConnection(optimizedTargetUrl, req.targetUsername(), req.targetPassword());
+            Connection workerTgt = DriverManager.getConnection(
+                    optimizedTargetUrl,
+                    secrets.resolve(req.targetUsername()),
+                    secrets.resolve(req.targetPassword()));
             TargetFkManager workerFk = null;
             if (sessionFkSuspend) {
                 workerFk = new TargetFkManager(workerTgt, tgtDialect, List.of(table), revalidate);
@@ -428,7 +449,10 @@ public class CopyMaskOrchestrator {
 
         try (CompositeRowSink sharedFiles = fileSinks.isEmpty() ? null : new CompositeRowSink(fileSinks)) {
             return runner.executeParallel(
-                    () -> DriverManager.getConnection(req.sourceJdbcUrl(), req.sourceUsername(), req.sourcePassword()),
+                    () -> DriverManager.getConnection(
+                            secrets.resolve(req.sourceJdbcUrl()),
+                            secrets.resolve(req.sourceUsername()),
+                            secrets.resolve(req.sourcePassword())),
                     srcDialect, plan, opts, masks, masker, targetFactory, sharedFiles,
                     (tbl, rowsSoFar) -> {
                         record.setCurrentTable(tbl);

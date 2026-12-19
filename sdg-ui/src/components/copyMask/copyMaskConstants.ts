@@ -5,6 +5,7 @@ import type {
   MaskStrategy,
   ProjectConfig,
 } from '../../types';
+import { isSecretReference } from '../runs/runTargetStorage';
 
 export const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
   { value: 'JDBC', label: 'Direct Target DB (JDBC)' },
@@ -97,25 +98,39 @@ export function credStorageKey(workspace: string): string {
   return `sdg.copyMaskCreds.${workspace}`;
 }
 
+type StoredSessionCreds = Omit<SessionCreds, 'sourcePass' | 'targetPass'> & {
+  sourcePassRef?: string;
+  targetPassRef?: string;
+};
+
 export function loadSessionCreds(workspace: string, dataSources: DataSourceConfig[]): SessionCreds {
   const firstDs = dataSources[0];
   try {
     const raw = window.sessionStorage.getItem(credStorageKey(workspace));
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<SessionCreds>;
-      // Strip any legacy saved passwords immediately — passwords live in React memory only
+      const parsed = JSON.parse(raw) as Partial<SessionCreds> & { sourcePassRef?: string; targetPassRef?: string };
+      // Strip any legacy saved literal passwords immediately — literal passwords live in React memory only
       if (parsed.sourcePass || parsed.targetPass) {
-        const sanitized = { ...parsed, sourcePass: '', targetPass: '' };
+        const sanitized: Partial<StoredSessionCreds> = {
+          sourceDsId: parsed.sourceDsId,
+          sourceUrl: parsed.sourceUrl,
+          sourceUser: parsed.sourceUser,
+          targetUrl: parsed.targetUrl,
+          targetUser: parsed.targetUser,
+          targetLoadMode: parsed.targetLoadMode,
+          ...(isSecretReference(parsed.sourcePassRef) ? { sourcePassRef: parsed.sourcePassRef } : {}),
+          ...(isSecretReference(parsed.targetPassRef) ? { targetPassRef: parsed.targetPassRef } : {}),
+        };
         window.sessionStorage.setItem(credStorageKey(workspace), JSON.stringify(sanitized));
       }
       return {
         sourceDsId: parsed.sourceDsId ?? firstDs?.id ?? 'default',
         sourceUrl: parsed.sourceUrl ?? firstDs?.jdbcUrl ?? '',
         sourceUser: parsed.sourceUser ?? '',
-        sourcePass: '',
+        sourcePass: isSecretReference(parsed.sourcePassRef) ? parsed.sourcePassRef!.trim() : '',
         targetUrl: parsed.targetUrl ?? '',
         targetUser: parsed.targetUser ?? '',
-        targetPass: '',
+        targetPass: isSecretReference(parsed.targetPassRef) ? parsed.targetPassRef!.trim() : '',
         targetLoadMode: parsed.targetLoadMode === 'CLEAN_AND_LOAD' ? 'CLEAN_AND_LOAD' : 'APPEND',
       };
     }
@@ -136,7 +151,12 @@ export function loadSessionCreds(workspace: string, dataSources: DataSourceConfi
 
 export function saveSessionCreds(workspace: string, creds: SessionCreds): void {
   try {
-    const { sourcePass: _sp, targetPass: _tp, ...safe } = creds;
+    const { sourcePass, targetPass, ...rest } = creds;
+    const safe: StoredSessionCreds = {
+      ...rest,
+      ...(isSecretReference(sourcePass) ? { sourcePassRef: sourcePass.trim() } : {}),
+      ...(isSecretReference(targetPass) ? { targetPassRef: targetPass.trim() } : {}),
+    };
     window.sessionStorage.setItem(credStorageKey(workspace), JSON.stringify(safe));
   } catch {
     // ignore storage errors

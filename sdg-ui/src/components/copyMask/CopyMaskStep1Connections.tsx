@@ -171,7 +171,8 @@ export function CopyMaskStep1Connections({
               />
               <PasswordInput
                 size="xs"
-                label="Password (memory only)"
+                label="Password or Secret Ref"
+                placeholder="Memory only or env: / file: / vault:"
                 autoComplete="new-password"
                 value={creds.sourcePass}
                 onChange={(e) => onUpdateCreds({ sourcePass: e.currentTarget.value })}
@@ -240,7 +241,8 @@ export function CopyMaskStep1Connections({
                   />
                   <PasswordInput
                     size="xs"
-                    label="Target Password (memory only)"
+                    label="Target Password or Secret Ref"
+                    placeholder="Memory only or env: / file: / vault:"
                     autoComplete="new-password"
                     value={creds.targetPass}
                     onChange={(e) => onUpdateCreds({ targetPass: e.currentTarget.value })}

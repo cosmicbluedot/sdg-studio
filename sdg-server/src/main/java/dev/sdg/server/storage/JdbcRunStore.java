@@ -154,10 +154,37 @@ public class JdbcRunStore implements RunStore {
     }
 
     @Override
+    public ArtifactStore.ArtifactStream openArtifact(String runId, String relativeFile) throws IOException {
+        RunRecord record = findById(runId)
+                .orElseThrow(() -> new NoSuchElementException("Run not found: " + runId));
+        return artifactStore.openArtifact(
+                WorkspaceService.sanitizeWorkspaceName(record.workspace()),
+                record.runId(),
+                record.outputDir(),
+                relativeFile
+        );
+    }
+
+    @Override
+    public void publishRunArtifacts(RunRecord record) throws IOException {
+        if (record == null) return;
+        artifactStore.publishRunArtifacts(
+                WorkspaceService.sanitizeWorkspaceName(record.workspace()),
+                record.runId(),
+                record.outputDir()
+        );
+    }
+
+    @Override
     public void streamRunZip(String runId, OutputStream out) throws IOException {
         RunRecord record = findById(runId)
                 .orElseThrow(() -> new NoSuchElementException("Run not found: " + runId));
-        artifactStore.streamDirectoryZip(record.outputDir(), out);
+        artifactStore.streamRunZip(
+                WorkspaceService.sanitizeWorkspaceName(record.workspace()),
+                record.runId(),
+                record.outputDir(),
+                out
+        );
     }
 
     @Override
@@ -421,7 +448,8 @@ public class JdbcRunStore implements RunStore {
         }
 
         try {
-            List<ApiDtos.ExportedFileInfo> details = artifactStore.collectFileDetails(outDir);
+            List<ApiDtos.ExportedFileInfo> details = artifactStore.listRunArtifacts(
+                    WorkspaceService.sanitizeWorkspaceName(projectName), runId, outDir);
             rec.setFileDetails(details);
             rec.setExportedFiles(details.stream().map(ApiDtos.ExportedFileInfo::path).toList());
         } catch (IOException ignored) {}
