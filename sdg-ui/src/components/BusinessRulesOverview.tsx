@@ -1161,7 +1161,7 @@ export function BusinessRulesOverview({
             <Card withBorder padding="sm" style={{ cursor: 'pointer' }} onClick={() => openWizard('lifecycle')}>
               <Group justify="space-between" align="flex-start" wrap="nowrap" gap={6} mb={4}>
                 <Group gap="xs" wrap="nowrap">
-                  <ThemeIcon size="sm" variant="light" color="teal"><Workflow size={13} /></ThemeIcon>
+                  <ThemeIcon size="sm" variant="light" color="indigo"><Workflow size={13} /></ThemeIcon>
                   <Text size="xs" fw={700}>{RULE_GUIDE_META.lifecycle.title}</Text>
                 </Group>
                 <RuleExamplePopover ruleId="lifecycle" />
@@ -1389,7 +1389,7 @@ export function BusinessRulesOverview({
                       <Tooltip label={s.verified ? 'Verified in Quality Reports (click to disable)' : 'Click to attach Quality Report verification check'}>
                         <Switch
                           size="xs"
-                          color="teal"
+                          color="indigo"
                           checked={s.verified}
                           label={s.verified ? 'Verified' : 'Off'}
                           onChange={() => s.onToggleVerify?.()}

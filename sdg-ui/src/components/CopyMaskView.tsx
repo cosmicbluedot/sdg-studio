@@ -515,7 +515,7 @@ export function CopyMaskView({
         <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
           <div style={{ flex: 1, minWidth: 0 }}>
             <Group gap="xs" wrap="wrap">
-              <ThemeIcon size="md" variant="light" color="teal">
+              <ThemeIcon size="md" variant="light" color="indigo">
                 <ShieldAlert size={16} />
               </ThemeIcon>
               <Title order={4}>Copy &amp; Mask Migration — {workspace}</Title>
@@ -609,7 +609,7 @@ export function CopyMaskView({
           active={step === 3 && activeRun?.status === 'COMPLETED' ? 4 : step}
           onStepClick={setStep}
           size="sm"
-          color="teal"
+          color="indigo"
           mb="lg"
         >
           <Stepper.Step

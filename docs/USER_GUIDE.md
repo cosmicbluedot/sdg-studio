@@ -87,7 +87,7 @@ SDG Studio supports three authentication modes configured via `SDG_AUTH_MODE`:
 | **Brand Lockup (`SDG Studio`)** | Clicking the logo or custom organization brand name (`SDG_APP_NAME`) navigates home to the active project's **Schema** view. |
 | **Project Selector** | Lists **only** projects granted to you, grouped into **My Projects** and **Sample Projects**, with inline role badges when auth is enabled. |
 | **`Sample` / `N DBs` / `vN` Badges** | Displayed on wide viewports (`xl+`). Click **`vN`** (the optimistic-locking revision pill; tooltip shows the active metadata storage engine) to jump straight to **Integrate → Version History**. |
-| **`Jump to table or page... ⌘K`** | Opens the Spotlight **Command Palette** (`⌘K` / `Ctrl+K`, collapses to a compact search icon below `lg`) to search any table, switch projects, or run 16 workspace actions. |
+| **`Search or jump... ⌘K`** | Opens the Spotlight **Command Palette** (`⌘K` / `Ctrl+K`, collapses to a compact search icon below `lg`) to search any table, switch projects, or run 16 workspace actions. Press **`⌘⇧↵`** (`Ctrl+Shift+Enter`) outside text inputs to jump straight to **Runs**. |
 | **`Auto-Configure`** | Analyzes SQL types, column names, `CHECK` constraints, and foreign keys across 8 smart categories (`Code Set`, `Relative Date`, `Computed Formula`, `Pattern`, `Faker`, `Correlated Group`, `Parent Rollup`, `Cardinality`) and proposes non-destructive rules (`PROJECT_EDIT`). |
 | **`+ New Project`** | Creates a new private project where you are automatically granted `PROJECT_ADMIN` (`PROJECT_CREATE`). |
 | **User Profile Menu** | Shows your active **Role Badge**, email, provider (`DEV ROLE MODE` or OIDC provider), **Dev Persona Switcher** (`dev` mode), **Platform / Project Admin Portal** (`/admin`), **CI/CD API Tokens**, and **Sign Out** (`oidc` mode). |
@@ -415,7 +415,7 @@ Switch the Project Selector to **`live-pg-mysql-multi-db (Sample)`** to explore 
 
 Open **`Schema`** to view all 3 connected data sources and 5 federated tables:
 
-![Schema hub for live-pg-mysql-multi-db showing 3 connected databases and 5 table cards](images/01-datasources.png)
+![Schema hub for enterprise-multi-db showing connected databases and table cards](images/01-datasources.png)
 
 * **`+ Add Data Source`:** Add heterogeneous databases (`DB2_ZOS`, `DB2_LUW`, `SQL_SERVER`, `POSTGRESQL`, `MYSQL`, `ORACLE`, `GENERIC`).
 * **`Upload DDL` / `Live DB`:** Drop `.sql` files or connect over JDBC (memory-only password) to **Test Connection**, **Discover Schemas**, browse/paste tables with **`TableScopePicker`** (`+ Required Parents`, `+ Parents & Direct Children`, `+ Full Child Tree`), **Introspect**, or run **Privacy-Safe Auto-Profile**.
@@ -455,11 +455,11 @@ Scans schema metadata (and content regexes/check digits like Luhn PAN, ISO 7064 
 
 Click **`Graph`** in the left sidebar to explore physical SQL foreign keys (solid indigo lines) alongside logical / cross-database mappings (animated dashed teal `(mapped)` lines):
 
-![Interactive Multi-DB ER Schema Map in Light Mode showing 3 databases and dashed cross-DB mappings](images/02-er-schema-map.png)
+![Interactive ER Schema Map in Light Mode showing compact cardinality badges, right-side self-ref loop, and Rules Overlay chips](images/02-er-schema-map.png)
 
-* **Hover, Inspect & Navigate:** Hover any table node to spotlight its upstream/downstream lineage; click a table node to open the right **`Quick Table Inspector`** drawer and jump into its rules.
+* **Hover, Click & Inspect:** Hover any table node to spotlight its lineage, or hover any edge to spotlight ONLY the connected source and target column rows and show the bottom-left **Relationship HUD**. Click any edge to open the **Relationship Inspector Drawer** (with 1-click links to tune child row counts/skew, tree depth, or same-owner scoping). Click any editable column directly inside a table card to jump straight to that column in the **Live Split-Pane Table Studio**, or click a table header to open the **Quick Table Inspector** drawer.
 * **Drag-to-Link (`SCHEMA_EDIT`):** Drag any column's side handle onto another table's column handle to open the **Link Tables** modal (with smart PK detection and **`Swap Parent ↔ Child`**).
-* **Toolbar Controls:** Multi-DB legend pills, **`Project` / `+ FK` / `All`** scope control (when scoped), searchable **`Focus table...`**, **`Horizontal` / `Vertical`** auto-layout, **`Export SVG`**, and **`Reset Layout`**.
+* **Toolbar Controls:** Multi-DB legend pills, **`Project` / `+ FK` / `All`** scope control (when scoped), **`Rules`** overlay toggle (active business rule chips directly on table cards), **`FK Labels`** toggle (compact cardinality vs. full column pairs), searchable **`Focus table...`**, **`Horizontal` / `Vertical`** auto-layout, **`SVG`** export, and **`Reset`**.
 
 Click the Moon icon in the top-right header for synchronized **Dark Mode** across the ER canvas and MiniMap (shown on the 9-table `enterprise-invariants` graph):
 
@@ -469,9 +469,9 @@ Click the Moon icon in the top-right header for synchronized **Dark Mode** acros
 
 ### 3.4 Table Editor, Population Modes, 7 Top-Level Tabs & All 15 Column Generators
 
-Click **`Columns`** on `members` in `Schema` (or jump via the Breadcrumb Table Switcher or `⌘K`) and click **`Preview Sample Rows`** to see inline live `Sample Value` results alongside your column definitions (with a sticky first-column horizontal scroll table in the `Sample Preview` card below):
+Click **`Columns`** on any table in `Schema` (or jump via the ER Graph, Breadcrumb Table Switcher, or `⌘K`) to open the **Live Split-Pane Table Studio**. All 7 table tabs (`Columns`, `Rules`, `Presets`, `Lookups`, `SCD Type 2`, `Rollups`, `Scenarios`) stay on a single non-wrapping strip, and clicking any column (or navigating with **`j` / `k` / `↑` / `↓`**, **`↵`** to inspect, and **`Esc`** to close) opens the docked **Live Column Inspector** right beside the table with an auto-updating **`Live Sample Values`** strip and zero darkened overlay (automatically falling back to a slide-out Drawer on narrower screens):
 
-![Table Editor for core.members showing Breadcrumb Table Switcher, 7 top-level tabs, and inline Sample Value column](images/03-table-rules-editor.png)
+![Live Split-Pane Table Studio for CORE.MEMBER showing single-row tabs and docked Live Column Inspector](images/03-table-rules-editor.png)
 
 * **4 Table Population Modes:**
   * **`GENERATE` (`Generate synthetic rows`)** — full constraint-aware generation.
@@ -505,12 +505,12 @@ Click **`Columns`** on `members` in `Schema` (or jump via the Breadcrumb Table S
 
 ### 3.5 Column Rule Drawer: Curves, What-If Stress Overlays, Dynamic Dates, Weighted Mix & Extra Checks
 
-Click **`Edit Rule`** on any column to open the right-hand **Column Rule Editor Drawer**.
+Click any editable column row (or **`Edit`**) to open the right-hand **Live Column Inspector** (docked split-pane on desktop, slide-out Drawer on smaller viewports). While editing, the **`Sample Preview`** table below highlights the active column in sync—click any preview column header to jump directly to its rule.
 
 #### Legacy Dates, Dynamic Date Tokens & Extra Column Checks
 On `banking-db2-zos` → `CORE.MEMBER.ENROLL_DATE_NUM`, configure `Legacy Date` (`yyyyMMdd`), dynamic date tokens (`TODAY`, `CURRENT_DATE`, `NOW`, `START_OF_MONTH`, `END_OF_MONTH`, `START_OF_YEAR`, `END_OF_YEAR` plus offsets `d`, `w`, `m`, `y`, `h`, `min`), and column-level **`Extra Checks`** (automatically synced with **`Rules`** and the **Quality Report**):
 
-![Column Rule Editor Drawer on ENROLL_DATE_NUM showing Legacy Date and synced Extra Checks](images/10-rule-drawer.png)
+![Live Split-Pane Column Inspector on ENROLL_DATE_NUM showing Legacy Date, synced Extra Checks, and live Sample Preview](images/10-rule-drawer.png)
 
 > **DB2 `SYSTEM_TIME` Tip:** Because DB-managed columns like `SYS_START` are populated by the database at insert time, set `ENROLL_DATE_NUM`'s End Date to `TODAY-1d` to guarantee `ENROLL_DATE_NUM < SYS_START`. Pin a **Reference Date** in **`Settings → General & Defaults`** for 100% reproducible CI runs.
 

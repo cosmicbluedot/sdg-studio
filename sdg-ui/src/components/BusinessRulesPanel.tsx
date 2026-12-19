@@ -1373,7 +1373,7 @@ export function BusinessRulesPanel({
                   <Text fw={600} size="sm">{RULE_GUIDE_META.lifecycle.title}</Text>
                   <RuleExamplePopover ruleId="lifecycle" />
                   {(lifecycle?.steps?.length ?? 0) > 0 && (
-                    <Badge size="xs" color="teal">{lifecycle!.steps.length} steps</Badge>
+                    <Badge size="xs" variant="light" color="indigo">{lifecycle!.steps.length} steps</Badge>
                   )}
                 </Group>
               </Accordion.Control>
@@ -1433,7 +1433,7 @@ export function BusinessRulesPanel({
                           </Popover>
                         )}
                       </Group>
-                      <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
+                      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
                         <Select
                           size="xs"
                           label="Parent Table"
@@ -1510,9 +1510,9 @@ export function BusinessRulesPanel({
                         </Table.Thead>
                         <Table.Tbody>
                           {lifecycle!.steps.map((s, idx) => (
-                            <Table.Tr key={idx} bg={editingStepIdx === idx ? 'var(--mantine-color-teal-light)' : undefined}>
+                            <Table.Tr key={idx} bg={editingStepIdx === idx ? 'var(--mantine-color-indigo-light)' : undefined}>
                               <Table.Td fw={600}>
-                                <Badge size="xs" variant="light" color="teal" mr={6}>{idx + 1}</Badge>
+                                <Badge size="xs" variant="light" color="indigo" mr={6}>{idx + 1}</Badge>
                                 {s.name || `Step ${idx + 1}`}
                               </Table.Td>
                               <Table.Td>{formatSpelToPlainEnglish(s.when)}</Table.Td>
@@ -1540,7 +1540,7 @@ export function BusinessRulesPanel({
                                       </ActionIcon>
                                     </Tooltip>
                                     <Tooltip label="Edit step">
-                                      <ActionIcon size="xs" variant="subtle" color="teal" onClick={() => startEditStep(idx)}>
+                                      <ActionIcon size="xs" variant="subtle" color="indigo" onClick={() => startEditStep(idx)}>
                                         <Pencil size={11} />
                                       </ActionIcon>
                                     </Tooltip>
@@ -1688,7 +1688,7 @@ export function BusinessRulesPanel({
                           </Popover>
                         )}
                       </Group>
-                      <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
+                      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
                         <Select
                           size="xs"
                           label="Parent Table"
@@ -1724,7 +1724,7 @@ export function BusinessRulesPanel({
                           onChange={(v) => updateStateMachine({ dateColumn: v || undefined })}
                         />
                       </SimpleGrid>
-                      <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
+                      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
                         <Select
                           size="xs"
                           label="Starting Status"
@@ -2015,7 +2015,7 @@ export function BusinessRulesPanel({
                             </Button>
                           )}
                         </Group>
-                        <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
+                        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
                           <TextInput size="xs" label="Rule Name" placeholder="Cost-center 100% split" value={spName} onChange={(e) => setSpName(e.currentTarget.value)} />
                           <Select size="xs" label="Split Behavior" data={SPLIT_MODE_OPTIONS} value={spMode} onChange={(v) => setSpMode((v as 'PARTITION' | 'BALANCED_PAIRS') || 'PARTITION')} />
                           <Select size="xs" label="Numeric Column" data={numericColumnOptions} value={spCol} onChange={setSpCol} />
@@ -2249,7 +2249,7 @@ export function BusinessRulesPanel({
                           <Button size="compact-xs" variant="light" color="red" leftSection={<X size={11} />} onClick={resetNrForm}>Cancel Edit</Button>
                         </Group>
                       )}
-                      <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
+                      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
                         <TextInput size="xs" label="Rule Name" placeholder="Exclusive room booking" value={nrName} onChange={(e) => setNrName(e.currentTarget.value)} />
                         <Select size="xs" label="Start Date Column" data={dateColumnOptions} value={nrStartCol} onChange={setNrStartCol} />
                         <Select size="xs" label="End Date Column" data={dateColumnOptions} value={nrEndCol} onChange={setNrEndCol} />

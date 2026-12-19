@@ -177,7 +177,7 @@ export function AutoPiiModal({
     <Modal
       opened={opened}
       onClose={onClose}
-      size="xl"
+      size="min(1080px, 94vw)"
       title={
         <Group gap="xs">
           <ShieldAlert size={17} color="var(--mantine-color-orange-6)" />
@@ -257,8 +257,8 @@ export function AutoPiiModal({
               />
             </Group>
 
-            <ScrollArea.Autosize mah={320} offsetScrollbars>
-              <Table striped highlightOnHover verticalSpacing={6} fz="xs">
+            <ScrollArea.Autosize mah={360} offsetScrollbars>
+              <Table striped highlightOnHover verticalSpacing={7} fz="xs">
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th w={32}>
@@ -270,11 +270,11 @@ export function AutoPiiModal({
                       />
                     </Table.Th>
                     <Table.Th>Column</Table.Th>
-                    <Table.Th>Category</Table.Th>
-                    <Table.Th>Sensitivity</Table.Th>
-                    <Table.Th>Confidence</Table.Th>
+                    <Table.Th style={{ whiteSpace: 'nowrap' }}>Category</Table.Th>
+                    <Table.Th style={{ whiteSpace: 'nowrap' }}>Sensitivity</Table.Th>
+                    <Table.Th style={{ whiteSpace: 'nowrap' }}>Confidence</Table.Th>
                     <Table.Th>Synthetic Rule</Table.Th>
-                    <Table.Th>Mask Strategy</Table.Th>
+                    <Table.Th style={{ whiteSpace: 'nowrap' }}>Mask Strategy</Table.Th>
                     <Table.Th w={28} />
                   </Table.Tr>
                 </Table.Thead>
@@ -291,20 +291,25 @@ export function AutoPiiModal({
                             onChange={() => toggleOne(f)}
                           />
                         </Table.Td>
-                        <Table.Td ff="monospace" fz="11px">
-                          {f.table}.{f.column}
-                        </Table.Td>
                         <Table.Td>
-                          <Badge size="xs" variant="light" color="indigo">
+                          <Text size="xs" ff="monospace" fw={600} lh={1.25}>
+                            {f.column}
+                          </Text>
+                          <Text size="10px" ff="monospace" c="dimmed" lh={1.2}>
+                            {f.table}
+                          </Text>
+                        </Table.Td>
+                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                          <Badge size="xs" variant="light" color="indigo" style={{ flexShrink: 0 }}>
                             {f.category}
                           </Badge>
                         </Table.Td>
-                        <Table.Td>
-                          <Badge size="xs" color={sensitivityColor(f.sensitivity)}>
+                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                          <Badge size="xs" color={sensitivityColor(f.sensitivity)} style={{ flexShrink: 0 }}>
                             {f.sensitivity}
                           </Badge>
                         </Table.Td>
-                        <Table.Td>
+                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
                           <Text size="11px">
                             {Math.round(f.confidence * 100)}% ·{' '}
                             <Text span c="dimmed">
@@ -312,13 +317,13 @@ export function AutoPiiModal({
                             </Text>
                           </Text>
                         </Table.Td>
-                        <Table.Td fz="11px" ff="monospace">
+                        <Table.Td fz="11px" ff="monospace" style={{ whiteSpace: 'nowrap' }}>
                           {f.suggestedGeneratorType && f.suggestedGeneratorType !== 'RANGE'
                             ? `${f.suggestedGeneratorType}${f.suggestedProvider ? ` (${f.suggestedProvider})` : ''}`
                             : 'RANGE (keep curve)'}
                         </Table.Td>
-                        <Table.Td>
-                          <Badge size="xs" variant="outline" color="gray">
+                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                          <Badge size="xs" variant="outline" color="gray" style={{ flexShrink: 0 }}>
                             {f.strategy}
                           </Badge>
                         </Table.Td>

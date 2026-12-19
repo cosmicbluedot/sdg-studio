@@ -175,14 +175,14 @@ export function CopyMaskStep4Execution({
               {activeRun.status === 'RUNNING' && (
                 <Stack gap={4}>
                   <Group justify="space-between">
-                    <Text size="xs" fw={600} c="teal">
+                    <Text size="xs" fw={600} c="indigo">
                       {activeRun.currentTable ? `Copying & masking ${activeRun.currentTable}...` : 'Initializing migration...'}
                     </Text>
                     <Text size="xs" c="dimmed">
                       {activeRun.rowsEmitted.toLocaleString()} rows copied
                     </Text>
                   </Group>
-                  <Progress value={100} animated striped size="sm" color="teal" />
+                  <Progress value={100} animated striped size="sm" color="indigo" />
                 </Stack>
               )}
 

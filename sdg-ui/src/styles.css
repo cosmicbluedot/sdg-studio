@@ -1,3 +1,15 @@
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 :root {
   color-scheme: light;
   accent-color: #4f46e5;
@@ -82,6 +94,142 @@ kbd {
 /* Subtle sidebar navigation polish */
 .mantine-NavLink-root[data-active='true'] {
   font-weight: 600;
+}
+
+/* Tactile Linear/Stripe button polish */
+.mantine-Button-root[data-variant='filled'] {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(9, 9, 11, 0.12);
+  transition: transform 110ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+
+.mantine-Button-root[data-variant='filled']:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+/* Single-row non-wrapping tab strip with scroll-driven edge fade (Modern Web Guidance) */
+.sdg-tabs-strip {
+  display: flex;
+  flex-wrap: nowrap !important;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  scroll-snap-type: inline proximity;
+  scroll-padding-inline: 2.25rem;
+  --fade-size: 2.25rem;
+  --fade-dir: right;
+  --fade-start-pos: 0;
+  --fade-end-pos: 100%;
+  mask:
+    linear-gradient(black, black) no-clip subtract,
+    linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
+    linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
+  animation: sdg-fade-start linear both, sdg-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+}
+
+.sdg-tabs-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.sdg-tabs-strip .mantine-Tabs-tab {
+  flex: none;
+  white-space: nowrap;
+  scroll-snap-align: start;
+}
+
+@keyframes sdg-fade-start {
+  to {
+    --fade-start: var(--fade-size);
+  }
+}
+
+@keyframes sdg-fade-end {
+  from {
+    --fade-end: var(--fade-size);
+  }
+}
+
+/* Calm empty-state surface */
+.sdg-empty-state {
+  border: 1px dashed var(--sdg-border-strong);
+  border-radius: 10px;
+  background-color: var(--sdg-canvas-bg);
+}
+
+/* Live Split-Pane Table Studio (container-query driven) */
+.sdg-studio-container {
+  container: table-studio / inline-size;
+  inline-size: 100%;
+}
+
+.sdg-studio-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.sdg-studio-inspector {
+  display: none;
+}
+
+@container table-studio (inline-size >= 820px) {
+  .sdg-studio-split--open {
+    grid-template-columns: minmax(0, 1fr) clamp(370px, 38cqi, 440px);
+  }
+
+  .sdg-studio-split--open .sdg-studio-inspector {
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    inset-block-start: 76px;
+    max-block-size: calc(100dvh - 104px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    border: 1px solid var(--sdg-border-strong);
+    border-radius: 10px;
+    background: var(--sdg-surface-bg);
+    box-shadow: var(--sdg-shadow-md);
+  }
+}
+
+/* Active column row highlight in Table Studio & live Sample Preview */
+.sdg-col-row-active {
+  background-color: color-mix(in oklab, var(--mantine-color-indigo-6) 8%, transparent) !important;
+}
+
+.sdg-col-row-active td:first-child {
+  box-shadow: inset 3px 0 0 var(--mantine-color-indigo-6);
+}
+
+.sdg-preview-col-active {
+  background-color: color-mix(in oklab, var(--mantine-color-indigo-6) 8%, transparent) !important;
+  color: var(--sdg-ink);
+  font-weight: 600;
+}
+
+/* Highlighted column row on ER Diagram node when hovering edges or columns */
+.sdg-er-node-row--highlighted {
+  background-color: color-mix(in oklab, var(--mantine-color-indigo-6) 13%, transparent) !important;
+}
+
+.sdg-er-node-row--clickable {
+  cursor: pointer;
+}
+
+.sdg-er-node-row--clickable:hover {
+  background-color: color-mix(in oklab, var(--mantine-color-indigo-6) 8%, transparent);
+}
+
+.sdg-er-rules-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px 10px;
+  background: var(--sdg-surface-subtle);
+  border-bottom: 1px solid var(--sdg-border);
 }
 
 /* Hover-only destructive tint for routine row delete icons */

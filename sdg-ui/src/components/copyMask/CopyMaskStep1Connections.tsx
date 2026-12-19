@@ -185,7 +185,7 @@ export function CopyMaskStep1Connections({
           <Stack gap="xs">
             <Group justify="space-between">
               <Group gap="xs">
-                <ThemeIcon size="sm" color="teal" variant="light">
+                <ThemeIcon size="sm" color="indigo" variant="light">
                   <Database size={14} />
                 </ThemeIcon>
                 <Text size="sm" fw={700}>
@@ -327,7 +327,7 @@ export function CopyMaskStep1Connections({
             </div>
             <SegmentedControl
               size="xs"
-              color="teal"
+              color="indigo"
               style={{ flexShrink: 0 }}
               value={masking.fkMode ?? 'FK_COHERENT'}
               onChange={(v) => onUpdateMasking({ fkMode: v as FkHandlingMode })}
@@ -352,7 +352,7 @@ export function CopyMaskStep1Connections({
               </Text>
             </Alert>
           ) : (
-            <Alert color="teal" variant="light" py={8}>
+            <Alert color="indigo" variant="light" py={8}>
               <Text size="xs">
                 <b>FK-Coherent Subset (Recommended):</b> Orders tables parent → child, automatically includes required parent tables, and filters child rows so 100% of copied FKs match copied parent primary keys.
               </Text>
@@ -392,7 +392,7 @@ export function CopyMaskStep1Connections({
             </div>
             <SegmentedControl
               size="xs"
-              color="teal"
+              color="indigo"
               style={{ flexShrink: 0 }}
               value={tableScopeChoice}
               onChange={(v) => {
@@ -413,7 +413,7 @@ export function CopyMaskStep1Connections({
           </Group>
 
           {tableScopeChoice === 'project' && projectScope.hasScope && (
-            <Alert color="teal" variant="light" py={6}>
+            <Alert color="indigo" variant="light" py={6}>
               <Text size="xs">
                 Migrating your <b>{projectScope.coreIds.size} project table(s)</b>
                 {masking.fkMode === 'FK_COHERENT' && projectScope.fkDepIds.size > 0
@@ -445,7 +445,7 @@ export function CopyMaskStep1Connections({
                 </Text>
                 <Switch
                   size="xs"
-                  color="teal"
+                  color="indigo"
                   label="All rows"
                   checked={unlimitedRows}
                   onChange={(e) =>
@@ -484,7 +484,7 @@ export function CopyMaskStep1Connections({
               </Text>
               <SegmentedControl
                 size="xs"
-                color="teal"
+                color="indigo"
                 value={String(masking.parallelism ?? 4)}
                 onChange={(v) => onUpdateMasking({ parallelism: Number(v) })}
                 data={[
@@ -573,7 +573,7 @@ export function CopyMaskStep1Connections({
       />
 
       <Group justify="flex-end">
-        <Button rightSection={<ArrowRight size={14} />} color="teal" onClick={onNext}>
+        <Button rightSection={<ArrowRight size={14} />} color="indigo" onClick={onNext}>
           Next: Configure PII Policy
         </Button>
       </Group>

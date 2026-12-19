@@ -46,11 +46,14 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
+  GitBranch,
   KeyRound,
   Link2,
   RotateCcw,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
+  Tag,
 } from 'lucide-react';
 import { api } from '../api';
 import { useAuthz } from '../auth/AuthzContext';
@@ -59,11 +62,15 @@ import {
   formatSqlTableName,
   formatTableId,
   resolveProjectScope,
+  type ForeignKeyDef,
   type ProjectConfig,
   type ProjectScopeFilter,
   type SchemaResponse,
+  type TableConfig,
   type TableDef,
 } from '../types';
+import { formatSqlType } from '../utils/sqlTypeFormat';
+import type { BusinessRuleSectionId } from './BusinessRulesPanel';
 import { dataSourceColor } from './DataSourcesView';
 
 interface ErDiagramProps {
@@ -72,12 +79,27 @@ interface ErDiagramProps {
   config: ProjectConfig;
   selectedTable: string | null;
   canEdit?: boolean;
-  onSelectTable: (tableKey: string) => void;
+  onSelectTable: (tableKey: string, focusSection?: BusinessRuleSectionId, focusColumn?: string) => void;
   onMappingCreated: () => Promise<void>;
   onOpenScopeModal?: () => void;
 }
 
 type LayoutDirection = 'LR' | 'TD';
+
+interface EdgeMeta extends Record<string, unknown> {
+  parentCol?: string;
+  childCol?: string;
+  fkName: string;
+  parentTable: string;
+  childTable: string;
+  parentCols: string[];
+  childCols: string[];
+  crossSource: boolean;
+  isSelf: boolean;
+  cardinalityLabel: string;
+  columnPairLabel: string;
+  skewLabel: string;
+}
 
 interface DbTableNodeData extends Record<string, unknown> {
   table: TableDef;
@@ -91,8 +113,13 @@ interface DbTableNodeData extends Record<string, unknown> {
   pkSet: Set<string>;
   fkSet: Set<string>;
   connectedColSet: Set<string>;
+  highlightedColSet: Set<string>;
+  ruleChips: string[];
+  showRulesOverlay: boolean;
   expanded: boolean;
+  canEdit: boolean;
   onToggleExpand: (nodeId: string) => void;
+  onColumnClick: (nodeId: string, colName: string) => void;
 }
 
 const DEFAULT_VISIBLE_COLS = 10;
@@ -119,10 +146,59 @@ function resolveColumnHandle(
   return `tbl:${side}`;
 }
 
-function estimateCardHeight(table: TableDef, expanded: boolean): number {
+function resolveTableConfig(table: TableDef, config: ProjectConfig): TableConfig | undefined {
+  const fq = formatTableId(table.id);
+  return config.tables?.[fq] ?? config.tables?.[formatSqlTableName(table.id)] ?? config.tables?.[table.id.name];
+}
+
+function collectRuleChips(tc: TableConfig | undefined): string[] {
+  if (!tc) return [];
+  const chips: string[] = [];
+  if (tc.selfRefHierarchy != null) chips.push(`Tree ≤ ${tc.selfRefHierarchy.maxDepth ?? 5}`);
+  if ((tc.parentCardinalityRules?.length ?? 0) > 0) chips.push(`Child Count (${tc.parentCardinalityRules!.length})`);
+  if (tc.lifecycleChain?.steps?.length) chips.push(`Step History (${tc.lifecycleChain.steps.length})`);
+  if (tc.stateMachine?.states?.length) chips.push(`Workflow (${tc.stateMachine.states.length})`);
+  if ((tc.siblingSplits?.length ?? 0) > 0) chips.push('Exact Total');
+  if ((tc.scopedForeignKeys?.length ?? 0) > 0) chips.push('Same Owner');
+  if ((tc.nonOverlappingRanges?.length ?? 0) > 0) chips.push('No Overlap');
+  if ((tc.exclusiveGroups?.length ?? 0) > 0) chips.push('Either / Or');
+  if ((tc.logicalUniqueKeys?.length ?? 0) > 0) chips.push('No Duplicates');
+  if ((tc.rowInvariants?.length ?? 0) > 0) chips.push(`Row Check (${tc.rowInvariants!.length})`);
+  if ((tc.linkedColumns?.length ?? 0) > 0) chips.push('Linked Stats');
+  if ((tc.nullGroups?.length ?? 0) > 0) chips.push('Blank Group');
+  if ((tc.timeSeriesDrifts?.length ?? 0) > 0) chips.push('AR(1) Drift');
+  if ((tc.categoricalDependencies?.length ?? 0) > 0) chips.push('CPT');
+  return chips;
+}
+
+function summarizeEdgeCardinality(childTable: TableDef, tc: TableConfig | undefined, fk: ForeignKeyDef, isSelf: boolean): string {
+  if (isSelf) {
+    return tc?.selfRefHierarchy?.maxDepth ? `tree ≤ ${tc.selfRefHierarchy.maxDepth}` : 'self-ref';
+  }
+  const cross = fk.sourceTable.dataSource !== fk.targetTable.dataSource || fk.logical;
+  const suffix = cross ? ' · mapped' : '';
+  if (tc?.lifecycleChain?.steps?.length) return `1 : chain${suffix}`;
+  if (tc?.stateMachine?.states?.length) return `1 : flow${suffix}`;
+  if ((tc?.parentCardinalityRules?.length ?? 0) > 0) {
+    const mins = tc!.parentCardinalityRules!.map((r) => r.minPerParent ?? 0);
+    const maxs = tc!.parentCardinalityRules!.map((r) => r.maxPerParent ?? 0);
+    return `1 : ${Math.min(...mins)}–${Math.max(...maxs)}${suffix}`;
+  }
+  if (tc?.minPerParent != null && tc?.maxPerParent != null) {
+    return tc.minPerParent === tc.maxPerParent
+      ? `1 : ${tc.minPerParent}${suffix}`
+      : `1 : ${tc.minPerParent}–${tc.maxPerParent}${suffix}`;
+  }
+  const fkCol = fk.sourceColumns[0];
+  const colDef = childTable.columns.find((c) => c.name.toUpperCase() === fkCol?.toUpperCase());
+  const nullablePrefix = colDef?.nullable ? '0..1' : '1';
+  return `${nullablePrefix} : N${suffix}`;
+}
+
+function estimateCardHeight(table: TableDef, expanded: boolean, hasRuleStrip: boolean): number {
   const visible = expanded ? table.columns.length : Math.min(table.columns.length, DEFAULT_VISIBLE_COLS);
   const hasFooter = table.columns.length > DEFAULT_VISIBLE_COLS;
-  return 56 + visible * 26 + (hasFooter ? 26 : 0);
+  return 58 + (hasRuleStrip ? 30 : 0) + visible * 27 + (hasFooter ? 28 : 0);
 }
 
 const DbTableNode = memo(function DbTableNode({ id, data }: NodeProps<Node<DbTableNodeData>>) {
@@ -138,14 +214,19 @@ const DbTableNode = memo(function DbTableNode({ id, data }: NodeProps<Node<DbTab
     pkSet,
     fkSet,
     connectedColSet,
+    highlightedColSet,
+    ruleChips,
+    showRulesOverlay,
     expanded,
+    canEdit,
     onToggleExpand,
+    onColumnClick,
   } = data;
 
   const updateNodeInternals = useUpdateNodeInternals();
   useEffect(() => {
     updateNodeInternals(id);
-  }, [id, expanded, direction, table.columns.length, updateNodeInternals]);
+  }, [id, expanded, direction, showRulesOverlay, table.columns.length, updateNodeInternals]);
 
   const visibleCols = expanded ? table.columns : table.columns.slice(0, DEFAULT_VISIBLE_COLS);
   const hiddenCount = Math.max(0, table.columns.length - DEFAULT_VISIBLE_COLS);
@@ -169,7 +250,7 @@ const DbTableNode = memo(function DbTableNode({ id, data }: NodeProps<Node<DbTab
         />
       )}
 
-      {/* Colored table header with table-level fallback handles */}
+      {/* Clean table header with subtle datasource indicator */}
       <div
         className="sdg-er-node-header"
         style={{
@@ -214,16 +295,51 @@ const DbTableNode = memo(function DbTableNode({ id, data }: NodeProps<Node<DbTab
         />
       </div>
 
-      {/* Column list with per-column left & right handles */}
+      {/* Optional Business Rules Overlay strip */}
+      {showRulesOverlay && ruleChips.length > 0 && (
+        <div className="sdg-er-rules-strip">
+          {ruleChips.slice(0, 3).map((chip) => (
+            <Badge key={chip} size="xs" variant="default" color="gray" fz="10px" px={5}>
+              {chip}
+            </Badge>
+          ))}
+          {ruleChips.length > 3 && (
+            <Badge size="xs" variant="light" color="indigo" fz="10px" px={5}>
+              +{ruleChips.length - 3}
+            </Badge>
+          )}
+        </div>
+      )}
+
+      {/* Column list with per-column left & right handles + direct click-to-edit */}
       <div>
         {visibleCols.map((col) => {
           const upper = col.name.toUpperCase();
           const isPk = pkSet.has(upper);
           const isFk = fkSet.has(upper);
           const isConnected = connectedColSet.has(upper);
-          const handleCls = `sdg-col-handle${isConnected || isPk || isFk ? ' sdg-col-handle--active' : ''}`;
+          const isHighlighted = highlightedColSet.has(upper);
+          const editableCol = canEdit && !col.systemManaged && !isFk;
+          const handleCls = `sdg-col-handle${isHighlighted || isConnected || isPk || isFk ? ' sdg-col-handle--active' : ''}`;
+          const rowCls = `sdg-er-node-row sdg-er-node-row--col${isHighlighted ? ' sdg-er-node-row--highlighted' : ''}${editableCol ? ' sdg-er-node-row--clickable nodrag' : ''}`;
           return (
-            <div key={col.name} className="sdg-er-node-row sdg-er-node-row--col">
+            <div
+              key={col.name}
+              className={rowCls}
+              title={
+                editableCol
+                  ? `Click to edit rule for ${table.id.name}.${col.name}`
+                  : `${table.id.name}.${col.name} (${formatSqlType(col, { lowercase: true })})`
+              }
+              onClick={
+                editableCol
+                  ? (e) => {
+                      e.stopPropagation();
+                      onColumnClick(id, col.name);
+                    }
+                  : undefined
+              }
+            >
               <Handle
                 id={`col:${col.name}:L`}
                 type="source"
@@ -239,13 +355,12 @@ const DbTableNode = memo(function DbTableNode({ id, data }: NodeProps<Node<DbTab
                 ) : (
                   <span style={{ width: 11, flexShrink: 0 }} />
                 )}
-                <Text size="xs" fw={isPk || isFk ? 600 : 400} truncate title={col.name}>
+                <Text size="xs" fw={isHighlighted || isPk || isFk ? 600 : 400} truncate>
                   {col.name}
                 </Text>
               </Group>
               <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0, fontSize: 10.5 }}>
-                {col.rawSqlType.toLowerCase()}
-                {col.length ? `(${col.length})` : ''}
+                {formatSqlType(col, { lowercase: true })}
               </Text>
               <Handle
                 id={`col:${col.name}:R`}
@@ -264,14 +379,14 @@ const DbTableNode = memo(function DbTableNode({ id, data }: NodeProps<Node<DbTab
               e.stopPropagation();
               onToggleExpand(id);
             }}
-            title={expanded ? 'Collapse extra columns' : 'Expand all columns to link directly'}
+            title={expanded ? 'Collapse extra columns' : 'Expand all columns to inspect or link directly'}
           >
             <Group gap={4} wrap="nowrap">
               {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
               <Text size="xs" c="dimmed" fw={500}>
                 {expanded
                   ? 'Show fewer columns'
-                  : `+${hiddenCount} more column${hiddenCount === 1 ? '' : 's'} · click to expand`}
+                  : `+${hiddenCount} more column${hiddenCount === 1 ? '' : 's'} · expand`}
               </Text>
             </Group>
           </div>
@@ -298,6 +413,7 @@ const NODE_TYPES: NodeTypes = {
 function computeHierarchyLevels(tables: TableDef[]): Map<string, number> {
   const tableSet = new Set(tables.map((t) => formatTableId(t.id)));
   const parentsMap = new Map<string, string[]>();
+
   for (const t of tables) {
     const id = formatTableId(t.id);
     const parents = t.foreignKeys
@@ -328,7 +444,16 @@ function formatDataSourceBadge(name: string, dialectLabel: string): string {
   return name.toLowerCase().includes(dialectLabel.toLowerCase()) ? name : `${name} (${dialectLabel})`;
 }
 
-function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTable, onMappingCreated, onOpenScopeModal }: ErDiagramProps) {
+function ErDiagramCanvas({
+  workspace,
+  schema,
+  config,
+  selectedTable,
+  canEdit = true,
+  onSelectTable,
+  onMappingCreated,
+  onOpenScopeModal,
+}: ErDiagramProps) {
   const { fitView, setCenter, getNode, getNodes } = useReactFlow();
   const { can } = useAuthz();
   const canEditSchema = can('SCHEMA_EDIT');
@@ -340,12 +465,22 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
     [schema.tables, config.projectTables]
   );
 
+  const hasAnyBusinessRules = useMemo(
+    () => schema.tables.some((t) => collectRuleChips(resolveTableConfig(t, config)).length > 0),
+    [schema.tables, config]
+  );
+
   const [direction, setDirection] = useState<LayoutDirection>('LR');
   const [scopeFilter, setScopeFilter] = useState<ProjectScopeFilter>(() =>
     (config.projectTables?.length ?? 0) > 0 ? 'with_fk' : 'all'
   );
+  const [showRulesOverlay, setShowRulesOverlay] = useState<boolean>(true);
+  const [showColumnLabels, setShowColumnLabels] = useState<boolean>(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
+  const [hoveredEdgeMeta, setHoveredEdgeMeta] = useState<EdgeMeta | null>(null);
   const [inspectTableId, setInspectTableId] = useState<string | null>(null);
+  const [inspectEdgeMeta, setInspectEdgeMeta] = useState<EdgeMeta | null>(null);
   const [expandedTables, setExpandedTables] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
@@ -367,6 +502,13 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
       return next;
     });
   }, []);
+
+  const handleColumnClick = useCallback(
+    (nodeId: string, colName: string) => {
+      onSelectTable(nodeId, undefined, colName);
+    },
+    [onSelectTable]
+  );
 
   // Drag-to-Link Mapping Modal
   const [linkDraft, setLinkDraft] = useState<{ parentId: string; childId: string } | null>(null);
@@ -390,7 +532,6 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
     return m;
   }, [schema.tables]);
 
-  // Precompute neighbor map + connected column map for lineage highlight & handle emphasis
   const { neighborsByTable, connectedColsByTable } = useMemo(() => {
     const neighbors = new Map<string, Set<string>>();
     const cols = new Map<string, Set<string>>();
@@ -431,10 +572,10 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
       const sortedLevels = Array.from(byLevel.entries()).sort((a, b) => a[0] - b[0]);
       const slotByTable = new Map<string, number>();
 
-      const LR_COL_GAP = 440;
-      const LR_VERT_GAP = 48;
-      const TD_COL_GAP = 350;
-      const TD_VERT_GAP = 95;
+      const LR_COL_GAP = 470;
+      const LR_VERT_GAP = 56;
+      const TD_COL_GAP = 370;
+      const TD_VERT_GAP = 104;
 
       const builtNodes: Node<DbTableNodeData>[] = [];
       let tdCurrentY = 40;
@@ -453,18 +594,19 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
           return avgParent(a) - avgParent(b);
         });
 
-        // Precompute heights for clean non-overlapping stacking
-        const heights = levelTables.map((t) => estimateCardHeight(t, expandedSet.has(formatTableId(t.id))));
+        const heights = levelTables.map((t) => {
+          const chips = collectRuleChips(resolveTableConfig(t, config));
+          return estimateCardHeight(t, expandedSet.has(formatTableId(t.id)), showRulesOverlay && chips.length > 0);
+        });
         const totalColHeight = heights.reduce((sum, h) => sum + h, 0) + Math.max(0, heights.length - 1) * LR_VERT_GAP;
-        let lrCurrentY = 320 - totalColHeight / 2;
+        let lrCurrentY = 300 - totalColHeight / 2;
         const maxLevelHeight = Math.max(220, ...heights);
 
         levelTables.forEach((t, idx) => {
           const fq = formatTableId(t.id);
           slotByTable.set(fq, idx);
 
-          const tc =
-            config.tables?.[fq] ?? config.tables?.[formatSqlTableName(t.id)] ?? config.tables?.[t.id.name];
+          const tc = resolveTableConfig(t, config);
           const mode = tc?.mode ?? 'GENERATE';
           const rowsLabel =
             mode === 'SKIP'
@@ -473,25 +615,26 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
                 ? 'CSV Seed'
                 : mode === 'EXISTING_DB'
                   ? 'Live DB'
-                  : tc?.minPerParent != null && tc?.maxPerParent != null
-                    ? `${tc.minPerParent}–${tc.maxPerParent}x`
-                    : `${tc?.rows ?? config.defaultRows} rows`;
+                  : tc?.lifecycleChain?.steps?.length
+                    ? 'Lifecycle'
+                    : tc?.stateMachine?.states?.length
+                      ? 'Workflow'
+                      : (tc?.parentCardinalityRules?.length ?? 0) > 0
+                        ? 'Conditional'
+                        : tc?.minPerParent != null && tc?.maxPerParent != null
+                          ? `${tc.minPerParent}–${tc.maxPerParent}×`
+                          : `${tc?.rows ?? config.defaultRows} rows`;
 
           const dsColor = t.id.dataSource ? dataSourceColor(dsIndexMap.get(t.id.dataSource) ?? 0) : 'indigo';
           const pkSet = new Set(t.primaryKeyColumns.map((c) => c.toUpperCase()));
           const fkSet = new Set(t.foreignKeys.flatMap((fk) => fk.sourceColumns.map((c) => c.toUpperCase())));
           const connectedColSet = connectedColsByTable.get(fq) ?? new Set<string>();
+          const ruleChips = collectRuleChips(tc);
 
           const position =
             dir === 'LR'
-              ? {
-                  x: lvl * LR_COL_GAP + 40,
-                  y: lrCurrentY,
-                }
-              : {
-                  x: (idx - (levelTables.length - 1) / 2) * TD_COL_GAP + 460,
-                  y: tdCurrentY,
-                };
+              ? { x: lvl * LR_COL_GAP + 40, y: lrCurrentY }
+              : { x: (idx - (levelTables.length - 1) / 2) * TD_COL_GAP + 460, y: tdCurrentY };
           lrCurrentY += heights[idx] + LR_VERT_GAP;
 
           builtNodes.push({
@@ -511,8 +654,13 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
               pkSet,
               fkSet,
               connectedColSet,
+              highlightedColSet: new Set<string>(),
+              ruleChips,
+              showRulesOverlay,
               expanded: expandedSet.has(fq),
+              canEdit,
               onToggleExpand: toggleExpandTable,
+              onColumnClick: handleColumnClick,
             },
           });
         });
@@ -520,9 +668,10 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
         tdCurrentY += maxLevelHeight + TD_VERT_GAP;
       }
 
-      const builtEdges: Edge[] = [];
+      const builtEdges: Edge<EdgeMeta>[] = [];
       for (const t of tables) {
         const childFq = formatTableId(t.id);
+        const childCfg = resolveTableConfig(t, config);
         for (const fk of t.foreignKeys) {
           const parentFq = formatTableId(fk.targetTable);
           if (!visibleTableIdSet.has(parentFq)) continue;
@@ -531,39 +680,64 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
           const isSelf = parentFq === childFq;
           const parentCol = fk.targetColumns[0];
           const childCol = fk.sourceColumns[0];
+          // Route self-referencing loops neatly outside the right side instead of crossing over rows
           const sourceHandle = resolveColumnHandle(parentTable, parentCol, 'R', expandedSet.has(parentFq));
-          const targetHandle = resolveColumnHandle(t, childCol, 'L', expandedSet.has(childFq));
+          const targetHandle = resolveColumnHandle(t, childCol, isSelf ? 'R' : 'L', expandedSet.has(childFq));
+          const cardinalityLabel = summarizeEdgeCardinality(t, childCfg, fk, isSelf);
+          const columnPairLabel =
+            fk.targetColumns.join(', ') === fk.sourceColumns.join(', ')
+              ? `${fk.sourceColumns.join(', ')}${crossSource ? ' (mapped)' : ''}`
+              : `${fk.targetColumns.join(', ')} → ${fk.sourceColumns.join(', ')}${crossSource ? ' (mapped)' : ''}`;
+          const skewLabel = childCfg?.fkDistribution === 'ZIPF' ? '80/20 Skew (Zipf)' : 'Uniform';
+
+          const meta: EdgeMeta = {
+            parentCol,
+            childCol,
+            fkName: fk.name,
+            parentTable: parentFq,
+            childTable: childFq,
+            parentCols: fk.targetColumns,
+            childCols: fk.sourceColumns,
+            crossSource,
+            isSelf,
+            cardinalityLabel,
+            columnPairLabel,
+            skewLabel,
+          };
+
           builtEdges.push({
             id: `${childFq}->${parentFq}:${fk.name}`,
             source: parentFq,
             target: childFq,
             sourceHandle,
             targetHandle,
-            data: { parentCol, childCol },
-            type: isSelf ? 'default' : 'smoothstep',
-            label: crossSource ? `${fk.sourceColumns.join(', ')} (mapped)` : fk.sourceColumns.join(', '),
+            data: meta,
+            type: 'smoothstep',
+            ...({ pathOptions: { offset: isSelf ? 48 : 26, borderRadius: 12 } } as Partial<Edge<EdgeMeta>>),
+            label: showColumnLabels ? columnPairLabel : cardinalityLabel,
             animated: crossSource,
             zIndex: 20,
             markerEnd: {
               type: MarkerType.ArrowClosed,
-              color: crossSource ? '#0ca678' : '#5c7cfa',
+              color: crossSource ? '#10b981' : '#6366f1',
             },
             style: crossSource
-              ? { strokeWidth: 2, strokeDasharray: '6 4', stroke: '#0ca678' }
-              : { strokeWidth: 1.8, stroke: '#5c7cfa' },
+              ? { strokeWidth: 2, strokeDasharray: '6 4', stroke: '#10b981', cursor: 'pointer' }
+              : { strokeWidth: 1.75, stroke: '#6366f1', cursor: 'pointer' },
             labelStyle: {
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: 600,
-              fill: isDark ? '#f1f3f5' : '#212529',
+              fontFamily: 'var(--mantine-font-family-monospace)',
+              fill: isDark ? '#e4e4e7' : '#27272a',
             },
             labelShowBg: true,
             labelBgStyle: {
-              fill: isDark ? '#1c212c' : '#ffffff',
+              fill: isDark ? '#181b22' : '#ffffff',
               fillOpacity: 0.96,
-              stroke: crossSource ? '#0ca678' : isDark ? '#374151' : '#cbd5e1',
+              stroke: crossSource ? '#10b981' : isDark ? '#2e323d' : '#d4d4d8',
               strokeWidth: 1,
             },
-            labelBgPadding: [8, 4] as [number, number],
+            labelBgPadding: [6, 3] as [number, number],
             labelBgBorderRadius: 6,
           });
         }
@@ -571,11 +745,27 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
 
       return { builtNodes, builtEdges };
     },
-    [schema, config, selectedTable, inspectTableId, isMultiDs, dsIndexMap, isDark, connectedColsByTable, tableById, toggleExpandTable, visibleTableIdSet]
+    [
+      schema,
+      config,
+      selectedTable,
+      inspectTableId,
+      isMultiDs,
+      dsIndexMap,
+      isDark,
+      connectedColsByTable,
+      tableById,
+      toggleExpandTable,
+      handleColumnClick,
+      visibleTableIdSet,
+      showRulesOverlay,
+      showColumnLabels,
+      canEdit,
+    ]
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<DbTableNodeData>>([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<EdgeMeta>>([]);
 
   const schemaSignature = useMemo(
     () =>
@@ -589,66 +779,106 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
     const { builtNodes, builtEdges } = buildLayout(direction, expandedTables);
     setNodes(builtNodes);
     setEdges(builtEdges);
-    const timer = window.setTimeout(() => fitView({ padding: 0.08, maxZoom: 1.15, duration: 220 }), 70);
+    const timer = window.setTimeout(() => fitView({ padding: 0.08, maxZoom: 1.25, duration: 220 }), 70);
     return () => window.clearTimeout(timer);
   }, [schemaSignature]);
 
-  // Apply lineage highlight + expand/collapse cleanly without resetting dragged positions
+  // Apply lineage highlight, exact edge column highlighting, rule overlay, & label toggle without resetting positions
   useEffect(() => {
-    const activeNeighbors = hoveredId ? neighborsByTable.get(hoveredId) ?? new Set([hoveredId]) : null;
+    const edgeFocus = hoveredEdgeMeta ?? inspectEdgeMeta;
+    const activeNeighbors = edgeFocus
+      ? new Set([edgeFocus.parentTable, edgeFocus.childTable])
+      : hoveredId
+        ? neighborsByTable.get(hoveredId) ?? new Set([hoveredId])
+        : null;
+
     setNodes((prev) =>
-      prev.map((n) => ({
-        ...n,
-        data: {
-          ...n.data,
-          isSelected: selectedTable === n.id || inspectTableId === n.id,
-          dimmed: activeNeighbors != null && !activeNeighbors.has(n.id),
-          expanded: expandedTables.has(n.id),
-        },
-      }))
+      prev.map((n) => {
+        const hl = new Set<string>();
+        if (edgeFocus) {
+          if (n.id === edgeFocus.parentTable) {
+            edgeFocus.parentCols.forEach((c) => hl.add(c.toUpperCase()));
+          }
+          if (n.id === edgeFocus.childTable) {
+            edgeFocus.childCols.forEach((c) => hl.add(c.toUpperCase()));
+          }
+        }
+        return {
+          ...n,
+          data: {
+            ...n.data,
+            isSelected: selectedTable === n.id || inspectTableId === n.id,
+            dimmed: activeNeighbors != null && !activeNeighbors.has(n.id),
+            highlightedColSet: hl,
+            showRulesOverlay,
+            expanded: expandedTables.has(n.id),
+          },
+        };
+      })
     );
+
     setEdges((prev) =>
       prev.map((e) => {
-        const connected = !hoveredId || e.source === hoveredId || e.target === hoveredId;
-        const edgeData = (e.data ?? {}) as { parentCol?: string; childCol?: string };
+        const meta = e.data;
+        const isEdgeActive =
+          (hoveredEdgeId != null && e.id === hoveredEdgeId) ||
+          (inspectEdgeMeta != null && meta?.fkName === inspectEdgeMeta.fkName && meta?.childTable === inspectEdgeMeta.childTable);
+        const connected = hoveredEdgeId
+          ? e.id === hoveredEdgeId
+          : !hoveredId || e.source === hoveredId || e.target === hoveredId;
         const sourceHandle = resolveColumnHandle(
           tableById.get(e.source),
-          edgeData.parentCol,
+          meta?.parentCol,
           'R',
           expandedTables.has(e.source)
         );
         const targetHandle = resolveColumnHandle(
           tableById.get(e.target),
-          edgeData.childCol,
-          'L',
+          meta?.childCol,
+          meta?.isSelf ? 'R' : 'L',
           expandedTables.has(e.target)
         );
         return {
           ...e,
           sourceHandle,
           targetHandle,
+          label: isEdgeActive || showColumnLabels ? meta?.columnPairLabel ?? e.label : meta?.cardinalityLabel ?? e.label,
+          zIndex: isEdgeActive ? 40 : 20,
           style: {
             ...e.style,
-            opacity: connected ? 1 : 0.16,
+            strokeWidth: isEdgeActive ? 2.6 : meta?.crossSource ? 2 : 1.75,
+            opacity: connected ? 1 : 0.14,
           },
           labelBgStyle: {
             ...e.labelBgStyle,
-            fillOpacity: connected ? 0.96 : 0.2,
+            fillOpacity: connected ? 0.98 : 0.16,
           },
           labelStyle: {
             ...e.labelStyle,
-            opacity: connected ? 1 : 0.2,
+            opacity: connected ? 1 : 0.16,
           },
         };
       })
     );
-  }, [hoveredId, selectedTable, inspectTableId, neighborsByTable, expandedTables, tableById]);
+  }, [
+    hoveredId,
+    hoveredEdgeId,
+    hoveredEdgeMeta,
+    inspectEdgeMeta,
+    selectedTable,
+    inspectTableId,
+    neighborsByTable,
+    expandedTables,
+    tableById,
+    showRulesOverlay,
+    showColumnLabels,
+  ]);
 
   const handleResetLayout = () => {
     const { builtNodes, builtEdges } = buildLayout(direction, expandedTables);
     setNodes(builtNodes.map((n) => ({ ...n, position: { ...n.position } })));
     setEdges(builtEdges);
-    window.setTimeout(() => fitView({ padding: 0.08, maxZoom: 1.15, duration: 250 }), 70);
+    window.setTimeout(() => fitView({ padding: 0.08, maxZoom: 1.25, duration: 250 }), 70);
   };
 
   const handleFocusTable = (fq: string | null) => {
@@ -656,6 +886,7 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
     const node = getNode(fq);
     if (node) {
       setCenter(node.position.x + 144, node.position.y + 110, { zoom: 1.05, duration: 350 });
+      setInspectEdgeMeta(null);
       setInspectTableId(fq);
     }
   };
@@ -670,8 +901,6 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
       const srcCol = parseColFromHandle(conn.sourceHandle);
       const tgtCol = parseColFromHandle(conn.targetHandle);
 
-      // Smart orientation: if user dragged from a non-PK column onto a PK column,
-      // treat the PK side as the Parent (source of truth) automatically.
       const isSrcPk = srcCol != null && srcDef.primaryKeyColumns.some((p) => p.toUpperCase() === srcCol.toUpperCase());
       const isTgtPk = tgtCol != null && tgtDef.primaryKeyColumns.some((p) => p.toUpperCase() === tgtCol.toUpperCase());
       const flipToTargetAsParent = isTgtPk && !isSrcPk;
@@ -683,7 +912,6 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
       let parentCol = flipToTargetAsParent ? tgtCol : srcCol;
       let childCol = flipToTargetAsParent ? srcCol : tgtCol;
 
-      // If user dragged between table header handles (no specific column), try exact name match
       if (!parentCol && !childCol) {
         const shared = childDef.columns.find((cc) =>
           parentDef.columns.some((pc) => pc.name.toLowerCase() === cc.name.toLowerCase())
@@ -740,7 +968,7 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
   function handleExportSvg() {
     const liveNodes = getNodes();
     if (liveNodes.length === 0) return;
-    const W = 280;
+    const W = 288;
     const H = 220;
     let minX = Infinity;
     let minY = Infinity;
@@ -769,10 +997,14 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
         const y2 = direction === 'LR' ? p2.y + 80 : p2.y;
         const mx = (x1 + x2) / 2;
         const my = (y1 + y2) / 2;
-        const color = (e.style?.stroke as string) || '#5c7cfa';
+        const color = (e.style?.stroke as string) || '#6366f1';
         const dash = e.style?.strokeDasharray ? `stroke-dasharray="${e.style.strokeDasharray}"` : '';
-        return `<path d="M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}" fill="none" stroke="${color}" stroke-width="2" ${dash} marker-end="url(#arrow)" />`
-          + (e.label ? `<rect x="${mx - 58}" y="${my - 11}" width="116" height="20" rx="5" fill="#ffffff" stroke="${color}" /><text x="${mx}" y="${my + 3}" text-anchor="middle" font-size="10" font-family="sans-serif" fill="#1e293b">${esc(String(e.label))}</text>` : '');
+        return (
+          `<path d="M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}" fill="none" stroke="${color}" stroke-width="2" ${dash} marker-end="url(#arrow)" />` +
+          (e.label
+            ? `<rect x="${mx - 58}" y="${my - 11}" width="116" height="20" rx="5" fill="#ffffff" stroke="${color}" /><text x="${mx}" y="${my + 3}" text-anchor="middle" font-size="10" font-family="monospace" fill="#1e293b">${esc(String(e.label))}</text>`
+            : '')
+        );
       })
       .join('\n');
 
@@ -784,18 +1016,20 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
         const rows = cols
           .map(
             (c, i) =>
-              `<text x="${n.position.x + 12}" y="${n.position.y + 68 + i * 22}" font-size="11" font-family="monospace" fill="#1e293b">${esc(c.name)}</text>`
-              + `<text x="${n.position.x + W - 12}" y="${n.position.y + 68 + i * 22}" text-anchor="end" font-size="10" font-family="monospace" fill="#64748b">${esc(c.rawSqlType.toLowerCase())}</text>`
+              `<text x="${n.position.x + 12}" y="${n.position.y + 68 + i * 22}" font-size="11" font-family="monospace" fill="#1e293b">${esc(c.name)}</text>` +
+              `<text x="${n.position.x + W - 12}" y="${n.position.y + 68 + i * 22}" text-anchor="end" font-size="10" font-family="monospace" fill="#64748b">${esc(formatSqlType(c, { lowercase: true }))}</text>`
           )
           .join('');
-        return `<g><rect x="${n.position.x}" y="${n.position.y}" width="${W}" height="${cardH}" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />`
-          + `<rect x="${n.position.x}" y="${n.position.y}" width="${W}" height="46" rx="10" fill="#eef2ff" />`
-          + `<text x="${n.position.x + 12}" y="${n.position.y + 18}" font-size="10" font-family="sans-serif" fill="#4f46e5">${esc(d.table.id.dataSource ?? d.table.id.schema ?? '')}</text>`
-          + `<text x="${n.position.x + 12}" y="${n.position.y + 36}" font-size="13" font-weight="700" font-family="sans-serif" fill="#0f172a">${esc(d.table.id.name)}</text>${rows}</g>`;
+        return (
+          `<g><rect x="${n.position.x}" y="${n.position.y}" width="${W}" height="${cardH}" rx="10" fill="#ffffff" stroke="#d4d4d8" stroke-width="1.5" />` +
+          `<rect x="${n.position.x}" y="${n.position.y}" width="${W}" height="46" rx="10" fill="#eef2ff" />` +
+          `<text x="${n.position.x + 12}" y="${n.position.y + 18}" font-size="10" font-family="sans-serif" fill="#4f46e5">${esc(d.table.id.dataSource ?? d.table.id.schema ?? '')}</text>` +
+          `<text x="${n.position.x + 12}" y="${n.position.y + 36}" font-size="13" font-weight="700" font-family="sans-serif" fill="#09090b">${esc(d.table.id.name)}</text>${rows}</g>`
+        );
       })
       .join('\n');
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX - pad} ${minY - pad} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="background:#f8fafc"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5c7cfa"/></marker></defs>${svgEdges}${svgNodes}</svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX - pad} ${minY - pad} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="background:#fafafa"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#6366f1"/></marker></defs>${svgEdges}${svgNodes}</svg>`;
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -828,11 +1062,11 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
               </Tooltip>
             ))}
           <Text size="xs" c="dimmed">
-            Hover for lineage · Click to inspect · Drag dots to link
+            Click column to edit rule · Click edge to inspect · Drag dots to link
           </Text>
         </Group>
 
-        <Group gap="xs" wrap="wrap" style={{ flexShrink: 0 }}>
+        <Group gap={6} wrap="wrap" style={{ flexShrink: 0 }}>
           {projectScope.hasScope && (
             <SegmentedControl
               size="xs"
@@ -857,9 +1091,33 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
               Edit Scope
             </Button>
           )}
+          {hasAnyBusinessRules && (
+            <Tooltip label="Show active business rule chips directly on table cards">
+              <Button
+                size="compact-xs"
+                variant={showRulesOverlay ? 'light' : 'default'}
+                color={showRulesOverlay ? 'indigo' : 'gray'}
+                leftSection={<ShieldCheck size={12} />}
+                onClick={() => setShowRulesOverlay((v) => !v)}
+              >
+                Rules
+              </Button>
+            </Tooltip>
+          )}
+          <Tooltip label={showColumnLabels ? 'Showing column names on all edges (click for compact cardinality)' : 'Show FK column names on all edges'}>
+            <Button
+              size="compact-xs"
+              variant={showColumnLabels ? 'light' : 'default'}
+              color={showColumnLabels ? 'indigo' : 'gray'}
+              leftSection={<Tag size={12} />}
+              onClick={() => setShowColumnLabels((v) => !v)}
+            >
+              FK Labels
+            </Button>
+          </Tooltip>
           <Select
             size="xs"
-            w={175}
+            w={165}
             searchable
             clearable
             placeholder="Focus table..."
@@ -882,15 +1140,16 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
             ]}
           />
           <Button size="compact-xs" variant="default" leftSection={<Download size={12} />} onClick={handleExportSvg}>
-            Export SVG
+            SVG
           </Button>
           <Button size="compact-xs" variant="default" leftSection={<RotateCcw size={12} />} onClick={handleResetLayout}>
-            Reset Layout
+            Reset
           </Button>
         </Group>
       </Group>
 
       <Box
+        pos="relative"
         h="calc(100vh - 140px)"
         mih={600}
         style={{
@@ -910,13 +1169,28 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
           onEdgesChange={onEdgesChange}
           onConnect={canEditSchema ? handleConnect : undefined}
           elevateEdgesOnSelect
-          minZoom={0.3}
+          minZoom={0.35}
           maxZoom={1.75}
           fitView
-          fitViewOptions={{ padding: 0.14, maxZoom: 1.05 }}
+          fitViewOptions={{ padding: 0.08, maxZoom: 1.25 }}
           onNodeMouseEnter={(_, node) => setHoveredId(node.id)}
           onNodeMouseLeave={() => setHoveredId(null)}
-          onNodeClick={(_, node) => setInspectTableId(node.id)}
+          onEdgeMouseEnter={(_, edge) => {
+            setHoveredEdgeId(edge.id);
+            setHoveredEdgeMeta(edge.data ?? null);
+          }}
+          onEdgeMouseLeave={() => {
+            setHoveredEdgeId(null);
+            setHoveredEdgeMeta(null);
+          }}
+          onEdgeClick={(_, edge) => {
+            setInspectTableId(null);
+            if (edge.data) setInspectEdgeMeta(edge.data);
+          }}
+          onNodeClick={(_, node) => {
+            setInspectEdgeMeta(null);
+            setInspectTableId(node.id);
+          }}
         >
           <Background gap={18} size={1} />
           <Controls />
@@ -927,6 +1201,38 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
             style={{ width: 150, height: 100 }}
           />
         </ReactFlow>
+
+        {/* Live hovered-edge relationship HUD */}
+        {hoveredEdgeMeta && (
+          <Box
+            pos="absolute"
+            bottom={14}
+            left={56}
+            px="sm"
+            py={6}
+            style={{
+              pointerEvents: 'none',
+              background: 'var(--sdg-surface-bg)',
+              border: '1px solid var(--sdg-border-strong)',
+              borderRadius: 8,
+              boxShadow: 'var(--sdg-shadow-md)',
+              zIndex: 30,
+            }}
+          >
+            <Group gap="xs" wrap="nowrap">
+              <Badge size="xs" variant="light" color={hoveredEdgeMeta.crossSource ? 'teal' : 'indigo'}>
+                {hoveredEdgeMeta.crossSource ? 'Cross-DB / Mapped' : hoveredEdgeMeta.isSelf ? 'Self-Ref' : 'SQL FK'}
+              </Badge>
+              <Text size="xs" ff="monospace" fw={600}>
+                {hoveredEdgeMeta.parentTable} ({hoveredEdgeMeta.parentCols.join(', ')}) → {hoveredEdgeMeta.childTable} (
+                {hoveredEdgeMeta.childCols.join(', ')})
+              </Text>
+              <Badge size="xs" variant="default" color="gray">
+                {hoveredEdgeMeta.cardinalityLabel}
+              </Badge>
+            </Group>
+          </Box>
+        )}
       </Box>
 
       {/* Quick Table Inspector Drawer */}
@@ -966,8 +1272,8 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
             </Button>
 
             <Divider label={`Columns (${inspectTable.columns.length})`} labelPosition="left" />
-            <ScrollArea.Autosize mah={340}>
-              <Table fz="xs" striped withTableBorder>
+            <ScrollArea.Autosize mah={360}>
+              <Table fz="xs" striped withTableBorder highlightOnHover>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Column</Table.Th>
@@ -981,13 +1287,23 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
                     const isFk = inspectTable.foreignKeys.some((fk) =>
                       fk.sourceColumns.some((sc) => sc.toUpperCase() === c.name.toUpperCase())
                     );
+                    const clickable = canEdit && !c.systemManaged && !isFk;
                     return (
-                      <Table.Tr key={c.name}>
+                      <Table.Tr
+                        key={c.name}
+                        style={{ cursor: clickable ? 'pointer' : 'default' }}
+                        onClick={
+                          clickable
+                            ? () => {
+                                const target = inspectTableId;
+                                setInspectTableId(null);
+                                onSelectTable(target, undefined, c.name);
+                              }
+                            : undefined
+                        }
+                      >
                         <Table.Td fw={600}>{c.name}</Table.Td>
-                        <Table.Td ff="monospace">
-                          {c.rawSqlType}
-                          {c.length ? `(${c.length})` : ''}
-                        </Table.Td>
+                        <Table.Td ff="monospace">{formatSqlType(c)}</Table.Td>
                         <Table.Td>
                           <Group gap={4}>
                             {isPk && (
@@ -1045,6 +1361,100 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
         )}
       </Drawer>
 
+      {/* Relationship / Edge Inspector Drawer */}
+      <Drawer
+        opened={inspectEdgeMeta != null}
+        onClose={() => setInspectEdgeMeta(null)}
+        position="right"
+        size="sm"
+        title={
+          inspectEdgeMeta ? (
+            <Group gap="xs">
+              <GitBranch size={15} color="var(--mantine-color-indigo-6)" />
+              <Text fw={700} size="sm">
+                Relationship Inspector
+              </Text>
+            </Group>
+          ) : null
+        }
+      >
+        {inspectEdgeMeta && (
+          <Stack gap="md">
+            <Group gap="xs">
+              <Badge size="sm" variant="light" color={inspectEdgeMeta.crossSource ? 'teal' : 'indigo'}>
+                {inspectEdgeMeta.crossSource ? 'Logical / Cross-DB Mapping' : inspectEdgeMeta.isSelf ? 'Self-Referencing Tree' : 'Physical SQL Foreign Key'}
+              </Badge>
+              <Badge size="sm" variant="default" color="gray" ff="monospace">
+                {inspectEdgeMeta.cardinalityLabel}
+              </Badge>
+            </Group>
+
+            <Stack gap={6} p="sm" style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}>
+              <Text size="11px" fw={600} c="dimmed" tt="uppercase">
+                Parent (Source of Truth)
+              </Text>
+              <Text size="xs" ff="monospace" fw={600}>
+                {inspectEdgeMeta.parentTable} ({inspectEdgeMeta.parentCols.join(', ')})
+              </Text>
+              <Divider my={4} />
+              <Text size="11px" fw={600} c="dimmed" tt="uppercase">
+                Child (Receives Matching Keys)
+              </Text>
+              <Text size="xs" ff="monospace" fw={600}>
+                {inspectEdgeMeta.childTable} ({inspectEdgeMeta.childCols.join(', ')})
+              </Text>
+              <Divider my={4} />
+              <Group justify="space-between">
+                <Text size="xs" c="dimmed">
+                  Parent sampling skew
+                </Text>
+                <Badge size="xs" variant="light" color="gray">
+                  {inspectEdgeMeta.skewLabel}
+                </Badge>
+              </Group>
+              <Group justify="space-between">
+                <Text size="xs" c="dimmed">
+                  Constraint name
+                </Text>
+                <Text size="11px" ff="monospace" c="dimmed">
+                  {inspectEdgeMeta.fkName}
+                </Text>
+              </Group>
+            </Stack>
+
+            <Stack gap="xs">
+              <Button
+                fullWidth
+                leftSection={<SlidersHorizontal size={14} />}
+                rightSection={<ArrowRight size={14} />}
+                onClick={() => {
+                  const target = inspectEdgeMeta.childTable;
+                  const section: BusinessRuleSectionId = inspectEdgeMeta.isSelf ? 'hierarchy' : 'cardinality';
+                  setInspectEdgeMeta(null);
+                  onSelectTable(target, section);
+                }}
+              >
+                {inspectEdgeMeta.isSelf ? 'Configure Tree Depth Limit' : 'Tune Child Row Count & Skew'}
+              </Button>
+              {!inspectEdgeMeta.isSelf && (
+                <Button
+                  fullWidth
+                  variant="default"
+                  leftSection={<ShieldCheck size={14} />}
+                  onClick={() => {
+                    const target = inspectEdgeMeta.childTable;
+                    setInspectEdgeMeta(null);
+                    onSelectTable(target, 'scoped-fk');
+                  }}
+                >
+                  Configure Same-Owner Tenant Scope
+                </Button>
+              )}
+            </Stack>
+          </Stack>
+        )}
+      </Drawer>
+
       {/* Drag-to-Link Relationship Modal */}
       <Modal
         opened={linkDraft != null}
@@ -1078,7 +1488,7 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
               searchable
               data={(tableById.get(linkDraft.parentId)?.columns ?? []).map((c) => ({
                 value: c.name,
-                label: `${c.name} (${c.rawSqlType.toLowerCase()})`,
+                label: `${c.name} (${formatSqlType(c, { lowercase: true })})`,
               }))}
               value={linkParentCols}
               onChange={setLinkParentCols}
@@ -1089,7 +1499,7 @@ function ErDiagramCanvas({ workspace, schema, config, selectedTable, onSelectTab
               searchable
               data={(tableById.get(linkDraft.childId)?.columns ?? []).map((c) => ({
                 value: c.name,
-                label: `${c.name} (${c.rawSqlType.toLowerCase()})`,
+                label: `${c.name} (${formatSqlType(c, { lowercase: true })})`,
               }))}
               value={linkChildCols}
               onChange={setLinkChildCols}

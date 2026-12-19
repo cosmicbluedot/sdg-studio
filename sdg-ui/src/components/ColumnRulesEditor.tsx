@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -9,6 +9,8 @@ import {
   Drawer,
   FileButton,
   Group,
+  Kbd,
+  Loader,
   NumberInput,
   ScrollArea,
   SegmentedControl,
@@ -23,6 +25,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
+import { useElementSize, useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import {
   Calculator,
@@ -34,6 +37,7 @@ import {
   Link2,
   Lock,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
@@ -47,6 +51,8 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
+import { formatSqlType } from '../utils/sqlTypeFormat';
+import { EmptyState } from './ui/EmptyState';
 import { BusinessRulesPanel, type BusinessRuleSectionId } from './BusinessRulesPanel';
 import { summarizeColumnRule } from './tables/columnRuleSummary';
 import { SamplePreviewCard } from './tables/SamplePreviewCard';
@@ -221,6 +227,7 @@ interface ColumnRulesEditorProps {
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
   onRevertConfig: () => void;
   focusRuleSection?: BusinessRuleSectionId | null;
+  focusColumn?: string | null;
   onJumpToTable?: (tableKey: string, focusSection?: BusinessRuleSectionId) => void;
   validationIssues?: ValidationIssue[];
   onApplyFix?: (fix: ValidationQuickFix) => Promise<void>;
@@ -239,10 +246,14 @@ export function ColumnRulesEditor({
   onSaveConfig,
   onRevertConfig,
   focusRuleSection,
+  focusColumn,
   onJumpToTable,
   validationIssues = [],
   onApplyFix,
 }: ColumnRulesEditorProps) {
+  const viewportWide = useMediaQuery('(min-width: 1200px)', true, { getInitialValueInEffect: false });
+  const { ref: studioContainerRef, width: studioWidth } = useElementSize<HTMLDivElement>();
+  const isWideStudio = studioWidth > 0 ? studioWidth >= 820 : Boolean(viewportWide);
   const tableKey = formatTableId(table.id);
   const existingCfg =
     config.tables?.[tableKey] ??
@@ -251,12 +262,16 @@ export function ColumnRulesEditor({
 
   const [colSearch, setColSearch] = useState('');
   const [colFilter, setColFilter] = useState<ColFilter>('all');
-  const [editingColName, setEditingColName] = useState<string | null>(null);
+  const [editingColName, setEditingColName] = useState<string | null>(() => focusColumn ?? null);
+  const [focusedColName, setFocusedColName] = useState<string | null>(() => focusColumn ?? null);
   const [colCheckExpr, setColCheckExpr] = useState('');
   const [colCheckName, setColCheckName] = useState('');
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showAddRollupForm, setShowAddRollupForm] = useState(false);
+  const [showAddScenarioForm, setShowAddScenarioForm] = useState(false);
+  const previewReqRef = useRef(0);
 
   // Rollup form state
   const [newRollupTarget, setNewRollupTarget] = useState<string | null>(null);
@@ -274,6 +289,24 @@ export function ColumnRulesEditor({
       setAdvancedTab('invariants');
     }
   }, [focusRuleSection]);
+
+  useEffect(() => {
+    if (focusColumn) {
+      setAdvancedTab('columns');
+      setEditingColName(focusColumn);
+      setFocusedColName(focusColumn);
+    }
+  }, [focusColumn, tableKey]);
+
+  useEffect(() => {
+    setPreview(null);
+    setShowAddRollupForm(false);
+    setShowAddScenarioForm(false);
+    if (!focusColumn) {
+      setEditingColName(null);
+      setFocusedColName(null);
+    }
+  }, [tableKey]);
   const [showAddGroupForm, setShowAddGroupForm] = useState(false);
   const [newGroupType, setNewGroupType] = useState<'PERSON_EMAIL' | 'US_ADDRESS'>('PERSON_EMAIL');
   const [grpFirst, setGrpFirst] = useState<string | null>(null);
@@ -431,6 +464,80 @@ export function ColumnRulesEditor({
 
   const editingCol = editingColName ? table.columns.find((c) => c.name === editingColName) ?? null : null;
   const editingRule: ColumnRuleConfig = editingCol ? tableCfg.columns?.[editingCol.name] ?? {} : {};
+  const liveConfigSignature = useMemo(() => JSON.stringify(tableCfg), [tableCfg]);
+
+  // Real-time debounced sample preview whenever a column is open in the Live Inspector
+  useEffect(() => {
+    if (!editingColName) return;
+    const reqId = ++previewReqRef.current;
+    const timer = window.setTimeout(async () => {
+      setPreviewLoading(true);
+      try {
+        const res = await api.previewTable(workspace, tableKey, 6, config);
+        if (previewReqRef.current === reqId) {
+          setPreview(res);
+        }
+      } catch {
+        // Silent background preview fallback; explicit Preview button surfaces errors
+      } finally {
+        if (previewReqRef.current === reqId) {
+          setPreviewLoading(false);
+        }
+      }
+    }, 360);
+    return () => window.clearTimeout(timer);
+  }, [editingColName, workspace, tableKey, liveConfigSignature]);
+
+  // Keyboard-first column navigation (j/k or ArrowDown/ArrowUp, Enter to inspect, Esc to close)
+  useEffect(() => {
+    if (advancedTab !== 'columns') return;
+    const editableCols = filteredColumns.filter(
+      (c) => canEdit && !c.systemManaged && !fkColSet.has(c.name.toUpperCase())
+    );
+    if (editableCols.length === 0) return;
+
+    function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const inputType = tag === 'INPUT' ? (target as HTMLInputElement).type : '';
+      if (
+        (tag === 'INPUT' && !['radio', 'checkbox', 'button'].includes(inputType)) ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable ||
+        target?.closest('.cm-content')
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === 'Escape' && editingColName) {
+        e.preventDefault();
+        setEditingColName(null);
+        return;
+      }
+      if (e.key === 'j' || e.key === 'ArrowDown' || e.key === 'k' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const curName = editingColName ?? focusedColName;
+        const curIdx = curName ? editableCols.findIndex((c) => c.name === curName) : -1;
+        const delta = e.key === 'j' || e.key === 'ArrowDown' ? 1 : -1;
+        const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + editableCols.length) % editableCols.length;
+        const nextName = editableCols[nextIdx].name;
+        setFocusedColName(nextName);
+        if (editingColName) {
+          setEditingColName(nextName);
+        }
+        return;
+      }
+      if (e.key === 'Enter' && !editingColName && focusedColName) {
+        e.preventDefault();
+        setEditingColName(focusedColName);
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [advancedTab, filteredColumns, canEdit, fkColSet, editingColName, focusedColName]);
 
   function renderDrawerRuleControls(col: ColumnDef, rule: ColumnRuleConfig) {
     const type = rule.type ?? 'AUTO';
@@ -608,7 +715,7 @@ export function ColumnRulesEditor({
                         key={p.value}
                         size="xs"
                         variant={rule.startDate === p.value ? 'filled' : 'light'}
-                        color="indigo"
+                        color={rule.startDate === p.value ? 'indigo' : 'gray'}
                         style={{ cursor: 'pointer' }}
                         onClick={() => updateColumnRule(col.name, { startDate: p.value })}
                       >
@@ -633,7 +740,7 @@ export function ColumnRulesEditor({
                         key={p.value}
                         size="xs"
                         variant={rule.endDate === p.value ? 'filled' : 'light'}
-                        color="teal"
+                        color={rule.endDate === p.value ? 'indigo' : 'gray'}
                         style={{ cursor: 'pointer' }}
                         onClick={() => updateColumnRule(col.name, { endDate: p.value })}
                       >
@@ -1312,6 +1419,324 @@ export function ColumnRulesEditor({
     setNewRollupOrderBy(null);
   }
 
+  function renderInspectorBody(col: ColumnDef, rule: ColumnRuleConfig, inDrawer: boolean) {
+    const colLower = col.name.toLowerCase();
+    const matchingRowChecks = (tableCfg.rowInvariants ?? [])
+      .map((ri, idx) => ({ ri, idx }))
+      .filter(({ ri }) => ri.expression?.toLowerCase().includes(colLower));
+    const linkedBadges: { label: string; color: string }[] = [];
+    if ((tableCfg.siblingSplits ?? []).some((s) => s.column.toLowerCase() === colLower)) {
+      linkedBadges.push({ label: 'Exact Total Split', color: 'gray' });
+    }
+    if (
+      (tableCfg.nonOverlappingRanges ?? []).some(
+        (n) => n.startColumn.toLowerCase() === colLower || n.endColumn.toLowerCase() === colLower
+      )
+    ) {
+      linkedBadges.push({ label: 'No Double-Booking', color: 'orange' });
+    }
+    if ((tableCfg.exclusiveGroups ?? []).some((g) => g.columns.some((c) => c.toLowerCase() === colLower))) {
+      linkedBadges.push({ label: 'Either / Or', color: 'orange' });
+    }
+    if ((tableCfg.logicalUniqueKeys ?? []).some((u) => u.columns.some((c) => c.toLowerCase() === colLower))) {
+      linkedBadges.push({ label: 'No Duplicates', color: 'gray' });
+    }
+    if ((tableCfg.linkedColumns ?? []).some((l) => l.columns.some((c) => c.toLowerCase() === colLower))) {
+      linkedBadges.push({ label: 'Linked Stats', color: 'indigo' });
+    }
+    if ((tableCfg.nullGroups ?? []).some((g) => g.columns.some((c) => c.toLowerCase() === colLower))) {
+      linkedBadges.push({ label: 'Blank Together', color: 'gray' });
+    }
+    if ((tableCfg.timeSeriesDrifts ?? []).some((d) => d.column.toLowerCase() === colLower)) {
+      linkedBadges.push({ label: 'Time-Series Drift', color: 'gray' });
+    }
+    if ((tableCfg.categoricalDependencies ?? []).some((d) => d.targetColumn.toLowerCase() === colLower)) {
+      linkedBadges.push({ label: 'Conditional Category', color: 'gray' });
+    }
+    const generatedCols = table.columns.filter((c) => !c.systemManaged).map((c) => c.name);
+    const hasDbManagedCols = table.columns.some((c) => c.systemManaged);
+
+    return (
+      <Stack gap="md">
+        {/* Live Column Sample Values strip — updates automatically as rules change */}
+        <Stack
+          gap={6}
+          p="xs"
+          style={{
+            background: 'var(--sdg-surface-subtle)',
+            border: '1px solid var(--sdg-border)',
+            borderRadius: 8,
+          }}
+        >
+          <Group justify="space-between" gap="xs">
+            <Group gap={6}>
+              <Sparkles size={13} color="var(--mantine-color-indigo-6)" />
+              <Text size="11px" fw={600} tt="uppercase" c="dimmed" style={{ letterSpacing: '0.03em' }}>
+                Live Sample Values
+              </Text>
+              {previewLoading && <Loader size={11} />}
+            </Group>
+            <Tooltip label="Regenerate sample preview" withArrow>
+              <ActionIcon
+                size="xs"
+                variant="subtle"
+                color="gray"
+                aria-label="Refresh sample values"
+                onClick={() => void handlePreview()}
+              >
+                <RefreshCw size={12} />
+              </ActionIcon>
+            </Tooltip>
+          </Group>
+          <Group gap={6} wrap="wrap">
+            {(preview?.rows ?? []).slice(0, 5).map((r, idx) => {
+              const val = r[col.name];
+              return (
+                <Badge
+                  key={idx}
+                  size="xs"
+                  variant="default"
+                  color="gray"
+                  ff="monospace"
+                  maw={180}
+                  style={{ fontWeight: 500, textTransform: 'none' }}
+                >
+                  {val == null ? 'NULL' : String(val)}
+                </Badge>
+              );
+            })}
+            {!preview && !previewLoading && (
+              <Text size="11px" c="dimmed">
+                Generating live preview...
+              </Text>
+            )}
+          </Group>
+        </Stack>
+
+        <ValidationIssuesBanner
+          compact
+          canEdit={canEdit}
+          onApplyFix={onApplyFix}
+          issues={validationIssues.filter(
+            (i) =>
+              i.column != null &&
+              i.column.toLowerCase() === colLower &&
+              (i.table == null ||
+                i.table.toLowerCase() === tableKey.toLowerCase() ||
+                i.table.toLowerCase() === formatSqlTableName(table.id).toLowerCase())
+          )}
+        />
+
+        {templateNames.length > 0 && (
+          <Select
+            size={inDrawer ? 'sm' : 'xs'}
+            label="Reusable Rule Template (optional)"
+            clearable
+            placeholder="None (configure directly below)"
+            data={templateNames}
+            value={rule.template ?? null}
+            onChange={(v) => updateColumnRule(col.name, { template: v ?? undefined })}
+          />
+        )}
+
+        <Select
+          size={inDrawer ? 'sm' : 'xs'}
+          label="Value Generator"
+          data={GENERATOR_OPTIONS}
+          value={rule.type ?? 'AUTO'}
+          onChange={(v) => {
+            const nextType = (v as GeneratorType) ?? 'AUTO';
+            if (nextType === 'WEIGHTED_MIX' && (!rule.variants || rule.variants.length === 0)) {
+              const isDate = col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP';
+              updateColumnRule(col.name, {
+                type: nextType,
+                variants: [
+                  {
+                    label: 'Normal',
+                    weight: 80,
+                    rule: isDate
+                      ? { type: 'RANGE', startDate: 'TODAY-90d', endDate: 'TODAY' }
+                      : { type: 'RANGE', min: 10, max: 500 },
+                  },
+                  {
+                    label: 'Outlier',
+                    weight: 20,
+                    rule: isDate
+                      ? { type: 'RANGE', startDate: 'TODAY-2y', endDate: 'TODAY-91d' }
+                      : { type: 'RANGE', min: 5000, max: 50000 },
+                  },
+                ],
+              });
+            } else {
+              updateColumnRule(col.name, { type: nextType });
+            }
+          }}
+        />
+
+        <Divider label="Generator Settings" labelPosition="left" />
+        {renderDrawerRuleControls(col, rule)}
+
+        {col.nullable && (
+          <>
+            <Divider label="Null Rate" labelPosition="left" />
+            <Stack gap={4}>
+              <Group justify="space-between">
+                <Text size="xs" c="dimmed">
+                  Percentage of generated rows set to NULL
+                </Text>
+                <Badge size="sm" variant="light">
+                  {Math.round((rule.nullRate ?? 0) * 100)}%
+                </Badge>
+              </Group>
+              <Slider
+                min={0}
+                max={95}
+                step={5}
+                value={Math.round((rule.nullRate ?? 0) * 100)}
+                onChange={(v) => updateColumnRule(col.name, { nullRate: v / 100 })}
+              />
+            </Stack>
+          </>
+        )}
+
+        {/* Non-conflicting Column Checks & Linked Business Rules (synced with Business Rules & Quality Report) */}
+        <Divider label={`Extra Checks & Business Rules on ${col.name}`} labelPosition="left" />
+        <Stack gap="xs">
+          {linkedBadges.length > 0 && (
+            <Group gap={6} wrap="wrap">
+              <Text size="xs" c="dimmed">
+                Also governed by:
+              </Text>
+              {linkedBadges.map((b, bi) => (
+                <Badge key={bi} size="xs" color={b.color} variant="light">
+                  {b.label}
+                </Badge>
+              ))}
+            </Group>
+          )}
+
+          {matchingRowChecks.map(({ ri, idx }) => (
+            <Group
+              key={idx}
+              justify="space-between"
+              px="xs"
+              py={6}
+              style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
+            >
+              <div>
+                <Text size="xs" fw={600}>
+                  {ri.name || `Check #${idx + 1}`}
+                </Text>
+                <Text size="11px" c="dimmed" ff="monospace">
+                  {formatSpelToPlainEnglish(ri.expression)}
+                </Text>
+              </div>
+              {canEdit && (
+                <ActionIcon
+                  className="sdg-danger-hover"
+                  size="xs"
+                  variant="subtle"
+                  color="gray"
+                  aria-label="Remove check"
+                  onClick={() =>
+                    updateTableConfig({
+                      rowInvariants: (tableCfg.rowInvariants ?? []).filter((_, i) => i !== idx),
+                    })
+                  }
+                >
+                  <Trash2 size={12} />
+                </ActionIcon>
+              )}
+            </Group>
+          ))}
+
+          {canEdit && (
+            <Card withBorder p="xs" radius="sm">
+              <Stack gap="xs">
+                <Text size="xs" fw={600} c="dimmed">
+                  + Add Check on {col.name} (synced with Business Rules &amp; Quality Report)
+                </Text>
+                <TextInput
+                  size="xs"
+                  label="Check Name (optional)"
+                  placeholder={`e.g. ${col.name} valid range`}
+                  value={colCheckName}
+                  onChange={(e) => setColCheckName(e.currentTarget.value)}
+                />
+                <VisualConditionBuilder
+                  variable="row"
+                  columns={generatedCols}
+                  compareColumns={generatedCols}
+                  lockedColumn={col.name}
+                  value={colCheckExpr}
+                  onChange={setColCheckExpr}
+                  label={`${col.name} must be...`}
+                  placeholderValue="e.g. 0 or 20200101"
+                />
+                {hasDbManagedCols && (
+                  <Text size="11px" c="dimmed">
+                    Tip: DB-managed columns (like <code>SYS_START</code>) are populated by the database at insert time, so
+                    use <code>End Date = TODAY-1d</code> instead of comparing against them here.
+                  </Text>
+                )}
+                <Group justify="flex-end">
+                  <Button
+                    size="xs"
+                    variant="light"
+                    color="gray"
+                    leftSection={<Plus size={12} />}
+                    disabled={!colCheckExpr.trim()}
+                    onClick={() => {
+                      const name = colCheckName.trim() || `${col.name} check`;
+                      const expr = colCheckExpr.trim();
+                      const nextTables = { ...config.tables };
+                      delete nextTables[formatSqlTableName(table.id)];
+                      delete nextTables[table.id.name];
+                      nextTables[tableKey] = {
+                        ...tableCfg,
+                        rowInvariants: [...(tableCfg.rowInvariants ?? []), { name, expression: expr }],
+                      };
+                      onConfigChange({
+                        ...config,
+                        tables: nextTables,
+                        invariants: [
+                          ...(config.invariants ?? []),
+                          { name: `Verify: ${name}`, type: 'ROW_PREDICATE', table: tableKey, expression: expr },
+                        ],
+                      });
+                      setColCheckName('');
+                      setColCheckExpr('');
+                    }}
+                  >
+                    Add Check
+                  </Button>
+                </Group>
+              </Stack>
+            </Card>
+          )}
+        </Stack>
+
+        <Divider mt="xs" />
+        <Group justify="space-between">
+          <Button
+            size="xs"
+            variant="subtle"
+            color="gray"
+            onClick={() => {
+              resetColumnRule(col.name);
+              if (inDrawer) setEditingColName(null);
+            }}
+          >
+            Reset to Auto
+          </Button>
+          <Button size="xs" onClick={() => setEditingColName(null)}>
+            Done
+          </Button>
+        </Group>
+      </Stack>
+    );
+  }
+
   return (
     <Stack gap="md">
       {/* Top Table Settings Card */}
@@ -1687,15 +2112,15 @@ export function ColumnRulesEditor({
         </Alert>
       )}
 
-      {/* Unified Top-Level Table Workspace Tabs — zero scrolling past columns to reach Business Rules! */}
+      {/* Single-Row Top-Level Table Workspace Tabs + Live Split-Pane Studio */}
       <Card withBorder padding="md" id="sdg-business-rules-section">
         <Tabs value={advancedTab} onChange={(v) => setAdvancedTab(v ?? 'columns')}>
-          <Tabs.List mb="md">
+          <Tabs.List mb="md" className="sdg-tabs-strip">
             <Tabs.Tab value="columns" leftSection={<Table2 size={14} />}>
               Columns ({table.columns.length})
             </Tabs.Tab>
             <Tabs.Tab value="invariants" leftSection={<ShieldCheck size={14} />}>
-              Business Rules &amp; Lifecycles (
+              Rules (
               {(tableCfg.parentCardinalityRules ?? []).length +
                 (tableCfg.lifecycleChain?.steps?.length ? 1 : 0) +
                 (tableCfg.stateMachine?.states?.length ? 1 : 0) +
@@ -1713,177 +2138,238 @@ export function ColumnRulesEditor({
               )
             </Tabs.Tab>
             <Tabs.Tab value="groups" leftSection={<Users size={14} />}>
-              Built-in Presets ({(tableCfg.correlatedGroups ?? []).length})
+              Presets ({(tableCfg.correlatedGroups ?? []).length})
             </Tabs.Tab>
             <Tabs.Tab value="lookups" leftSection={<FileSpreadsheet size={14} />}>
-              Custom Lookup CSVs ({(tableCfg.lookupGroups ?? []).length})
+              Lookups ({(tableCfg.lookupGroups ?? []).length})
             </Tabs.Tab>
             <Tabs.Tab value="scd2" leftSection={<History size={14} />}>
-              SCD Type 2 {tableCfg.scd2 ? '(Active)' : ''}
+              SCD Type 2{tableCfg.scd2 ? ' · On' : ''}
             </Tabs.Tab>
             <Tabs.Tab value="rollups" leftSection={<Calculator size={14} />}>
-              Parent Rollups ({(tableCfg.rollups ?? []).length})
+              Rollups ({(tableCfg.rollups ?? []).length})
             </Tabs.Tab>
             <Tabs.Tab value="scenarios" leftSection={<FlaskConical size={14} />}>
-              QA Scenarios ({(tableCfg.scenarios ?? []).length})
+              Scenarios ({(tableCfg.scenarios ?? []).length})
             </Tabs.Tab>
           </Tabs.List>
 
           <Tabs.Panel value="columns">
-            <Stack gap="sm">
-              <Group justify="space-between" wrap="wrap" gap="xs">
-                <TextInput
-                  size="xs"
-                  w={260}
-                  placeholder="Filter columns by name or SQL type..."
-                  leftSection={<Search size={13} />}
-                  value={colSearch}
-                  onChange={(e) => setColSearch(e.currentTarget.value)}
-                />
-                <SegmentedControl
-                  size="xs"
-                  value={colFilter}
-                  onChange={(v) => setColFilter(v as ColFilter)}
-                  data={[
-                    { label: `All (${table.columns.length})`, value: 'all' },
-                    { label: 'Custom Rules', value: 'custom' },
-                    { label: 'PK / FK', value: 'keys' },
-                    { label: 'CHECK / ENUM', value: 'constrained' },
-                  ]}
-                />
-              </Group>
+            <div className="sdg-studio-container" ref={studioContainerRef}>
+              <div className={`sdg-studio-split${editingCol && isWideStudio ? ' sdg-studio-split--open' : ''}`}>
+                <Stack gap="sm" style={{ minWidth: 0 }}>
+                  <Group justify="space-between" wrap="wrap" gap="xs">
+                    <Group gap="xs" wrap="wrap">
+                      <TextInput
+                        size="xs"
+                        w={240}
+                        placeholder="Filter columns by name or type..."
+                        leftSection={<Search size={13} />}
+                        value={colSearch}
+                        onChange={(e) => setColSearch(e.currentTarget.value)}
+                      />
+                      {canEdit && (
+                        <Group gap={4} visibleFrom="lg">
+                          <Kbd size="xs">↑</Kbd>
+                          <Kbd size="xs">↓</Kbd>
+                          <Text size="11px" c="dimmed">
+                            navigate ·
+                          </Text>
+                          <Kbd size="xs">↵</Kbd>
+                          <Text size="11px" c="dimmed">
+                            inspect
+                          </Text>
+                        </Group>
+                      )}
+                    </Group>
+                    <SegmentedControl
+                      size="xs"
+                      value={colFilter}
+                      onChange={(v) => setColFilter(v as ColFilter)}
+                      data={[
+                        { label: `All (${table.columns.length})`, value: 'all' },
+                        { label: 'Custom Rules', value: 'custom' },
+                        { label: 'PK / FK', value: 'keys' },
+                        { label: 'CHECK / ENUM', value: 'constrained' },
+                      ]}
+                    />
+                  </Group>
 
-              <ScrollArea>
-                <Table highlightOnHover fz="xs" verticalSpacing="sm">
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>Column</Table.Th>
-                      <Table.Th>Type &amp; Constraints</Table.Th>
-                      <Table.Th>Generation Rule</Table.Th>
-                      {preview && <Table.Th>Sample Value</Table.Th>}
-                      <Table.Th w={110} ta="right">
-                        Action
-                      </Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {filteredColumns.map((col) => {
-                      const rule = tableCfg.columns?.[col.name] ?? {};
-                      const isPk = pkColSet.has(col.name.toUpperCase());
-                      const isFk = fkColSet.has(col.name.toUpperCase());
-                      const locked = col.systemManaged || isFk;
-                      const summary = summarizeRule(col, rule);
-                      const sampleVal = preview?.rows?.[0]?.[col.name];
-
-                      return (
-                        <Table.Tr
-                          key={col.name}
-                          style={{ cursor: locked || !canEdit ? 'default' : 'pointer' }}
-                          onClick={() => {
-                            if (!locked && canEdit) setEditingColName(col.name);
-                          }}
-                        >
-                          <Table.Td>
-                            <Group gap={6} wrap="nowrap">
-                              {isPk ? (
-                                <KeyRound size={13} color="var(--mantine-color-orange-6)" />
-                              ) : isFk ? (
-                                <Link2 size={13} color="var(--mantine-color-indigo-5)" />
-                              ) : null}
-                              <Text size="xs" fw={600}>
-                                {col.name}
-                              </Text>
-                            </Group>
-                          </Table.Td>
-                          <Table.Td>
-                            <Group gap={5} wrap="wrap">
-                              <Text size="xs" ff="monospace" c="dimmed">
-                                {col.rawSqlType}
-                                {!col.rawSqlType.includes('(')
-                                  ? col.length
-                                    ? `(${col.length})`
-                                    : col.precision
-                                      ? `(${col.precision},${col.scale ?? 0})`
-                                      : ''
-                                  : ''}
-                              </Text>
-                              {!col.nullable && (
-                                <Badge size="xs" variant="outline" color="gray">
-                                  NOT NULL
-                                </Badge>
-                              )}
-                              {col.identity && (
-                                <Badge size="xs" variant="light" color="gray">
-                                  IDENTITY
-                                </Badge>
-                              )}
-                              {(rule.nullRate ?? 0) > 0 && (
-                                <Badge size="xs" variant="light" color="orange">
-                                  {Math.round((rule.nullRate ?? 0) * 100)}% null
-                                </Badge>
-                              )}
-                            </Group>
-                          </Table.Td>
-                          <Table.Td>
-                            <Group gap={6} wrap="nowrap">
-                              <Badge
-                                size="xs"
-                                color={summary.color}
-                                variant={summary.color === 'indigo' ? 'light' : 'default'}
-                                style={{ flexShrink: 0 }}
-                              >
-                                {summary.badge}
-                              </Badge>
-                              <Text size="xs" c="dimmed" ff="monospace" truncate maw={320} title={summary.detail}>
-                                {summary.detail}
-                              </Text>
-                            </Group>
-                          </Table.Td>
-                          {preview && (
-                            <Table.Td ff="monospace">
-                              <Text size="xs" truncate maw={170}>
-                                {sampleVal == null ? (
-                                  <Text span c="dimmed" fs="italic">
-                                    NULL
-                                  </Text>
-                                ) : (
-                                  String(sampleVal)
-                                )}
-                              </Text>
-                            </Table.Td>
-                          )}
-                          <Table.Td ta="right">
-                            {locked ? (
-                              <Tooltip label={isFk ? 'Managed automatically by Foreign Key relationship' : 'System-managed column'}>
-                                <Badge size="xs" color="gray" variant="light" leftSection={<Lock size={10} />}>
-                                  Managed
-                                </Badge>
-                              </Tooltip>
-                            ) : canEdit ? (
-                              <Button
-                                size="compact-xs"
-                                variant="subtle"
-                                leftSection={<SlidersHorizontal size={12} />}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setEditingColName(col.name);
-                                }}
-                              >
-                                Edit Rule
-                              </Button>
-                            ) : (
-                              <Badge size="xs" color="gray" variant="outline" leftSection={<Lock size={10} />}>
-                                Read-only
-                              </Badge>
-                            )}
-                          </Table.Td>
+                  <ScrollArea>
+                    <Table highlightOnHover fz="xs" verticalSpacing="sm">
+                      <Table.Thead>
+                        <Table.Tr>
+                          <Table.Th>Column</Table.Th>
+                          <Table.Th>Type &amp; Constraints</Table.Th>
+                          <Table.Th>Generation Rule</Table.Th>
+                          {preview && !editingCol && <Table.Th>Sample Value</Table.Th>}
+                          <Table.Th w={96} ta="right">
+                            Action
+                          </Table.Th>
                         </Table.Tr>
-                      );
-                    })}
-                  </Table.Tbody>
-                </Table>
-              </ScrollArea>
-            </Stack>
+                      </Table.Thead>
+                      <Table.Tbody>
+                        {filteredColumns.map((col) => {
+                          const rule = tableCfg.columns?.[col.name] ?? {};
+                          const isPk = pkColSet.has(col.name.toUpperCase());
+                          const isFk = fkColSet.has(col.name.toUpperCase());
+                          const locked = col.systemManaged || isFk;
+                          const summary = summarizeRule(col, rule);
+                          const sampleVal = preview?.rows?.[0]?.[col.name];
+                          const isActiveRow = editingColName === col.name || focusedColName === col.name;
+
+                          return (
+                            <Table.Tr
+                              key={col.name}
+                              className={isActiveRow ? 'sdg-col-row-active' : undefined}
+                              style={{ cursor: locked || !canEdit ? 'default' : 'pointer' }}
+                              onClick={() => {
+                                if (!locked && canEdit) {
+                                  setEditingColName(col.name);
+                                  setFocusedColName(col.name);
+                                }
+                              }}
+                            >
+                              <Table.Td>
+                                <Group gap={6} wrap="nowrap">
+                                  {isPk ? (
+                                    <KeyRound size={13} color="var(--mantine-color-orange-6)" />
+                                  ) : isFk ? (
+                                    <Link2 size={13} color="var(--mantine-color-indigo-5)" />
+                                  ) : null}
+                                  <Text size="xs" fw={600}>
+                                    {col.name}
+                                  </Text>
+                                </Group>
+                              </Table.Td>
+                              <Table.Td>
+                                <Group gap={5} wrap="wrap">
+                                  <Text size="xs" ff="monospace" c="dimmed">
+                                    {formatSqlType(col)}
+                                  </Text>
+                                  {!col.nullable && (
+                                    <Badge size="xs" variant="outline" color="gray">
+                                      NOT NULL
+                                    </Badge>
+                                  )}
+                                  {col.identity && (
+                                    <Badge size="xs" variant="light" color="gray">
+                                      IDENTITY
+                                    </Badge>
+                                  )}
+                                  {(rule.nullRate ?? 0) > 0 && (
+                                    <Badge size="xs" variant="light" color="orange">
+                                      {Math.round((rule.nullRate ?? 0) * 100)}% null
+                                    </Badge>
+                                  )}
+                                </Group>
+                              </Table.Td>
+                              <Table.Td>
+                                <Group gap={6} wrap="nowrap">
+                                  <Badge
+                                    size="xs"
+                                    color={summary.color}
+                                    variant={summary.color === 'indigo' ? 'light' : 'default'}
+                                    style={{ flexShrink: 0 }}
+                                  >
+                                    {summary.badge}
+                                  </Badge>
+                                  <Text size="xs" c="dimmed" ff="monospace" truncate maw={editingCol && isWideStudio ? 170 : 320} title={summary.detail}>
+                                    {summary.detail}
+                                  </Text>
+                                </Group>
+                              </Table.Td>
+                              {preview && !editingCol && (
+                                <Table.Td ff="monospace">
+                                  <Text size="xs" truncate maw={170}>
+                                    {sampleVal == null ? (
+                                      <Text span c="dimmed" fs="italic">
+                                        NULL
+                                      </Text>
+                                    ) : (
+                                      String(sampleVal)
+                                    )}
+                                  </Text>
+                                </Table.Td>
+                              )}
+                              <Table.Td ta="right">
+                                {locked ? (
+                                  <Tooltip label={isFk ? 'Managed automatically by Foreign Key relationship' : 'System-managed column'}>
+                                    <Badge size="xs" color="gray" variant="light" leftSection={<Lock size={10} />}>
+                                      Managed
+                                    </Badge>
+                                  </Tooltip>
+                                ) : canEdit ? (
+                                  <Button
+                                    size="compact-xs"
+                                    variant={editingColName === col.name ? 'light' : 'subtle'}
+                                    color="indigo"
+                                    leftSection={<SlidersHorizontal size={12} />}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setEditingColName(col.name);
+                                      setFocusedColName(col.name);
+                                    }}
+                                  >
+                                    {editingColName === col.name ? 'Editing' : 'Edit'}
+                                  </Button>
+                                ) : (
+                                  <Badge size="xs" color="gray" variant="outline" leftSection={<Lock size={10} />}>
+                                    Read-only
+                                  </Badge>
+                                )}
+                              </Table.Td>
+                            </Table.Tr>
+                          );
+                        })}
+                      </Table.Tbody>
+                    </Table>
+                  </ScrollArea>
+                </Stack>
+
+                {/* Docked Live Column Inspector (container >= 820px — zero darkened backdrop!) */}
+                {editingCol && isWideStudio && (
+                  <aside className="sdg-studio-inspector" aria-label={`Column inspector for ${editingCol.name}`}>
+                    <Group
+                      justify="space-between"
+                      px="md"
+                      py="sm"
+                      style={{
+                        borderBottom: '1px solid var(--sdg-border)',
+                        position: 'sticky',
+                        top: 0,
+                        background: 'var(--sdg-surface-bg)',
+                        zIndex: 4,
+                      }}
+                    >
+                      <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+                        <SlidersHorizontal size={15} color="var(--mantine-color-indigo-6)" style={{ flexShrink: 0 }} />
+                        <Text fw={700} size="sm" truncate>
+                          {editingCol.name}
+                        </Text>
+                        <Badge size="xs" variant="light" color="gray" ff="monospace" style={{ flexShrink: 0 }}>
+                          {formatSqlType(editingCol)}
+                        </Badge>
+                      </Group>
+                      <ActionIcon
+                        size="sm"
+                        variant="subtle"
+                        color="gray"
+                        aria-label="Close inspector"
+                        onClick={() => {
+                          setEditingColName(null);
+                          setColCheckExpr('');
+                          setColCheckName('');
+                        }}
+                      >
+                        <X size={15} />
+                      </ActionIcon>
+                    </Group>
+                    <div style={{ padding: 16 }}>{renderInspectorBody(editingCol, editingRule, false)}</div>
+                  </aside>
+                )}
+              </div>
+            </div>
           </Tabs.Panel>
 
           <Tabs.Panel value="invariants">
@@ -1929,7 +2415,7 @@ export function ColumnRulesEditor({
                   style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}
                 >
                   <Group gap="xs">
-                    <Badge size="xs" color="teal" variant="filled">
+                    <Badge size="xs" color="indigo" variant="light">
                       {g.type}
                     </Badge>
                     <Text size="xs" ff="monospace">
@@ -2406,9 +2892,24 @@ export function ColumnRulesEditor({
                   </Text>
                 )
               ) : childTables.length === 0 ? (
-                <Text size="xs" c="dimmed" fs="italic">
-                  This table has no child tables referencing it yet.
-                </Text>
+                <EmptyState
+                  compact
+                  icon={<Calculator size={16} />}
+                  title="No child tables reference this table"
+                  description="Parent rollups aggregate values from child tables (such as summing line_total into total_amount)."
+                />
+              ) : (tableCfg.rollups ?? []).length === 0 && !showAddRollupForm ? (
+                <EmptyState
+                  compact
+                  icon={<Calculator size={16} />}
+                  title="No parent rollups configured"
+                  description="Automatically balance totals, counts, or FIRST/LAST child dates across up to 3 cascading tiers."
+                  action={
+                    <Button size="xs" variant="light" leftSection={<Plus size={13} />} onClick={() => setShowAddRollupForm(true)}>
+                      Add Parent Rollup
+                    </Button>
+                  }
+                />
               ) : (
                 <Group align="flex-end" gap="xs" wrap="wrap">
                   <Select
@@ -2536,10 +3037,25 @@ export function ColumnRulesEditor({
 
               {!canEdit ? (
                 (tableCfg.scenarios ?? []).length === 0 && (
-                  <Text size="xs" c="dimmed" fs="italic">
-                    No QA scenarios configured on this table.
-                  </Text>
+                  <EmptyState
+                    compact
+                    icon={<FlaskConical size={16} />}
+                    title="No QA scenarios configured"
+                    description="QA scenarios guarantee specific edge-case test personas in every run."
+                  />
                 )
+              ) : (tableCfg.scenarios ?? []).length === 0 && !showAddScenarioForm ? (
+                <EmptyState
+                  compact
+                  icon={<FlaskConical size={16} />}
+                  title="No QA scenarios yet"
+                  description="Guarantee an exact count of targeted records (e.g., 25 delinquent VIPs or overdue invoices) on every run."
+                  action={
+                    <Button size="xs" variant="light" leftSection={<Plus size={13} />} onClick={() => setShowAddScenarioForm(true)}>
+                      Add QA Scenario
+                    </Button>
+                  }
+                />
               ) : (
               <Group align="flex-end" gap="xs" wrap="wrap">
                 <TextInput
@@ -2591,285 +3107,50 @@ export function ColumnRulesEditor({
       </Card>
 
       {/* Live Sample Preview Card */}
-      {preview && <SamplePreviewCard preview={preview} onHide={() => setPreview(null)} />}
+      {preview && (
+        <SamplePreviewCard
+          preview={preview}
+          activeColumn={editingColName}
+          onSelectColumn={(colName) => {
+            const colDef = table.columns.find((c) => c.name === colName);
+            if (colDef && canEdit && !colDef.systemManaged && !fkColSet.has(colDef.name.toUpperCase())) {
+              setAdvancedTab('columns');
+              setEditingColName(colDef.name);
+              setFocusedColName(colDef.name);
+            }
+          }}
+          onHide={() => setPreview(null)}
+        />
+      )}
 
-      {/* Spacious Slide-Out Column Rule Editor Drawer */}
-      <Drawer
-        opened={editingCol != null}
-        onClose={() => {
-          setEditingColName(null);
-          setColCheckExpr('');
-          setColCheckName('');
-        }}
-        position="right"
-        size="lg"
-        title={
-          editingCol ? (
-            <Group gap="xs">
-              <SlidersHorizontal size={16} />
-              <Text fw={700} size="md">
-                {editingCol.name}
-              </Text>
-              <Badge size="xs" variant="light" color="gray" ff="monospace">
-                {editingCol.rawSqlType}
-                {!editingCol.rawSqlType.includes('(') && editingCol.length ? `(${editingCol.length})` : ''}
-              </Badge>
-            </Group>
-          ) : null
-        }
-      >
-        {editingCol && (
-          <Stack gap="md">
-            <ValidationIssuesBanner
-              compact
-              canEdit={canEdit}
-              onApplyFix={onApplyFix}
-              issues={validationIssues.filter(
-                (i) =>
-                  i.column != null &&
-                  i.column.toLowerCase() === editingCol.name.toLowerCase() &&
-                  (i.table == null ||
-                    i.table.toLowerCase() === tableKey.toLowerCase() ||
-                    i.table.toLowerCase() === formatSqlTableName(table.id).toLowerCase())
-              )}
-            />
-            {templateNames.length > 0 && (
-              <Select
-                label="Reusable Rule Template (optional)"
-                clearable
-                placeholder="None (configure directly below)"
-                data={templateNames}
-                value={editingRule.template ?? null}
-                onChange={(v) => updateColumnRule(editingCol.name, { template: v ?? undefined })}
-              />
-            )}
-
-            <Select
-              label="Value Generator"
-              data={GENERATOR_OPTIONS}
-              value={editingRule.type ?? 'AUTO'}
-              onChange={(v) => {
-                const nextType = (v as GeneratorType) ?? 'AUTO';
-                if (nextType === 'WEIGHTED_MIX' && (!editingRule.variants || editingRule.variants.length === 0)) {
-                  const isDate = editingCol.logicalType === 'DATE' || editingCol.logicalType === 'TIMESTAMP';
-                  updateColumnRule(editingCol.name, {
-                    type: nextType,
-                    variants: [
-                      {
-                        label: 'Normal',
-                        weight: 80,
-                        rule: isDate
-                          ? { type: 'RANGE', startDate: 'TODAY-90d', endDate: 'TODAY' }
-                          : { type: 'RANGE', min: 10, max: 500 },
-                      },
-                      {
-                        label: 'Outlier',
-                        weight: 20,
-                        rule: isDate
-                          ? { type: 'RANGE', startDate: 'TODAY-2y', endDate: 'TODAY-91d' }
-                          : { type: 'RANGE', min: 5000, max: 50000 },
-                      },
-                    ],
-                  });
-                } else {
-                  updateColumnRule(editingCol.name, { type: nextType });
-                }
-              }}
-            />
-
-            <Divider label="Generator Settings" labelPosition="left" />
-            {renderDrawerRuleControls(editingCol, editingRule)}
-
-            {editingCol.nullable && (
-              <>
-                <Divider label="Null Rate" labelPosition="left" />
-                <Stack gap={4}>
-                  <Group justify="space-between">
-                    <Text size="xs" c="dimmed">
-                      Percentage of generated rows set to NULL
-                    </Text>
-                    <Badge size="sm" variant="light">
-                      {Math.round((editingRule.nullRate ?? 0) * 100)}%
-                    </Badge>
-                  </Group>
-                  <Slider
-                    min={0}
-                    max={95}
-                    step={5}
-                    value={Math.round((editingRule.nullRate ?? 0) * 100)}
-                    onChange={(v) => updateColumnRule(editingCol.name, { nullRate: v / 100 })}
-                  />
-                </Stack>
-              </>
-            )}
-
-            {/* Non-conflicting Column Checks & Linked Business Rules (100% synced with Business Rules & Lifecycles!) */}
-            {(() => {
-              const colLower = editingCol.name.toLowerCase();
-              const matchingRowChecks = (tableCfg.rowInvariants ?? [])
-                .map((ri, idx) => ({ ri, idx }))
-                .filter(({ ri }) => ri.expression?.toLowerCase().includes(colLower));
-              const linkedBadges: { label: string; color: string }[] = [];
-              if ((tableCfg.siblingSplits ?? []).some((s) => s.column.toLowerCase() === colLower)) {
-                linkedBadges.push({ label: 'Exact Total Split', color: 'gray' });
-              }
-              if ((tableCfg.nonOverlappingRanges ?? []).some((n) => n.startColumn.toLowerCase() === colLower || n.endColumn.toLowerCase() === colLower)) {
-                linkedBadges.push({ label: 'No Double-Booking', color: 'orange' });
-              }
-              if ((tableCfg.exclusiveGroups ?? []).some((g) => g.columns.some((c) => c.toLowerCase() === colLower))) {
-                linkedBadges.push({ label: 'Either / Or', color: 'orange' });
-              }
-              if ((tableCfg.logicalUniqueKeys ?? []).some((u) => u.columns.some((c) => c.toLowerCase() === colLower))) {
-                linkedBadges.push({ label: 'No Duplicates', color: 'gray' });
-              }
-              if ((tableCfg.linkedColumns ?? []).some((l) => l.columns.some((c) => c.toLowerCase() === colLower))) {
-                linkedBadges.push({ label: 'Linked Stats', color: 'indigo' });
-              }
-              if ((tableCfg.nullGroups ?? []).some((g) => g.columns.some((c) => c.toLowerCase() === colLower))) {
-                linkedBadges.push({ label: 'Blank Together', color: 'gray' });
-              }
-              if ((tableCfg.timeSeriesDrifts ?? []).some((d) => d.column.toLowerCase() === colLower)) {
-                linkedBadges.push({ label: 'Time-Series Drift', color: 'gray' });
-              }
-              if ((tableCfg.categoricalDependencies ?? []).some((d) => d.targetColumn.toLowerCase() === colLower)) {
-                linkedBadges.push({ label: 'Conditional Category', color: 'gray' });
-              }
-              const generatedCols = table.columns.filter((c) => !c.systemManaged).map((c) => c.name);
-              const hasDbManagedCols = table.columns.some((c) => c.systemManaged);
-
-              return (
-                <>
-                  <Divider label={`Extra Checks & Business Rules on ${editingCol.name}`} labelPosition="left" />
-                  <Stack gap="xs">
-                    {linkedBadges.length > 0 && (
-                      <Group gap={6} wrap="wrap">
-                        <Text size="xs" c="dimmed">Also governed by:</Text>
-                        {linkedBadges.map((b, bi) => (
-                          <Badge key={bi} size="xs" color={b.color} variant="light">{b.label}</Badge>
-                        ))}
-                      </Group>
-                    )}
-
-                    {matchingRowChecks.map(({ ri, idx }) => (
-                      <Group
-                        key={idx}
-                        justify="space-between"
-                        px="xs"
-                        py={6}
-                        style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
-                      >
-                        <div>
-                          <Text size="xs" fw={600}>{ri.name || `Check #${idx + 1}`}</Text>
-                          <Text size="11px" c="dimmed" ff="monospace">
-                            {formatSpelToPlainEnglish(ri.expression)}
-                          </Text>
-                        </div>
-                        {canEdit && (
-                          <ActionIcon className="sdg-danger-hover"
-                            size="xs"
-                            variant="subtle"
-                            color="gray"
-                            aria-label="Remove check"
-                            onClick={() =>
-                              updateTableConfig({
-                                rowInvariants: (tableCfg.rowInvariants ?? []).filter((_, i) => i !== idx),
-                              })
-                            }
-                          >
-                            <Trash2 size={12} />
-                          </ActionIcon>
-                        )}
-                      </Group>
-                    ))}
-
-                    {canEdit && (
-                      <Card withBorder p="xs" radius="sm">
-                        <Stack gap="xs">
-                          <Text size="xs" fw={600} c="dimmed">
-                            + Add Check on {editingCol.name} (synced with Business Rules &amp; Quality Report)
-                          </Text>
-                          <TextInput
-                            size="xs"
-                            label="Check Name (optional)"
-                            placeholder={`e.g. ${editingCol.name} valid range`}
-                            value={colCheckName}
-                            onChange={(e) => setColCheckName(e.currentTarget.value)}
-                          />
-                          <VisualConditionBuilder
-                            variable="row"
-                            columns={generatedCols}
-                            compareColumns={generatedCols}
-                            lockedColumn={editingCol.name}
-                            value={colCheckExpr}
-                            onChange={setColCheckExpr}
-                            label={`${editingCol.name} must be...`}
-                            placeholderValue="e.g. 0 or 20200101"
-                          />
-                          {hasDbManagedCols && (
-                            <Text size="11px" c="dimmed">
-                              Tip: DB-managed columns (like <code>SYS_START</code>) are populated by the database at insert time, so use <code>End Date = TODAY-1d</code> instead of comparing against them here.
-                            </Text>
-                          )}
-                          <Group justify="flex-end">
-                            <Button
-                              size="xs"
-                              variant="light"
-                              color="gray"
-                              leftSection={<Plus size={12} />}
-                              disabled={!colCheckExpr.trim()}
-                              onClick={() => {
-                                const name = colCheckName.trim() || `${editingCol.name} check`;
-                                const expr = colCheckExpr.trim();
-                                const nextTables = { ...config.tables };
-                                delete nextTables[formatSqlTableName(table.id)];
-                                delete nextTables[table.id.name];
-                                nextTables[tableKey] = {
-                                  ...tableCfg,
-                                  rowInvariants: [...(tableCfg.rowInvariants ?? []), { name, expression: expr }],
-                                };
-                                onConfigChange({
-                                  ...config,
-                                  tables: nextTables,
-                                  invariants: [
-                                    ...(config.invariants ?? []),
-                                    { name: `Verify: ${name}`, type: 'ROW_PREDICATE', table: tableKey, expression: expr },
-                                  ],
-                                });
-                                setColCheckName('');
-                                setColCheckExpr('');
-                              }}
-                            >
-                              Add Check
-                            </Button>
-                          </Group>
-                        </Stack>
-                      </Card>
-                    )}
-                  </Stack>
-                </>
-              );
-            })()}
-
-            <Divider mt="md" />
-            <Group justify="space-between">
-              <Button
-                size="xs"
-                variant="subtle"
-                color="gray"
-                onClick={() => {
-                  resetColumnRule(editingCol.name);
-                  setEditingColName(null);
-                }}
-              >
-                Reset to Auto
-              </Button>
-              <Button size="xs" onClick={() => setEditingColName(null)}>
-                Done
-              </Button>
-            </Group>
-          </Stack>
-        )}
-      </Drawer>
+      {/* Slide-Out Column Rule Editor Drawer (mounted ONLY on narrower containers < 820px or outside Columns tab) */}
+      {(!isWideStudio || advancedTab !== 'columns') && (
+        <Drawer
+          opened={editingCol != null}
+          onClose={() => {
+            setEditingColName(null);
+            setColCheckExpr('');
+            setColCheckName('');
+          }}
+          position="right"
+          size="lg"
+          title={
+            editingCol ? (
+              <Group gap="xs">
+                <SlidersHorizontal size={16} />
+                <Text fw={700} size="md">
+                  {editingCol.name}
+                </Text>
+                <Badge size="xs" variant="light" color="gray" ff="monospace">
+                  {formatSqlType(editingCol)}
+                </Badge>
+              </Group>
+            ) : null
+          }
+        >
+          {editingCol && renderInspectorBody(editingCol, editingRule, true)}
+        </Drawer>
+      )}
     </Stack>
   );
 }

@@ -196,7 +196,7 @@ export function FpeTesterModal({
             {(strategy === 'FPE_CREDIT_CARD' || strategy === 'FPE_IBAN') && (
               <Switch
                 size="xs"
-                color="teal"
+                color="indigo"
                 label={
                   strategy === 'FPE_CREDIT_CARD'
                     ? 'Recompute valid Luhn check digit'

@@ -61,14 +61,14 @@ import type {
 import { roleBadgeColor } from '../utils/projectHelpers';
 
 const LOCALE_OPTIONS = [
-  { value: 'en-US', label: 'English (United States) — en-US' },
-  { value: 'en-GB', label: 'English (United Kingdom) — en-GB' },
-  { value: 'en-IN', label: 'English (India) — en-IN' },
-  { value: 'de-DE', label: 'German (Germany) — de-DE' },
-  { value: 'fr-FR', label: 'French (France) — fr-FR' },
-  { value: 'es-MX', label: 'Spanish (Mexico) — es-MX' },
-  { value: 'pt-BR', label: 'Portuguese (Brazil) — pt-BR' },
-  { value: 'ja-JP', label: 'Japanese (Japan) — ja-JP' },
+  { value: 'en-US', label: 'English (US) · en-US' },
+  { value: 'en-GB', label: 'English (UK) · en-GB' },
+  { value: 'en-IN', label: 'English (India) · en-IN' },
+  { value: 'de-DE', label: 'German (DE) · de-DE' },
+  { value: 'fr-FR', label: 'French (FR) · fr-FR' },
+  { value: 'es-MX', label: 'Spanish (MX) · es-MX' },
+  { value: 'pt-BR', label: 'Portuguese (BR) · pt-BR' },
+  { value: 'ja-JP', label: 'Japanese (JP) · ja-JP' },
 ];
 
 export type SettingsViewTab = 'general' | 'access' | 'drivers' | 'audit';
@@ -424,7 +424,7 @@ export function ProjectSettingsView({
                     )}
                   </Group>
 
-                  <SimpleGrid cols={{ base: 1, sm: 2, md: 5 }} spacing="sm">
+                  <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="sm">
                     <Select
                       size="xs"
                       label="Datafaker Locale"

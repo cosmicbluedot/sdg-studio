@@ -28,6 +28,7 @@ import {
   type TableDef,
 } from '../../types';
 import { RuleExamplePopover } from '../RuleExamplePopover';
+import { formatSqlType } from '../../utils/sqlTypeFormat';
 import { guessDefaultMaskStrategy, isFpeStrategy, MASK_STRATEGIES } from './copyMaskConstants';
 import { FpeTesterModal } from './FpeTesterModal';
 
@@ -169,8 +170,8 @@ export function CopyMaskStep2PiiPolicy({
                         onClick={() => onSelectTable(fq)}
                         style={{
                           cursor: 'pointer',
-                          borderColor: isSelected ? 'var(--mantine-color-teal-5)' : undefined,
-                          background: isSelected ? 'var(--mantine-color-teal-light)' : undefined,
+                          borderColor: isSelected ? 'var(--mantine-color-indigo-5)' : undefined,
+                          background: isSelected ? 'var(--mantine-color-indigo-light)' : undefined,
                         }}
                       >
                         <Group justify="space-between" wrap="nowrap" gap={6}>
@@ -260,7 +261,7 @@ export function CopyMaskStep2PiiPolicy({
                             <Table.Td>
                               <Switch
                                 size="xs"
-                                color="teal"
+                                color="indigo"
                                 disabled={isSystem || isPolicyLocked || (!canEditPolicy && activeStrategy === null)}
                                 checked={activeStrategy !== null}
                                 onChange={(e) => {
@@ -300,7 +301,7 @@ export function CopyMaskStep2PiiPolicy({
                               </Group>
                             </Table.Td>
                             <Table.Td ff="monospace" c="dimmed">
-                              {col.rawSqlType}
+                              {formatSqlType(col)}
                             </Table.Td>
                             <Table.Td>
                               {activeStrategy ? (
@@ -346,7 +347,7 @@ export function CopyMaskStep2PiiPolicy({
                                             <ActionIcon
                                               size="sm"
                                               variant={hasCustom ? 'light' : 'subtle'}
-                                              color={hasCustom ? 'teal' : 'gray'}
+                                              color={hasCustom ? 'indigo' : 'gray'}
                                               aria-label={`Configure FPE options for ${col.name}`}
                                             >
                                               <Settings2 size={13} />
@@ -421,7 +422,7 @@ export function CopyMaskStep2PiiPolicy({
                                             {(activeStrategy === 'FPE_CREDIT_CARD' || activeStrategy === 'FPE_IBAN') && (
                                               <Switch
                                                 size="xs"
-                                                color="teal"
+                                                color="indigo"
                                                 disabled={!canEditPolicy}
                                                 label={activeStrategy === 'FPE_CREDIT_CARD' ? 'Keep valid Luhn check digit' : 'Keep valid mod-97 check digits'}
                                                 checked={fpeCfg.preserveCheckDigit ?? true}
@@ -466,7 +467,7 @@ export function CopyMaskStep2PiiPolicy({
         <Button variant="default" size="xs" onClick={onBack}>
           Back
         </Button>
-        <Button rightSection={<ArrowRight size={14} />} color="teal" onClick={onNext}>
+        <Button rightSection={<ArrowRight size={14} />} color="indigo" onClick={onNext}>
           Next: Dry-Run Preview
         </Button>
       </Group>

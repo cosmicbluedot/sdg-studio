@@ -7,6 +7,7 @@ import {
   Checkbox,
   Chip,
   Code,
+  Collapse,
   CopyButton,
   Divider,
   Grid,
@@ -36,6 +37,8 @@ import { notifications } from '@mantine/notifications';
 import {
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Copy,
   Database,
@@ -172,7 +175,12 @@ export function RunPanel({
 
   const [runs, setRuns] = useState<RunStatusResponse[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [launching, setLaunching] = useState(false);
+
+  useEffect(() => {
+    setShowDiagnostics(false);
+  }, [selectedRunId]);
   const [rollingBack, setRollingBack] = useState(false);
   const { subscribe } = useRunStream(workspace);
 
@@ -1239,10 +1247,10 @@ export function RunPanel({
                                   <Table.Thead>
                                     <Table.Tr>
                                       <Table.Th>Business Rule</Table.Th>
-                                      <Table.Th>Type</Table.Th>
+                                      <Table.Th miw={104} style={{ whiteSpace: 'nowrap' }}>Type</Table.Th>
                                       <Table.Th>Target</Table.Th>
                                       <Table.Th>Actual</Table.Th>
-                                      <Table.Th>Match</Table.Th>
+                                      <Table.Th miw={74} style={{ whiteSpace: 'nowrap' }}>Match</Table.Th>
                                     </Table.Tr>
                                   </Table.Thead>
                                   <Table.Tbody>
@@ -1254,17 +1262,18 @@ export function RunPanel({
                                             <Text size="xs" fw={600}>{rf.ruleName}</Text>
                                             <Text size="10px" ff="monospace" c="dimmed">{rf.table}</Text>
                                           </Table.Td>
-                                          <Table.Td>
-                                            <Badge size="xs" variant="light" color={meta.color}>
+                                          <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                                            <Badge size="xs" variant="light" color={meta.color} styles={{ label: { overflow: 'visible' } }}>
                                               {meta.label}
                                             </Badge>
                                           </Table.Td>
                                           <Table.Td>{rf.targetSummary}</Table.Td>
                                           <Table.Td fw={500}>{rf.observedSummary}</Table.Td>
-                                          <Table.Td>
+                                          <Table.Td style={{ whiteSpace: 'nowrap' }}>
                                             <Badge
                                               size="xs"
                                               variant="light"
+                                              styles={{ label: { overflow: 'visible' } }}
                                               color={
                                                 rf.status === 'PASS'
                                                   ? 'teal'
@@ -1297,7 +1306,7 @@ export function RunPanel({
                                       <Table.Th>Curve</Table.Th>
                                       <Table.Th>Median (Target / Actual)</Table.Th>
                                       <Table.Th>P10–P90 (Actual)</Table.Th>
-                                      <Table.Th>Match</Table.Th>
+                                      <Table.Th miw={74} style={{ whiteSpace: 'nowrap' }}>Match</Table.Th>
                                     </Table.Tr>
                                   </Table.Thead>
                                   <Table.Tbody>
@@ -1313,10 +1322,11 @@ export function RunPanel({
                                         <Table.Td>
                                           {cf.observedP10} – {cf.observedP90}
                                         </Table.Td>
-                                        <Table.Td>
+                                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
                                           <Badge
                                             size="xs"
                                             variant="light"
+                                            styles={{ label: { overflow: 'visible' } }}
                                             color={cf.status === 'PASS' ? 'teal' : cf.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
                                           >
                                             {cf.status === 'LOW_SAMPLE' ? `n=${cf.sampleCount}` : `${cf.fidelityScorePct.toFixed(1)}%`}
@@ -1335,7 +1345,7 @@ export function RunPanel({
                                       <Table.Th>Linked Pair</Table.Th>
                                       <Table.Th>Target r</Table.Th>
                                       <Table.Th>Actual r</Table.Th>
-                                      <Table.Th>Match</Table.Th>
+                                      <Table.Th miw={74} style={{ whiteSpace: 'nowrap' }}>Match</Table.Th>
                                     </Table.Tr>
                                   </Table.Thead>
                                   <Table.Tbody>
@@ -1360,10 +1370,11 @@ export function RunPanel({
                                         </Table.Td>
                                         <Table.Td>{cr.targetR.toFixed(2)}</Table.Td>
                                         <Table.Td fw={600}>{cr.observedR.toFixed(2)}</Table.Td>
-                                        <Table.Td>
+                                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
                                           <Badge
                                             size="xs"
                                             variant="light"
+                                            styles={{ label: { overflow: 'visible' } }}
                                             color={cr.status === 'PASS' ? 'teal' : cr.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
                                           >
                                             {cr.status === 'LOW_SAMPLE' ? `n=${cr.pairCount}` : `${cr.fidelityScorePct.toFixed(1)}%`}
@@ -1382,8 +1393,8 @@ export function RunPanel({
                                       <Table.Th>Categorical Column</Table.Th>
                                       <Table.Th>Top Expected</Table.Th>
                                       <Table.Th>Top Actual</Table.Th>
-                                      <Table.Th>TVD</Table.Th>
-                                      <Table.Th>Match</Table.Th>
+                                      <Table.Th style={{ whiteSpace: 'nowrap' }}>TVD</Table.Th>
+                                      <Table.Th miw={74} style={{ whiteSpace: 'nowrap' }}>Match</Table.Th>
                                     </Table.Tr>
                                   </Table.Thead>
                                   <Table.Tbody>
@@ -1395,10 +1406,11 @@ export function RunPanel({
                                         <Table.Td>{ct.topExpected}</Table.Td>
                                         <Table.Td fw={600}>{ct.topObserved}</Table.Td>
                                         <Table.Td>{ct.totalVariationDistance.toFixed(3)}</Table.Td>
-                                        <Table.Td>
+                                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
                                           <Badge
                                             size="xs"
                                             variant="light"
+                                            styles={{ label: { overflow: 'visible' } }}
                                             color={ct.status === 'PASS' ? 'teal' : ct.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
                                           >
                                             {ct.status === 'LOW_SAMPLE' ? `n=${ct.sampleCount}` : `${ct.fidelityScorePct.toFixed(1)}%`}
@@ -1416,8 +1428,8 @@ export function RunPanel({
                                     <Table.Tr>
                                       <Table.Th>Seasonal Date Column</Table.Th>
                                       <Table.Th>Pattern</Table.Th>
-                                      <Table.Th>TVD</Table.Th>
-                                      <Table.Th>Match</Table.Th>
+                                      <Table.Th style={{ whiteSpace: 'nowrap' }}>TVD</Table.Th>
+                                      <Table.Th miw={74} style={{ whiteSpace: 'nowrap' }}>Match</Table.Th>
                                     </Table.Tr>
                                   </Table.Thead>
                                   <Table.Tbody>
@@ -1428,10 +1440,11 @@ export function RunPanel({
                                         </Table.Td>
                                         <Table.Td>{sc.distribution}</Table.Td>
                                         <Table.Td>{sc.totalVariationDistance.toFixed(3)}</Table.Td>
-                                        <Table.Td>
+                                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
                                           <Badge
                                             size="xs"
                                             variant="light"
+                                            styles={{ label: { overflow: 'visible' } }}
                                             color={sc.status === 'PASS' ? 'teal' : sc.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
                                           >
                                             {sc.status === 'LOW_SAMPLE' ? `n=${sc.sampleCount}` : `${sc.fidelityScorePct.toFixed(1)}%`}
@@ -1443,11 +1456,32 @@ export function RunPanel({
                                 </Table>
                               )}
 
-                              {sf.diagnostics.map((d, i) => (
-                                <Text key={i} size="xs" c="orange">
-                                  • {d}
-                                </Text>
-                              ))}
+                              {sf.diagnostics.length > 0 && (
+                                <Stack gap={4}>
+                                  <Group justify="flex-start">
+                                    <Button
+                                      size="compact-xs"
+                                      variant="subtle"
+                                      color="orange"
+                                      leftSection={showDiagnostics ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                                      onClick={() => setShowDiagnostics((prev) => !prev)}
+                                    >
+                                      Statistical Diagnostics ({sf.diagnostics.length})
+                                    </Button>
+                                  </Group>
+                                  <Collapse in={showDiagnostics}>
+                                    <Paper withBorder p="xs" radius="sm" style={{ background: 'var(--sdg-surface-subtle)' }}>
+                                      <Stack gap={4}>
+                                        {sf.diagnostics.map((d, i) => (
+                                          <Text key={i} size="xs" c="orange">
+                                            • {d}
+                                          </Text>
+                                        ))}
+                                      </Stack>
+                                    </Paper>
+                                  </Collapse>
+                                </Stack>
+                              )}
                             </Stack>
                           );
                         })()}

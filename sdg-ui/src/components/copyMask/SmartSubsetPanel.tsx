@@ -205,12 +205,12 @@ export function SmartSubsetPanel({
       withBorder
       p="md"
       radius="md"
-      style={effective.enabled ? { borderColor: 'var(--mantine-color-teal-5)' } : undefined}
+      style={effective.enabled ? { borderColor: 'var(--mantine-color-indigo-5)' } : undefined}
     >
       <Stack gap="sm">
         <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
           <Group gap="xs" align="flex-start" style={{ flex: 1, minWidth: 0 }}>
-            <ThemeIcon size="sm" color="teal" variant="light" mt={2}>
+            <ThemeIcon size="sm" color="indigo" variant="light" mt={2}>
               <GitFork size={14} />
             </ThemeIcon>
             <div style={{ minWidth: 0 }}>
@@ -220,7 +220,7 @@ export function SmartSubsetPanel({
                 </Text>
                 <RuleExamplePopover ruleId="smart-subset" />
                 {effective.enabled && effective.anchorTable && (
-                  <Badge size="xs" color="teal" variant="light">
+                  <Badge size="xs" color="indigo" variant="light">
                     Active · {effective.anchorTable}
                   </Badge>
                 )}
@@ -234,7 +234,7 @@ export function SmartSubsetPanel({
           </Group>
           <Switch
             size="sm"
-            color="teal"
+            color="indigo"
             aria-label="Enable Smart Relational Subsetting"
             checked={effective.enabled}
             onChange={(e) => {
@@ -271,7 +271,7 @@ export function SmartSubsetPanel({
                 </Text>
                 <SegmentedControl
                   size="xs"
-                  color="teal"
+                  color="indigo"
                   value={mode}
                   onChange={(v) => patch({ mode: v as SubsetSampleMode })}
                   data={[
@@ -357,21 +357,21 @@ export function SmartSubsetPanel({
             <Group gap="lg" wrap="wrap">
               <Switch
                 size="xs"
-                color="teal"
+                color="indigo"
                 label="Include child descendants (downward)"
                 checked={effective.includeDownward ?? true}
                 onChange={(e) => patch({ includeDownward: e.currentTarget.checked })}
               />
               <Switch
                 size="xs"
-                color="teal"
+                color="indigo"
                 label="Include required parents (upward fixpoint)"
                 checked={effective.includeUpward ?? true}
                 onChange={(e) => patch({ includeUpward: e.currentTarget.checked })}
               />
               <Switch
                 size="xs"
-                color="teal"
+                color="indigo"
                 label="Include self-referencing ancestors"
                 checked={effective.includeSelfRefAncestors ?? true}
                 onChange={(e) => patch({ includeSelfRefAncestors: e.currentTarget.checked })}

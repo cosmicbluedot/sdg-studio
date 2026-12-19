@@ -204,7 +204,7 @@ export function CopyMaskStep3DryRun({
         <Button variant="default" size="xs" onClick={onBack}>
           Back
         </Button>
-        <Button rightSection={<ArrowRight size={14} />} color="teal" onClick={onNext}>
+        <Button rightSection={<ArrowRight size={14} />} color="indigo" onClick={onNext}>
           Next: Execute &amp; Audit
         </Button>
       </Group>

@@ -489,7 +489,7 @@ export function DataSourcesView({
                         <Button
                           size="compact-xs"
                           variant="light"
-                          color={color}
+                          color="indigo"
                           leftSection={<Upload size={12} />}
                           onClick={() => onOpenUploadDdl(dataSources.length > 1 ? ds.id : undefined)}
                         >
@@ -535,7 +535,7 @@ export function DataSourcesView({
               <Tabs.Tab value="mappings" leftSection={<Link2 size={14} />}>
                 Logical &amp; Cross-DB Mappings ({mappings.length})
                 {suggestedCrossMappings.length > 0 && (
-                  <Badge size="xs" color="teal" variant="filled" ml={6}>
+                  <Badge size="xs" color="indigo" variant="filled" ml={6}>
                     {suggestedCrossMappings.length} suggested
                   </Badge>
                 )}

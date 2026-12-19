@@ -20,7 +20,6 @@ import {
   Select,
   Stack,
   Text,
-  ThemeIcon,
   Title,
   Tooltip,
   UnstyledButton,
@@ -38,7 +37,6 @@ import {
   GitCompareArrows,
   History,
   KeyRound,
-  Layers,
   LogIn,
   LogOut,
   Moon,
@@ -61,6 +59,7 @@ import { ApiConflictError, api } from './api';
 import { AuthzProvider } from './auth/AuthzContext';
 import type { BusinessRuleSectionId } from './components/BusinessRulesPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { BrandMark } from './components/ui/BrandMark';
 import type { SettingsViewTab } from './components/ProjectSettingsView';
 import { ValidationIssuesBanner } from './components/ValidationIssuesBanner';
 import type { YamlViewTab } from './components/YamlCiCdView';
@@ -178,6 +177,7 @@ export function App() {
   const [savingScope, setSavingScope] = useState(false);
   const [selectedTable, setSelectedTable] = useState<string | null>(() => parseRoute().table ?? null);
   const [focusRuleSection, setFocusRuleSection] = useState<BusinessRuleSectionId | null>(null);
+  const [focusColumn, setFocusColumn] = useState<string | null>(null);
   const [section, setSection] = useState<NavSection>(() => parseRoute().section ?? 'sources');
   const [navHistory, setNavHistory] = useState<NavEntry[]>([]);
   const [globalSaving, setGlobalSaving] = useState(false);
@@ -246,6 +246,22 @@ export function App() {
         e.preventDefault();
         setCmdQuery('');
         setCmdOpen((prev) => !prev);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'Enter') {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable ||
+            target.closest('.cm-content'))
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setSection('runs');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -262,7 +278,12 @@ export function App() {
 
   function navigateTo(
     nextSection: NavSection,
-    opts?: { table?: string | null; focusSection?: BusinessRuleSectionId | null; pushHistory?: boolean }
+    opts?: {
+      table?: string | null;
+      focusSection?: BusinessRuleSectionId | null;
+      focusColumn?: string | null;
+      pushHistory?: boolean;
+    }
   ) {
     const nextTable = opts?.table !== undefined ? opts.table : selectedTable;
     const isDifferent = nextSection !== section || (nextSection === 'rules' && nextTable !== selectedTable);
@@ -276,6 +297,7 @@ export function App() {
     }
     if (opts?.table !== undefined) setSelectedTable(opts.table);
     setFocusRuleSection(opts?.focusSection ?? null);
+    setFocusColumn(opts?.focusColumn ?? null);
     setSection(nextSection);
   }
 
@@ -288,6 +310,7 @@ export function App() {
     setNavHistory((h) => h.slice(0, -1));
     if (prev.table !== undefined) setSelectedTable(prev.table);
     setFocusRuleSection(null);
+    setFocusColumn(null);
     setSection(prev.section);
   }
 
@@ -1036,9 +1059,7 @@ export function App() {
       <Center h="100vh" p="md">
         <Paper withBorder shadow="md" radius="lg" p="xl" maw={440} w="100%">
           <Stack gap="md" align="center" ta="center">
-            <ThemeIcon size={52} radius="md" color="indigo" variant="filled">
-              <Layers size={28} />
-            </ThemeIcon>
+            <BrandMark size={48} />
             <Stack gap={4}>
               <Title order={3}>{appBrandName}</Title>
               <Text size="sm" c="dimmed">
@@ -1098,9 +1119,7 @@ export function App() {
                 style={{ borderRadius: 6, padding: '2px 4px', cursor: 'pointer', flexShrink: 0 }}
               >
                 <Group gap="xs" wrap="nowrap">
-                  <ThemeIcon size="md" radius="md" color="indigo" variant="filled">
-                    <Layers size={16} />
-                  </ThemeIcon>
+                  <BrandMark size={26} />
                   <Title order={4} style={{ whiteSpace: 'nowrap' }}>
                     {appBrandName}
                   </Title>
@@ -1175,7 +1194,7 @@ export function App() {
             <Button
               size="xs"
               variant="default"
-              w={{ lg: 195, xl: 225 }}
+              w={{ lg: 215, xl: 245 }}
               visibleFrom="lg"
               justify="space-between"
               leftSection={<Search size={13} opacity={0.65} />}
@@ -1186,7 +1205,7 @@ export function App() {
                 setCmdOpen(true);
               }}
             >
-              Jump to table or page...
+              Search or jump...
             </Button>
             <Tooltip label="Jump to table or page (⌘K)" withArrow>
               <ActionIcon
@@ -1631,7 +1650,14 @@ export function App() {
                 config={config}
                 selectedTable={selectedTable}
                 canEdit={canEditActive}
-                onSelectTable={(fq) => navigateTo('rules', { table: fq, pushHistory: true })}
+                onSelectTable={(fq, focusSec, focusCol) =>
+                  navigateTo('rules', {
+                    table: fq,
+                    focusSection: focusSec ?? null,
+                    focusColumn: focusCol ?? null,
+                    pushHistory: true,
+                  })
+                }
                 onMappingCreated={refreshActiveProject}
                 onOpenScopeModal={openProjectScopeModal}
               />
@@ -1677,6 +1703,7 @@ export function App() {
                   isDirty={isConfigDirty}
                   canEdit={canEditActive}
                   focusRuleSection={focusRuleSection}
+                  focusColumn={focusColumn}
                   validationIssues={liveValidationIssues}
                   onApplyFix={handleApplyValidationFix}
                   onConfigChange={handleConfigDraftChange}

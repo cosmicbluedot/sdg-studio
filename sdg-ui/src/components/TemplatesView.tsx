@@ -25,6 +25,7 @@ import {
 } from '../types';
 import { formatSpelToPlainEnglish } from './VisualConditionBuilder';
 import { INVARIANT_TYPE_LABELS } from './RuleExamplePopover';
+import { EmptyState } from './ui/EmptyState';
 
 const TEMPLATE_TYPES: { value: GeneratorType; label: string }[] = [
   { value: 'PATTERN', label: 'Pattern Mask (e.g. CUST-#####)' },
@@ -75,6 +76,8 @@ export function TemplatesView({
   onOpenBusinessRules,
 }: TemplatesViewProps) {
   const [saving, setSaving] = useState(false);
+  const [showTemplateForm, setShowTemplateForm] = useState(false);
+  const [showAssertionForm, setShowAssertionForm] = useState(false);
 
   // New template state
   const [tplName, setTplName] = useState('');
@@ -269,110 +272,136 @@ export function TemplatesView({
             </Table>
           )}
 
-          <Group align="flex-end" gap="xs" wrap="wrap">
-            <TextInput
-              size="xs"
-              label="Template Name"
-              placeholder="luhn_test_card"
-              w={170}
-              value={tplName}
-              onChange={(e) => setTplName(e.currentTarget.value)}
+          {Object.keys(templates).length === 0 && !showTemplateForm ? (
+            <EmptyState
+              compact
+              icon={<Layers size={16} />}
+              title="No reusable column templates yet"
+              description="Define shared masks, Luhn card generators, or domain patterns once and apply them across any table."
+              action={
+                canEdit ? (
+                  <Button size="xs" variant="light" leftSection={<Plus size={13} />} onClick={() => setShowTemplateForm(true)}>
+                    Add Column Template
+                  </Button>
+                ) : undefined
+              }
             />
-            <Select
-              size="xs"
-              label="Generator Type"
-              w={220}
-              data={TEMPLATE_TYPES}
-              value={tplType}
-              onChange={(v) => setTplType((v as GeneratorType) ?? 'PATTERN')}
-            />
-            {tplType === 'PATTERN' && (
-              <TextInput size="xs" label="Mask" w={170} ff="monospace" value={tplMask} onChange={(e) => setTplMask(e.currentTarget.value)} />
-            )}
-            {tplType === 'REGEX' && (
-              <TextInput size="xs" label="Regex" w={180} ff="monospace" value={tplRegex} onChange={(e) => setTplRegex(e.currentTarget.value)} />
-            )}
-            {tplType === 'SEQUENCE' && (
-              <>
-                <NumberInput size="xs" label="Start" w={120} value={tplStart} onChange={(v) => setTplStart(Number(v) || 1)} />
-                <TextInput size="xs" label="Format" w={100} ff="monospace" value={tplFormat} onChange={(e) => setTplFormat(e.currentTarget.value)} />
-              </>
-            )}
-            {tplType === 'FAKER' && (
-              <Select size="xs" label="Provider / Domain Preset" w={210} searchable data={ENTERPRISE_FAKER_PRESETS} value={tplProvider} onChange={(v) => setTplProvider(v ?? 'finance.luhnCard')} />
-            )}
-            {(tplType === 'RANGE' || tplType === 'STRING') && (
-              <>
-                <NumberInput size="xs" label="Min" w={90} value={tplMin} onChange={(v) => setTplMin(Number(v) || 1)} />
-                <NumberInput size="xs" label="Max" w={90} value={tplMax} onChange={(v) => setTplMax(Number(v) || 100)} />
-              </>
-            )}
-            <Button size="xs" variant="light" leftSection={<Plus size={13} />} disabled={!tplName.trim()} onClick={handleAddTemplate}>
-              Add Template
-            </Button>
-          </Group>
+          ) : (
+            <>
+              <Group align="flex-end" gap="xs" wrap="wrap">
+                <TextInput
+                  size="xs"
+                  label="Template Name"
+                  placeholder="luhn_test_card"
+                  w={170}
+                  value={tplName}
+                  onChange={(e) => setTplName(e.currentTarget.value)}
+                />
+                <Select
+                  size="xs"
+                  label="Generator Type"
+                  w={220}
+                  data={TEMPLATE_TYPES}
+                  value={tplType}
+                  onChange={(v) => setTplType((v as GeneratorType) ?? 'PATTERN')}
+                />
+                {tplType === 'PATTERN' && (
+                  <TextInput size="xs" label="Mask" w={170} ff="monospace" value={tplMask} onChange={(e) => setTplMask(e.currentTarget.value)} />
+                )}
+                {tplType === 'REGEX' && (
+                  <TextInput size="xs" label="Regex" w={180} ff="monospace" value={tplRegex} onChange={(e) => setTplRegex(e.currentTarget.value)} />
+                )}
+                {tplType === 'SEQUENCE' && (
+                  <>
+                    <NumberInput size="xs" label="Start" w={120} value={tplStart} onChange={(v) => setTplStart(Number(v) || 1)} />
+                    <TextInput size="xs" label="Format" w={100} ff="monospace" value={tplFormat} onChange={(e) => setTplFormat(e.currentTarget.value)} />
+                  </>
+                )}
+                {tplType === 'FAKER' && (
+                  <Select size="xs" label="Provider / Domain Preset" w={210} searchable data={ENTERPRISE_FAKER_PRESETS} value={tplProvider} onChange={(v) => setTplProvider(v ?? 'finance.luhnCard')} />
+                )}
+                {(tplType === 'RANGE' || tplType === 'STRING') && (
+                  <>
+                    <NumberInput size="xs" label="Min" w={90} value={tplMin} onChange={(v) => setTplMin(Number(v) || 1)} />
+                    <NumberInput size="xs" label="Max" w={90} value={tplMax} onChange={(v) => setTplMax(Number(v) || 100)} />
+                  </>
+                )}
+                <Button size="xs" variant="light" leftSection={<Plus size={13} />} disabled={!tplName.trim()} onClick={handleAddTemplate}>
+                  Add Template
+                </Button>
+                {Object.keys(templates).length === 0 && (
+                  <Button size="xs" variant="subtle" color="gray" onClick={() => setShowTemplateForm(false)}>
+                    Cancel
+                  </Button>
+                )}
+              </Group>
 
-          <Divider label="Auto-Apply by Column Name Wildcard" labelPosition="left" />
+              {Object.keys(templates).length > 0 && (
+                <>
+                  <Divider label="Auto-Apply by Column Name Wildcard" labelPosition="left" />
 
-          {Object.keys(patterns).length > 0 && (
-            <Group gap="xs" wrap="wrap">
-              {Object.entries(patterns).map(([pat, tpl]) => (
-                <Badge
-                  key={pat}
-                  size="md"
-                  variant="light"
-                  color="indigo"
-                  rightSection={
-                    <ActionIcon
+                  {Object.keys(patterns).length > 0 && (
+                    <Group gap="xs" wrap="wrap">
+                      {Object.entries(patterns).map(([pat, tpl]) => (
+                        <Badge
+                          key={pat}
+                          size="md"
+                          variant="light"
+                          color="indigo"
+                          rightSection={
+                            <ActionIcon
+                              size="xs"
+                              variant="transparent"
+                              color="indigo"
+                              onClick={() => {
+                                const next = { ...patterns };
+                                delete next[pat];
+                                onConfigChange({ ...config, templateColumnPatterns: next });
+                              }}
+                            >
+                              <Trash2 size={11} />
+                            </ActionIcon>
+                          }
+                        >
+                          {pat} → {tpl}
+                        </Badge>
+                      ))}
+                    </Group>
+                  )}
+
+                  <Group align="flex-end" gap="xs" wrap="wrap">
+                    <TextInput
                       size="xs"
-                      variant="transparent"
-                      color="indigo"
-                      onClick={() => {
-                        const next = { ...patterns };
-                        delete next[pat];
-                        onConfigChange({ ...config, templateColumnPatterns: next });
-                      }}
+                      label="Column Name Pattern (wildcard *)"
+                      placeholder="*_MEMBER_ID"
+                      w={210}
+                      ff="monospace"
+                      value={colPattern}
+                      onChange={(e) => setColPattern(e.currentTarget.value)}
+                    />
+                    <Select
+                      size="xs"
+                      label="Apply Template"
+                      placeholder="Pick template"
+                      w={190}
+                      data={Object.keys(templates)}
+                      value={patternTemplate}
+                      onChange={setPatternTemplate}
+                    />
+                    <Button
+                      size="xs"
+                      variant="light"
+                      leftSection={<Wand2 size={13} />}
+                      disabled={!colPattern.trim() || !patternTemplate}
+                      onClick={handleAddPattern}
                     >
-                      <Trash2 size={11} />
-                    </ActionIcon>
-                  }
-                >
-                  {pat} → {tpl}
-                </Badge>
-              ))}
-            </Group>
+                      Add Pattern Rule
+                    </Button>
+                  </Group>
+                </>
+              )}
+            </>
           )}
-
-          <Group align="flex-end" gap="xs" wrap="wrap">
-            <TextInput
-              size="xs"
-              label="Column Name Pattern (wildcard *)"
-              placeholder="*_MEMBER_ID"
-              w={210}
-              ff="monospace"
-              value={colPattern}
-              onChange={(e) => setColPattern(e.currentTarget.value)}
-            />
-            <Select
-              size="xs"
-              label="Apply Template"
-              placeholder="Pick template"
-              w={190}
-              data={Object.keys(templates)}
-              value={patternTemplate}
-              onChange={setPatternTemplate}
-              disabled={Object.keys(templates).length === 0}
-            />
-            <Button
-              size="xs"
-              variant="light"
-              leftSection={<Wand2 size={13} />}
-              disabled={!colPattern.trim() || !patternTemplate}
-              onClick={handleAddPattern}
-            >
-              Add Pattern Rule
-            </Button>
-          </Group>
         </Stack>
       </Card>
 
@@ -430,39 +459,60 @@ export function TemplatesView({
             </Table>
           )}
 
-          <Group align="flex-end" gap="xs" wrap="wrap">
-            <TextInput size="xs" label="Assertion Name" placeholder="At least 50 orders" w={170} value={asName} onChange={(e) => setAsName(e.currentTarget.value)} />
-            <Select
-              size="xs"
-              label="Table"
-              placeholder="Select table"
-              searchable
-              w={210}
-              data={tableOptions}
-              value={asTable}
-              onChange={(v) => {
-                setAsTable(v);
-                setAsCol(null);
-              }}
+          {assertions.length === 0 && !showAssertionForm ? (
+            <EmptyState
+              compact
+              icon={<ShieldCheck size={16} />}
+              title="No quality-gate assertions configured"
+              description="Add row-count, null-rate, or distinct-value thresholds enforced in Quality Reports and CI builds."
+              action={
+                canEdit ? (
+                  <Button size="xs" variant="light" leftSection={<Plus size={13} />} onClick={() => setShowAssertionForm(true)}>
+                    Add Quality Assertion
+                  </Button>
+                ) : undefined
+              }
             />
-            <NumberInput size="xs" label="Min Rows" w={95} min={0} value={asMinRows} onChange={setAsMinRows} />
-            <NumberInput size="xs" label="Max Rows" w={95} min={0} value={asMaxRows} onChange={setAsMaxRows} />
-            <Select
-              size="xs"
-              label="Column (opt)"
-              clearable
-              w={140}
-              data={(selectedAsTableDef?.columns ?? []).map((c) => c.name)}
-              value={asCol}
-              onChange={setAsCol}
-              disabled={!selectedAsTableDef}
-            />
-            <NumberInput size="xs" label="Max Null %" w={90} min={0} max={100} value={asMaxNullPct} onChange={setAsMaxNullPct} disabled={!asCol} />
-            <NumberInput size="xs" label="Min Distinct" w={100} min={1} value={asMinDistinct} onChange={setAsMinDistinct} disabled={!asCol} />
-            <Button size="xs" variant="default" leftSection={<Plus size={13} />} disabled={!asTable} onClick={handleAddAssertion}>
-              Add Assertion
-            </Button>
-          </Group>
+          ) : (
+            <Group align="flex-end" gap="xs" wrap="wrap">
+              <TextInput size="xs" label="Assertion Name" placeholder="At least 50 orders" w={170} value={asName} onChange={(e) => setAsName(e.currentTarget.value)} />
+              <Select
+                size="xs"
+                label="Table"
+                placeholder="Select table"
+                searchable
+                w={210}
+                data={tableOptions}
+                value={asTable}
+                onChange={(v) => {
+                  setAsTable(v);
+                  setAsCol(null);
+                }}
+              />
+              <NumberInput size="xs" label="Min Rows" w={95} min={0} value={asMinRows} onChange={setAsMinRows} />
+              <NumberInput size="xs" label="Max Rows" w={95} min={0} value={asMaxRows} onChange={setAsMaxRows} />
+              <Select
+                size="xs"
+                label="Column (opt)"
+                clearable
+                w={140}
+                data={(selectedAsTableDef?.columns ?? []).map((c) => c.name)}
+                value={asCol}
+                onChange={setAsCol}
+                disabled={!selectedAsTableDef}
+              />
+              <NumberInput size="xs" label="Max Null %" w={90} min={0} max={100} value={asMaxNullPct} onChange={setAsMaxNullPct} disabled={!asCol} />
+              <NumberInput size="xs" label="Min Distinct" w={100} min={1} value={asMinDistinct} onChange={setAsMinDistinct} disabled={!asCol} />
+              <Button size="xs" variant="light" leftSection={<Plus size={13} />} disabled={!asTable} onClick={handleAddAssertion}>
+                Add Assertion
+              </Button>
+              {assertions.length === 0 && (
+                <Button size="xs" variant="subtle" color="gray" onClick={() => setShowAssertionForm(false)}>
+                  Cancel
+                </Button>
+              )}
+            </Group>
+          )}
         </Stack>
       </Card>
 
@@ -488,9 +538,12 @@ export function TemplatesView({
           </Group>
 
           {invariants.length === 0 ? (
-            <Text size="xs" c="dimmed" fs="italic">
-              No business-rule verification checks attached yet. Add a rule in Business Rules &amp; Lifecycles with Auto-Verify enabled.
-            </Text>
+            <EmptyState
+              compact
+              icon={<ShieldCheck size={16} />}
+              title="No business-rule verification checks attached"
+              description="Add rules in Business Rules & Lifecycles with Auto-Verify enabled to check them on every run."
+            />
           ) : (
             <Table striped withTableBorder fz="xs">
               <Table.Thead>
