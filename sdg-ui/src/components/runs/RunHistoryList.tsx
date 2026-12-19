@@ -1,31 +1,30 @@
-import { Badge, Card, Group, Loader, Paper, ScrollArea, Stack, Text, ThemeIcon, Title } from '@mantine/core';
+import { Badge, Card, Divider, Group, Loader, Paper, ScrollArea, Stack, Text, ThemeIcon, Title } from '@mantine/core';
 import { CheckCircle2, Play, RotateCcw, ShieldAlert, XCircle } from 'lucide-react';
 import { formatRunTitle, isCopyMaskRun, type RunStatusResponse } from '../../types';
 
-export function RunStatusBadge({ status, solid = false }: { status: string; solid?: boolean }) {
-  const variant = solid ? 'filled' : 'light';
+export function RunStatusBadge({ status }: { status: string }) {
   switch (status) {
     case 'COMPLETED':
       return (
-        <Badge color="teal" variant={variant} leftSection={<CheckCircle2 size={12} />}>
+        <Badge color="teal" variant="light" leftSection={<CheckCircle2 size={12} />}>
           Completed
         </Badge>
       );
     case 'FAILED':
       return (
-        <Badge color="red" variant={variant} leftSection={<XCircle size={12} />}>
+        <Badge color="red" variant="light" leftSection={<XCircle size={12} />}>
           Failed
         </Badge>
       );
     case 'ROLLED_BACK':
       return (
-        <Badge color="orange" variant={variant} leftSection={<RotateCcw size={12} />}>
+        <Badge color="orange" variant="light" leftSection={<RotateCcw size={12} />}>
           Rolled Back
         </Badge>
       );
     default:
       return (
-        <Badge color="indigo" variant={variant} leftSection={<Loader size={10} />}>
+        <Badge color="indigo" variant="light" leftSection={<Loader size={10} />}>
           Running
         </Badge>
       );
@@ -50,6 +49,8 @@ export function RunHistoryList({ workspace, runs, selectedRunId, onSelectRun }: 
           </Badge>
         </Group>
 
+        <Divider />
+
         {runs.length === 0 ? (
           <Paper p="xl" radius="md" bg="var(--mantine-color-default-hover)" ta="center">
             <Text size="sm" fw={500}>
@@ -60,14 +61,15 @@ export function RunHistoryList({ workspace, runs, selectedRunId, onSelectRun }: 
             </Text>
           </Paper>
         ) : (
-          <ScrollArea mah={460}>
-            <Stack gap="xs">
+          <ScrollArea mah={460} offsetScrollbars="y" type="auto">
+            <Stack gap="xs" py={2}>
               {runs.map((run, idx) => {
                 const active = selectedRunId === run.runId;
                 const isMask = isCopyMaskRun(run);
                 const seqNum = runs.length - idx;
                 const rowCount =
                   run.copyMaskAudit?.totalRowsCopied ?? run.qualityReport?.totalRowsGenerated ?? run.rowsEmitted;
+                const accentColor = isMask ? 'var(--mantine-color-teal-6)' : 'var(--mantine-color-indigo-6)';
                 return (
                   <Paper
                     key={run.runId}
@@ -77,16 +79,9 @@ export function RunHistoryList({ workspace, runs, selectedRunId, onSelectRun }: 
                     onClick={() => onSelectRun(run.runId)}
                     style={{
                       cursor: 'pointer',
-                      borderColor: active
-                        ? isMask
-                          ? 'var(--mantine-color-teal-5)'
-                          : 'var(--mantine-color-indigo-5)'
-                        : undefined,
-                      background: active
-                        ? isMask
-                          ? 'var(--mantine-color-teal-light)'
-                          : 'var(--mantine-color-indigo-light)'
-                        : undefined,
+                      borderColor: active ? accentColor : undefined,
+                      background: 'var(--sdg-surface-bg)',
+                      boxShadow: active ? `inset 3px 0 0 ${accentColor}, var(--sdg-shadow-sm)` : undefined,
                     }}
                   >
                     <Group justify="space-between" wrap="nowrap" gap="xs" mb={4}>
@@ -98,7 +93,7 @@ export function RunHistoryList({ workspace, runs, selectedRunId, onSelectRun }: 
                           {formatRunTitle(run, seqNum)}
                         </Text>
                       </Group>
-                      <RunStatusBadge status={run.status} solid={active} />
+                      <RunStatusBadge status={run.status} />
                     </Group>
                     <Group justify="space-between" mt={4} wrap="nowrap" gap="xs">
                       <Group gap={4} wrap="wrap">
