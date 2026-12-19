@@ -174,6 +174,33 @@ Every property in [application.yml](../sdg-server/src/main/resources/application
 | `SDG_OIDC_ADMIN_GROUPS` | `sdg.auth.oidc.admin-groups` | `sdg-admins,/sdg-admins` | Case-insensitive group names (leading `/` stripped) automatically granting global `APP_ADMIN`. |
 | `SDG_OIDC_ADMIN_EMAILS` | `sdg.auth.oidc.admin-emails` | *(empty)* | Comma-separated corporate emails bootstrapped as global `APP_ADMIN` on first login—ideal when Entra ID emits no group/role claims. |
 
+### 3.5 Pluggable Run Artifact Storage (`filesystem` vs. S3-Compatible Object Storage)
+
+For stateless multi-replica Kubernetes deployments without shared RWX PersistentVolumes, switch `SDG_ARTIFACTS_BACKEND=s3` to persist run artifacts (`.sql`, `.csv`, `.json`, `.ndjson`, `.parquet`, PK rollback manifests, and streaming `.zip` bundles) in **AWS S3**, **MinIO**, **Cloudflare R2**, or **GCS S3-interoperability** using SDG's pure-Java AWS SigV4 client (zero SDK bloat):
+
+| Env Variable | YAML Property | Default | Description |
+|---|---|---|---|
+| `SDG_ARTIFACTS_BACKEND` | `sdg.artifacts.backend` | `filesystem` | `filesystem` (local `SDG_OUTPUT_DIR` / `SDG_RUNS_DIR`) \| **`s3`** (S3-compatible object store). Reported under `/actuator/health/readiness` (`artifacts`). |
+| `SDG_S3_BUCKET` | `sdg.artifacts.s3.bucket` | *(blank)* | **Required when `backend=s3`.** Target bucket name. |
+| `SDG_S3_REGION` | `sdg.artifacts.s3.region` | `us-east-1` | AWS region used in SigV4 credential scope. |
+| `SDG_S3_ENDPOINT` | `sdg.artifacts.s3.endpoint` | *(blank — AWS S3)* | Custom S3 endpoint URL (e.g., `http://minio:9000` or `https://<acct>.r2.cloudflarestorage.com`). |
+| `SDG_S3_PREFIX` | `sdg.artifacts.s3.prefix` | `sdg-runs` | Key prefix inside the bucket (`<prefix>/<runId>/<artifact>`). |
+| `SDG_S3_ACCESS_KEY` | `sdg.artifacts.s3.access-key` | *(blank — falls back to `AWS_ACCESS_KEY_ID`)* | S3 access key ID (also supports server-side secret refs such as `file:...` or `vault:...`). |
+| `SDG_S3_SECRET_KEY` | `sdg.artifacts.s3.secret-key` | *(blank — falls back to `AWS_SECRET_ACCESS_KEY`)* | S3 secret access key (never logged or returned via API). |
+| `SDG_S3_SESSION_TOKEN` | `sdg.artifacts.s3.session-token` | *(blank — falls back to `AWS_SESSION_TOKEN`)* | Optional STS temporary session token (`X-Amz-Security-Token`). |
+| `SDG_S3_PATH_STYLE` | `sdg.artifacts.s3.path-style` | `true` | `true` for MinIO / path-style endpoints; `false` for virtual-hosted AWS S3 buckets. |
+
+### 3.6 Server-Side Named Secret References (`env:`, `file:`, `vault:`, `aws-sm:`)
+
+Avoid pasting raw database passwords or masking secrets into browser sessions or CI payloads by referencing server-resolved secret pointers anywhere a JDBC password, metadata DB password, or `maskSecret` is accepted (`GET /api/v1/secrets/providers` reports which backends are enabled without returning any secret values):
+
+| Prefix Syntax | Backend | Guardrails & Configuration |
+|---|---|---|
+| `env:SDG_DB_PROD_PASS` | Server environment variable | Enabled by default (`SDG_SECRETS_ENV_ENABLED=true`). Restricted to allowlisted prefixes via **`SDG_SECRETS_ALLOWED_ENV_PREFIXES`** (default: `SDG_SECRET_,SDG_DB_`) so arbitrary server secrets (e.g. `SDG_OIDC_CLIENT_SECRET`) can never be referenced or exfiltrated. |
+| `file:qa-db/password` | Kubernetes CSI / mounted secret file | Enabled by default (`SDG_SECRETS_FILE_ENABLED=true`). Confined via realpath resolution under **`SDG_SECRET_FILES_DIR`** (default: `/run/secrets`, 64 KB cap; rejects `..` traversal and escaping symlinks). |
+| `vault:secret/data/sdg/qa#db_pass` | HashiCorp Vault KV v2 HTTP API | Activated when **`SDG_VAULT_ADDR`** (or `VAULT_ADDR`) + **`SDG_VAULT_TOKEN`** (or `VAULT_TOKEN`) are configured. Optional `SDG_VAULT_NAMESPACE` (`VAULT_NAMESPACE`) and `SDG_VAULT_MOUNT` (default `secret`). |
+| `aws-sm:prod/sdg/db#password` | AWS Secrets Manager (SigV4) | Activated when **`SDG_AWS_SECRETS_ENABLED=true`**. Uses `SDG_AWS_SECRETS_REGION` (`AWS_REGION`, default `us-east-1`), `SDG_AWS_SECRETS_ENDPOINT` (optional), and AWS credentials (`SDG_AWS_ACCESS_KEY` / `AWS_ACCESS_KEY_ID`, `SDG_AWS_SECRET_KEY` / `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`). |
+
 ---
 
 ## 4. Metadata Storage & DBA-Governed Database Setup

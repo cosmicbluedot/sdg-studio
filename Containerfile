@@ -6,7 +6,7 @@ WORKDIR /ui
 COPY sdg-ui/package.json sdg-ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY sdg-ui ./
-RUN npm run lint && npm test && npm run build && npm run check:budget
+RUN npm run check:api-types && npm run lint && npm test && npm run build && npm run check:budget
 
 # Stage 2: Build & Test Java 25 + Spring Boot 4 Multi-Module Maven Project
 FROM maven:3.9-eclipse-temurin-25 AS java-builder
@@ -28,6 +28,7 @@ COPY sdg-cli ./sdg-cli
 COPY sdg-server ./sdg-server
 COPY sdg-spring-boot-starter ./sdg-spring-boot-starter
 COPY examples ./examples
+COPY sdg-ui/openapi ./sdg-ui/openapi
 
 # Test & install all modules before overlaying UI dist so UI-only edits skip Java tests
 RUN mvn -B install -DskipITs

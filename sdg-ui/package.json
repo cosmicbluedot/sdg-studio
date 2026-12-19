@@ -10,6 +10,8 @@
     "lint": "biome lint --diagnostic-level=error src",
     "format:check": "biome format src",
     "test": "vitest run",
+    "gen:api-types": "node scripts/generate-openapi-types.mjs",
+    "check:api-types": "node scripts/generate-openapi-types.mjs --check",
     "check:budget": "node scripts/check-bundle-budget.mjs"
   },
   "dependencies": {

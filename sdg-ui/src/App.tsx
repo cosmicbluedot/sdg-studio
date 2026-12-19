@@ -1,139 +1,25 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import {
-  ActionIcon,
-  Alert,
-  AppShell,
-  Avatar,
-  Badge,
-  Breadcrumbs,
-  Button,
-  Center,
-  Code,
-  Divider,
-  Group,
-  Kbd,
-  Loader,
-  Menu,
-  Modal,
-  NavLink,
-  Paper,
-  Select,
-  Stack,
-  Text,
-  Title,
-  Tooltip,
-  UnstyledButton,
-  useMantineColorScheme,
-} from '@mantine/core';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, AppShell, Text, useMantineColorScheme } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  ChevronDown,
-  Database,
-  FileCode2,
-  FolderKanban,
-  GitBranch,
-  GitCompareArrows,
-  History,
-  KeyRound,
-  LogIn,
-  LogOut,
-  Moon,
-  Play,
-  Plus,
-  RotateCcw,
-  Save,
-  Search,
-  Settings,
-  ShieldAlert,
-  ShieldCheck,
-  SlidersHorizontal,
-  Sparkles,
-  Sun,
-  Table2,
-  Undo2,
-  UserCheck,
-} from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { ApiConflictError, api } from './api';
 import { AuthzProvider } from './auth/AuthzContext';
 import type { BusinessRuleSectionId } from './components/BusinessRulesPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { BrandMark } from './components/ui/BrandMark';
+import { AppHeader } from './components/layout/AppHeader';
+import { AppSidebar } from './components/layout/AppSidebar';
+import type { ConflictState } from './components/layout/ConflictResolutionModal';
+import { OidcSignInGate } from './components/layout/OidcSignInGate';
+import { UnsavedChangesBar } from './components/layout/UnsavedChangesBar';
+import { WorkspaceBreadcrumbBar } from './components/layout/WorkspaceBreadcrumbBar';
+import { WorkspaceDialogs } from './components/layout/WorkspaceDialogs';
+import { WorkspaceMainContent } from './components/layout/WorkspaceMainContent';
 import type { SettingsViewTab } from './components/ProjectSettingsView';
 import { ValidationIssuesBanner } from './components/ValidationIssuesBanner';
 import type { YamlViewTab } from './components/YamlCiCdView';
+import { useLiveDbModal } from './hooks/useLiveDbModal';
 import { useSidebarResize } from './hooks/useSidebarResize';
 import { queryClient, queryKeys } from './queryClient';
-import { countProjectBusinessRules, roleBadgeColor } from './utils/projectHelpers';
-import { buildRoutePath, parseRoute, SECTION_LABELS, type NavSection } from './utils/routing';
-
-const AdminPortalView = lazy(() =>
-  import('./components/AdminPortalView').then((m) => ({ default: m.AdminPortalView }))
-);
-const BusinessRulesOverview = lazy(() =>
-  import('./components/BusinessRulesOverview').then((m) => ({ default: m.BusinessRulesOverview }))
-);
-const ColumnRulesEditor = lazy(() =>
-  import('./components/ColumnRulesEditor').then((m) => ({ default: m.ColumnRulesEditor }))
-);
-const CopyMaskView = lazy(() =>
-  import('./components/CopyMaskView').then((m) => ({ default: m.CopyMaskView }))
-);
-const DataSourcesView = lazy(() =>
-  import('./components/DataSourcesView').then((m) => ({ default: m.DataSourcesView }))
-);
-const ErDiagram = lazy(() =>
-  import('./components/ErDiagram').then((m) => ({ default: m.ErDiagram }))
-);
-const ProjectSettingsView = lazy(() =>
-  import('./components/ProjectSettingsView').then((m) => ({ default: m.ProjectSettingsView }))
-);
-const RunPanel = lazy(() =>
-  import('./components/RunPanel').then((m) => ({ default: m.RunPanel }))
-);
-const TemplatesView = lazy(() =>
-  import('./components/TemplatesView').then((m) => ({ default: m.TemplatesView }))
-);
-const YamlCiCdView = lazy(() =>
-  import('./components/YamlCiCdView').then((m) => ({ default: m.YamlCiCdView }))
-);
-const AccessControlModal = lazy(() =>
-  import('./components/modals/AccessControlModal').then((m) => ({ default: m.AccessControlModal }))
-);
-const AutoPiiModal = lazy(() =>
-  import('./components/modals/AutoPiiModal').then((m) => ({ default: m.AutoPiiModal }))
-);
-const CommandPaletteModal = lazy(() =>
-  import('./components/modals/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal }))
-);
-const SchemaDriftModal = lazy(() =>
-  import('./components/modals/SchemaDriftModal').then((m) => ({ default: m.SchemaDriftModal }))
-);
-const SmartRulesModal = lazy(() =>
-  import('./components/modals/SmartRulesModal').then((m) => ({ default: m.SmartRulesModal }))
-);
-const ZeroPiiProfilerModal = lazy(() =>
-  import('./components/modals/ZeroPiiProfilerModal').then((m) => ({ default: m.ZeroPiiProfilerModal }))
-);
-const UploadDdlModal = lazy(() =>
-  import('./components/modals/UploadDdlModal').then((m) => ({ default: m.UploadDdlModal }))
-);
-const LiveDbConnectModal = lazy(() =>
-  import('./components/modals/LiveDbConnectModal').then((m) => ({ default: m.LiveDbConnectModal }))
-);
-const ConfigDiffModal = lazy(() =>
-  import('./components/modals/ConfigDiffModal').then((m) => ({ default: m.ConfigDiffModal }))
-);
-const ProjectScopeModal = lazy(() =>
-  import('./components/modals/ProjectLifecycleModals').then((m) => ({ default: m.ProjectScopeModal }))
-);
-const DeleteProjectModal = lazy(() =>
-  import('./components/modals/ProjectLifecycleModals').then((m) => ({ default: m.DeleteProjectModal }))
-);
-const NewProjectModal = lazy(() =>
-  import('./components/modals/ProjectLifecycleModals').then((m) => ({ default: m.NewProjectModal }))
-);
 import {
   formatSqlTableName,
   formatTableId,
@@ -147,6 +33,7 @@ import {
   type ValidationQuickFix,
   type WorkspaceSummary,
 } from './types';
+import { buildRoutePath, parseRoute, SECTION_LABELS, type NavSection } from './utils/routing';
 
 interface NavEntry {
   section: NavSection;
@@ -189,56 +76,42 @@ export function App() {
   const [authLoaded, setAuthLoaded] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
 
-  // New / Delete Project Modals + Storage Metadata & Version History / Conflict Guard
+  // Project lifecycle, storage metadata & optimistic-locking conflict state
   const [allowProjectDelete, setAllowProjectDelete] = useState(true);
   const [storageMode, setStorageMode] = useState<string>('filesystem');
   const [storageEngine, setStorageEngine] = useState<string>('Local Filesystem');
   const [projectVersion, setProjectVersion] = useState<number | null>(null);
   const [yamlInitialTab, setYamlInitialTab] = useState<YamlViewTab>('yaml');
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsViewTab>('general');
-  const [conflictState, setConflictState] = useState<{
-    message: string;
-    currentVersion: number | null;
-    pendingKind: 'config' | 'yaml';
-    pendingConfig?: ProjectConfig;
-    pendingYaml?: string;
-  } | null>(null);
+  const [conflictState, setConflictState] = useState<ConflictState | null>(null);
   const [newWsOpen, setNewWsOpen] = useState(false);
   const [newWsName, setNewWsName] = useState('');
   const [newWsDialect, setNewWsDialect] = useState<DialectType>('DB2_ZOS');
   const [deleteWsOpen, setDeleteWsOpen] = useState(false);
   const [deletingWs, setDeletingWs] = useState(false);
 
-  // Upload DDL Modal (scoped to target data source if multi-source)
+  // Upload DDL modal state
   const [ddlOpen, setDdlOpen] = useState(false);
   const [ddlTargetDs, setDdlTargetDs] = useState<string | undefined>(undefined);
   const [ddlPasteName, setDdlPasteName] = useState('schema.sql');
   const [ddlPasteSql, setDdlPasteSql] = useState('');
 
-  // Live DB Modal (scoped to target data source)
-  const [dbModalOpen, setDbModalOpen] = useState(false);
-  const [dbTargetDs, setDbTargetDs] = useState<string | undefined>(undefined);
-  const [dbUrl, setDbUrl] = useState('');
-  const [dbUser, setDbUser] = useState('');
-  const [dbPass, setDbPass] = useState('');
-  const [dbSchemas, setDbSchemas] = useState('');
-  const [dbDiscoveredSchemas, setDbDiscoveredSchemas] = useState<string[]>([]);
-  const [dbDiscoveredTables, setDbDiscoveredTables] = useState<string[]>([]);
-  const [dbSelectedTables, setDbSelectedTables] = useState<string[]>([]);
-  const [dbDiscovering, setDbDiscovering] = useState(false);
-  const [dbBusy, setDbBusy] = useState(false);
-
+  // Schema drift, Smart Rules, and Command Palette state
   const [driftDiff, setDriftDiff] = useState<SchemaDiff | null>(null);
-
-  // Smart Rules Auto-Configure Modal
   const [smartModalOpen, setSmartModalOpen] = useState(false);
   const [smartLoading, setSmartLoading] = useState(false);
   const [smartApplying, setSmartApplying] = useState(false);
   const [smartSuggestions, setSmartSuggestions] = useState<RuleSuggestion[]>([]);
-
-  // Command Palette (Cmd+K / Ctrl+K)
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
+
+  const liveDb = useLiveDbModal({
+    activeWs,
+    schema,
+    config,
+    onDriftDetected: setDriftDiff,
+    onRefreshProject: refreshActiveProject,
+  });
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -314,7 +187,7 @@ export function App() {
     setSection(prev.section);
   }
 
-  // Live debounced draft validation (surfaces blocking ERRORs and advisory WARNINGs + 1-click fixes)
+  // Live debounced draft validation
   useEffect(() => {
     if (!activeWs || !config) {
       setLiveValidationIssues([]);
@@ -364,15 +237,11 @@ export function App() {
         message: `${fix.label} — click Save to persist changes.`,
       });
     } catch (e) {
-      notifications.show({
-        color: 'red',
-        title: 'Could not apply fix',
-        message: String(e),
-      });
+      notifications.show({ color: 'red', title: 'Could not apply fix', message: String(e) });
     }
   }
 
-  // Sync active project, section, and selected table to clean History API URLs (upgrading legacy #/p/... hashes via replaceState)
+  // Sync active project, section, and selected table to clean History API URLs
   useEffect(() => {
     if (applyingRouteRef.current || (!activeWs && section !== 'admin')) return;
     const targetPath = buildRoutePath(activeWs, section, selectedTable);
@@ -433,7 +302,6 @@ export function App() {
   }
 
   async function switchProject(name: string, preferredTable?: string) {
-    // Strictly clear previous project state first so nothing ever bleeds across projects
     setActiveWs(name);
     setSchema(null);
     setConfig(null);
@@ -508,9 +376,7 @@ export function App() {
       .then((me) => {
         setAuthMe(me);
         setAuthLoaded(true);
-        if (!me.authenticated && me.authMode === 'oidc') {
-          return;
-        }
+        if (!me.authenticated && me.authMode === 'oidc') return;
         api
           .getMetadata()
           .then((m) => {
@@ -540,7 +406,7 @@ export function App() {
       }
       notifications.show({
         title: 'Switched persona',
-        message: `Active as ${updated.user?.displayName ?? email} (${updated.user?.appAdmin ? 'APP_ADMIN' : updated.user?.groups?.[0] ?? 'USER'})`,
+        message: `Active as ${updated.user?.displayName ?? email} (${updated.user?.appAdmin ? 'APP_ADMIN' : (updated.user?.groups?.[0] ?? 'USER')})`,
         color: 'indigo',
       });
       await loadWorkspaces(activeWs ?? undefined);
@@ -692,47 +558,6 @@ export function App() {
     setDdlOpen(true);
   }
 
-  function openLiveDb(dsId?: string, dialect?: DialectType) {
-    setDbTargetDs(dsId);
-    setDbDiscoveredSchemas([]);
-    setDbDiscoveredTables([]);
-    const dsCfg = schema?.dataSources.find((d) => d.id === dsId);
-    setDbSelectedTables(dsCfg?.includeTables ?? []);
-    if (dsCfg?.jdbcUrl) {
-      setDbUrl(dsCfg.jdbcUrl);
-      const isLocalDemo = dsCfg.jdbcUrl.includes('sdg-postgres') || dsCfg.jdbcUrl.includes('sdg-mysql');
-      setDbUser(isLocalDemo ? 'sdg' : '');
-      setDbPass(isLocalDemo ? 'sdg_dev_password' : '');
-      setDbSchemas((dsCfg.schemas ?? []).join(', '));
-    } else if (dialect === 'POSTGRESQL') {
-      setDbUrl('jdbc:postgresql://sdg-postgres:5432/sdg_demo');
-      setDbUser('sdg');
-      setDbPass('sdg_dev_password');
-      setDbSchemas('shop');
-    } else if (dialect === 'MYSQL') {
-      setDbUrl('jdbc:mysql://sdg-mysql:3306/sdg_analytics?allowPublicKeyRetrieval=true&useSSL=false');
-      setDbUser('sdg');
-      setDbPass('sdg_dev_password');
-      setDbSchemas('sdg_analytics');
-    } else if (dialect === 'SQL_SERVER') {
-      setDbUrl('jdbc:sqlserver://sdg-mssql:1433;databaseName=master;encrypt=false');
-      setDbUser('sa');
-      setDbPass('');
-      setDbSchemas('dbo');
-    } else if (dialect === 'DB2_ZOS' || dialect === 'DB2_LUW') {
-      setDbUrl('jdbc:db2://host:50000/DBNAME');
-      setDbUser('db2inst1');
-      setDbPass('');
-      setDbSchemas('CORE');
-    } else {
-      setDbUrl('');
-      setDbUser('');
-      setDbPass('');
-      setDbSchemas('');
-    }
-    setDbModalOpen(true);
-  }
-
   async function handleUploadDdlFiles(files: File[]) {
     if (!activeWs || files.length === 0) return;
     try {
@@ -767,125 +592,11 @@ export function App() {
     if (!activeWs) return;
     await api.reloadFromDdls(activeWs);
     await refreshActiveProject();
-    notifications.show({ title: 'Reloaded from DDLs', message: 'Cleared live DB cache and restored DDL schema', color: 'indigo' });
-  }
-
-  async function handleDiscoverSchemas() {
-    if (!dbUrl.trim()) return;
-    setDbDiscovering(true);
-    const dsDialect = schema?.dataSources.find((d) => d.id === dbTargetDs)?.dialect ?? config?.dialect;
-    try {
-      const res = await api.discoverSchemas({
-        jdbcUrl: dbUrl,
-        username: dbUser,
-        password: dbPass,
-        dialect: dsDialect,
-      });
-      if (res.error) {
-        notifications.show({ title: 'Discovery failed', message: res.error, color: 'red' });
-      } else {
-        setDbDiscoveredSchemas(res.items);
-        notifications.show({
-          title: 'Schemas discovered',
-          message: `Found ${res.items.length} schema(s) on target database`,
-          color: 'indigo',
-        });
-      }
-    } catch (e) {
-      notifications.show({ title: 'Discovery failed', message: String(e), color: 'red' });
-    } finally {
-      setDbDiscovering(false);
-    }
-  }
-
-  async function handleDiscoverTables() {
-    if (!dbUrl.trim()) return;
-    setDbDiscovering(true);
-    const dsDialect = schema?.dataSources.find((d) => d.id === dbTargetDs)?.dialect ?? config?.dialect;
-    const schemasList = dbSchemas
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    try {
-      const res = await api.discoverTables({
-        jdbcUrl: dbUrl,
-        username: dbUser,
-        password: dbPass,
-        dialect: dsDialect,
-        schemas: schemasList,
-      });
-      if (res.error) {
-        notifications.show({ title: 'Table discovery failed', message: res.error, color: 'red' });
-      } else {
-        setDbDiscoveredTables(res.items);
-        notifications.show({
-          title: 'Tables discovered',
-          message: `Found ${res.items.length} table(s). Leave filter empty to introspect all, or pick a subset.`,
-          color: 'indigo',
-        });
-      }
-    } catch (e) {
-      notifications.show({ title: 'Table discovery failed', message: String(e), color: 'red' });
-    } finally {
-      setDbDiscovering(false);
-    }
-  }
-
-  async function handleLiveDbAction(mode: 'test' | 'introspect' | 'profile') {
-    if (!activeWs) return;
-    setDbBusy(true);
-    const schemasList = dbSchemas
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const dsDialect =
-      schema?.dataSources.find((d) => d.id === dbTargetDs)?.dialect ?? config?.dialect;
-
-    try {
-      if (mode === 'test') {
-        const res = await api.testDb({ jdbcUrl: dbUrl, username: dbUser, password: dbPass, dialect: dsDialect });
-        notifications.show({
-          title: res.connected ? 'Connection OK' : 'Connection Failed',
-          message: res.connected ? `${res.productName} ${res.productVersion}` : res.error ?? 'Failed',
-          color: res.connected ? 'teal' : 'red',
-        });
-      } else if (mode === 'introspect') {
-        const res = await api.introspectLiveDb(activeWs, {
-          jdbcUrl: dbUrl,
-          username: dbUser,
-          password: dbPass,
-          dialect: dsDialect,
-          schemas: schemasList,
-          dataSourceId: dbTargetDs,
-          includeTables: dbSelectedTables,
-        });
-        if (res.diff?.hasChanges) setDriftDiff(res.diff);
-        setDbModalOpen(false);
-        await refreshActiveProject();
-        notifications.show({ title: 'Introspected Live DB', message: `Found ${res.tables.length} tables`, color: 'teal' });
-      } else {
-        await api.profileLiveDb(activeWs, {
-          jdbcUrl: dbUrl,
-          username: dbUser,
-          password: dbPass,
-          dialect: dsDialect,
-          schemas: schemasList,
-          dataSourceId: dbTargetDs,
-          includeTables: dbSelectedTables,
-        });
-        setDbModalOpen(false);
-        await refreshActiveProject();
-        notifications.show({
-          title: 'Privacy-Safe Profiling Complete',
-          message: 'Auto-suggested code sets, ranges & null rates saved to project YAML',
-          color: 'teal',
-        });
-      }
-    } catch (e) {
-      notifications.show({ title: 'Database error', message: String(e), color: 'red' });
-    } finally {
-      setDbBusy(false);
-    }
+    notifications.show({
+      title: 'Reloaded from DDLs',
+      message: 'Cleared live DB cache and restored DDL schema',
+      color: 'indigo',
+    });
   }
 
   async function handleOpenSmartRules() {
@@ -938,7 +649,8 @@ export function App() {
   const activeTableDef = schema?.tables.find((t) => formatTableId(t.id) === selectedTable) ?? null;
   const dataSources = schema?.dataSources ?? [];
   const isMultiDs = dataSources.length > 1;
-  const isConfigDirty = config != null && savedConfig != null && JSON.stringify(config) !== JSON.stringify(savedConfig);
+  const isConfigDirty =
+    config != null && savedConfig != null && JSON.stringify(config) !== JSON.stringify(savedConfig);
   const isYamlDirty = yamlText !== savedYamlText;
   const openAuthMode = authMe?.authMode === 'none';
   const activePermSet = new Set(activeSummary?.myPermissions ?? []);
@@ -968,7 +680,7 @@ export function App() {
     }
   }
 
-  // Global Cmd+S / Ctrl+S save shortcut & browser tab-close guard when unsaved changes exist
+  // Global Cmd+S / Ctrl+S save shortcut, Cmd+Z undo, and tab-close guard
   const hasUnsaved = canEditActive && (isConfigDirty || isYamlDirty);
   useEffect(() => {
     if (!hasUnsaved) return;
@@ -978,7 +690,13 @@ export function App() {
         void handleGlobalSave();
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && section !== 'yaml' && undoStack.length > 0) {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === 'z' &&
+        section !== 'yaml' &&
+        undoStack.length > 0
+      ) {
         const target = e.target as HTMLElement | null;
         if (
           target &&
@@ -1031,9 +749,10 @@ export function App() {
     }
   }
 
-  // Group project dropdown cleanly into "My Projects" and "Sample Projects"
   const myProjects = workspaces.filter((w) => !w.sample).map((w) => ({ value: w.name, label: w.name }));
-  const sampleProjects = workspaces.filter((w) => w.sample).map((w) => ({ value: w.name, label: `${w.name} (Sample)` }));
+  const sampleProjects = workspaces
+    .filter((w) => w.sample)
+    .map((w) => ({ value: w.name, label: `${w.name} (Sample)` }));
   const projectSelectData = [
     ...(myProjects.length > 0 ? [{ group: 'My Projects', items: myProjects }] : []),
     ...(sampleProjects.length > 0 ? [{ group: 'Sample Projects', items: sampleProjects }] : []),
@@ -1053,45 +772,11 @@ export function App() {
     document.title = parts.join(' · ');
   }, [section, activeWs, appBrandName, authLoaded, authMe]);
 
-  // OIDC Sign-In Gate (Server-Side BFF: zero MSAL / zero tokens in browser JS)
   if (authLoaded && authMe?.authMode === 'oidc' && !authMe.authenticated) {
-    return (
-      <Center h="100vh" p="md">
-        <Paper withBorder shadow="md" radius="lg" p="xl" maw={440} w="100%">
-          <Stack gap="md" align="center" ta="center">
-            <BrandMark size={48} />
-            <Stack gap={4}>
-              <Title order={3}>{appBrandName}</Title>
-              <Text size="sm" c="dimmed">
-                Enterprise Synthetic Data Generation &amp; PII Masking Platform
-              </Text>
-            </Stack>
-            <Alert color="indigo" variant="light" w="100%" ta="left">
-              <Text size="xs">
-                Sign in with your organization identity provider (<strong>{authMe.providerName}</strong>).
-                Sessions use server-side <Code fz="11px">HttpOnly</Code> cookies with zero tokens stored in
-                browser JavaScript.
-              </Text>
-            </Alert>
-            <Button
-              component="a"
-              href={authMe.loginUrl ?? '/oauth2/authorization/sdg'}
-              fullWidth
-              size="md"
-              color="indigo"
-              leftSection={<LogIn size={16} />}
-            >
-              Sign in with {authMe.providerName}
-            </Button>
-          </Stack>
-        </Paper>
-      </Center>
-    );
+    return <OidcSignInGate appBrandName={appBrandName} authMe={authMe} />;
   }
 
-  // Capability-Driven Authorization (PBAC): permissions come directly from the server
-  // (WorkspaceSummary.myPermissions + /api/auth/me globalPermissions) — zero role-hierarchy math in React.
-  const activeUserRole = authMe?.user?.appAdmin ? 'APP_ADMIN' : activeSummary?.myRole ?? 'VIEWER';
+  const activeUserRole = authMe?.user?.appAdmin ? 'APP_ADMIN' : (activeSummary?.myRole ?? 'VIEWER');
   const globalPermSet = new Set(authMe?.user?.globalPermissions ?? []);
   const canActive = (perm: string) => openAuthMode || activePermSet.has(perm as never);
   const canGlobal = (perm: string) => openAuthMode || globalPermSet.has(perm as never);
@@ -1108,1059 +793,291 @@ export function App() {
       role={activeUserRole}
       openMode={openAuthMode}
     >
-    <AppShell header={{ height: 62 }} navbar={{ width: sidebarWidth, breakpoint: 'sm' }} padding="lg">
-      <AppShell.Header>
-        <Group h="100%" px="md" justify="space-between" wrap="nowrap" gap="sm" style={{ overflow: 'hidden' }}>
-          <Group gap="sm" wrap="nowrap" style={{ flex: '1 1 auto', minWidth: 0 }}>
-            <Tooltip label={`Go to ${appBrandName} Home`} withArrow>
-              <UnstyledButton
-                onClick={() => navigateTo('sources')}
-                aria-label={`Go to ${appBrandName} Home`}
-                style={{ borderRadius: 6, padding: '2px 4px', cursor: 'pointer', flexShrink: 0 }}
-              >
-                <Group gap="xs" wrap="nowrap">
-                  <BrandMark size={26} />
-                  <Title order={4} style={{ whiteSpace: 'nowrap' }}>
-                    {appBrandName}
-                  </Title>
-                </Group>
-              </UnstyledButton>
-            </Tooltip>
-
-            <Divider orientation="vertical" my="sm" />
-
-            <Group gap="xs" wrap="nowrap" style={{ flex: '1 1 auto', minWidth: 0 }}>
-              <FolderKanban size={15} opacity={0.65} style={{ flexShrink: 0 }} />
-              <Select
-                size="xs"
-                style={{ flex: '0 1 235px', minWidth: 140 }}
-                comboboxProps={{ width: 330, position: 'bottom-start' }}
-                placeholder="Choose project"
-                aria-label="Active project"
-                data={projectSelectData}
-                value={activeWs}
-                renderOption={({ option }) => {
-                  const ws = workspaces.find((w) => w.name === option.value);
-                  const roleLabel = authMe?.user?.appAdmin ? 'APP_ADMIN' : ws?.myRole;
-                  return (
-                    <Group justify="space-between" wrap="nowrap" gap="xs" w="100%">
-                      <Text size="xs" truncate>
-                        {option.label}
-                      </Text>
-                      {!openAuthMode && roleLabel && (
-                        <Badge size="xs" variant="light" color={roleBadgeColor(roleLabel)} style={{ flexShrink: 0 }}>
-                          {roleLabel}
-                        </Badge>
-                      )}
-                    </Group>
-                  );
-                }}
-                onChange={(v) => {
-                  if (v && v !== activeWs) switchProject(v);
-                }}
-              />
-              {activeSummary?.sample && (
-                <Badge size="xs" color="gray" variant="light" visibleFrom="xl" style={{ flexShrink: 0 }}>
-                  Sample
-                </Badge>
-              )}
-              {isMultiDs && (
-                <Badge size="xs" color="gray" variant="default" visibleFrom="xl" style={{ flexShrink: 0 }}>
-                  {dataSources.length} DBs
-                </Badge>
-              )}
-              {activeWs && projectVersion != null && (
-                <Tooltip label={`Open version history (${storageEngine})`}>
-                  <Badge
-                    size="xs"
-                    color="gray"
-                    variant="default"
-                    visibleFrom="xl"
-                    style={{ cursor: 'pointer', flexShrink: 0 }}
-                    leftSection={<History size={10} />}
-                    onClick={() => {
-                      setYamlInitialTab('history');
-                      navigateTo('yaml', { pushHistory: true });
-                    }}
-                  >
-                    v{projectVersion}
-                  </Badge>
-                </Tooltip>
-              )}
-            </Group>
-          </Group>
-
-          <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
-            <Button
-              size="xs"
-              variant="default"
-              w={{ lg: 215, xl: 245 }}
-              visibleFrom="lg"
-              justify="space-between"
-              leftSection={<Search size={13} opacity={0.65} />}
-              rightSection={<Kbd size="xs">⌘K</Kbd>}
-              styles={{ label: { flex: 1, textAlign: 'left', fontWeight: 400, color: 'var(--mantine-color-dimmed)' } }}
-              onClick={() => {
-                setCmdQuery('');
-                setCmdOpen(true);
-              }}
-            >
-              Search or jump...
-            </Button>
-            <Tooltip label="Jump to table or page (⌘K)" withArrow>
-              <ActionIcon
-                size="md"
-                variant="default"
-                hiddenFrom="lg"
-                aria-label="Jump to table or page"
-                onClick={() => {
-                  setCmdQuery('');
-                  setCmdOpen(true);
-                }}
-              >
-                <Search size={14} />
-              </ActionIcon>
-            </Tooltip>
-            {activeWs && canEditActive && (schema?.tables.length ?? 0) > 0 && (
-              <Tooltip label="Analyze tables, constraints & relationships to auto-suggest realistic rules">
-                <Button
-                  size="xs"
-                  variant="default"
-                  leftSection={<Sparkles size={13} color="var(--mantine-color-indigo-6)" />}
-                  onClick={handleOpenSmartRules}
-                >
-                  Auto-Configure
-                </Button>
-              </Tooltip>
-            )}
-            {canCreateProjects && (
-              <Button size="xs" variant="filled" color="indigo" leftSection={<Plus size={14} />} onClick={() => setNewWsOpen(true)}>
-                New Project
-              </Button>
-            )}
-            {authMe && authMe.authMode !== 'none' && authMe.user && (
-              <Menu position="bottom-end" shadow="md" width={300}>
-                <Menu.Target>
-                  <Button
-                    size="xs"
-                    variant={section === 'admin' ? 'light' : 'default'}
-                    color={section === 'admin' ? 'indigo' : undefined}
-                    px={8}
-                    leftSection={
-                      <Avatar size={18} radius="xl" color={roleBadgeColor(activeUserRole)}>
-                        {(authMe.user.displayName || authMe.user.email).slice(0, 1).toUpperCase()}
-                      </Avatar>
-                    }
-                    rightSection={<ChevronDown size={12} opacity={0.6} />}
-                  >
-                    <Text size="xs" fw={500} maw={120} truncate>
-                      {authMe.user.displayName}
-                    </Text>
-                  </Button>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Paper px="sm" py={8} style={{ background: 'transparent' }}>
-                    <Group justify="space-between" wrap="nowrap" gap="xs">
-                      <Text size="xs" fw={700} truncate>
-                        {authMe.user.displayName}
-                      </Text>
-                      <Badge size="xs" variant="light" color={roleBadgeColor(activeUserRole)} style={{ flexShrink: 0 }}>
-                        {activeUserRole}
-                      </Badge>
-                    </Group>
-                    <Text size="11px" c="dimmed" truncate>
-                      {authMe.user.email} · {authMe.authMode === 'dev' ? 'DEV ROLE MODE' : authMe.providerName}
-                    </Text>
-                  </Paper>
-                  <Menu.Divider />
-                  {authMe.authMode === 'dev' && authMe.devPersonas.length > 0 && (
-                    <>
-                      <Menu.Label>Switch Dev Persona (Matches Keycloak Realm)</Menu.Label>
-                      {authMe.devPersonas.map((p) => {
-                        const isActive = p.email.toLowerCase() === authMe.user?.email.toLowerCase();
-                        return (
-                          <Menu.Item
-                            key={p.id}
-                            leftSection={<UserCheck size={14} opacity={isActive ? 1 : 0.45} />}
-                            rightSection={
-                              <Badge size="xs" variant={isActive ? 'filled' : 'light'} color={roleBadgeColor(p.roleBadge)}>
-                                {p.roleBadge}
-                              </Badge>
-                            }
-                            onClick={() => handleSwitchDevPersona(p.email)}
-                          >
-                            <Text size="xs" fw={isActive ? 700 : 500}>
-                              {p.displayName}
-                            </Text>
-                            <Text size="10px" c="dimmed" lineClamp={1}>
-                              {p.email}
-                            </Text>
-                          </Menu.Item>
-                        );
-                      })}
-                      <Menu.Divider />
-                    </>
-                  )}
-                  {authMe.user.canAccessAdminPortal && (
-                    <Menu.Item leftSection={<ShieldCheck size={14} />} onClick={() => setSection('admin')}>
-                      {authMe.user.appAdmin ? 'Platform Admin Portal' : 'Project Admin Portal'}
-                    </Menu.Item>
-                  )}
-                  {authMe.user.canManageApiTokens && (
-                    <Menu.Item leftSection={<KeyRound size={14} />} onClick={() => setAccessOpen(true)}>
-                      CI/CD API Tokens
-                    </Menu.Item>
-                  )}
-                  {authMe.authMode === 'oidc' && (
-                    <>
-                      <Menu.Divider />
-                      <Menu.Item color="red" leftSection={<LogOut size={14} />} onClick={handleLogout}>
-                        Sign Out
-                      </Menu.Item>
-                    </>
-                  )}
-                </Menu.Dropdown>
-              </Menu>
-            )}
-            <Divider orientation="vertical" my="xs" />
-            <ActionIcon variant="default" onClick={() => toggleColorScheme()} aria-label="Toggle theme">
-              {colorScheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-            </ActionIcon>
-          </Group>
-        </Group>
-      </AppShell.Header>
-
-      <AppShell.Navbar p="sm">
-        <div
-          className={`sdg-sidebar-resizer${resizingSidebar ? ' sdg-sidebar-resizer--active' : ''}`}
-          title="Drag to resize sidebar"
-          onMouseDown={handleStartSidebarResize}
+      <AppShell header={{ height: 62 }} navbar={{ width: sidebarWidth, breakpoint: 'sm' }} padding="lg">
+        <AppHeader
+          appBrandName={appBrandName}
+          colorScheme={colorScheme}
+          onToggleColorScheme={() => toggleColorScheme()}
+          workspaces={workspaces}
+          activeWs={activeWs}
+          activeSummary={activeSummary}
+          projectSelectData={projectSelectData}
+          isMultiDs={isMultiDs}
+          dataSourceCount={dataSources.length}
+          projectVersion={projectVersion}
+          storageEngine={storageEngine}
+          tableCount={schema?.tables.length ?? 0}
+          section={section}
+          authMe={authMe}
+          openAuthMode={openAuthMode}
+          activeUserRole={activeUserRole}
+          canEditActive={canEditActive}
+          canCreateProjects={canCreateProjects}
+          onGoHome={() => navigateTo('sources')}
+          onSwitchProject={switchProject}
+          onOpenVersionHistory={() => {
+            setYamlInitialTab('history');
+            navigateTo('yaml', { pushHistory: true });
+          }}
+          onOpenCommandPalette={() => {
+            setCmdQuery('');
+            setCmdOpen(true);
+          }}
+          onOpenSmartRules={handleOpenSmartRules}
+          onOpenNewProject={() => setNewWsOpen(true)}
+          onSwitchDevPersona={handleSwitchDevPersona}
+          onOpenAdminPortal={() => setSection('admin')}
+          onOpenAccessControl={() => setAccessOpen(true)}
+          onLogout={handleLogout}
         />
-        <Stack gap="sm" h="100%" justify="space-between">
-          <Stack gap={4}>
-            <Text size="11px" fw={600} c="dimmed" tt="uppercase" px={8} pt={2} pb={2} style={{ letterSpacing: '0.04em' }}>
-              Project
-            </Text>
-            <NavLink
-              active={section === 'sources' || section === 'rules'}
-              label="Schema"
-              leftSection={<Database size={15} />}
-              rightSection={
-                <Badge size="xs" variant="light" color="gray">
-                  {schema?.tables.length ?? 0}
-                </Badge>
-              }
-              onClick={() => navigateTo('sources')}
-            />
-            {section === 'rules' && activeTableDef && (
-              <Paper
-                ml={14}
-                px={8}
-                py={5}
-                radius="sm"
-                withBorder
-                style={{
-                  borderLeft: '2px solid var(--mantine-color-indigo-6)',
-                  background: 'var(--sdg-surface-subtle)',
-                }}
-              >
-                <Group gap={6} wrap="nowrap">
-                  <Table2 size={12} color="var(--mantine-color-indigo-6)" style={{ flexShrink: 0 }} />
-                  <Text size="xs" fw={500} truncate>
-                    {activeTableDef.id.name}
-                  </Text>
-                </Group>
-              </Paper>
-            )}
-            <NavLink
-              active={section === 'diagram'}
-              label="Graph"
-              leftSection={<GitBranch size={15} />}
-              onClick={() => navigateTo('diagram')}
-            />
-            <NavLink
-              active={section === 'business-rules'}
-              label="Rules"
-              leftSection={<ShieldCheck size={15} />}
-              rightSection={
-                countProjectBusinessRules(config) > 0 ? (
-                  <Badge size="xs" variant="light" color="gray">
-                    {countProjectBusinessRules(config)}
-                  </Badge>
-                ) : null
-              }
-              onClick={() => navigateTo('business-rules')}
-            />
-            <NavLink
-              active={section === 'templates'}
-              label="Templates"
-              leftSection={<SlidersHorizontal size={15} />}
-              rightSection={
-                Object.keys(config?.templates ?? {}).length +
-                  (config?.assertions?.length ?? 0) +
-                  (config?.invariants?.length ?? 0) >
-                0 ? (
-                  <Badge size="xs" variant="light" color="gray">
-                    {Object.keys(config?.templates ?? {}).length +
-                      (config?.assertions?.length ?? 0) +
-                      (config?.invariants?.length ?? 0)}
-                  </Badge>
-                ) : null
-              }
-              onClick={() => navigateTo('templates')}
-            />
-            <NavLink
-              active={section === 'yaml'}
-              label="Integrate"
-              leftSection={<FileCode2 size={15} />}
-              onClick={() => {
-                setYamlInitialTab('yaml');
-                navigateTo('yaml');
-              }}
-            />
-            <NavLink
-              active={section === 'runs'}
-              label="Runs"
-              leftSection={<Play size={15} />}
-              rightSection={
-                projectRunCount > 0 ? (
-                  <Badge size="xs" color="gray" variant="light">
-                    {projectRunCount}
-                  </Badge>
-                ) : null
-              }
-              onClick={() => navigateTo('runs')}
-            />
-            <NavLink
-              active={section === 'copy-mask'}
-              label="Migrate"
-              leftSection={<ShieldAlert size={15} />}
-              rightSection={
-                Object.values(config?.masking?.tables ?? {}).reduce((s, c) => s + Object.keys(c ?? {}).length, 0) > 0 ? (
-                  <Badge size="xs" color="orange" variant="light">
-                    {Object.values(config?.masking?.tables ?? {}).reduce((s, c) => s + Object.keys(c ?? {}).length, 0)} PII
-                  </Badge>
-                ) : null
-              }
-              onClick={() => navigateTo('copy-mask')}
-            />
-            <NavLink
-              active={section === 'settings'}
-              label="Settings"
-              leftSection={<Settings size={15} />}
-              onClick={() => {
-                setSettingsInitialTab('general');
-                navigateTo('settings');
-              }}
-            />
-          </Stack>
-        </Stack>
-      </AppShell.Navbar>
 
-      <AppShell.Main>
-        <ErrorBoundary scopeLabel={section} resetKey={`${activeWs ?? ''}::${section}::${selectedTable ?? ''}`}>
-        {/* Context Breadcrumb, Back Navigation & Instant Table Switcher Bar */}
-        {activeWs && section !== 'admin' && (navHistory.length > 0 || section === 'rules') && (
-          <Group
-            justify="space-between"
-            wrap="wrap"
-            gap="xs"
-            px="sm"
-            py={6}
-            mb="sm"
-            style={{
-              borderRadius: 8,
-              background: 'var(--mantine-color-default)',
-              border: '1px solid var(--mantine-color-default-border)',
-            }}
-          >
-            <Group gap="sm" wrap="wrap">
-              <Button
-                size="compact-xs"
-                variant="light"
-                color="indigo"
-                leftSection={<ArrowLeft size={12} />}
-                onClick={() => {
+        <AppSidebar
+          section={section}
+          tableCount={schema?.tables.length ?? 0}
+          activeTableDef={activeTableDef}
+          config={config}
+          projectRunCount={projectRunCount}
+          resizingSidebar={resizingSidebar}
+          onStartSidebarResize={handleStartSidebarResize}
+          onNavigate={(sec) => navigateTo(sec)}
+          onOpenYaml={() => {
+            setYamlInitialTab('yaml');
+            navigateTo('yaml');
+          }}
+          onOpenSettings={() => {
+            setSettingsInitialTab('general');
+            navigateTo('settings');
+          }}
+        />
+
+        <AppShell.Main>
+          <ErrorBoundary scopeLabel={section} resetKey={`${activeWs ?? ''}::${section}::${selectedTable ?? ''}`}>
+            {activeWs && section !== 'admin' && (navHistory.length > 0 || section === 'rules') && (
+              <WorkspaceBreadcrumbBar
+                activeWs={activeWs}
+                section={section}
+                selectedTable={selectedTable}
+                tables={schema?.tables ?? []}
+                backLabel={navHistory.length > 0 ? navHistory[navHistory.length - 1].label : 'Schema'}
+                currentLabel={describeView(section, selectedTable)}
+                onGoBack={() => {
                   if (navHistory.length > 0) handleGoBack();
                   else navigateTo('sources');
                 }}
-              >
-                Back to {navHistory.length > 0 ? navHistory[navHistory.length - 1].label : 'Schema'}
-              </Button>
-              <Breadcrumbs separator="/" fz="xs">
-                <UnstyledButton onClick={() => navigateTo('sources')}>
-                  <Text size="xs" c="dimmed" fw={500}>
-                    {activeWs}
-                  </Text>
-                </UnstyledButton>
-                {section === 'rules' && (
-                  <UnstyledButton onClick={() => navigateTo('sources')}>
-                    <Text size="xs" c="dimmed" fw={500}>
-                      Tables
-                    </Text>
-                  </UnstyledButton>
-                )}
-                {section === 'rules' && (schema?.tables.length ?? 0) > 1 ? (
-                  <Select
-                    size="xs"
-                    w={210}
-                    searchable
-                    aria-label="Switch active table"
-                    data={(schema?.tables ?? []).map((t) => ({
-                      value: formatTableId(t.id),
-                      label: formatSqlTableName(t.id),
-                    }))}
-                    value={selectedTable}
-                    onChange={(v) => {
-                      if (v) navigateTo('rules', { table: v, focusSection: null, pushHistory: false });
-                    }}
-                  />
-                ) : (
-                  <Text size="xs" fw={600}>
-                    {describeView(section, selectedTable)}
-                  </Text>
-                )}
-              </Breadcrumbs>
-            </Group>
-            {section === 'rules' && (
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                color="gray"
-                leftSection={<ShieldCheck size={12} />}
-                onClick={() => navigateTo('business-rules')}
-              >
-                All Business Rules
-              </Button>
+                onGoSources={() => navigateTo('sources')}
+                onSwitchTable={(tbl) => navigateTo('rules', { table: tbl, focusSection: null, pushHistory: false })}
+                onOpenBusinessRules={() => navigateTo('business-rules')}
+              />
             )}
-          </Group>
-        )}
 
-        {liveValidationIssues.length > 0 && (
-          <div style={{ marginBottom: 12 }}>
-            <ValidationIssuesBanner
-              canEdit={canEditActive}
-              issues={liveValidationIssues}
-              onApplyFix={handleApplyValidationFix}
-              onReloadDdls={handleReloadFromDdls}
-            />
-          </div>
-        )}
-
-        {activeWs && authMe && authMe.authMode !== 'none' && !canEditActive && (
-          <Alert
-            color={canRunActive ? 'teal' : 'gray'}
-            variant="light"
-            py={8}
-            mb="md"
-            icon={<ShieldCheck size={16} />}
-          >
-            <Text size="xs">
-              {canRunActive ? (
-                <>
-                  Signed in with <strong>RUNNER</strong> access on <strong>{activeWs}</strong> — you can run{' '}
-                  <strong>Generate</strong> and <strong>Copy &amp; Mask</strong> jobs and rollbacks. Schema/rule edits and
-                  weakening saved PII masking policies are locked for Editors &amp; Admins.
-                </>
-              ) : (
-                <>
-                  Signed in with read-only <strong>VIEWER</strong> access on <strong>{activeWs}</strong> — you can inspect
-                  schemas, rules, YAML, and run history, while editing and execution are disabled.
-                </>
-              )}
-            </Text>
-          </Alert>
-        )}
-
-        <Suspense
-          fallback={
-            <Center mih={280}>
-              <Loader size="sm" color="indigo" />
-            </Center>
-          }
-        >
-        {section === 'admin' ? (
-          <AdminPortalView
-            currentUserId={authMe?.user?.userId ?? null}
-            onBackToWorkspace={() => setSection('sources')}
-            onOpenProject={async (projName) => {
-              await switchProject(projName);
-              setSection('sources');
-            }}
-            onWorkspacesChanged={async (selectName) => {
-              await loadWorkspaces(selectName);
-            }}
-          />
-        ) : activeWs && schema && config ? (
-          <>
-            {section === 'sources' && (
-              <Stack gap="md">
-                {(schema.tables.length === 0 || Object.keys(config.tables ?? {}).length === 0) && (
-                  <Paper withBorder p="md" radius="md" style={{ borderLeft: '4px solid var(--mantine-color-indigo-6)' }}>
-                    <Group justify="space-between" wrap="wrap" gap="sm">
-                      <div>
-                        <Text fw={700} size="sm">
-                          Quick Start Workflow for {activeWs}
-                        </Text>
-                        <Text size="xs" c="dimmed">
-                          1. Upload DDLs or Connect Live DB below → 2. Click Auto-Configure Rules → 3. Generate SQL or load directly into your DBs.
-                        </Text>
-                      </div>
-                      <Group gap="xs">
-                        <Badge size="sm" color={schema.tables.length > 0 ? 'teal' : 'indigo'} variant="light">
-                          {schema.tables.length > 0 ? `✓ ${schema.tables.length} tables loaded` : '1. Load schema'}
-                        </Badge>
-                        {schema.tables.length > 0 && (
-                          <Button size="xs" variant="default" leftSection={<Sparkles size={13} />} onClick={handleOpenSmartRules}>
-                            2. Auto-Configure Rules
-                          </Button>
-                        )}
-                        {schema.tables.length > 0 && (
-                          <Button size="xs" variant="filled" color="indigo" leftSection={<Play size={13} />} onClick={() => setSection('runs')}>
-                            3. Generate Data
-                          </Button>
-                        )}
-                      </Group>
-                    </Group>
-                  </Paper>
-                )}
-
-                <DataSourcesView
-                  workspace={activeWs}
-                  schema={schema}
-                  config={config}
+            {liveValidationIssues.length > 0 && (
+              <div style={{ marginBottom: 12 }}>
+                <ValidationIssuesBanner
                   canEdit={canEditActive}
-                  onRefresh={refreshActiveProject}
-                  onOpenUploadDdl={openUploadDdl}
-                  onOpenLiveDb={openLiveDb}
-                  onOpenZeroPiiProfiler={() => setProfilerModalOpen(true)}
-                  onOpenAutoPii={() => setPiiModalOpen(true)}
-                  onOpenScopeModal={openProjectScopeModal}
-                  onSelectTable={(fq, focusSec) =>
-                    navigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })
-                  }
-                />
-              </Stack>
-            )}
-
-            {section === 'diagram' && (
-              <ErDiagram
-                workspace={activeWs}
-                schema={schema}
-                config={config}
-                selectedTable={selectedTable}
-                canEdit={canEditActive}
-                onSelectTable={(fq, focusSec, focusCol) =>
-                  navigateTo('rules', {
-                    table: fq,
-                    focusSection: focusSec ?? null,
-                    focusColumn: focusCol ?? null,
-                    pushHistory: true,
-                  })
-                }
-                onMappingCreated={refreshActiveProject}
-                onOpenScopeModal={openProjectScopeModal}
-              />
-            )}
-
-            {section === 'business-rules' && (
-              <BusinessRulesOverview
-                workspace={activeWs}
-                schema={schema}
-                config={config}
-                isDirty={isConfigDirty}
-                canEdit={canEditActive}
-                onConfigChange={handleConfigDraftChange}
-                onSaveConfig={handleSaveConfig}
-                onRevertConfig={handleRevertConfig}
-                onJumpToTable={(fq, focusSec) =>
-                  navigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })
-                }
-              />
-            )}
-
-            {section === 'templates' && (
-              <TemplatesView
-                schema={schema}
-                config={config}
-                isDirty={isConfigDirty}
-                canEdit={canEditActive}
-                onConfigChange={handleConfigDraftChange}
-                onSaveConfig={handleSaveConfig}
-                onRevertConfig={handleRevertConfig}
-                onOpenBusinessRules={() => navigateTo('business-rules', { pushHistory: true })}
-              />
-            )}
-
-            {section === 'rules' &&
-              (activeTableDef ? (
-                <ColumnRulesEditor
-                  key={`${activeWs}::${selectedTable}`}
-                  workspace={activeWs}
-                  table={activeTableDef}
-                  allTables={schema.tables}
-                  config={config}
-                  isDirty={isConfigDirty}
-                  canEdit={canEditActive}
-                  focusRuleSection={focusRuleSection}
-                  focusColumn={focusColumn}
-                  validationIssues={liveValidationIssues}
+                  issues={liveValidationIssues}
                   onApplyFix={handleApplyValidationFix}
-                  onConfigChange={handleConfigDraftChange}
-                  onSaveConfig={handleSaveConfig}
-                  onRevertConfig={handleRevertConfig}
-                  onJumpToTable={(fq, focusSec) =>
-                    navigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })
-                  }
+                  onReloadDdls={handleReloadFromDdls}
                 />
-              ) : (
-                <Text c="dimmed">Select a table from the left sidebar or upload a DDL under Data Sources.</Text>
-              ))}
-
-            {section === 'yaml' && (
-              <YamlCiCdView
-                workspace={activeWs}
-                seed={config.seed}
-                tables={schema.tables}
-                yamlText={yamlText}
-                isYamlDirty={isYamlDirty}
-                canEdit={canEditActive}
-                canRun={canRunActive}
-                currentVersion={projectVersion}
-                storageMode={storageMode}
-                storageEngine={storageEngine}
-                initialTab={yamlInitialTab}
-                onYamlChange={setYamlText}
-                onRevertYaml={handleRevertYaml}
-                onSaveYaml={handleSaveYaml}
-                onRestored={async () => {
-                  await refreshActiveProject();
-                }}
-              />
+              </div>
             )}
 
-            {section === 'runs' && (
-              <RunPanel
-                key={activeWs}
-                workspace={activeWs}
-                defaultSeed={config.seed}
-                dataSources={schema.dataSources}
-                tables={schema.tables}
-                projectTables={config.projectTables}
-                canRun={canRunActive}
-                canEdit={canEditActive}
-                hasUnsavedChanges={isConfigDirty}
-                onSaveDraft={() => handleSaveConfig(config)}
-                validationIssues={liveValidationIssues}
-                onApplyFix={handleApplyValidationFix}
-                onRunCountChange={setProjectRunCount}
-              />
-            )}
-
-            {section === 'copy-mask' && (
-              <CopyMaskView
-                key={`mask-${activeWs}`}
-                workspace={activeWs}
-                dataSources={schema.dataSources}
-                tables={schema.tables}
-                config={config}
-                savedMaskingTables={savedConfig?.masking?.tables ?? {}}
-                isDirty={isConfigDirty}
-                canEditPolicy={canEditActive}
-                canRun={canRunActive}
-                onConfigChange={handleConfigDraftChange}
-                onSaveConfig={handleSaveConfig}
-                onRevertConfig={handleRevertConfig}
-                onRunCreated={() => {
-                  api.listWorkspaceRuns(activeWs).then((list) => setProjectRunCount(list.length)).catch(() => {});
-                }}
-              />
-            )}
-            {section === 'settings' && (
-              <ProjectSettingsView
-                workspace={activeWs}
-                config={config}
-                isDirty={isConfigDirty}
-                canEdit={canEditActive}
-                myRole={activeUserRole}
-                canManage={canManageActive}
-                canCreateProject={canCreateProjects}
-                allowProjectDelete={canDeleteActive}
-                initialTab={settingsInitialTab}
-                onConfigChange={handleConfigDraftChange}
-                onSaveConfig={handleSaveConfig}
-                onRevertConfig={handleRevertConfig}
-                onRenamed={async (newName) => {
-                  await loadWorkspaces(newName);
-                }}
-                onCloned={async (clonedName) => {
-                  await loadWorkspaces(clonedName);
-                  navigateTo('sources');
-                }}
-                onImportZip={handleImportZip}
-                onRequestDelete={() => setDeleteWsOpen(true)}
-              />
-            )}
-          </>
-        ) : (
-          <Stack align="center" justify="center" mih={340} gap="sm" ta="center">
-            <Text fw={600} size="sm">
-              {workspaces.length === 0 ? 'No projects assigned to your account yet' : 'Loading project...'}
-            </Text>
-            {workspaces.length === 0 && (
-              <Text size="xs" c="dimmed" maw={460}>
-                {authMe?.user
-                  ? `Signed in as ${authMe.user.email}. Ask your Project Admin or Platform Admin to grant your user or OIDC group access to a project${canCreateProjects ? ', or create a new project below' : ''}.`
-                  : 'Create your first project to get started.'}
-              </Text>
-            )}
-            {workspaces.length === 0 && canCreateProjects && (
-              <Button leftSection={<Plus size={15} />} onClick={() => setNewWsOpen(true)}>
-                Create Your First Project
-              </Button>
-            )}
-          </Stack>
-        )}
-        </Suspense>
-        </ErrorBoundary>
-
-        {/* Sticky Unsaved Changes Bar — never scrolls out of sight; supports Cmd+S / Ctrl+S */}
-        {hasUnsaved && activeWs && section !== 'admin' && (
-          <Paper
-            withBorder
-            shadow="md"
-            radius="md"
-            px="md"
-            py="xs"
-            mt="md"
-            style={{
-              position: 'sticky',
-              bottom: 12,
-              zIndex: 150,
-              borderColor: 'var(--mantine-color-indigo-5)',
-              background: 'var(--mantine-color-body)',
-            }}
-          >
-            <Group justify="space-between" wrap="wrap" gap="xs">
-              <Group gap="xs">
-                <Badge color="orange" variant="filled" size="sm">
-                  Unsaved Changes
-                </Badge>
-                <Text size="xs" c="dimmed">
-                  {section === 'yaml' && isYamlDirty
-                    ? `You have unsaved edits in sdg-project.yaml for ${activeWs}.`
-                    : `You have unsaved rule changes in ${activeWs}.`}
+            {activeWs && authMe && authMe.authMode !== 'none' && !canEditActive && (
+              <Alert
+                color={canRunActive ? 'teal' : 'gray'}
+                variant="light"
+                py={8}
+                mb="md"
+                icon={<ShieldCheck size={16} />}
+              >
+                <Text size="xs">
+                  {canRunActive ? (
+                    <>
+                      Signed in with <strong>RUNNER</strong> access on <strong>{activeWs}</strong> — you can run{' '}
+                      <strong>Generate</strong> and <strong>Copy &amp; Mask</strong> jobs and rollbacks. Schema/rule edits and
+                      weakening saved PII masking policies are locked for Editors &amp; Admins.
+                    </>
+                  ) : (
+                    <>
+                      Signed in with read-only <strong>VIEWER</strong> access on <strong>{activeWs}</strong> — you can inspect
+                      schemas, rules, YAML, and run history, while editing and execution are disabled.
+                    </>
+                  )}
                 </Text>
-              </Group>
-              <Group gap="xs">
-                {!(section === 'yaml' && isYamlDirty) && undoStack.length > 0 && (
-                  <Tooltip label={`Undo last rule edit (${undoStack.length} available) · ⌘Z`} withArrow>
-                    <Button
-                      size="xs"
-                      variant="default"
-                      leftSection={<Undo2 size={13} />}
-                      onClick={handleUndoDraft}
-                    >
-                      Undo
-                    </Button>
-                  </Tooltip>
-                )}
-                <Button
-                  size="xs"
-                  variant="default"
-                  leftSection={<GitCompareArrows size={13} />}
-                  onClick={() => setDiffOpen(true)}
-                >
-                  Review diff
-                </Button>
-                <Button
-                  size="xs"
-                  variant="light"
-                  color="red"
-                  leftSection={<RotateCcw size={13} />}
-                  onClick={() => {
-                    if (section === 'yaml' && isYamlDirty) handleRevertYaml();
-                    else handleRevertConfig();
-                  }}
-                >
-                  Discard Changes
-                </Button>
-                <Button
-                  size="xs"
-                  color="indigo"
-                  leftSection={<Save size={13} />}
-                  rightSection={<Kbd size="xs">⌘S</Kbd>}
-                  loading={globalSaving}
-                  onClick={() => void handleGlobalSave()}
-                >
-                  Save Changes
-                </Button>
-              </Group>
-            </Group>
-          </Paper>
-        )}
-      </AppShell.Main>
+              </Alert>
+            )}
 
-      <Suspense fallback={null}>
-        {scopeModalOpen && (
-          <ProjectScopeModal
-            opened={scopeModalOpen}
-            tables={schema?.tables ?? []}
-            scopeDraft={scopeDraft}
-            saving={savingScope}
-            onClose={() => setScopeModalOpen(false)}
-            onChange={setScopeDraft}
-            onSave={handleSaveProjectScope}
-          />
-        )}
+            <WorkspaceMainContent
+              section={section}
+              activeWs={activeWs}
+              workspaces={workspaces}
+              schema={schema}
+              config={config}
+              savedConfig={savedConfig}
+              activeTableDef={activeTableDef}
+              selectedTable={selectedTable}
+              focusRuleSection={focusRuleSection}
+              focusColumn={focusColumn}
+              yamlText={yamlText}
+              isConfigDirty={isConfigDirty}
+              isYamlDirty={isYamlDirty}
+              projectVersion={projectVersion}
+              storageMode={storageMode}
+              storageEngine={storageEngine}
+              yamlInitialTab={yamlInitialTab}
+              settingsInitialTab={settingsInitialTab}
+              liveValidationIssues={liveValidationIssues}
+              authMe={authMe}
+              activeUserRole={activeUserRole}
+              canEditActive={canEditActive}
+              canRunActive={canRunActive}
+              canManageActive={canManageActive}
+              canCreateProjects={canCreateProjects}
+              canDeleteActive={canDeleteActive}
+              onSetSection={setSection}
+              onNavigateTo={navigateTo}
+              onSwitchProject={switchProject}
+              onLoadWorkspaces={loadWorkspaces}
+              onRefreshActiveProject={refreshActiveProject}
+              onOpenUploadDdl={openUploadDdl}
+              onOpenLiveDb={liveDb.open}
+              onOpenSmartRules={handleOpenSmartRules}
+              onOpenProfiler={() => setProfilerModalOpen(true)}
+              onOpenPii={() => setPiiModalOpen(true)}
+              onOpenScopeModal={openProjectScopeModal}
+              onOpenNewProject={() => setNewWsOpen(true)}
+              onRequestDeleteProject={() => setDeleteWsOpen(true)}
+              onConfigDraftChange={handleConfigDraftChange}
+              onSaveConfig={handleSaveConfig}
+              onRevertConfig={handleRevertConfig}
+              onYamlChange={setYamlText}
+              onRevertYaml={handleRevertYaml}
+              onSaveYaml={handleSaveYaml}
+              onApplyValidationFix={handleApplyValidationFix}
+              onRunCountChange={setProjectRunCount}
+              onImportZip={handleImportZip}
+            />
+          </ErrorBoundary>
 
-        {deleteWsOpen && (
-          <DeleteProjectModal
-            opened={deleteWsOpen}
-            projectName={activeWs}
-            deleting={deletingWs}
-            onClose={() => setDeleteWsOpen(false)}
-            onConfirm={handleDeleteWorkspace}
-          />
-        )}
+          {hasUnsaved && activeWs && section !== 'admin' && (
+            <UnsavedChangesBar
+              activeWs={activeWs}
+              isYamlContext={section === 'yaml' && isYamlDirty}
+              undoCount={undoStack.length}
+              saving={globalSaving}
+              onUndo={handleUndoDraft}
+              onReviewDiff={() => setDiffOpen(true)}
+              onDiscard={() => {
+                if (section === 'yaml' && isYamlDirty) handleRevertYaml();
+                else handleRevertConfig();
+              }}
+              onSave={() => void handleGlobalSave()}
+            />
+          )}
+        </AppShell.Main>
 
-        {newWsOpen && (
-          <NewProjectModal
-            opened={newWsOpen}
-            name={newWsName}
-            dialect={newWsDialect}
-            onClose={() => setNewWsOpen(false)}
-            onNameChange={setNewWsName}
-            onDialectChange={setNewWsDialect}
-            onCreate={handleCreateWorkspace}
-          />
-        )}
-
-        {ddlOpen && (
-          <UploadDdlModal
-            opened={ddlOpen}
-            targetDs={ddlTargetDs}
-            pasteName={ddlPasteName}
-            pasteSql={ddlPasteSql}
-            onClose={() => setDdlOpen(false)}
-            onDropFiles={handleUploadDdlFiles}
-            onPasteNameChange={setDdlPasteName}
-            onPasteSqlChange={setDdlPasteSql}
-            onPasteSubmit={handlePasteDdl}
-          />
-        )}
-
-        {dbModalOpen && (
-          <LiveDbConnectModal
-            opened={dbModalOpen}
-            targetDs={dbTargetDs}
-            dbUrl={dbUrl}
-            dbUser={dbUser}
-            dbPass={dbPass}
-            dbSchemas={dbSchemas}
-            dbDiscoveredSchemas={dbDiscoveredSchemas}
-            dbDiscoveredTables={dbDiscoveredTables}
-            dbSelectedTables={dbSelectedTables}
-            dbDiscovering={dbDiscovering}
-            dbBusy={dbBusy}
-            dialect={schema?.dataSources.find((d) => d.id === dbTargetDs)?.dialect ?? config?.dialect}
-            onClose={() => setDbModalOpen(false)}
-            onUrlChange={setDbUrl}
-            onUserChange={setDbUser}
-            onPassChange={setDbPass}
-            onSchemasChange={setDbSchemas}
-            onClearDiscoveredTables={() => setDbDiscoveredTables([])}
-            onSelectedTablesChange={setDbSelectedTables}
-            onDiscoverSchemas={handleDiscoverSchemas}
-            onDiscoverTables={handleDiscoverTables}
-            onAction={handleLiveDbAction}
-          />
-        )}
-
-        {diffOpen && (
-          <ConfigDiffModal
-            opened={diffOpen}
-            title={
-              section === 'yaml' && isYamlDirty
-                ? 'Review diff · sdg-project.yaml'
-                : `Review diff · ${activeWs ?? 'project'} config`
-            }
-            beforeText={section === 'yaml' && isYamlDirty ? savedYamlText : JSON.stringify(savedConfig ?? {}, null, 2)}
-            afterText={section === 'yaml' && isYamlDirty ? yamlText : JSON.stringify(config ?? {}, null, 2)}
-            saving={globalSaving}
-            onClose={() => setDiffOpen(false)}
-            onSave={async () => {
-              await handleGlobalSave();
-              setDiffOpen(false);
-            }}
-          />
-        )}
-
-        {smartModalOpen && (
-          <SmartRulesModal
-            opened={smartModalOpen}
-            loading={smartLoading}
-            applying={smartApplying}
-            suggestions={smartSuggestions}
-            onClose={() => setSmartModalOpen(false)}
-            onApply={handleApplySmartRules}
-          />
-        )}
-
-        {cmdOpen && (
-          <CommandPaletteModal
-            opened={cmdOpen}
-            query={cmdQuery}
-            activeWs={activeWs}
-            tables={schema?.tables ?? []}
-            workspaces={workspaces}
-            actions={[
-              { label: 'Schema (Sources & Tables)', group: 'Navigate', run: () => navigateTo('sources') },
-              { label: 'Graph (ER Map)', group: 'Navigate', run: () => navigateTo('diagram') },
-              { label: 'Rules (Business Rules & Lifecycles)', group: 'Navigate', run: () => navigateTo('business-rules') },
-              { label: 'Templates & Quality Gates', group: 'Navigate', run: () => navigateTo('templates') },
-              { label: 'Integrate (YAML, CI/CD, Vending API)', group: 'Navigate', run: () => { setYamlInitialTab('yaml'); navigateTo('yaml'); } },
-              { label: 'Runs (Generate & History)', group: 'Navigate', run: () => navigateTo('runs') },
-              { label: 'Migrate (Copy & Mask)', group: 'Navigate', run: () => navigateTo('copy-mask') },
-              { label: 'Settings (Defaults, Drivers & Access)', group: 'Navigate', run: () => { setSettingsInitialTab('general'); navigateTo('settings'); } },
-              { label: 'Version History & Restore', group: 'Action', run: () => { setYamlInitialTab('history'); navigateTo('yaml', { pushHistory: true }); } },
-              { label: 'JDBC Drivers Manager', group: 'Action', run: () => { setSettingsInitialTab('drivers'); navigateTo('settings', { pushHistory: true }); } },
-              { label: 'Access Control & API Tokens', group: 'Action', run: () => setAccessOpen(true) },
-              { label: 'Manage Project Table Scope', group: 'Action', run: () => openProjectScopeModal() },
-              { label: 'Auto-Configure Smart Rules', group: 'Action', run: () => handleOpenSmartRules() },
-              { label: 'Zero-PII Profile (DB / CSV / profile.json)', group: 'Action', run: () => setProfilerModalOpen(true) },
-              { label: 'Auto-PII Scan & Bind Rules', group: 'Action', run: () => setPiiModalOpen(true) },
-              { label: 'Create New Project', group: 'Action', run: () => setNewWsOpen(true) },
-            ]}
-            onQueryChange={setCmdQuery}
-            onClose={() => setCmdOpen(false)}
-            onSelectTable={(fq) => navigateTo('rules', { table: fq, pushHistory: true })}
-            onSwitchProject={switchProject}
-          />
-        )}
-
-        {driftDiff !== null && (
-          <SchemaDriftModal
-            workspace={activeWs}
-            config={config}
-            canEdit={canEditActive}
-            driftDiff={driftDiff}
-            onApplyHealed={(nextCfg, issues, actions) => {
-              handleConfigDraftChange(nextCfg);
-              setLiveValidationIssues(issues);
+        <WorkspaceDialogs
+          activeWs={activeWs}
+          section={section}
+          schema={schema}
+          config={config}
+          savedConfig={savedConfig}
+          yamlText={yamlText}
+          savedYamlText={savedYamlText}
+          isYamlDirty={isYamlDirty}
+          globalSaving={globalSaving}
+          canEditActive={canEditActive}
+          workspaces={workspaces}
+          authMe={authMe}
+          scopeModalOpen={scopeModalOpen}
+          scopeDraft={scopeDraft}
+          savingScope={savingScope}
+          onCloseScope={() => setScopeModalOpen(false)}
+          onScopeDraftChange={setScopeDraft}
+          onSaveScope={handleSaveProjectScope}
+          deleteWsOpen={deleteWsOpen}
+          deletingWs={deletingWs}
+          onCloseDeleteWs={() => setDeleteWsOpen(false)}
+          onConfirmDeleteWs={handleDeleteWorkspace}
+          newWsOpen={newWsOpen}
+          newWsName={newWsName}
+          newWsDialect={newWsDialect}
+          onCloseNewWs={() => setNewWsOpen(false)}
+          onNewWsNameChange={setNewWsName}
+          onNewWsDialectChange={setNewWsDialect}
+          onCreateWs={handleCreateWorkspace}
+          ddlOpen={ddlOpen}
+          ddlTargetDs={ddlTargetDs}
+          ddlPasteName={ddlPasteName}
+          ddlPasteSql={ddlPasteSql}
+          onCloseDdl={() => setDdlOpen(false)}
+          onDropDdlFiles={handleUploadDdlFiles}
+          onDdlPasteNameChange={setDdlPasteName}
+          onDdlPasteSqlChange={setDdlPasteSql}
+          onPasteDdlSubmit={handlePasteDdl}
+          liveDb={liveDb}
+          diffOpen={diffOpen}
+          onCloseDiff={() => setDiffOpen(false)}
+          onGlobalSave={handleGlobalSave}
+          smartModalOpen={smartModalOpen}
+          smartLoading={smartLoading}
+          smartApplying={smartApplying}
+          smartSuggestions={smartSuggestions}
+          onCloseSmart={() => setSmartModalOpen(false)}
+          onApplySmart={handleApplySmartRules}
+          cmdOpen={cmdOpen}
+          cmdQuery={cmdQuery}
+          onCmdQueryChange={setCmdQuery}
+          onCloseCmd={() => setCmdOpen(false)}
+          onNavigate={navigateTo}
+          onOpenYamlTab={(tab) => {
+            setYamlInitialTab(tab);
+            navigateTo('yaml', { pushHistory: tab === 'history' });
+          }}
+          onOpenSettingsTab={(tab) => {
+            setSettingsInitialTab(tab);
+            navigateTo('settings', { pushHistory: tab === 'drivers' });
+          }}
+          onOpenAccess={() => setAccessOpen(true)}
+          onOpenScope={openProjectScopeModal}
+          onOpenSmart={handleOpenSmartRules}
+          onOpenProfiler={() => setProfilerModalOpen(true)}
+          onOpenPii={() => setPiiModalOpen(true)}
+          onOpenNewWs={() => setNewWsOpen(true)}
+          onSwitchProject={switchProject}
+          driftDiff={driftDiff}
+          onCloseDrift={() => setDriftDiff(null)}
+          profilerModalOpen={profilerModalOpen}
+          onCloseProfiler={() => setProfilerModalOpen(false)}
+          piiModalOpen={piiModalOpen}
+          onClosePii={() => setPiiModalOpen(false)}
+          accessOpen={accessOpen}
+          onCloseAccess={() => setAccessOpen(false)}
+          onConfigDraftChange={handleConfigDraftChange}
+          onValidationIssuesChange={setLiveValidationIssues}
+          conflictState={conflictState}
+          onCloseConflict={() => setConflictState(null)}
+          onReloadLatest={async () => {
+            await refreshActiveProject();
+            notifications.show({
+              title: 'Reloaded latest version',
+              message: 'Your workspace is now synced with the newest saved revision.',
+              color: 'indigo',
+            });
+          }}
+          onForceSaveConflict={async (pending) => {
+            if (pending.pendingKind === 'config' && pending.pendingConfig) {
+              await handleSaveConfig(pending.pendingConfig, true);
               notifications.show({
-                color: 'teal',
-                title: 'Schema drift healed',
-                message:
-                  actions.length > 0
-                    ? `Updated ${actions.length} draft item(s) — click Save to persist.`
-                    : 'No orphaned rules needed changes.',
+                title: 'Force-saved changes',
+                message: 'Saved as a new revision.',
+                color: 'orange',
               });
-            }}
-            onClose={() => setDriftDiff(null)}
-          />
-        )}
-
-        {activeWs && config && schema && profilerModalOpen && (
-          <ZeroPiiProfilerModal
-            opened={profilerModalOpen}
-            workspace={activeWs}
-            dataSources={schema.dataSources}
-            tables={schema.tables}
-            config={config}
-            canEdit={canEditActive}
-            onApplyDraft={(nextCfg, issues, summary) => {
-              handleConfigDraftChange(nextCfg);
-              setLiveValidationIssues(issues);
-              notifications.show({ color: 'teal', title: 'Profile applied to draft', message: summary });
-            }}
-            onClose={() => setProfilerModalOpen(false)}
-          />
-        )}
-
-        {activeWs && config && schema && piiModalOpen && (
-          <AutoPiiModal
-            opened={piiModalOpen}
-            workspace={activeWs}
-            config={config}
-            canEdit={canEditActive}
-            onApplyDraft={(nextCfg, issues, summary) => {
-              handleConfigDraftChange(nextCfg);
-              setLiveValidationIssues(issues);
-              notifications.show({ color: 'teal', title: 'PII rules applied to draft', message: summary });
-            }}
-            onClose={() => setPiiModalOpen(false)}
-          />
-        )}
-
-        {accessOpen && (
-          <AccessControlModal
-            opened={accessOpen}
-            workspace={activeWs}
-            authMe={authMe}
-            onClose={() => setAccessOpen(false)}
-          />
-        )}
-      </Suspense>
-
-      <Modal
-        opened={conflictState !== null}
-        onClose={() => setConflictState(null)}
-        title={
-          <Group gap="xs">
-            <AlertTriangle size={16} color="var(--mantine-color-orange-6)" />
-            <Text fw={700} size="sm">
-              Concurrent Edit Conflict (409)
-            </Text>
-          </Group>
-        }
-      >
-        <Stack gap="sm">
-          <Alert color="orange" variant="light">
-            {conflictState?.message}
-          </Alert>
-          <Text size="xs" c="dimmed">
-            Another tab or teammate saved version{' '}
-            <strong>v{conflictState?.currentVersion ?? '?'}</strong> while you were editing. Reload the
-            latest version to avoid overwriting their work, or force-save your local changes on top.
-          </Text>
-          <Group justify="flex-end" gap="xs" mt="xs">
-            <Button
-              size="xs"
-              variant="default"
-              onClick={async () => {
-                setConflictState(null);
-                await refreshActiveProject();
-                notifications.show({
-                  title: 'Reloaded latest version',
-                  message: 'Your workspace is now synced with the newest saved revision.',
-                  color: 'indigo',
-                });
-              }}
-            >
-              Reload Latest
-            </Button>
-            <Button
-              size="xs"
-              color="orange"
-              onClick={async () => {
-                const pending = conflictState;
-                setConflictState(null);
-                if (!pending) return;
-                if (pending.pendingKind === 'config' && pending.pendingConfig) {
-                  await handleSaveConfig(pending.pendingConfig, true);
-                  notifications.show({ title: 'Force-saved changes', message: 'Saved as a new revision.', color: 'orange' });
-                } else if (pending.pendingKind === 'yaml') {
-                  await handleSaveYaml(true);
-                }
-              }}
-            >
-              Overwrite Anyway
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
-    </AppShell>
+            } else if (pending.pendingKind === 'yaml') {
+              await handleSaveYaml(true);
+            }
+          }}
+        />
+      </AppShell>
     </AuthzProvider>
   );
 }

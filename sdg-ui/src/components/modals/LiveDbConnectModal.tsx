@@ -1,5 +1,6 @@
-import { Button, Group, Modal, MultiSelect, PasswordInput, Stack, Text, TextInput } from '@mantine/core';
-import { Search } from 'lucide-react';
+import { Badge, Button, Group, Modal, MultiSelect, PasswordInput, Stack, Text, TextInput, Tooltip } from '@mantine/core';
+import { KeyRound, Search } from 'lucide-react';
+import { useSecretProvidersQuery } from '../../hooks/useProjectQueries';
 import type { DialectType } from '../../types';
 import { TableScopePicker } from '../TableScopePicker';
 
@@ -56,6 +57,7 @@ export function LiveDbConnectModal({
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+  const { data: secretProviders } = useSecretProvidersQuery(opened);
 
   return (
     <Modal
@@ -66,7 +68,7 @@ export function LiveDbConnectModal({
     >
       <Stack gap="sm">
         <TextInput label="JDBC URL" value={dbUrl} onChange={(e) => onUrlChange(e.currentTarget.value)} />
-        <Group grow>
+        <Group grow align="flex-start">
           <TextInput label="Username" autoComplete="off" value={dbUser} onChange={(e) => onUserChange(e.currentTarget.value)} />
           <PasswordInput
             label="Password or Secret Ref"
@@ -76,6 +78,29 @@ export function LiveDbConnectModal({
             onChange={(e) => onPassChange(e.currentTarget.value)}
           />
         </Group>
+        {secretProviders && (secretProviders.examples?.length ?? 0) > 0 && (
+          <Group gap={6} wrap="wrap" align="center">
+            <Group gap={4}>
+              <KeyRound size={11} opacity={0.65} />
+              <Text size="11px" c="dimmed">
+                Server secret refs:
+              </Text>
+            </Group>
+            {(secretProviders.examples ?? []).map((ex) => (
+              <Tooltip key={ex} label="Click to use as server-side secret reference (resolved on backend)" withArrow>
+                <Badge
+                  size="xs"
+                  variant="light"
+                  color="indigo"
+                  style={{ cursor: 'pointer', textTransform: 'none', fontFamily: 'var(--mantine-font-family-monospace)' }}
+                  onClick={() => onPassChange(ex)}
+                >
+                  {ex}
+                </Badge>
+              </Tooltip>
+            ))}
+          </Group>
+        )}
 
         <Stack gap={6}>
           <Group justify="space-between" align="flex-end">

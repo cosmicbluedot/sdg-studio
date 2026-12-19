@@ -1,0 +1,107 @@
+import { useEffect, useRef } from 'react';
+import { ActionIcon, Button, Group, Text, Tooltip } from '@mantine/core';
+import { Pencil, Trash2, X } from 'lucide-react';
+import type { TableConfig } from '../../types';
+
+export const DAY_GAP_CURVE_OPTIONS = [
+  { value: 'UNIFORM', label: 'Flat' },
+  { value: 'EXPONENTIAL', label: 'Exponential' },
+  { value: 'LOG_NORMAL', label: 'Log-Normal' },
+  { value: 'NORMAL', label: 'Bell (Normal)' },
+];
+
+export type UndoDeleteNotifier = (label: string, restorePatch: Partial<TableConfig>) => void;
+
+export function parseAnchorParentCol(expr?: string): string | null {
+  if (!expr) return null;
+  const m = /^#parent\s*\[\s*['"]([^'"]+)['"]\s*\]$/.exec(expr.trim());
+  return m ? m[1] : null;
+}
+
+export function buildAnchorDropdownData(
+  parentDateColumnOptions: string[],
+  drivingParentName?: string
+): { value: string; label: string }[] {
+  return [
+    { value: '__NONE__', label: 'Run Reference Date (Today)' },
+    ...parentDateColumnOptions.map((c) => ({
+      value: `col::${c}`,
+      label: `Start from ${drivingParentName ?? 'parent'}.${c}`,
+    })),
+  ];
+}
+
+export function useEscapeToCancel(active: boolean, onCancel: () => void): void {
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
+
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCancelRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [active]);
+}
+
+interface RuleRowActionsProps {
+  editLabel: string;
+  deleteLabel: string;
+  editColor: string;
+  onEdit: () => void;
+  onDelete: () => void;
+  gap?: number;
+  iconSize?: number;
+  nowrap?: boolean;
+}
+
+export function RuleRowActions({
+  editLabel,
+  deleteLabel,
+  editColor,
+  onEdit,
+  onDelete,
+  gap = 4,
+  iconSize = 12,
+  nowrap = false,
+}: RuleRowActionsProps) {
+  return (
+    <Group gap={gap} wrap={nowrap ? 'nowrap' : undefined}>
+      <Tooltip label={editLabel}>
+        <ActionIcon size="xs" color={editColor} variant="subtle" onClick={onEdit}>
+          <Pencil size={iconSize} />
+        </ActionIcon>
+      </Tooltip>
+      <Tooltip label={deleteLabel}>
+        <ActionIcon className="sdg-danger-hover" size="xs" color="gray" variant="subtle" onClick={onDelete}>
+          <Trash2 size={iconSize} />
+        </ActionIcon>
+      </Tooltip>
+    </Group>
+  );
+}
+
+interface RuleFormHeaderProps {
+  title: string;
+  color: string;
+  isEditing: boolean;
+  onCancel: () => void;
+}
+
+export function RuleFormHeader({ title, color, isEditing, onCancel }: RuleFormHeaderProps) {
+  return (
+    <Group justify="space-between">
+      <Text size="xs" fw={600} c={color}>
+        {title}
+      </Text>
+      {isEditing && (
+        <Button size="compact-xs" variant="light" color="red" leftSection={<X size={11} />} onClick={onCancel}>
+          Cancel Edit
+        </Button>
+      )}
+    </Group>
+  );
+}

@@ -19,12 +19,12 @@ npm-debug.log*
 .vscode/
 .DS_Store
 
-# Runtime outputs, local JDBC drivers & secrets
-output/
-workspaces/
-runs/
-drivers/
-ext-drivers/
+# Runtime outputs, local JDBC drivers & secrets (anchored to repo root so src/components/runs is never ignored)
+/output/
+/workspaces/
+/runs/
+/drivers/
+/ext-drivers/
 .env
 
 # SDK build artifacts & Python bytecode
