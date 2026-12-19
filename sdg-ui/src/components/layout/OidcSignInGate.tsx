@@ -13,7 +13,7 @@ export function OidcSignInGate({ appBrandName, authMe }: OidcSignInGateProps) {
     <Center h="100vh" p="md">
       <Paper withBorder shadow="md" radius="lg" p="xl" maw={440} w="100%">
         <Stack gap="md" align="center" ta="center">
-          <BrandMark size={48} />
+          <BrandMark size={104} />
           <Stack gap={4}>
             <Title order={3}>{appBrandName}</Title>
             <Text size="sm" c="dimmed">

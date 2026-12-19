@@ -512,7 +512,14 @@ export function RunPanel({
                         )}
                       </Group>
                     </Group>
-                    <Progress value={100} animated striped size="sm" color="indigo" />
+                    <Progress
+                      value={100}
+                      animated
+                      striped
+                      size="sm"
+                      color="indigo"
+                      aria-label="Generation run in progress"
+                    />
                   </Stack>
                 )}
 

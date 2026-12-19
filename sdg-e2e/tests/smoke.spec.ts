@@ -143,7 +143,7 @@ test.describe('SDG Studio End-to-End Smoke Suite', () => {
       const adminItem = page.getByRole('menuitem', { name: /Admin Portal/i });
       if (await adminItem.isVisible()) {
         await adminItem.click();
-        await expect(page.getByText(/Platform Admin Portal|Project Admin Portal/i)).toBeVisible();
+        await expect(page.getByRole('heading', { name: /Platform Admin Portal|Project Admin Portal/i })).toBeVisible();
         await expect(page.getByRole('tab', { name: /All Projects/i })).toBeVisible();
         await expect(page.getByRole('tab', { name: /Teams/i })).toBeVisible();
         await expect(page.getByRole('tab', { name: /Users/i })).toBeVisible();

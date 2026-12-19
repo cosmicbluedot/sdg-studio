@@ -2,29 +2,30 @@ import { Badge, Card, Group, Loader, Paper, ScrollArea, Stack, Text, ThemeIcon, 
 import { CheckCircle2, Play, RotateCcw, ShieldAlert, XCircle } from 'lucide-react';
 import { formatRunTitle, isCopyMaskRun, type RunStatusResponse } from '../../types';
 
-export function RunStatusBadge({ status }: { status: string }) {
+export function RunStatusBadge({ status, solid = false }: { status: string; solid?: boolean }) {
+  const variant = solid ? 'filled' : 'light';
   switch (status) {
     case 'COMPLETED':
       return (
-        <Badge color="teal" variant="light" leftSection={<CheckCircle2 size={12} />}>
+        <Badge color="teal" variant={variant} leftSection={<CheckCircle2 size={12} />}>
           Completed
         </Badge>
       );
     case 'FAILED':
       return (
-        <Badge color="red" variant="light" leftSection={<XCircle size={12} />}>
+        <Badge color="red" variant={variant} leftSection={<XCircle size={12} />}>
           Failed
         </Badge>
       );
     case 'ROLLED_BACK':
       return (
-        <Badge color="orange" variant="light" leftSection={<RotateCcw size={12} />}>
+        <Badge color="orange" variant={variant} leftSection={<RotateCcw size={12} />}>
           Rolled Back
         </Badge>
       );
     default:
       return (
-        <Badge color="indigo" variant="light" leftSection={<Loader size={10} />}>
+        <Badge color="indigo" variant={variant} leftSection={<Loader size={10} />}>
           Running
         </Badge>
       );
@@ -97,7 +98,7 @@ export function RunHistoryList({ workspace, runs, selectedRunId, onSelectRun }: 
                           {formatRunTitle(run, seqNum)}
                         </Text>
                       </Group>
-                      <RunStatusBadge status={run.status} />
+                      <RunStatusBadge status={run.status} solid={active} />
                     </Group>
                     <Group justify="space-between" mt={4} wrap="nowrap" gap="xs">
                       <Group gap={4} wrap="wrap">

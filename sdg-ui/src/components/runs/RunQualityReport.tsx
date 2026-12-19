@@ -544,7 +544,13 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
                   )}
                   <Table.Td>
                     <Group gap={6} wrap="nowrap">
-                      <Progress value={pct} size="sm" color="indigo" style={{ flex: 1 }} />
+                      <Progress
+                        value={pct}
+                        size="sm"
+                        color="indigo"
+                        aria-label={`Row share for ${t.table}: ${pct}%`}
+                        style={{ flex: 1 }}
+                      />
                       <Text size="xs" c="dimmed" w={32} ta="right">
                         {pct}%
                       </Text>

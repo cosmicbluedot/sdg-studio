@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/talapatra-logo.png" alt="SDG Studio Talapatra Logo" width="220" />
+</p>
+
 # Synthetic Data Generator (SDG)
 
 An open-source (Apache 2.0 licensed), container-first synthetic data generator and test-data platform for enterprise relational databases—built with **Java 25**, **Spring Boot 4**, **React 19 + Mantine 8 + CodeMirror 6 + React Flow**, and **Podman Compose**.
