@@ -1,5 +1,6 @@
 package dev.sdg.server.security;
 
+import dev.sdg.core.security.SecretCipher;
 import dev.sdg.core.security.SecretReferenceResolver;
 import dev.sdg.server.SdgProperties;
 import org.springframework.stereotype.Service;
@@ -9,8 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Spring-managed server-side secret reference resolver used across all live JDBC,
- * Copy &amp; Mask, Vending, and metadata DB connection paths.
+ * Spring-managed server-side secret reference resolver and envelope cipher used across all live
+ * JDBC, Copy &amp; Mask, Vending, webhook storage, and metadata DB connection paths.
  */
 @Service
 public class ServerSecretService {
@@ -27,6 +28,7 @@ public class ServerSecretService {
 
     private final SdgProperties.SecretProperties secretProps;
     private final SecretReferenceResolver resolver;
+    private final SecretCipher secretCipher;
 
     public ServerSecretService(SdgProperties props) {
         this.secretProps = props.secrets();
@@ -38,16 +40,25 @@ public class ServerSecretService {
                 secretProps.vaultAddr(),
                 secretProps.vaultToken(),
                 secretProps.vaultNamespace(),
+                secretProps.vaultK8sRole(),
+                secretProps.vaultK8sAuthMount(),
+                Path.of(secretProps.vaultK8sTokenPath()),
                 secretProps.awsRegion(),
                 secretProps.awsAccessKey(),
                 secretProps.awsSecretKey(),
                 secretProps.awsSessionToken(),
                 secretProps.awsEndpoint()
         ));
+        String resolvedKey = secretProps.hasEncryptionKey() ? resolver.resolve(secretProps.encryptionKey()) : "";
+        this.secretCipher = SecretCipher.fromKeyMaterial(resolvedKey);
     }
 
     public String resolve(String rawValue) {
         return resolver.resolve(rawValue);
+    }
+
+    public SecretCipher secretCipher() {
+        return secretCipher;
     }
 
     public SecretProvidersResponse describeProviders() {

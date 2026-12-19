@@ -102,7 +102,7 @@ public class StorageConfiguration {
                     new FilesystemVendingStore(filesystemArtifactStore),
                     new FilesystemIdempotencyStore(filesystemArtifactStore),
                     new InMemoryDistributedLockStore(),
-                    new FilesystemWebhookStore(filesystemArtifactStore),
+                    new FilesystemWebhookStore(filesystemArtifactStore, secrets.secretCipher()),
                     "Local Filesystem",
                     null
             );
@@ -164,7 +164,7 @@ public class StorageConfiguration {
                     new JdbcVendingStore(jdbcClient, txTemplate, engineLabel, useAnsiFetch),
                     new JdbcIdempotencyStore(jdbcClient),
                     new JdbcDistributedLockStore(jdbcClient),
-                    new JdbcWebhookStore(jdbcClient),
+                    new JdbcWebhookStore(jdbcClient, secrets.secretCipher()),
                     engineLabel,
                     dataSource
             );

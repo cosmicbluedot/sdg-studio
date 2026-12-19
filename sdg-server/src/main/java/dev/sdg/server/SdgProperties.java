@@ -25,7 +25,8 @@ public record SdgProperties(
         AuthProperties auth,
         RateLimitProperties rateLimit,
         ArtifactProperties artifacts,
-        SecretProperties secrets
+        SecretProperties secrets,
+        String redisUrl
 ) {
     public record S3Properties(
             String endpoint,
@@ -74,12 +75,17 @@ public record SdgProperties(
             String vaultAddr,
             String vaultToken,
             String vaultNamespace,
+            String vaultK8sRole,
+            String vaultK8sAuthMount,
+            String vaultK8sTokenPath,
+            String encryptionKey,
             String awsRegion,
             String awsAccessKey,
             String awsSecretKey,
             String awsSessionToken,
             String awsEndpoint
     ) {
+        @ConstructorBinding
         public SecretProperties {
             allowEnvRefs = allowEnvRefs == null ? Boolean.TRUE : allowEnvRefs;
             allowedEnvPrefixes = (allowedEnvPrefixes == null || allowedEnvPrefixes.isEmpty())
@@ -90,6 +96,12 @@ public record SdgProperties(
             vaultAddr = vaultAddr == null ? "" : vaultAddr.trim();
             vaultToken = vaultToken == null ? "" : vaultToken.trim();
             vaultNamespace = vaultNamespace == null ? "" : vaultNamespace.trim();
+            vaultK8sRole = vaultK8sRole == null ? "" : vaultK8sRole.trim();
+            vaultK8sAuthMount = (vaultK8sAuthMount == null || vaultK8sAuthMount.isBlank())
+                    ? "kubernetes" : vaultK8sAuthMount.trim();
+            vaultK8sTokenPath = (vaultK8sTokenPath == null || vaultK8sTokenPath.isBlank())
+                    ? "/var/run/secrets/kubernetes.io/serviceaccount/token" : vaultK8sTokenPath.trim();
+            encryptionKey = encryptionKey == null ? "" : encryptionKey.trim();
             awsRegion = (awsRegion == null || awsRegion.isBlank()) ? "us-east-1" : awsRegion.trim();
             awsAccessKey = awsAccessKey == null ? "" : awsAccessKey.trim();
             awsSecretKey = awsSecretKey == null ? "" : awsSecretKey.trim();
@@ -97,10 +109,32 @@ public record SdgProperties(
             awsEndpoint = awsEndpoint == null ? "" : awsEndpoint.trim();
         }
 
+        public SecretProperties(
+                Boolean allowEnvRefs,
+                List<String> allowedEnvPrefixes,
+                Boolean allowFileRefs,
+                String filesBaseDir,
+                String vaultAddr,
+                String vaultToken,
+                String vaultNamespace,
+                String awsRegion,
+                String awsAccessKey,
+                String awsSecretKey,
+                String awsSessionToken,
+                String awsEndpoint
+        ) {
+            this(allowEnvRefs, allowedEnvPrefixes, allowFileRefs, filesBaseDir,
+                    vaultAddr, vaultToken, vaultNamespace, "", "kubernetes",
+                    "/var/run/secrets/kubernetes.io/serviceaccount/token", "",
+                    awsRegion, awsAccessKey, awsSecretKey, awsSessionToken, awsEndpoint);
+        }
+
         public boolean isEnvRefsAllowed() { return Boolean.TRUE.equals(allowEnvRefs); }
         public boolean isFileRefsAllowed() { return Boolean.TRUE.equals(allowFileRefs); }
-        public boolean isVaultConfigured() { return !vaultAddr.isBlank() && !vaultToken.isBlank(); }
+        public boolean isVaultK8sAuthConfigured() { return !vaultAddr.isBlank() && !vaultK8sRole.isBlank(); }
+        public boolean isVaultConfigured() { return !vaultAddr.isBlank() && (!vaultToken.isBlank() || !vaultK8sRole.isBlank()); }
         public boolean isAwsSecretsConfigured() { return !awsAccessKey.isBlank() && !awsSecretKey.isBlank(); }
+        public boolean hasEncryptionKey() { return !encryptionKey.isBlank(); }
     }
     public record RateLimitProperties(
             Boolean enabled,
@@ -216,9 +250,10 @@ public record SdgProperties(
         rateLimit = rateLimit == null ? new RateLimitProperties(true, 600, 1200) : rateLimit;
         artifacts = artifacts == null ? new ArtifactProperties("filesystem", null) : artifacts;
         secrets = secrets == null ? new SecretProperties(true, null, true, "/run/secrets", "", "", "", "us-east-1", "", "", "", "") : secrets;
+        redisUrl = redisUrl == null ? "" : redisUrl.trim();
     }
 
-    /** Backwards-compatible constructor omitting artifact & secret sub-blocks. */
+    /** Backwards-compatible constructor omitting artifact, secret &amp; redis sub-blocks. */
     public SdgProperties(
             String appName,
             String workspacesDir,
@@ -241,7 +276,7 @@ public record SdgProperties(
         this(appName, workspacesDir, driversDir, outputDir, runsDir, examplesDir,
                 allowProjectDelete, allowDriverUpload, allowMysqlLocalInfile, allowPrivateJdbcHosts,
                 corsAllowedOrigins, maxConcurrentRuns, runStaleTimeoutSeconds, storageMode,
-                metaDb, auth, rateLimit, null, null);
+                metaDb, auth, rateLimit, null, null, "");
     }
 
     public boolean isProjectDeleteAllowed() {

@@ -43,6 +43,9 @@ public final class SecretReferenceResolver {
             String vaultAddr,
             String vaultToken,
             String vaultNamespace,
+            String vaultK8sRole,
+            String vaultK8sAuthMount,
+            Path vaultK8sTokenPath,
             String awsRegion,
             String awsAccessKey,
             String awsSecretKey,
@@ -55,6 +58,11 @@ public final class SecretReferenceResolver {
             vaultAddr = vaultAddr == null ? "" : trimTrailingSlash(vaultAddr.trim());
             vaultToken = vaultToken == null ? "" : vaultToken.trim();
             vaultNamespace = vaultNamespace == null ? "" : vaultNamespace.trim();
+            vaultK8sRole = vaultK8sRole == null ? "" : vaultK8sRole.trim();
+            vaultK8sAuthMount = (vaultK8sAuthMount == null || vaultK8sAuthMount.isBlank())
+                    ? "kubernetes" : vaultK8sAuthMount.trim().replaceAll("^/+|/+$", "");
+            vaultK8sTokenPath = vaultK8sTokenPath == null
+                    ? Path.of("/var/run/secrets/kubernetes.io/serviceaccount/token") : vaultK8sTokenPath;
             awsRegion = (awsRegion == null || awsRegion.isBlank()) ? "us-east-1" : awsRegion.trim();
             awsAccessKey = awsAccessKey == null ? "" : awsAccessKey.trim();
             awsSecretKey = awsSecretKey == null ? "" : awsSecretKey.trim();
@@ -62,7 +70,29 @@ public final class SecretReferenceResolver {
             awsEndpoint = awsEndpoint == null ? "" : trimTrailingSlash(awsEndpoint.trim());
         }
 
-        public boolean isVaultConfigured() { return !vaultAddr.isBlank() && !vaultToken.isBlank(); }
+        /** Backwards-compatible 12-argument constructor without Vault Kubernetes auth fields. */
+        public Config(
+                boolean allowEnvRefs,
+                List<String> allowedEnvPrefixes,
+                boolean allowFileRefs,
+                Path filesBaseDir,
+                String vaultAddr,
+                String vaultToken,
+                String vaultNamespace,
+                String awsRegion,
+                String awsAccessKey,
+                String awsSecretKey,
+                String awsSessionToken,
+                String awsEndpoint
+        ) {
+            this(allowEnvRefs, allowedEnvPrefixes, allowFileRefs, filesBaseDir,
+                    vaultAddr, vaultToken, vaultNamespace, "", "kubernetes",
+                    Path.of("/var/run/secrets/kubernetes.io/serviceaccount/token"),
+                    awsRegion, awsAccessKey, awsSecretKey, awsSessionToken, awsEndpoint);
+        }
+
+        public boolean isVaultK8sAuthConfigured() { return !vaultAddr.isBlank() && !vaultK8sRole.isBlank(); }
+        public boolean isVaultConfigured() { return !vaultAddr.isBlank() && (!vaultToken.isBlank() || !vaultK8sRole.isBlank()); }
         public boolean isAwsSecretsConfigured() { return !awsAccessKey.isBlank() && !awsSecretKey.isBlank(); }
     }
 
@@ -70,6 +100,9 @@ public final class SecretReferenceResolver {
     private final Function<String, String> envLookup;
     private final HttpClient http;
     private final JsonMapper mapper = JsonMapper.builder().build();
+    private final Object vaultAuthLock = new Object();
+    private volatile String cachedK8sVaultToken;
+    private volatile long cachedK8sTokenExpiresAtMs;
 
     public SecretReferenceResolver(Config config) {
         this(config, System::getenv, HttpClient.newBuilder()
@@ -194,16 +227,14 @@ public final class SecretReferenceResolver {
         String apiPath = pathPart.contains("/data/") ? pathPart : insertKv2DataSegment(pathPart);
         URI uri = URI.create(config.vaultAddr() + "/v1/" + apiPath);
 
-        HttpRequest.Builder req = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(10))
-                .header("X-Vault-Token", config.vaultToken())
-                .header("Accept", "application/json")
-                .GET();
-        if (!config.vaultNamespace().isBlank()) {
-            req.header("X-Vault-Namespace", config.vaultNamespace());
-        }
         try {
-            HttpResponse<String> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            String token = obtainVaultToken(false);
+            HttpResponse<String> resp = sendVaultGet(uri, token);
+            // If using short-lived K8s ServiceAccount JWT auth and token expired/revoked (403), re-authenticate once
+            if (resp.statusCode() == 403 && config.vaultToken().isBlank() && config.isVaultK8sAuthConfigured()) {
+                token = obtainVaultToken(true);
+                resp = sendVaultGet(uri, token);
+            }
             if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
                 throw new IllegalStateException("Vault returned HTTP " + resp.statusCode() + " for secret reference.");
             }
@@ -221,6 +252,63 @@ public final class SecretReferenceResolver {
             throw new IllegalStateException("Interrupted while querying HashiCorp Vault.");
         } catch (IOException e) {
             throw new IllegalStateException("Failed to fetch secret from HashiCorp Vault: " + e.getMessage());
+        }
+    }
+
+    private HttpResponse<String> sendVaultGet(URI uri, String token) throws IOException, InterruptedException {
+        HttpRequest.Builder req = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(10))
+                .header("X-Vault-Token", token)
+                .header("Accept", "application/json")
+                .GET();
+        if (!config.vaultNamespace().isBlank()) {
+            req.header("X-Vault-Namespace", config.vaultNamespace());
+        }
+        return http.send(req.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    private String obtainVaultToken(boolean forceRefresh) throws IOException, InterruptedException {
+        if (!config.vaultToken().isBlank()) {
+            return config.vaultToken();
+        }
+        long now = System.currentTimeMillis();
+        if (!forceRefresh && cachedK8sVaultToken != null && now < cachedK8sTokenExpiresAtMs) {
+            return cachedK8sVaultToken;
+        }
+        synchronized (vaultAuthLock) {
+            now = System.currentTimeMillis();
+            if (!forceRefresh && cachedK8sVaultToken != null && now < cachedK8sTokenExpiresAtMs) {
+                return cachedK8sVaultToken;
+            }
+            Path jwtPath = config.vaultK8sTokenPath();
+            if (!Files.isRegularFile(jwtPath)) {
+                throw new IllegalStateException("Vault Kubernetes ServiceAccount JWT not found at " + jwtPath);
+            }
+            String jwt = stripTrailingNewlines(Files.readString(jwtPath, StandardCharsets.UTF_8));
+            byte[] body = mapper.writeValueAsBytes(Map.of("role", config.vaultK8sRole(), "jwt", jwt));
+            URI loginUri = URI.create(config.vaultAddr() + "/v1/auth/" + config.vaultK8sAuthMount() + "/login");
+            HttpRequest.Builder req = HttpRequest.newBuilder(loginUri)
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+            if (!config.vaultNamespace().isBlank()) {
+                req.header("X-Vault-Namespace", config.vaultNamespace());
+            }
+            HttpResponse<String> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                throw new IllegalStateException("Vault Kubernetes auth login failed with HTTP " + resp.statusCode());
+            }
+            JsonNode auth = mapper.readTree(resp.body()).path("auth");
+            String clientToken = auth.path("client_token").asText("");
+            if (clientToken.isBlank()) {
+                throw new IllegalStateException("Vault Kubernetes auth response did not include auth.client_token");
+            }
+            long leaseSecs = auth.path("lease_duration").asLong(300L);
+            long ttlMs = Math.max(15_000L, (leaseSecs - 30L) * 1000L);
+            cachedK8sVaultToken = clientToken;
+            cachedK8sTokenExpiresAtMs = System.currentTimeMillis() + ttlMs;
+            return clientToken;
         }
     }
 

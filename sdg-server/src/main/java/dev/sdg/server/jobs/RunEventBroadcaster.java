@@ -1,6 +1,8 @@
 package dev.sdg.server.jobs;
 
 import dev.sdg.server.ApiDtos;
+import dev.sdg.server.SdgProperties;
+import dev.sdg.server.security.ServerSecretService;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
 import dev.sdg.server.storage.StorageConfiguration;
@@ -58,6 +60,7 @@ public class RunEventBroadcaster {
     private final RunStore runStore;
     private final ApplicationEventPublisher eventPublisher;
     private final DataSource pgDataSource;
+    private final RedisRunEventRelay redisRelay;
     private final String instanceId = UUID.randomUUID().toString();
     private final AtomicLong eventSeq = new AtomicLong(1L);
     private final AtomicBoolean running = new AtomicBoolean(true);
@@ -70,25 +73,39 @@ public class RunEventBroadcaster {
     public RunEventBroadcaster(
             StorageConfiguration.StorageBackend backend,
             RunStore runStore,
-            ApplicationEventPublisher eventPublisher
+            ApplicationEventPublisher eventPublisher,
+            SdgProperties props,
+            ServerSecretService secrets
     ) {
         this.runStore = runStore;
         this.eventPublisher = eventPublisher;
+        String rawRedisUrl = props != null ? props.redisUrl() : "";
+        String resolvedRedisUrl = (rawRedisUrl != null && !rawRedisUrl.isBlank())
+                ? (secrets != null ? secrets.resolve(rawRedisUrl) : rawRedisUrl)
+                : "";
         String label = backend != null && backend.engineLabel() != null
                 ? backend.engineLabel().toLowerCase(Locale.ROOT)
                 : "";
-        if (backend != null && backend.managedDataSource() != null && label.contains("postgresql")) {
+        if (!resolvedRedisUrl.isBlank()) {
+            this.pgDataSource = null;
+            this.listenerThread = null;
+            this.redisRelay = new RedisRunEventRelay(resolvedRedisUrl, PG_CHANNEL, this::handlePgNotification);
+            log.info("Enabled Redis Pub/Sub cross-replica SSE fan-out on {} (channel '{}')",
+                    redisRelay.describeEndpoint(), PG_CHANNEL);
+        } else if (backend != null && backend.managedDataSource() != null && label.contains("postgresql")) {
             this.pgDataSource = backend.managedDataSource();
+            this.redisRelay = null;
             this.listenerThread = Thread.ofVirtual().name("sdg-pg-sse-listener").start(this::listenLoop);
             log.info("Enabled PostgreSQL LISTEN/NOTIFY cross-replica SSE fan-out on channel '{}'", PG_CHANNEL);
         } else {
             this.pgDataSource = null;
+            this.redisRelay = null;
             this.listenerThread = null;
         }
     }
 
     public boolean isCrossReplicaEnabled() {
-        return pgDataSource != null;
+        return pgDataSource != null || redisRelay != null;
     }
 
     public SseEmitter subscribe(RunRecord record) {
@@ -165,6 +182,9 @@ public class RunEventBroadcaster {
     @PreDestroy
     public void shutdown() {
         running.set(false);
+        if (redisRelay != null) {
+            redisRelay.close();
+        }
         if (listenerThread != null) {
             listenerThread.interrupt();
         }
@@ -195,7 +215,7 @@ public class RunEventBroadcaster {
     }
 
     private void publishPgNotify(RunRecord record, boolean terminal) {
-        if (pgDataSource == null) return;
+        if (pgDataSource == null && redisRelay == null) return;
         try {
             String json = mapper.writeValueAsString(new PgEnvelope(
                     instanceId,
@@ -205,6 +225,10 @@ public class RunEventBroadcaster {
                     record.rowsEmitted().get(),
                     terminal
             ));
+            if (redisRelay != null) {
+                redisRelay.publish(json);
+                return;
+            }
             try (Connection c = pgDataSource.getConnection();
                  PreparedStatement ps = c.prepareStatement("SELECT pg_notify(?, ?)")) {
                 ps.setString(1, PG_CHANNEL);
@@ -212,7 +236,7 @@ public class RunEventBroadcaster {
                 ps.execute();
             }
         } catch (Exception e) {
-            log.debug("PostgreSQL NOTIFY skipped for run {}: {}", record.runId(), e.getMessage());
+            log.debug("Cross-replica SSE publish skipped for run {}: {}", record.runId(), e.getMessage());
         }
     }
 

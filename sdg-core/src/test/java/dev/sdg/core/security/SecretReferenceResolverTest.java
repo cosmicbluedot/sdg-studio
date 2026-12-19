@@ -107,4 +107,56 @@ class SecretReferenceResolverTest {
         assertThat(resolver.resolve("vault:secret/data/sdg/qa-pg#user")).isEqualTo("qa");
         assertThat(resolver.resolve("aws-sm:prod/qa-db#password")).isEqualTo("aws-sm-pass");
     }
+
+    @Test
+    void authenticatesToVaultUsingKubernetesServiceAccountJwtAndRefreshesOn403() throws IOException {
+        Path saJwt = tempDir.resolve("sa-token");
+        Files.writeString(saJwt, "eyJhbGciOiJSUzI1NiJ9.mock-k8s-sa-jwt\n");
+
+        java.util.concurrent.atomic.AtomicInteger loginCalls = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger secretCalls = new java.util.concurrent.atomic.AtomicInteger();
+
+        mockServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mockServer.createContext("/v1/auth/kubernetes/login", exchange -> {
+            int n = loginCalls.incrementAndGet();
+            String reqBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(reqBody).contains("\"role\":\"sdg-studio\"").contains("mock-k8s-sa-jwt");
+            byte[] body = ("{\"auth\":{\"client_token\":\"hvs.k8s-token-" + n + "\",\"lease_duration\":3600}}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        mockServer.createContext("/v1/secret/data/sdg/prod-db", exchange -> {
+            int call = secretCalls.incrementAndGet();
+            String tok = exchange.getRequestHeaders().getFirst("X-Vault-Token");
+            // Simulate token revocation on 2nd read to verify transparent re-login
+            if (call == 2 && "hvs.k8s-token-1".equals(tok)) {
+                exchange.sendResponseHeaders(403, -1);
+                exchange.close();
+                return;
+            }
+            byte[] body = ("{\"data\":{\"data\":{\"password\":\"pass-from-" + tok + "\"}}}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        mockServer.start();
+
+        String baseUrl = "http://127.0.0.1:" + mockServer.getAddress().getPort();
+        SecretReferenceResolver resolver = new SecretReferenceResolver(
+                new SecretReferenceResolver.Config(
+                        false, List.of(), false, tempDir,
+                        baseUrl, "", "", "sdg-studio", "kubernetes", saJwt,
+                        "us-east-1", "", "", "", ""
+                )
+        );
+
+        assertThat(resolver.resolve("vault:secret/sdg/prod-db#password")).isEqualTo("pass-from-hvs.k8s-token-1");
+        assertThat(loginCalls.get()).isEqualTo(1);
+        // Second read gets 403 with cached token-1, transparently re-authenticates to token-2 and succeeds
+        assertThat(resolver.resolve("vault:secret/sdg/prod-db#password")).isEqualTo("pass-from-hvs.k8s-token-2");
+        assertThat(loginCalls.get()).isEqualTo(2);
+    }
 }
