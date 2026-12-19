@@ -19,14 +19,13 @@ import { ValidationIssuesBanner } from './components/ValidationIssuesBanner';
 import type { YamlViewTab } from './components/YamlCiCdView';
 import { useLiveDbModal } from './hooks/useLiveDbModal';
 import { useSidebarResize } from './hooks/useSidebarResize';
+import { useWorkspaceModals } from './hooks/useWorkspaceModals';
 import { queryClient, queryKeys } from './queryClient';
 import {
   formatSqlTableName,
   formatTableId,
   type AuthMeResponse,
-  type DialectType,
   type ProjectConfig,
-  type RuleSuggestion,
   type SchemaDiff,
   type SchemaResponse,
   type ValidationIssue,
@@ -57,11 +56,8 @@ export function App() {
   const [savedYamlText, setSavedYamlText] = useState('');
   const [projectRunCount, setProjectRunCount] = useState(0);
   const [liveValidationIssues, setLiveValidationIssues] = useState<ValidationIssue[]>([]);
-  const [scopeModalOpen, setScopeModalOpen] = useState(false);
   const [profilerModalOpen, setProfilerModalOpen] = useState(false);
   const [piiModalOpen, setPiiModalOpen] = useState(false);
-  const [scopeDraft, setScopeDraft] = useState<string[]>([]);
-  const [savingScope, setSavingScope] = useState(false);
   const [selectedTable, setSelectedTable] = useState<string | null>(() => parseRoute().table ?? null);
   const [focusRuleSection, setFocusRuleSection] = useState<BusinessRuleSectionId | null>(null);
   const [focusColumn, setFocusColumn] = useState<string | null>(null);
@@ -76,7 +72,7 @@ export function App() {
   const [authLoaded, setAuthLoaded] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
 
-  // Project lifecycle, storage metadata & optimistic-locking conflict state
+  // Storage metadata & optimistic-locking conflict state
   const [allowProjectDelete, setAllowProjectDelete] = useState(true);
   const [storageMode, setStorageMode] = useState<string>('filesystem');
   const [storageEngine, setStorageEngine] = useState<string>('Local Filesystem');
@@ -84,24 +80,9 @@ export function App() {
   const [yamlInitialTab, setYamlInitialTab] = useState<YamlViewTab>('yaml');
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsViewTab>('general');
   const [conflictState, setConflictState] = useState<ConflictState | null>(null);
-  const [newWsOpen, setNewWsOpen] = useState(false);
-  const [newWsName, setNewWsName] = useState('');
-  const [newWsDialect, setNewWsDialect] = useState<DialectType>('DB2_ZOS');
-  const [deleteWsOpen, setDeleteWsOpen] = useState(false);
-  const [deletingWs, setDeletingWs] = useState(false);
 
-  // Upload DDL modal state
-  const [ddlOpen, setDdlOpen] = useState(false);
-  const [ddlTargetDs, setDdlTargetDs] = useState<string | undefined>(undefined);
-  const [ddlPasteName, setDdlPasteName] = useState('schema.sql');
-  const [ddlPasteSql, setDdlPasteSql] = useState('');
-
-  // Schema drift, Smart Rules, and Command Palette state
+  // Schema drift and Command Palette state
   const [driftDiff, setDriftDiff] = useState<SchemaDiff | null>(null);
-  const [smartModalOpen, setSmartModalOpen] = useState(false);
-  const [smartLoading, setSmartLoading] = useState(false);
-  const [smartApplying, setSmartApplying] = useState(false);
-  const [smartSuggestions, setSmartSuggestions] = useState<RuleSuggestion[]>([]);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
 
@@ -111,6 +92,26 @@ export function App() {
     config,
     onDriftDetected: setDriftDiff,
     onRefreshProject: refreshActiveProject,
+  });
+
+  const modals = useWorkspaceModals({
+    activeWs,
+    config,
+    onDriftDetected: setDriftDiff,
+    onRefreshProject: refreshActiveProject,
+    onLoadWorkspaces: loadWorkspaces,
+    onSwitchProject: switchProject,
+    onWorkspacesReplaced: setWorkspaces,
+    onClearActiveProject: () => {
+      setActiveWs(null);
+      setSchema(null);
+      setConfig(null);
+      setSavedConfig(null);
+      setSelectedTable(null);
+      setProjectRunCount(0);
+    },
+    onSaveConfig: handleSaveConfig,
+    onSetSection: setSection,
   });
 
   useEffect(() => {
@@ -432,47 +433,6 @@ export function App() {
     }
   }
 
-  async function handleDeleteWorkspace() {
-    if (!activeWs) return;
-    setDeletingWs(true);
-    const toDelete = activeWs;
-    try {
-      await api.deleteWorkspace(toDelete);
-      setDeleteWsOpen(false);
-      notifications.show({ title: 'Project deleted', message: `Removed project "${toDelete}"`, color: 'gray' });
-      const remaining = await api.listWorkspaces();
-      setWorkspaces(remaining);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-      if (remaining.length > 0) {
-        await switchProject(remaining[0].name);
-      } else {
-        setActiveWs(null);
-        setSchema(null);
-        setConfig(null);
-        setSavedConfig(null);
-        setSelectedTable(null);
-        setProjectRunCount(0);
-      }
-    } catch (e) {
-      notifications.show({ title: 'Delete failed', message: String(e), color: 'red' });
-    } finally {
-      setDeletingWs(false);
-    }
-  }
-
-  async function handleCreateWorkspace() {
-    try {
-      const created = await api.createWorkspace({ name: newWsName, dialect: newWsDialect });
-      setNewWsOpen(false);
-      setNewWsName('');
-      notifications.show({ title: 'Project created', message: created.name, color: 'teal' });
-      await loadWorkspaces(created.name);
-      setSection('sources');
-    } catch (e) {
-      notifications.show({ title: 'Error', message: String(e), color: 'red' });
-    }
-  }
-
   async function handleSaveConfig(updated: ProjectConfig, forceOverwrite = false) {
     if (!activeWs) return;
     try {
@@ -552,42 +512,6 @@ export function App() {
     notifications.show({ title: 'YAML reverted', message: 'Restored last saved sdg-project.yaml.', color: 'gray' });
   }
 
-  function openUploadDdl(dsId?: string) {
-    setDdlTargetDs(dsId);
-    setDdlPasteName(dsId ? `${dsId}.sql` : 'schema.sql');
-    setDdlOpen(true);
-  }
-
-  async function handleUploadDdlFiles(files: File[]) {
-    if (!activeWs || files.length === 0) return;
-    try {
-      let lastRes: SchemaResponse | null = null;
-      for (const f of files) {
-        lastRes = await api.uploadDdlFile(activeWs, f, ddlTargetDs);
-      }
-      if (lastRes?.diff?.hasChanges) setDriftDiff(lastRes.diff);
-      setDdlOpen(false);
-      await refreshActiveProject();
-      notifications.show({ title: 'DDL Uploaded', message: `Parsed ${lastRes?.tables.length ?? 0} tables`, color: 'teal' });
-    } catch (e) {
-      notifications.show({ title: 'DDL upload failed', message: String(e), color: 'red' });
-    }
-  }
-
-  async function handlePasteDdl() {
-    if (!activeWs || !ddlPasteSql.trim()) return;
-    try {
-      const res = await api.uploadDdlText(activeWs, ddlPasteName, ddlPasteSql, ddlTargetDs);
-      if (res.diff?.hasChanges) setDriftDiff(res.diff);
-      setDdlOpen(false);
-      setDdlPasteSql('');
-      await refreshActiveProject();
-      notifications.show({ title: 'DDL Parsed', message: `Loaded ${res.tables.length} tables`, color: 'teal' });
-    } catch (e) {
-      notifications.show({ title: 'DDL parse error', message: String(e), color: 'red' });
-    }
-  }
-
   async function handleReloadFromDdls() {
     if (!activeWs) return;
     await api.reloadFromDdls(activeWs);
@@ -597,52 +521,6 @@ export function App() {
       message: 'Cleared live DB cache and restored DDL schema',
       color: 'indigo',
     });
-  }
-
-  async function handleOpenSmartRules() {
-    if (!activeWs) return;
-    setSmartLoading(true);
-    setSmartModalOpen(true);
-    try {
-      const res = await api.suggestSmartRules(activeWs, false);
-      setSmartSuggestions(res.suggestions);
-    } catch (e) {
-      notifications.show({ title: 'Smart Rules failed', message: String(e), color: 'red' });
-      setSmartModalOpen(false);
-    } finally {
-      setSmartLoading(false);
-    }
-  }
-
-  async function handleApplySmartRules() {
-    if (!activeWs) return;
-    setSmartApplying(true);
-    try {
-      const res = await api.suggestSmartRules(activeWs, true);
-      setSmartModalOpen(false);
-      await refreshActiveProject();
-      notifications.show({
-        title: 'Smart Rules Applied',
-        message: `Added ${res.suggestions.length} rule(s) to sdg-project.yaml without overwriting custom rules.`,
-        color: 'teal',
-      });
-    } catch (e) {
-      notifications.show({ title: 'Apply failed', message: String(e), color: 'red' });
-    } finally {
-      setSmartApplying(false);
-    }
-  }
-
-  async function handleImportZip(file: File | null) {
-    if (!file) return;
-    try {
-      const imported = await api.importWorkspaceZip(file);
-      notifications.show({ title: 'Project Imported', message: `Loaded workspace "${imported.name}"`, color: 'teal' });
-      await loadWorkspaces(imported.name);
-      setSection('sources');
-    } catch (e) {
-      notifications.show({ title: 'Import failed', message: String(e), color: 'red' });
-    }
   }
 
   const activeSummary = workspaces.find((w) => w.name === activeWs) ?? null;
@@ -724,31 +602,6 @@ export function App() {
     };
   }, [hasUnsaved, config, yamlText, section, activeWs, projectVersion, undoStack]);
 
-  function openProjectScopeModal() {
-    setScopeDraft(config?.projectTables ?? []);
-    setScopeModalOpen(true);
-  }
-
-  async function handleSaveProjectScope() {
-    if (!config) return;
-    setSavingScope(true);
-    try {
-      const updated: ProjectConfig = { ...config, projectTables: scopeDraft };
-      await handleSaveConfig(updated);
-      setScopeModalOpen(false);
-      notifications.show({
-        title: 'Project Table Scope Updated',
-        message:
-          scopeDraft.length > 0
-            ? `Scoped project to ${scopeDraft.length} core table(s) (+ FK parents when needed).`
-            : 'Cleared scope — all schema tables are now shown.',
-        color: 'indigo',
-      });
-    } finally {
-      setSavingScope(false);
-    }
-  }
-
   const myProjects = workspaces.filter((w) => !w.sample).map((w) => ({ value: w.name, label: w.name }));
   const sampleProjects = workspaces
     .filter((w) => w.sample)
@@ -823,8 +676,8 @@ export function App() {
             setCmdQuery('');
             setCmdOpen(true);
           }}
-          onOpenSmartRules={handleOpenSmartRules}
-          onOpenNewProject={() => setNewWsOpen(true)}
+          onOpenSmartRules={modals.handleOpenSmartRules}
+          onOpenNewProject={() => modals.setNewWsOpen(true)}
           onSwitchDevPersona={handleSwitchDevPersona}
           onOpenAdminPortal={() => setSection('admin')}
           onOpenAccessControl={() => setAccessOpen(true)}
@@ -938,14 +791,14 @@ export function App() {
               onSwitchProject={switchProject}
               onLoadWorkspaces={loadWorkspaces}
               onRefreshActiveProject={refreshActiveProject}
-              onOpenUploadDdl={openUploadDdl}
+              onOpenUploadDdl={modals.openUploadDdl}
               onOpenLiveDb={liveDb.open}
-              onOpenSmartRules={handleOpenSmartRules}
+              onOpenSmartRules={modals.handleOpenSmartRules}
               onOpenProfiler={() => setProfilerModalOpen(true)}
               onOpenPii={() => setPiiModalOpen(true)}
-              onOpenScopeModal={openProjectScopeModal}
-              onOpenNewProject={() => setNewWsOpen(true)}
-              onRequestDeleteProject={() => setDeleteWsOpen(true)}
+              onOpenScopeModal={modals.openProjectScopeModal}
+              onOpenNewProject={() => modals.setNewWsOpen(true)}
+              onRequestDeleteProject={() => modals.setDeleteWsOpen(true)}
               onConfigDraftChange={handleConfigDraftChange}
               onSaveConfig={handleSaveConfig}
               onRevertConfig={handleRevertConfig}
@@ -954,7 +807,7 @@ export function App() {
               onSaveYaml={handleSaveYaml}
               onApplyValidationFix={handleApplyValidationFix}
               onRunCountChange={setProjectRunCount}
-              onImportZip={handleImportZip}
+              onImportZip={modals.handleImportZip}
             />
           </ErrorBoundary>
 
@@ -988,42 +841,42 @@ export function App() {
           canEditActive={canEditActive}
           workspaces={workspaces}
           authMe={authMe}
-          scopeModalOpen={scopeModalOpen}
-          scopeDraft={scopeDraft}
-          savingScope={savingScope}
-          onCloseScope={() => setScopeModalOpen(false)}
-          onScopeDraftChange={setScopeDraft}
-          onSaveScope={handleSaveProjectScope}
-          deleteWsOpen={deleteWsOpen}
-          deletingWs={deletingWs}
-          onCloseDeleteWs={() => setDeleteWsOpen(false)}
-          onConfirmDeleteWs={handleDeleteWorkspace}
-          newWsOpen={newWsOpen}
-          newWsName={newWsName}
-          newWsDialect={newWsDialect}
-          onCloseNewWs={() => setNewWsOpen(false)}
-          onNewWsNameChange={setNewWsName}
-          onNewWsDialectChange={setNewWsDialect}
-          onCreateWs={handleCreateWorkspace}
-          ddlOpen={ddlOpen}
-          ddlTargetDs={ddlTargetDs}
-          ddlPasteName={ddlPasteName}
-          ddlPasteSql={ddlPasteSql}
-          onCloseDdl={() => setDdlOpen(false)}
-          onDropDdlFiles={handleUploadDdlFiles}
-          onDdlPasteNameChange={setDdlPasteName}
-          onDdlPasteSqlChange={setDdlPasteSql}
-          onPasteDdlSubmit={handlePasteDdl}
+          scopeModalOpen={modals.scopeModalOpen}
+          scopeDraft={modals.scopeDraft}
+          savingScope={modals.savingScope}
+          onCloseScope={() => modals.setScopeModalOpen(false)}
+          onScopeDraftChange={modals.setScopeDraft}
+          onSaveScope={modals.handleSaveProjectScope}
+          deleteWsOpen={modals.deleteWsOpen}
+          deletingWs={modals.deletingWs}
+          onCloseDeleteWs={() => modals.setDeleteWsOpen(false)}
+          onConfirmDeleteWs={modals.handleDeleteWorkspace}
+          newWsOpen={modals.newWsOpen}
+          newWsName={modals.newWsName}
+          newWsDialect={modals.newWsDialect}
+          onCloseNewWs={() => modals.setNewWsOpen(false)}
+          onNewWsNameChange={modals.setNewWsName}
+          onNewWsDialectChange={modals.setNewWsDialect}
+          onCreateWs={modals.handleCreateWorkspace}
+          ddlOpen={modals.ddlOpen}
+          ddlTargetDs={modals.ddlTargetDs}
+          ddlPasteName={modals.ddlPasteName}
+          ddlPasteSql={modals.ddlPasteSql}
+          onCloseDdl={() => modals.setDdlOpen(false)}
+          onDropDdlFiles={modals.handleUploadDdlFiles}
+          onDdlPasteNameChange={modals.setDdlPasteName}
+          onDdlPasteSqlChange={modals.setDdlPasteSql}
+          onPasteDdlSubmit={modals.handlePasteDdl}
           liveDb={liveDb}
           diffOpen={diffOpen}
           onCloseDiff={() => setDiffOpen(false)}
           onGlobalSave={handleGlobalSave}
-          smartModalOpen={smartModalOpen}
-          smartLoading={smartLoading}
-          smartApplying={smartApplying}
-          smartSuggestions={smartSuggestions}
-          onCloseSmart={() => setSmartModalOpen(false)}
-          onApplySmart={handleApplySmartRules}
+          smartModalOpen={modals.smartModalOpen}
+          smartLoading={modals.smartLoading}
+          smartApplying={modals.smartApplying}
+          smartSuggestions={modals.smartSuggestions}
+          onCloseSmart={() => modals.setSmartModalOpen(false)}
+          onApplySmart={modals.handleApplySmartRules}
           cmdOpen={cmdOpen}
           cmdQuery={cmdQuery}
           onCmdQueryChange={setCmdQuery}
@@ -1038,11 +891,11 @@ export function App() {
             navigateTo('settings', { pushHistory: tab === 'drivers' });
           }}
           onOpenAccess={() => setAccessOpen(true)}
-          onOpenScope={openProjectScopeModal}
-          onOpenSmart={handleOpenSmartRules}
+          onOpenScope={modals.openProjectScopeModal}
+          onOpenSmart={modals.handleOpenSmartRules}
           onOpenProfiler={() => setProfilerModalOpen(true)}
           onOpenPii={() => setPiiModalOpen(true)}
-          onOpenNewWs={() => setNewWsOpen(true)}
+          onOpenNewWs={() => modals.setNewWsOpen(true)}
           onSwitchProject={switchProject}
           driftDiff={driftDiff}
           onCloseDrift={() => setDriftDiff(null)}

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import time
 from contextlib import contextmanager
@@ -204,3 +206,26 @@ class SdgClient:
         self._request(
             "DELETE", f"/api/v1/projects/{parse.quote(project, safe='')}/webhooks/{parse.quote(webhook_id, safe='')}"
         )
+
+    # Security / Server-Side Secret Providers
+    def get_secret_providers(self) -> dict[str, Any]:
+        """Lists enabled server-side secret reference backends (zero secret values returned)."""
+        return self._request("GET", "/api/v1/secrets/providers")
+
+
+def verify_webhook_signature(
+    signing_secret: str,
+    timestamp_header: str,
+    raw_body: str | bytes,
+    signature_header: str,
+) -> bool:
+    """Verifies an outbound SDG Studio `X-SDG-Signature: sha256=<hex>` webhook header."""
+    if not signing_secret or not timestamp_header or not signature_header.startswith("sha256="):
+        return False
+    provided = signature_header[len("sha256=") :].strip().lower()
+    if len(provided) != 64:
+        return False
+    body_bytes = raw_body.encode("utf-8") if isinstance(raw_body, str) else raw_body
+    payload = f"{timestamp_header}.".encode("utf-8") + body_bytes
+    expected = hmac.new(signing_secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, provided)

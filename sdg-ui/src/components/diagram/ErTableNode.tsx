@@ -1,0 +1,214 @@
+import { Badge, Group, Text } from '@mantine/core';
+import { Handle, type Node, type NodeProps, Position, useUpdateNodeInternals } from '@xyflow/react';
+import { ChevronDown, ChevronUp, KeyRound, Link2 } from 'lucide-react';
+import { memo, useEffect } from 'react';
+import { formatSqlTableName } from '../../types';
+import { formatSqlType } from '../../utils/sqlTypeFormat';
+import { DEFAULT_VISIBLE_COLS, type TableNodeData } from './erLayoutAndExport';
+
+export type { TableNodeData } from './erLayoutAndExport';
+
+export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Node<TableNodeData>>) {
+  const {
+    table,
+    dsColor,
+    isMultiDs,
+    rowsLabel,
+    mode,
+    isSelected,
+    dimmed,
+    direction,
+    pkSet,
+    fkSet,
+    connectedColSet,
+    highlightedColSet,
+    ruleChips,
+    showRulesOverlay,
+    expanded,
+    canEdit,
+    onToggleExpand,
+    onColumnClick,
+  } = data;
+
+  const updateNodeInternals = useUpdateNodeInternals();
+  useEffect(() => {
+    updateNodeInternals(id);
+  }, [id, expanded, direction, showRulesOverlay, table.columns.length, updateNodeInternals]);
+
+  const visibleCols = expanded ? table.columns : table.columns.slice(0, DEFAULT_VISIBLE_COLS);
+  const hiddenCount = Math.max(0, table.columns.length - DEFAULT_VISIBLE_COLS);
+  const canToggle = table.columns.length > DEFAULT_VISIBLE_COLS;
+
+  return (
+    <div
+      className={`sdg-er-node${dimmed ? ' sdg-er-node--dimmed' : ''}`}
+      style={{
+        borderColor: isSelected ? `var(--mantine-color-${dsColor}-6)` : undefined,
+        boxShadow: isSelected ? `0 0 0 2px var(--mantine-color-${dsColor}-2), var(--sdg-shadow-md)` : undefined,
+      }}
+    >
+      {direction === 'TD' && (
+        <Handle
+          id="tbl:T"
+          type="source"
+          position={Position.Top}
+          className="sdg-col-handle sdg-col-handle--active"
+          title={`Drag to link ${table.id.name}`}
+        />
+      )}
+
+      {/* Clean table header with subtle datasource indicator */}
+      <div
+        className="sdg-er-node-header"
+        style={{
+          padding: '8px 12px',
+          background: `var(--mantine-color-${dsColor}-light)`,
+          borderBottom: `1px solid var(--mantine-color-${dsColor}-light-hover)`,
+        }}
+      >
+        <Handle
+          id="tbl:L"
+          type="source"
+          position={Position.Left}
+          className="sdg-col-handle sdg-col-handle--active"
+          title={`Drag to link ${table.id.name}`}
+        />
+        <Group justify="space-between" wrap="nowrap" gap={6} mb={2}>
+          <Group gap={5} wrap="nowrap" style={{ minWidth: 0 }}>
+            {isMultiDs && table.id.dataSource && (
+              <Badge size="xs" color={dsColor} variant="filled" style={{ flexShrink: 0 }}>
+                {table.id.dataSource}
+              </Badge>
+            )}
+            {table.id.schema && (
+              <Text size="xs" c="dimmed" truncate>
+                {table.id.schema}
+              </Text>
+            )}
+          </Group>
+          <Badge size="xs" color={mode === 'SKIP' ? 'gray' : dsColor} variant="white" style={{ flexShrink: 0 }}>
+            {rowsLabel}
+          </Badge>
+        </Group>
+        <Text fw={700} size="sm" truncate title={formatSqlTableName(table.id)}>
+          {table.id.name}
+        </Text>
+        <Handle
+          id="tbl:R"
+          type="source"
+          position={Position.Right}
+          className="sdg-col-handle sdg-col-handle--active"
+          title={`Drag to link ${table.id.name}`}
+        />
+      </div>
+
+      {/* Optional Business Rules Overlay strip */}
+      {showRulesOverlay && ruleChips.length > 0 && (
+        <div className="sdg-er-rules-strip">
+          {ruleChips.slice(0, 3).map((chip) => (
+            <Badge key={chip} size="xs" variant="default" color="gray" fz="10px" px={5}>
+              {chip}
+            </Badge>
+          ))}
+          {ruleChips.length > 3 && (
+            <Badge size="xs" variant="light" color="indigo" fz="10px" px={5}>
+              +{ruleChips.length - 3}
+            </Badge>
+          )}
+        </div>
+      )}
+
+      {/* Column list with per-column left & right handles + direct click-to-edit */}
+      <div>
+        {visibleCols.map((col) => {
+          const upper = col.name.toUpperCase();
+          const isPk = pkSet.has(upper);
+          const isFk = fkSet.has(upper);
+          const isConnected = connectedColSet.has(upper);
+          const isHighlighted = highlightedColSet.has(upper);
+          const editableCol = canEdit && !col.systemManaged && !isFk;
+          const handleCls = `sdg-col-handle${isHighlighted || isConnected || isPk || isFk ? ' sdg-col-handle--active' : ''}`;
+          const rowCls = `sdg-er-node-row sdg-er-node-row--col${isHighlighted ? ' sdg-er-node-row--highlighted' : ''}${editableCol ? ' sdg-er-node-row--clickable nodrag' : ''}`;
+          return (
+            <div
+              key={col.name}
+              className={rowCls}
+              title={
+                editableCol
+                  ? `Click to edit rule for ${table.id.name}.${col.name}`
+                  : `${table.id.name}.${col.name} (${formatSqlType(col, { lowercase: true })})`
+              }
+              onClick={
+                editableCol
+                  ? (e) => {
+                      e.stopPropagation();
+                      onColumnClick(id, col.name);
+                    }
+                  : undefined
+              }
+            >
+              <Handle
+                id={`col:${col.name}:L`}
+                type="source"
+                position={Position.Left}
+                className={handleCls}
+                title={`Drag from ${table.id.name}.${col.name} to link`}
+              />
+              <Group gap={5} wrap="nowrap" style={{ minWidth: 0 }}>
+                {isPk ? (
+                  <KeyRound size={11} color="var(--mantine-color-orange-6)" style={{ flexShrink: 0 }} />
+                ) : isFk ? (
+                  <Link2 size={11} color="var(--mantine-color-indigo-5)" style={{ flexShrink: 0 }} />
+                ) : (
+                  <span style={{ width: 11, flexShrink: 0 }} />
+                )}
+                <Text size="xs" fw={isHighlighted || isPk || isFk ? 600 : 400} truncate>
+                  {col.name}
+                </Text>
+              </Group>
+              <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0, fontSize: 10.5 }}>
+                {formatSqlType(col, { lowercase: true })}
+              </Text>
+              <Handle
+                id={`col:${col.name}:R`}
+                type="source"
+                position={Position.Right}
+                className={handleCls}
+                title={`Drag from ${table.id.name}.${col.name} to link`}
+              />
+            </div>
+          );
+        })}
+        {canToggle && (
+          <div
+            className="sdg-er-node-row sdg-er-node-row--expand nodrag nopan"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleExpand(id);
+            }}
+            title={expanded ? 'Collapse extra columns' : 'Expand all columns to inspect or link directly'}
+          >
+            <Group gap={4} wrap="nowrap">
+              {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+              <Text size="xs" c="dimmed" fw={500}>
+                {expanded
+                  ? 'Show fewer columns'
+                  : `+${hiddenCount} more column${hiddenCount === 1 ? '' : 's'} · expand`}
+              </Text>
+            </Group>
+          </div>
+        )}
+      </div>
+
+      {direction === 'TD' && (
+        <Handle
+          id="tbl:B"
+          type="source"
+          position={Position.Bottom}
+          className="sdg-col-handle sdg-col-handle--active"
+          title={`Drag to link ${table.id.name}`}
+        />
+      )}
+    </div>
+  );
+});
