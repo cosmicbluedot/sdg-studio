@@ -28,12 +28,15 @@ jobs:
           npm run build
           npm run check:budget
 
-      - name: Typecheck TypeScript SDK
-        run: ./sdg-ui/node_modules/.bin/tsc -p sdg-sdk-ts/tsconfig.json --noEmit
+      - name: Build & test TypeScript SDK
+        run: |
+          ./sdg-ui/node_modules/.bin/tsc -p sdg-sdk-ts/tsconfig.json
+          node --test sdg-sdk-ts/test/*.test.mjs
 
-      - name: Syntax-check Python SDK & JSON Schema
+      - name: Test Python SDK & validate JSON Schema
         run: |
           python3 -m py_compile sdg-sdk-python/sdg_client/__init__.py sdg-sdk-python/sdg_client/client.py
+          PYTHONPATH=sdg-sdk-python python3 -m unittest discover -s sdg-sdk-python/tests -v
           python3 -m json.tool sdg-project.schema.json > /dev/null
 
       - name: Set up JDK 25
@@ -69,3 +72,42 @@ jobs:
         run: |
           docker build --target cli -t sdg-cli:ci -f Containerfile .
           docker build --target server -t sdg-server:ci -f Containerfile .
+
+      - name: Start sdg-server container for Playwright E2E smoke suite
+        run: |
+          docker run -d --name sdg-e2e-server -p 8080:8080 \
+            -e SDG_AUTH_MODE=dev \
+            -e SDG_STORAGE_MODE=filesystem \
+            sdg-server:ci
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8080/actuator/health/readiness | grep -q '"UP"'; then
+              echo "sdg-server is ready"
+              break
+            fi
+            sleep 2
+          done
+
+      - name: Set up Node 26 for Playwright E2E
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+
+      - name: Run Playwright E2E smoke suite
+        working-directory: sdg-e2e
+        env:
+          SDG_BASE_URL: http://127.0.0.1:8080
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npm test
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: sdg-e2e/playwright-report/
+
+      - name: Tear down E2E server container
+        if: always()
+        run: docker rm -f sdg-e2e-server || true
