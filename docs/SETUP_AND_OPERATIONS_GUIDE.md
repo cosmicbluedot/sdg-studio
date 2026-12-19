@@ -542,7 +542,7 @@ mvn -B test package
 
 # 3a. Run in local Filesystem + Open mode (zero DB needed)
 SDG_STORAGE_MODE=filesystem SDG_AUTH_MODE=none \
-  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-0.1.0-SNAPSHOT.jar
+  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-1.0.0.jar
 
 # 3b. Run against PostgreSQL 19 / DB2 / SQL Server with external boot drivers
 SDG_STORAGE_MODE=database \
@@ -550,7 +550,7 @@ SDG_META_DB_URL="jdbc:postgresql://localhost:5432/sdg_meta" \
 SDG_META_DB_USER="sdg" SDG_META_DB_PASSWORD="sdg_dev_password" \
 SDG_AUTH_MODE=dev \
   java -XX:+UseCompactObjectHeaders -Dloader.path=./ext-drivers \
-  -jar sdg-server/target/sdg-server-0.1.0-SNAPSHOT.jar
+  -jar sdg-server/target/sdg-server-1.0.0.jar
 
 # Optional frontend hot-reload dev server (:5173 proxies /api & /oauth2 to :8080)
 cd sdg-ui && npm run dev

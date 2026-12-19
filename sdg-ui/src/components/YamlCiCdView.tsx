@@ -138,7 +138,7 @@ export function YamlCiCdView({
 
   const gitlabSnippet = `seed_test_data:\n  stage: test\n  image: sdg-cli:local\n  script:\n    - java -jar /app/sdg-cli.jar validate -p workspaces/${workspace}/sdg-project.yaml\n    - java -jar /app/sdg-cli.jar generate -p workspaces/${workspace}/sdg-project.yaml -f SQL -o output --seed ${seed}\n  artifacts:\n    paths:\n      - output/`;
 
-  const springSnippet = `// Add dependency: dev.sdg:sdg-spring-boot-starter:0.1.0-SNAPSHOT\n@SpringBootTest\nclass ${workspace.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^./, (c) => c.toUpperCase())}IntegrationTest {\n\n    @Test\n    @SdgSeed(\n        project = "classpath:sdg/${workspace}/sdg-project.yaml",\n        seed = ${seed}L,\n        rollbackAfter = true\n    )\n    void testsBusinessLogicWithDeterministicData() {\n        // Synthetic rows + parent aggregate rollups are already committed!\n        // Surgical PK-manifest rollback cleans them up automatically after this test.\n    }\n}`;
+  const springSnippet = `// Add dependency: dev.sdg:sdg-spring-boot-starter:1.0.0\n@SpringBootTest\nclass ${workspace.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^./, (c) => c.toUpperCase())}IntegrationTest {\n\n    @Test\n    @SdgSeed(\n        project = "classpath:sdg/${workspace}/sdg-project.yaml",\n        seed = ${seed}L,\n        rollbackAfter = true\n    )\n    void testsBusinessLogicWithDeterministicData() {\n        // Synthetic rows + parent aggregate rollups are already committed!\n        // Surgical PK-manifest rollback cleans them up automatically after this test.\n    }\n}`;
 
   const renderSnippet = (val: string) => (
     <Stack gap="xs">

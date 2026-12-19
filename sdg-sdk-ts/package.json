@@ -1,6 +1,6 @@
 {
   "name": "@sdg-studio/sdk",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Zero-dependency typed TypeScript SDK for the SDG Studio Platform API v1",
   "license": "Apache-2.0",
   "type": "module",
