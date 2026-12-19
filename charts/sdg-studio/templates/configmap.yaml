@@ -89,9 +89,6 @@ data:
   {{- if .Values.secrets.vault.namespace }}
   SDG_VAULT_NAMESPACE: {{ .Values.secrets.vault.namespace | quote }}
   {{- end }}
-  {{- if .Values.secrets.vault.mount }}
-  SDG_VAULT_MOUNT: {{ .Values.secrets.vault.mount | quote }}
-  {{- end }}
   {{- if .Values.secrets.vault.k8sRole }}
   SDG_VAULT_K8S_ROLE: {{ .Values.secrets.vault.k8sRole | quote }}
   SDG_VAULT_K8S_AUTH_MOUNT: {{ .Values.secrets.vault.k8sAuthMount | quote }}

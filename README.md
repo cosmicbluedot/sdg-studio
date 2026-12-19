@@ -7,7 +7,7 @@
 An open-source (Apache 2.0 licensed), container-first synthetic data generator and test-data platform for enterprise relational databases—built with **Java 25**, **Spring Boot 4**, **React 19 + Mantine 8 + CodeMirror 6 + React Flow**, and **Podman Compose**.
 
 > **Documentation & Launch Resources:**
-> - **[Complete Illustrated User Guide & Field Reference Textbook](docs/USER_GUIDE.md)** — 14-chapter field-by-field handbook with 35+ fresh Retina screenshots covering every screen, all 15 value generators, statistical curves & copulas, all 12 cross-table business rules, Zero-PII profiling, FPE masking, Data Vending, Webhooks, RBAC, CLI, and SDKs.
+> - **[Complete Illustrated User Guide & Field Reference Textbook](docs/USER_GUIDE.md)** — 14-chapter field-by-field handbook with 37 fresh Retina screenshots covering every screen, all 15 value generators, statistical curves & copulas, all 12 cross-table business rules, Zero-PII profiling, FPE masking, Data Vending, Webhooks, RBAC, CLI, and SDKs.
 > - **[Application Setup & Operations Guide](docs/SETUP_AND_OPERATIONS_GUIDE.md)** — architecture diagrams, all runtime/auth/storage modes, Microsoft Entra ID & Keycloak SSO setup, S3/MinIO artifact storage, server-side secret references (`env:`, `file:`, `vault:` incl. K8s JWT auth, `aws-sm:`), AES-256-GCM webhook encryption, Redis SSE relay, DBA-governed DB mode (`--export-meta-ddl`), Kubernetes Helm Chart ([charts/sdg-studio](charts/sdg-studio/)), and every `SDG_*` environment variable.
 > - **[Reproducible Scale Benchmarks](docs/BENCHMARKS.md)** — measured multi-table throughput (up to **180K rows/s** relational generation, **110K–123K rows/s** Apache Parquet, **205K–397K ops/s** bijective FPE masking, **66K rows/s** end-to-end PostgreSQL 19 `COPY FROM STDIN`, and **16 ms** GraalVM 25 Native CLI cold start / **41 ms** full schema validation — **17× faster** than JVM).
 > - **[GitHub Action](action.yml)** · **[Helm Chart](charts/sdg-studio/)** · **[Contributing](CONTRIBUTING.md)** · **[Changelog](CHANGELOG.md)** · **[Security Policy](SECURITY.md)**
@@ -27,7 +27,7 @@ An open-source (Apache 2.0 licensed), container-first synthetic data generator a
   - **Fill Only One Column (Either / Or)** (`exclusiveGroups`), **No Duplicate Values** (`logicalUniqueKeys`), **Row Must Pass a Check** (`rowInvariants`, including Column-vs-Column comparisons), **Org Chart / Tree Depth Limit** (`selfRefHierarchy`), **Filtered `FIRST`/`LAST` & 3-Level Cascading Parent Rollups**, **Regulatory Check-Digit IDs** (IBAN mod-97, NPI, VIN, CUSIP, ISIN, Luhn, ABA, valid SSN), and **Declarative `invariants`** proving `0 violations (100% legal)` in `QualityReport` & CI/CD.
 - **3-Layer Column Rule Engine**:
   - Auto-inferred bounds & SQL `CHECK` constraints + automatic parent FK inheritance.
-  - **15 Typed Column Generators** in both the Web UI and `sdg-project.yaml`: `PATTERN` (`#########`, `ACC-####-??`), `REGEX`, `SEQUENCE` (`%09d`), `STRING`, `CODE_SET` (weighted enums), `RANGE`, `RELATIVE_DATE`, `LEGACY_DATE` (`yyyyMMdd` integers/strings with numeric leading-zero guidance), `PAYLOAD` (JSON/XML templates), `FAKER` (Datafaker 3), **Multi-Branch `CONDITIONAL` (`If / Else If / Else` via `cases[]`)**, **`WEIGHTED_MIX` (`variants[]`, e.g., 80% normal + 20% outliers)**, `COMPUTED` (sandboxed SpEL), and `CONSTANT`.
+  - **15 Typed Column Generators** in both the Web UI and `sdg-project.yaml`: `AUTO`, `PATTERN` (`#########`, `ACC-####-??`), `REGEX`, `SEQUENCE` (`%09d`), `STRING`, `CODE_SET` (weighted enums), `RANGE`, `RELATIVE_DATE`, `LEGACY_DATE` (`yyyyMMdd` integers/strings with numeric leading-zero guidance), `PAYLOAD` (JSON/XML templates), `FAKER` (Datafaker 3), **Multi-Branch `CONDITIONAL` (`If / Else If / Else` via `cases[]`)**, **`WEIGHTED_MIX` (`variants[]`, e.g., 80% normal + 20% outliers)**, `COMPUTED` (sandboxed SpEL), and `CONSTANT`.
   - **Extra Checks & Linked Business Rules inside the Column Drawer** (add column-vs-value or column-vs-column checks right on a column, 100% synced with Business Rules & Quality Reports), Reusable **Column Templates**, **Correlated Column Groups** (`US_ADDRESS`, `PERSON_EMAIL`), **Named QA Scenarios/Personas**, and **Edge-Case / Boundary Injection**.
 - **Modern Visual Web Studio**:
   - **`Schema` Hub** with Cards/List explorer, table scope filtering, plain-English rule pills, and cross-DB logical key mappings.
@@ -68,7 +68,19 @@ SDG_AUTH_MODE=oidc podman compose --profile auth up -d --build
 $env:SDG_AUTH_MODE="oidc"; podman compose --profile auth up -d --build
 ```
 
-Open **http://localhost:8080** — six ready-to-explore sample projects (`enterprise-invariants`, `live-pg-mysql-multi-db`, `ecommerce-postgres`, `banking-db2-zos`, `orders-sqlserver`, `enterprise-multi-db`) and 4 starter DB teams are seeded automatically.
+Open **http://localhost:8080** — six ready-to-explore sample projects (`enterprise-invariants`, `live-pg-mysql-multi-db`, `ecommerce-postgres`, `banking-db2-zos`, `orders-sqlserver`, `enterprise-multi-db`) and 4 starter DB teams are seeded automatically, and `sdg_demo` pre-loads both `ecommerce-postgres` and `enterprise-invariants` tables for immediate Direct JDBC runs.
+
+### Kubernetes / OpenShift (Production Helm Chart)
+
+Deploy multi-replica SDG Studio with DBA-governed `validate` mode, OIDC SSO, S3 artifacts, Vault K8s JWT auth, Redis SSE relay, HPA, PDB, and Prometheus `ServiceMonitor` using [charts/sdg-studio/](charts/sdg-studio/):
+
+```bash
+helm upgrade --install sdg-studio ./charts/sdg-studio \
+  --namespace sdg-studio --create-namespace \
+  -f values-prod.yaml
+```
+
+*(Once a `v*` release tag is published, you can also install directly from `oci://ghcr.io/cosmicbluedot/charts/sdg-studio` — see [Section 11 of the Setup & Operations Guide](docs/SETUP_AND_OPERATIONS_GUIDE.md#11-kubernetes--openshift-deployment-helm-chart--raw-manifest).)*
 
 ### Optional Enterprise Database Profiles
 
@@ -136,6 +148,22 @@ sdg release -p ecommerce-postgres -l <lease-id> --server-url http://localhost:80
 
 # 6. Install Bash/Zsh tab completion
 source <(sdg generate-completion)
+```
+
+### Reusable GitHub Action (`action.yml`)
+
+Gate pull requests on business-rule validation, breaking DDL schema drift, and deterministic quality-gate assertions (automatically posting findings to `$GITHUB_STEP_SUMMARY`):
+
+```yaml
+- name: SDG Schema Drift & Quality Gate
+  uses: cosmicbluedot/sdg-studio@v1
+  with:
+    project: examples/enterprise-invariants/sdg-project.yaml
+    command: validate-and-generate
+    baseline-ddl: db/baseline.sql
+    current-ddl: db/current.sql
+    formats: SQL,PARQUET
+    seed: "2026"
 ```
 
 ---

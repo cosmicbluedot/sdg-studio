@@ -18,7 +18,7 @@ This guide is the complete engineering, security, and operations reference for d
 8. [Observability, Multi-Replica Scale & Run Lifecycle](#8-observability-multi-replica-scale--run-lifecycle)
 9. [External JDBC Drivers (Boot Classpath vs. Runtime Upload)](#9-external-jdbc-drivers-boot-classpath-vs-runtime-upload)
 10. [Running With Containers, Bare Metal & CI/CD Pipelines](#10-running-with-containers-bare-metal--cicd-pipelines)
-11. [Kubernetes / OpenShift Production Deployment Blueprint](#11-kubernetes--openshift-production-deployment-blueprint)
+11. [Kubernetes / OpenShift Deployment (Helm Chart & Raw Manifest)](#11-kubernetes--openshift-deployment-helm-chart--raw-manifest)
 12. [Security Architecture, Hardening Checklist & Troubleshooting](#12-security-architecture-hardening-checklist--troubleshooting)
 
 ---
@@ -42,7 +42,7 @@ flowchart TB
         Edge["RequestIdFilter · SecurityHeadersFilter\nRateLimitFilter"]
         Auth["OIDC BFF (HttpOnly Cookie + CSRF)\nAPI Token Filter (SHA-256) · Bearer JWT"]
         PEP["AuthorizationService\n(12 Permissions · PII Separation of Duties)"]
-        API["Platform API v1 (37 Endpoints · RFC 9457)\nOpenAPI 3.1 · Zero-JS Docs · Attestations"]
+        API["Platform API v1 (37 Endpoints · 26 Schemas · RFC 9457)\nOpenAPI 3.1 · Zero-JS Docs · Attestations"]
         Engine["Generate, Copy/Mask, FPE & Subsetting\n(Columnar Pools · Parallel DAG · Bulk Loaders)"]
         Coord["SSE Broadcaster (PG LISTEN/NOTIFY or Redis Pub/Sub)\nVending Pools · Idempotency · Dist Locks"]
         Drivers["JDBC Drivers\n(/app/ext-drivers + /app/drivers)"]
@@ -182,26 +182,27 @@ For stateless multi-replica Kubernetes deployments without shared RWX Persistent
 
 | Env Variable | YAML Property | Default | Description |
 |---|---|---|---|
-| `SDG_ARTIFACTS_BACKEND` | `sdg.artifacts.backend` | `filesystem` | `filesystem` (local `SDG_OUTPUT_DIR` / `SDG_RUNS_DIR`) \| **`s3`** (S3-compatible object store). Reported under `/actuator/health/readiness` (`artifacts`). |
+| `SDG_ARTIFACTS_BACKEND` | `sdg.artifacts.backend` | `filesystem` | `filesystem` (local `SDG_OUTPUT_DIR` / `SDG_RUNS_DIR`) \| **`s3`** (S3-compatible object store). Reported under `/actuator/health/readiness` (`sdgStorage.details.artifacts` & `artifactsHealthy`). |
 | `SDG_S3_BUCKET` | `sdg.artifacts.s3.bucket` | *(blank)* | **Required when `backend=s3`.** Target bucket name. |
 | `SDG_S3_REGION` | `sdg.artifacts.s3.region` | `us-east-1` | AWS region used in SigV4 credential scope. |
 | `SDG_S3_ENDPOINT` | `sdg.artifacts.s3.endpoint` | *(blank — AWS S3)* | Custom S3 endpoint URL (e.g., `http://minio:9000` or `https://<acct>.r2.cloudflarestorage.com`). |
-| `SDG_S3_PREFIX` | `sdg.artifacts.s3.prefix` | `sdg-runs` | Key prefix inside the bucket (`<prefix>/<runId>/<artifact>`). |
-| `SDG_S3_ACCESS_KEY` | `sdg.artifacts.s3.access-key` | *(blank — falls back to `AWS_ACCESS_KEY_ID`)* | S3 access key ID (also supports server-side secret refs such as `file:...` or `vault:...`). |
-| `SDG_S3_SECRET_KEY` | `sdg.artifacts.s3.secret-key` | *(blank — falls back to `AWS_SECRET_ACCESS_KEY`)* | S3 secret access key (never logged or returned via API). |
-| `SDG_S3_SESSION_TOKEN` | `sdg.artifacts.s3.session-token` | *(blank — falls back to `AWS_SESSION_TOKEN`)* | Optional STS temporary session token (`X-Amz-Security-Token`). |
+| `SDG_S3_PREFIX` | `sdg.artifacts.s3.prefix` | **`sdg-artifacts`** | Key prefix inside the bucket (`<prefix>/<project>/<runId>/<artifact>`). |
+| `SDG_S3_ACCESS_KEY` | `sdg.artifacts.s3.access-key` | *(blank — falls back to `AWS_ACCESS_KEY_ID`)* | S3 access key ID (also resolves server-side secret refs such as `env:`, `file:`, `vault:`, or `aws-sm:` via `ServerSecretService`). |
+| `SDG_S3_SECRET_KEY` | `sdg.artifacts.s3.secret-key` | *(blank — falls back to `AWS_SECRET_ACCESS_KEY`)* | S3 secret access key (never logged or returned via API; supports server-side secret refs). |
+| `SDG_S3_SESSION_TOKEN` | `sdg.artifacts.s3.session-token` | *(blank — falls back to `AWS_SESSION_TOKEN`)* | Optional STS temporary session token (`X-Amz-Security-Token`; supports server-side secret refs). |
 | `SDG_S3_PATH_STYLE` | `sdg.artifacts.s3.path-style` | `true` | `true` for MinIO / path-style endpoints; `false` for virtual-hosted AWS S3 buckets. |
+| `SDG_S3_DELETE_LOCAL_AFTER_UPLOAD` | `sdg.artifacts.s3.delete-local-after-upload` | `true` | Deletes temporary local staging files after a run's artifacts finish uploading to S3 so pods stay stateless. |
 
 ### 3.6 Server-Side Named Secret References (`env:`, `file:`, `vault:`, `aws-sm:`)
 
-Avoid pasting raw database passwords or masking secrets into browser sessions or CI payloads by referencing server-resolved secret pointers anywhere a JDBC password, metadata DB password, or `maskSecret` is accepted (`GET /api/v1/secrets/providers` reports which backends are enabled without returning any secret values):
+Avoid pasting raw database passwords, S3 keys, or masking secrets into browser sessions or CI payloads by referencing server-resolved secret pointers anywhere a JDBC password, metadata DB password, S3 credential, `SDG_ENCRYPTION_KEY`, or `maskSecret` is accepted (`GET /api/v1/secrets/providers` reports which backends are enabled without returning any secret values):
 
 | Prefix Syntax | Backend | Guardrails & Configuration |
 |---|---|---|
-| `env:SDG_DB_PROD_PASS` | Server environment variable | Enabled by default (`SDG_SECRETS_ENV_ENABLED=true`). Restricted to allowlisted prefixes via **`SDG_SECRETS_ALLOWED_ENV_PREFIXES`** (default: `SDG_SECRET_,SDG_DB_`) so arbitrary server secrets (e.g. `SDG_OIDC_CLIENT_SECRET`) can never be referenced or exfiltrated. |
-| `file:qa-db/password` | Kubernetes CSI / mounted secret file | Enabled by default (`SDG_SECRETS_FILE_ENABLED=true`). Confined via realpath resolution under **`SDG_SECRET_FILES_DIR`** (default: `/run/secrets`, 64 KB cap; rejects `..` traversal and escaping symlinks). |
-| `vault:secret/data/sdg/qa#db_pass` | HashiCorp Vault KV v2 HTTP API | Activated when **`SDG_VAULT_ADDR`** (or `VAULT_ADDR`) is configured with either a static **`SDG_VAULT_TOKEN`** (`VAULT_TOKEN`) **or** Kubernetes ServiceAccount JWT login via **`SDG_VAULT_K8S_ROLE`** (posts the projected JWT from `SDG_VAULT_K8S_TOKEN_PATH`, default `/var/run/secrets/kubernetes.io/serviceaccount/token`, to `/v1/auth/<SDG_VAULT_K8S_AUTH_MOUNT>/login`, default mount `kubernetes`, with automatic token caching and `403` lease-expiry refresh). Optional `SDG_VAULT_NAMESPACE` (`VAULT_NAMESPACE`) and `SDG_VAULT_MOUNT` (default `secret`). |
-| `aws-sm:prod/sdg/db#password` | AWS Secrets Manager (SigV4) | Activated when **`SDG_AWS_SECRETS_ENABLED=true`**. Uses `SDG_AWS_SECRETS_REGION` (`AWS_REGION`, default `us-east-1`), `SDG_AWS_SECRETS_ENDPOINT` (optional), and AWS credentials (`SDG_AWS_ACCESS_KEY` / `AWS_ACCESS_KEY_ID`, `SDG_AWS_SECRET_KEY` / `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`). |
+| `env:SDG_DB_PROD_PASS` | Server environment variable | Enabled by default (**`SDG_SECRETS_ALLOW_ENV=true`**, `sdg.secrets.allow-env-refs`). Restricted to allowlisted prefixes via **`SDG_SECRET_ENV_PREFIXES`** (`sdg.secrets.allowed-env-prefixes`, default: `SDG_SECRET_,SDG_DB_`) so arbitrary server secrets (e.g. `SDG_OIDC_CLIENT_SECRET`) can never be referenced or exfiltrated. |
+| `file:qa-db/password` | Kubernetes CSI / mounted secret file | Enabled by default (**`SDG_SECRETS_ALLOW_FILE=true`**, `sdg.secrets.allow-file-refs`). Confined via realpath resolution under **`SDG_SECRET_FILES_DIR`** (`sdg.secrets.files-base-dir`, default: `/run/secrets`, 64 KB cap; rejects `..` traversal and escaping symlinks). |
+| `vault:secret/data/sdg/qa#db_pass` | HashiCorp Vault KV v2 HTTP API | Activated when **`SDG_VAULT_ADDR`** (`sdg.secrets.vault-addr`) is configured with either a static **`SDG_VAULT_TOKEN`** (`sdg.secrets.vault-token`) **or** Kubernetes ServiceAccount JWT login via **`SDG_VAULT_K8S_ROLE`** (`sdg.secrets.vault-k8s-role`, posting the projected JWT from `SDG_VAULT_K8S_TOKEN_PATH`, default `/var/run/secrets/kubernetes.io/serviceaccount/token`, to `/v1/auth/<SDG_VAULT_K8S_AUTH_MOUNT>/login`, default mount `kubernetes`, with automatic token caching and `403` lease-expiry refresh). Optional **`SDG_VAULT_NAMESPACE`** (`sdg.secrets.vault-namespace`). Specify the KV v2 mount inline in the reference (`vault:<mount>/data/<path>#<key>` or shorthand `vault:<mount>/<path>#<key>`). |
+| `aws-sm:prod/sdg/db#password` | AWS Secrets Manager (SigV4) | Activated automatically when both **`SDG_AWS_SECRETS_ACCESS_KEY`** (`sdg.secrets.aws-access-key`) and **`SDG_AWS_SECRETS_SECRET_KEY`** (`sdg.secrets.aws-secret-key`) are set (explicit opt-in; ignores ambient `AWS_*` vars). Optional **`SDG_AWS_SECRETS_REGION`** (default `us-east-1`), **`SDG_AWS_SECRETS_SESSION_TOKEN`**, and **`SDG_AWS_SECRETS_ENDPOINT`**. |
 
 ---
 
@@ -392,7 +393,7 @@ SDG_OIDC_CLIENT_ID="<id>.apps.googleusercontent.com" SDG_OIDC_CLIENT_SECRET="<se
 
 ## 7. Platform API v1, Webhooks, Data Vending, Compliance Attestations & SDKs
 
-### Canonical Platform API v1 (`/api/v1/**` — 37 Endpoints)
+### Canonical Platform API v1 (`/api/v1/**` — 29 Paths · 37 Operations · 26 Schemas)
 Inspect the complete machine-readable OpenAPI 3.1.0 spec at `GET /api/v1/openapi.json` or browse the air-gap-safe, **zero-JS CSP-strict** HTML explorer at `GET /api/v1/docs`:
 
 ![Server-rendered zero-JS OpenAPI 3.1 Platform API v1 Explorer](images/40-openapi-docs.png)
@@ -402,12 +403,13 @@ Inspect the complete machine-readable OpenAPI 3.1.0 spec at `GET /api/v1/openapi
 | **Docs & Schema** | `GET /api/v1/openapi.json` · `GET /api/v1/docs` | `200` (public, zero external JS) |
 | **Projects** | `GET/POST /api/v1/projects` · `GET/PATCH/DELETE /api/v1/projects/{project}` · `POST .../clone` | `200`/`201`/`204`/`422`, `Location`, `CursorPage` (`?cursor=&limit=`) |
 | **Config & Revisions** | `GET/PUT /api/v1/projects/{project}/config` · `GET .../schema` · `GET .../revisions` · `POST .../revisions/{revNo}/restore` | `200`/`409`, `ETag: "v<n>"`, `If-Match`, `X-SDG-Version` |
-| **Runs & Copy/Mask** | `POST/GET /api/v1/projects/{project}/runs` · `POST .../copy-mask` · `GET /api/v1/runs` · `GET /api/v1/runs/{runId}` · `POST .../cancel` · `POST .../rollback` · `GET .../events` | `202` + `Location` + `Retry-After: 2`, `Idempotency-Key` (`409` on payload hash mismatch), `429`, SSE `Last-Event-ID` |
+| **Runs, Artifacts & Copy/Mask** | `POST/GET /api/v1/projects/{project}/runs` · `POST .../copy-mask` · `GET /api/v1/runs` · `GET /api/v1/runs/{runId}` · `POST .../cancel` · `POST .../rollback` · `GET .../events` · `GET .../download-zip` · `GET .../files/**` | `202` + `Location` + `Retry-After: 2`, `Idempotency-Key` (`409` on payload hash mismatch), `429`, SSE `Last-Event-ID`, streaming S3/disk ZIP |
 | **Attestations** | `GET /api/v1/runs/{runId}/attestation?format=json\|markdown\|html` · `POST /api/v1/projects/{project}/profile/attestation` | `200`, SHA-256 or HMAC-SHA256 (`SDG_MASK_SECRET`), zero raw rows |
 | **Data Vending** | `POST /api/v1/projects/{project}/vend` · `GET/POST .../scenarios` · `PUT/DELETE .../scenarios/{slug}` · `POST .../refill` · `POST .../checkout` · `GET .../leases` · `POST .../leases/{leaseId}/renew` · `POST .../release` | `200`/`201`/`204`/`409`, `Idempotency-Key`, `CursorPage` |
 | **Webhooks** | `GET/POST /api/v1/projects/{project}/webhooks` · `DELETE .../webhooks/{id}` · `POST .../webhooks/{id}/test` | `200`/`201`/`204`/`422`; secret revealed once (`whsec_*`), masked on reads |
+| **Secrets Discovery** | `GET /api/v1/secrets/providers` | `200`; reports enabled secret providers (`env`, `file`, `vault`, `aws-sm`) and examples without exposing secret values |
 
-#### Standard Error Contract (RFC 9457 `ProblemDetail`) & Legacy Deprecation
+#### Standard Error Contract (RFC 9457 `ProblemDetail`)
 * Every error returns `application/problem+json` with `type: urn:sdg:error:<code>`, `title`, `status`, `detail` (sanitized via `JdbcSecurityValidator.sanitizeErrorMessage`), `instance`, `code`, `timestamp`, and `requestId`. Bean Validation errors return HTTP **`422`** with `fieldErrors` (redacting `password`, `secret`, `token`, and `key` values to `***`).
 * All project, run, copy-mask, profiling, vending, webhook, and compliance endpoints are unified cleanly under **`/api/v1/projects/**`** and **`/api/v1/runs/**`** with zero legacy deprecation shims.
 
@@ -520,7 +522,7 @@ podman compose --profile dev run --rm maven-dev mvn -B test
 > **Volume & Windows Podman Desktop Notes:**
 > * `compose.yaml` uses **named volumes** (`sdg-workspaces`, `sdg-drivers`, `sdg-output`, `sdg-runs`) instead of host bind mounts so Windows Podman Desktop / WSL2 works cleanly out of the box with zero `statfs` mount failures.
 > * Because `sdg-server` runs as non-root **`USER 10001` (`sdg`)**, if you upgrade from an older root-owned volume, chown those named volumes once to `10001:10001` (or pass `fsGroup: 10001` in Kubernetes).
-> * Official PostgreSQL 18+/19 images mount persistent storage at `/var/lib/postgresql` (`PGDATA=/var/lib/postgresql/19/docker`), already configured in `compose.yaml` (`pg-data-19:/var/lib/postgresql`).
+> * Official PostgreSQL 18+/19 images mount persistent storage at `/var/lib/postgresql` (`PGDATA=/var/lib/postgresql/19/docker`), already configured in `compose.yaml` (`pg-data-19:/var/lib/postgresql`). On first initialization, `sdg-postgres` pre-creates `sdg_meta`, `sdg_core`, `sdg_billing`, and loads both `ecommerce-postgres` and `enterprise-invariants` schemas into `sdg_demo`.
 
 ### 10.2 Running Without Containers (Native Java 25 + Node 26 Active LTS)
 
@@ -530,7 +532,7 @@ podman compose --profile dev run --rm maven-dev mvn -B test
 # 1. Lint, unit-test, build & verify bundle budget for Web UI, then embed in sdg-server
 cd sdg-ui
 npm ci --no-audit --no-fund
-npm run lint && npm test && npm run build && npm run check:budget
+npm run check:api-types && npm run lint && npm test && npm run build && npm run check:budget
 cd ..
 rm -rf sdg-server/src/main/resources/static
 cp -R sdg-ui/dist sdg-server/src/main/resources/static
@@ -554,15 +556,131 @@ SDG_AUTH_MODE=dev \
 cd sdg-ui && npm run dev
 ```
 
-### 10.3 CI/CD Quality Gates & Release Pipelines
-* **[`.github/workflows/ci.yml`](../.github/workflows/ci.yml):** Runs on every push/PR to `main` — Node 26 `npm ci`, Biome lint, Vitest unit tests, Vite build, bundle budget gate (`<= 40 kB` entry gzip, `<= 260 kB` eager gzip, deferred heavy chunks), TypeScript SDK `tsc --noEmit`, Python SDK `py_compile`, JSON Schema syntax check, Java 25 `mvn -B test package` (including ArchUnit architectural rules: `sdg-core` isolation, zero `@RestController` referencing `DriverManager`, `/api*` mounting), JaCoCo coverage XML + CycloneDX SBOM (`target/classes/META-INF/sbom/application.cdx.json`) artifact upload, and `cli` + `server` container builds.
-* **[`.github/workflows/release.yml`](../.github/workflows/release.yml) & [`packaging/homebrew/sdg.rb`](../packaging/homebrew/sdg.rb):** Triggered on `v*` Git tags — packages `sdg-cli.jar`, `sdg-server.jar`, `sdg-sbom.cdx.json`, `sdg-project.schema.json`, and `SHA256SUMS.txt`, runs a Trivy container vulnerability scan (`CRITICAL,HIGH`), compiles GraalVM 25 native CLI binaries (`sdg-linux-amd64`, `sdg-darwin-arm64`), and publishes a GitHub Release.
+### 10.3 Reusable GitHub Action, CI/CD Quality Gates & Release Pipelines
+* **Reusable GitHub Action ([`action.yml`](../action.yml)):** Drop SDG Studio's rule validation, breaking DDL schema-drift detection, and synthetic generation quality gates directly into any repository workflow (posts Markdown findings & Quality Reports to `$GITHUB_STEP_SUMMARY`):
+  ```yaml
+  - name: SDG Schema Drift & Quality Gate
+    uses: cosmicbluedot/sdg-studio@v1
+    with:
+      project: examples/enterprise-invariants/sdg-project.yaml
+      command: validate-and-generate      # validate | diff | generate | validate-and-generate
+      baseline-ddl: db/baseline.sql       # optional: enables drift gate
+      current-ddl: db/current.sql
+      fail-on-breaking: "true"
+      formats: SQL,PARQUET
+      seed: "2026"
+  ```
+* **[`.github/workflows/ci.yml`](../.github/workflows/ci.yml):** Runs on every push/PR to `main` — Node 26 `npm ci`, OpenAPI typegen sync (`npm run check:api-types`), Biome lint, Vitest unit/component tests, Vite build, bundle budget gate (`<= 40 kB` entry gzip, `<= 260 kB` eager gzip, deferred heavy chunks), TypeScript SDK build & `node --test`, Python SDK `py_compile` & `unittest`, JSON Schema validation, Java 25 `mvn -B test package` (including ArchUnit architectural rules & OpenAPI spec sync), JaCoCo coverage XML + CycloneDX SBOM (`target/classes/META-INF/sbom/application.cdx.json`) artifact upload, `cli` + `server` container builds, and a container-backed **Playwright E2E + WCAG 2.1 AA axe-core smoke suite** (`sdg-e2e/`).
+* **[`.github/workflows/release.yml`](../.github/workflows/release.yml) & [`packaging/homebrew/sdg.rb`](../packaging/homebrew/sdg.rb):** Triggered on `v*` Git tags — packages `sdg-cli.jar`, `sdg-server.jar`, `sdg-sbom.cdx.json`, `sdg-project.schema.json`, and `SHA256SUMS.txt`; runs a Trivy container vulnerability scan (`CRITICAL,HIGH`); compiles GraalVM 25 native CLI binaries (`sdg-linux-amd64`, `sdg-darwin-arm64`); builds & pushes multi-arch (`linux/amd64,linux/arm64`) `ghcr.io/cosmicbluedot/sdg-server` and `sdg-cli` images; lints (`--strict`), packages, and pushes the **OCI Helm chart** (`oci://ghcr.io/cosmicbluedot/charts/sdg-studio`); and publishes the GitHub Release.
 
 ---
 
-## 11. Kubernetes / OpenShift Production Deployment Blueprint
+## 11. Kubernetes / OpenShift Deployment (Helm Chart & Raw Manifest)
 
-Hardened multi-replica manifest for **Entra ID + DBA-Governed DB (`validate` mode) + Non-Root `USER 10001` + Actuator Probes + Read-Only External Drivers**:
+### 11.1 Production Helm Chart (`charts/sdg-studio/` — Recommended)
+
+SDG Studio ships a hardened, production-ready Helm 3 chart ([`charts/sdg-studio/`](../charts/sdg-studio/)) supporting non-root `USER 10001`, DBA-governed `validate` mode, OIDC SSO, stateless S3 artifacts, HashiCorp Vault Kubernetes JWT auth, AES-256-GCM webhook encryption, Redis SSE relay, read-only external JDBC driver PVCs, `HorizontalPodAutoscaler`, `PodDisruptionBudget`, `Ingress`, and Prometheus Operator `ServiceMonitor`.
+
+```bash
+# Install from GHCR OCI registry (after publishing a v* release tag)
+helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
+  --version 1.0.0 \
+  --namespace sdg-studio --create-namespace \
+  -f values-prod.yaml
+
+# Or install directly from a local repository clone
+helm upgrade --install sdg-studio ./charts/sdg-studio \
+  --namespace sdg-studio --create-namespace \
+  -f values-prod.yaml
+```
+
+Example hardened `values-prod.yaml` (Entra ID OIDC + DBA `validate` mode + S3 artifacts + Vault K8s JWT auth + Redis SSE):
+
+```yaml
+replicaCount: 2
+image:
+  repository: ghcr.io/cosmicbluedot/sdg-server
+  tag: "v1.0.0"
+
+config:
+  logFormat: "ecs"
+  corsAllowedOrigins: "https://sdg.company.com"
+  allowProjectDelete: false
+  allowPrivateJdbcHosts: false
+  sessionCookieSecure: true
+
+auth:
+  mode: "oidc"
+  oidc:
+    providerName: "Microsoft Entra ID"
+    issuerUri: "https://login.microsoftonline.com/<TENANT_ID>/v2.0"
+    clientId: "<APPLICATION_CLIENT_ID>"
+    existingSecret: "sdg-oidc-secret"         # key: oidc-client-secret
+    adminEmails: "platform-admin@company.com"
+
+storage:
+  mode: "database"
+  metaDb:
+    url: "jdbc:postgresql://prod-pg.internal:5432/sdg_meta"
+    username: "sdg_app_user"                  # DML-only runtime user
+    schema: "sdg_meta"
+    migrationMode: "validate"                 # ZERO DDL at runtime
+    existingSecret: "sdg-metadb-secret"       # key: meta-db-password
+
+artifacts:
+  backend: "s3"                               # Stateless multi-replica (no RWX PVC required)
+  s3:
+    bucket: "company-sdg-artifacts"
+    region: "us-east-1"
+    pathStyle: false
+    existingSecret: "sdg-s3-secret"           # keys: s3-access-key, s3-secret-key
+
+secrets:
+  existingSecret: "sdg-crypto-keys"           # keys: mask-secret, encryption-key
+  vault:
+    addr: "https://vault.internal:8200"
+    k8sRole: "sdg-studio-prod"                # Automatic ServiceAccount JWT login + lease refresh
+
+redis:
+  existingSecret: "sdg-redis-secret"          # key: redis-url (for non-PG cross-replica SSE)
+
+extDrivers:
+  enabled: true
+  existingClaim: "sdg-ext-drivers-ro"         # Mounted read-only at /app/ext-drivers
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    nginx.ingress.kubernetes.io/affinity: "cookie"
+    nginx.ingress.kubernetes.io/session-cookie-name: "JSESSIONID"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+  hosts:
+    - host: sdg.company.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: sdg-studio-tls
+      hosts: [sdg.company.com]
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 8
+
+serviceMonitor:
+  enabled: true
+  bearerTokenSecret:
+    name: sdg-metrics-token
+    key: token
+```
+
+### 11.2 Raw Kubernetes Deployment Manifest (No Helm)
+
+For teams managing plain Kubernetes/OpenShift manifests (GitOps / Kustomize), here is the equivalent hardened Deployment using **Entra ID + DBA-Governed DB (`validate`) + Stateless S3 Artifacts + Non-Root `USER 10001` + Read-Only External Drivers**:
 
 ```yaml
 apiVersion: apps/v1
@@ -588,7 +706,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sdg-server
-          image: ghcr.io/your-org/sdg-server:v1.0.0
+          image: ghcr.io/cosmicbluedot/sdg-server:v1.0.0
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -605,6 +723,14 @@ spec:
               value: "sdg_meta"
             - name: SDG_META_DB_MIGRATION_MODE
               value: "validate"               # ZERO DDL at runtime — DBA-managed tables
+            - name: SDG_ARTIFACTS_BACKEND
+              value: "s3"                     # Stateless multi-replica (use filesystem + RWX PVC if no S3)
+            - name: SDG_S3_BUCKET
+              value: "company-sdg-artifacts"
+            - name: SDG_S3_REGION
+              value: "us-east-1"
+            - name: SDG_S3_PATH_STYLE
+              value: "false"
             - name: SDG_AUTH_MODE
               value: "oidc"
             - name: SDG_OIDC_PROVIDER_NAME
@@ -629,7 +755,7 @@ spec:
               value: "true"
           envFrom:
             - secretRef:
-                name: sdg-studio-secrets      # SDG_META_DB_USER, SDG_META_DB_PASSWORD, SDG_OIDC_CLIENT_ID, SDG_OIDC_CLIENT_SECRET, SDG_MASK_SECRET
+                name: sdg-studio-secrets      # SDG_META_DB_USER, SDG_META_DB_PASSWORD, SDG_OIDC_CLIENT_ID, SDG_OIDC_CLIENT_SECRET, SDG_S3_ACCESS_KEY, SDG_S3_SECRET_KEY, SDG_MASK_SECRET, SDG_ENCRYPTION_KEY, optional SDG_REDIS_URL
           resources:
             requests:
               cpu: "500m"
@@ -641,35 +767,30 @@ spec:
             - name: ext-drivers
               mountPath: /app/ext-drivers
               readOnly: true
-            - name: shared-runs
-              mountPath: /app/runs
-            - name: shared-output
-              mountPath: /app/output
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
           livenessProbe:
             httpGet:
               path: /actuator/health/liveness
               port: http
-            initialDelaySeconds: 20
             periodSeconds: 15
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
               port: http
-            initialDelaySeconds: 15
             periodSeconds: 10
       volumes:
         - name: ext-drivers
           persistentVolumeClaim:
             claimName: sdg-ext-drivers-ro
-        - name: shared-runs
-          persistentVolumeClaim:
-            claimName: sdg-shared-runs-rwx
-        - name: shared-output
-          persistentVolumeClaim:
-            claimName: sdg-shared-output-rwx
+            readOnly: true
 ```
 
-> **Ingress Note:** Configure TLS termination, `X-Forwarded-Proto: https`, and sticky session affinity on `JSESSIONID` (when `replicas > 1` with OIDC BFF cookies). Scrape `/actuator/prometheus` using a Prometheus `authorization` bearer token / `X-SDG-API-Key` belonging to an `APP_ADMIN` service identity.
+> **Ingress Note:** Configure TLS termination, `X-Forwarded-Proto: https`, `proxy-buffering: off` (for live SSE), and sticky session affinity on `JSESSIONID` (when `replicas > 1` with OIDC BFF cookies). Scrape `/actuator/prometheus` using a Prometheus `authorization` bearer token / `X-SDG-API-Key` belonging to an `APP_ADMIN` service identity.
 
 ---
 
@@ -678,7 +799,7 @@ spec:
 ### Built-In Security Controls Summary (See also [SECURITY.md](../SECURITY.md))
 * **HTTP Security Headers (`SecurityHeadersFilter`):** Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()`, strict `Content-Security-Policy` (`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`), `Strict-Transport-Security: max-age=31536000; includeSubDomains` when `request.isSecure()`, and `Cache-Control: no-store, no-cache, must-revalidate` + `Pragma: no-cache` on all `/api/**` routes.
 * **JDBC & Outbound SSRF Hardening (`JdbcSecurityValidator`):** Allowlists 5 JDBC schemes (`postgresql`, `mysql`, `sqlserver`, `db2`, `oracle`), enforces 2,048-char max URL & rejects control characters, scans **35 dangerous driver/JNDI/RCE tokens** across the raw URL and up to **3 percent-decoded passes** (preserving `+`), unconditionally blocks **7 cloud metadata hosts + AWS IPv6 metadata** (`169.254.169.254`, `169.254.170.2`, `169.254.169.253`, `fd00:ec2::254`, `metadata.google.internal`, `metadata.goog`, `metadata.azure.internal` including hex/decimal IPv4, IPv4-mapped IPv6, multi-host strings, and Oracle TNS descriptors), blocks private/loopback networks when `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false`, and enforces `ProductionGuard` + distinct Source/Target checks. ArchUnit enforces that zero `@RestController` classes call `DriverManager` directly.
-* **SQL, SpEL & Upload Sandboxing:** `SqlSafetyGuard` sanitizes `WHERE` subset predicates; SpEL formulas run strictly inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; workspace ZIP imports enforce Zip-Slip canonicalization, max **500 entries / 50 MB**, and extension allowlists; runtime driver JARs verify PKZip magic bytes and default off in `oidc` mode.
+* **SQL, SpEL & Upload Sandboxing:** `SqlSafetyGuard` sanitizes `WHERE` subset predicates; SpEL formulas run strictly inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; project ZIP imports enforce Zip-Slip canonicalization, max **500 entries / 50 MB**, and extension allowlists; runtime driver JARs verify PKZip magic bytes and default off in `oidc` mode.
 
 ### Production Hardening Checklist
 - [ ] **`SDG_AUTH_MODE=oidc`** enabled (never `none` or `dev` on shared networks).

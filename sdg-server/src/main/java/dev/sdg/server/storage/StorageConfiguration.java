@@ -73,10 +73,23 @@ public class StorageConfiguration {
     @org.springframework.context.annotation.Primary
     public ArtifactStore artifactStore(
             SdgProperties props,
-            FilesystemArtifactStore filesystemArtifactStore
+            FilesystemArtifactStore filesystemArtifactStore,
+            ServerSecretService secrets
     ) {
         if (props.artifacts().isS3()) {
-            S3ArtifactStore s3Store = new S3ArtifactStore(filesystemArtifactStore, props.artifacts().s3());
+            SdgProperties.S3Properties raw = props.artifacts().s3();
+            SdgProperties.S3Properties resolved = new SdgProperties.S3Properties(
+                    raw.endpoint(),
+                    raw.bucket(),
+                    raw.region(),
+                    raw.prefix(),
+                    secrets.resolve(raw.accessKey()),
+                    secrets.resolve(raw.secretKey()),
+                    secrets.resolve(raw.sessionToken()),
+                    raw.pathStyle(),
+                    raw.deleteLocalAfterUpload()
+            );
+            S3ArtifactStore s3Store = new S3ArtifactStore(filesystemArtifactStore, resolved);
             log.info("SDG artifact backend: {}", s3Store.backendLabel());
             return s3Store;
         }

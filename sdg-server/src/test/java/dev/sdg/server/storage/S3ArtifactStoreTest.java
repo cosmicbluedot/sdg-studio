@@ -3,6 +3,7 @@ package dev.sdg.server.storage;
 import com.sun.net.httpserver.HttpServer;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.SdgProperties;
+import dev.sdg.server.security.ServerSecretService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -196,5 +197,51 @@ class S3ArtifactStoreTest {
         // Workspace deletion removes S3 objects
         store.deleteWorkspaceOutputs("acme");
         assertThat(objects).isEmpty();
+    }
+
+    @Test
+    void storageConfigurationResolvesServerSecretReferencesForS3Credentials() throws IOException {
+        Path secretsDir = tempDir.resolve("run-secrets");
+        Files.createDirectories(secretsDir);
+        Files.writeString(secretsDir.resolve("s3-access"), "FILE_ACCESS_KEY\n");
+        Files.writeString(secretsDir.resolve("s3-secret"), "FILE_SECRET_KEY\n");
+
+        String endpoint = "http://127.0.0.1:" + mockS3.getAddress().getPort();
+        SdgProperties.S3Properties s3Props = new SdgProperties.S3Properties(
+                endpoint,
+                "sdg-test-bucket",
+                "us-east-1",
+                "sdg-artifacts",
+                "file:s3-access",
+                "file:s3-secret",
+                "",
+                true,
+                true
+        );
+        SdgProperties.SecretProperties secretProps = new SdgProperties.SecretProperties(
+                true, List.of("SDG_SECRET_", "SDG_DB_"), true, secretsDir.toString(),
+                "", "", "", "us-east-1", "", "", "", ""
+        );
+        SdgProperties props = new SdgProperties(
+                "SDG Studio",
+                tempDir.resolve("ws2").toString(),
+                tempDir.resolve("drv2").toString(),
+                tempDir.resolve("out2").toString(),
+                tempDir.resolve("runs2").toString(),
+                tempDir.resolve("ex2").toString(),
+                true, true, false, true, List.of(), 4, 120, "filesystem",
+                null, null, null,
+                new SdgProperties.ArtifactProperties("s3", s3Props),
+                secretProps,
+                ""
+        );
+
+        FilesystemArtifactStore local = new FilesystemArtifactStore(props);
+        ServerSecretService secretService = new ServerSecretService(props);
+        ArtifactStore resolvedStore = new StorageConfiguration().artifactStore(props, local, secretService);
+
+        authHeadersSeen.clear();
+        assertThat(resolvedStore.isHealthy()).isTrue();
+        assertThat(authHeadersSeen).anyMatch(h -> h.startsWith("AWS4-HMAC-SHA256 Credential=FILE_ACCESS_KEY/"));
     }
 }

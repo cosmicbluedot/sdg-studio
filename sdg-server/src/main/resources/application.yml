@@ -49,9 +49,9 @@ sdg:
       bucket: ${SDG_S3_BUCKET:}
       region: ${SDG_S3_REGION:us-east-1}
       prefix: ${SDG_S3_PREFIX:sdg-artifacts}
-      access-key: ${SDG_S3_ACCESS_KEY:}
-      secret-key: ${SDG_S3_SECRET_KEY:}
-      session-token: ${SDG_S3_SESSION_TOKEN:}
+      access-key: ${SDG_S3_ACCESS_KEY:${AWS_ACCESS_KEY_ID:}}
+      secret-key: ${SDG_S3_SECRET_KEY:${AWS_SECRET_ACCESS_KEY:}}
+      session-token: ${SDG_S3_SESSION_TOKEN:${AWS_SESSION_TOKEN:}}
       path-style: ${SDG_S3_PATH_STYLE:true}
       delete-local-after-upload: ${SDG_S3_DELETE_LOCAL_AFTER_UPLOAD:true}
   secrets:

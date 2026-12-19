@@ -14,7 +14,7 @@
 replicaCount: 2
 
 image:
-  repository: ghcr.io/vamsi/sdg-studio/sdg-server
+  repository: ghcr.io/cosmicbluedot/sdg-server
   # Overrides the image tag whose default is the chart appVersion.
   tag: ""
   pullPolicy: IfNotPresent
@@ -238,11 +238,10 @@ secrets:
   filesDir: "/run/secrets"
   vault:
     # HashiCorp Vault base URL (e.g. https://vault.internal:8200) (SDG_VAULT_ADDR).
+    # Vault KV v2 mount names are specified inline inside references (vault:<mount>/data/<path>#<key>).
     addr: ""
     # Optional Vault Enterprise namespace (SDG_VAULT_NAMESPACE).
     namespace: ""
-    # Default KV v2 mount name documented for vault:<mount>/data/<path>#<key> references.
-    mount: "secret"
     # Vault Kubernetes auth role (enables automatic JWT login + lease refresh) (SDG_VAULT_K8S_ROLE).
     k8sRole: ""
     # Vault Kubernetes auth mount path (SDG_VAULT_K8S_AUTH_MOUNT).
