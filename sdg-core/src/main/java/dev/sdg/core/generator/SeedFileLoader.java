@@ -36,7 +36,7 @@ public final class SeedFileLoader {
                 String rawVal = cells.get(c);
                 Optional<ColumnDef> col = table.findColumn(header);
                 String colKey = col.map(ColumnDef::name).orElse(header);
-                Object coerced = col.map(cd -> coerce(rawVal, cd.logicalType())).orElse(rawVal);
+                Object coerced = col.isPresent() ? coerce(rawVal, col.get().logicalType()) : rawVal;
                 row.put(colKey, coerced);
             }
             rows.add(row);

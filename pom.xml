@@ -50,7 +50,8 @@
         <postgresql.version>42.7.15</postgresql.version>
         <liquibase.version>4.33.0</liquibase.version>
         <jacoco.version>0.8.16</jacoco.version>
-        <jacoco.min.line.ratio>0.72</jacoco.min.line.ratio>
+        <jacoco.min.line.ratio>0.90</jacoco.min.line.ratio>
+        <jacoco.min.branch.ratio>0.72</jacoco.min.branch.ratio>
         <skipTests>false</skipTests>
         <cyclonedx.version>2.9.3</cyclonedx.version>
     </properties>
@@ -166,6 +167,11 @@
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
                                             <minimum>${jacoco.min.line.ratio}</minimum>
+                                        </limit>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>${jacoco.min.branch.ratio}</minimum>
                                         </limit>
                                     </limits>
                                 </rule>

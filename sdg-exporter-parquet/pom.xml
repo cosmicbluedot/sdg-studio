@@ -14,6 +14,11 @@
     <name>SDG Parquet Exporter</name>
     <description>Optional Apache Parquet streaming exporter using pure Java NIO (no Hadoop runtime required)</description>
 
+    <properties>
+        <jacoco.min.line.ratio>0.90</jacoco.min.line.ratio>
+        <jacoco.min.branch.ratio>0.90</jacoco.min.branch.ratio>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>dev.sdg</groupId>

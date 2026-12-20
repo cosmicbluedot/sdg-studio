@@ -25,7 +25,7 @@ public final class DynamicDateParser {
             "(?i)^\\s*(TODAY|CURRENT_DATE|NOW|CURRENT_TIMESTAMP|START_OF_MONTH|END_OF_MONTH|START_OF_YEAR|END_OF_YEAR)(.*)$");
 
     private static final Pattern OFFSET_TERM = Pattern.compile(
-            "(?i)\\s*+([+-])\\s*+(\\d++)\\s*+(years?|yrs?|y|months?|mons?|mo|m|weeks?|wks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|min)?\\s*+");
+            "(?i)\\s*+([+-])\\s*+(\\d++)\\s*+(years?|yrs?|y|minutes?|mins?|min|months?|mons?|mo|m|weeks?|wks?|w|days?|d|hours?|hrs?|h)?\\s*+");
 
     private DynamicDateParser() {}
 

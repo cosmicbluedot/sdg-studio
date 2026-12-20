@@ -15,7 +15,8 @@
     <description>Spring Boot 4 REST API, workspace storage, virtual-thread generation runner, and React Web UI host</description>
 
     <properties>
-        <jacoco.min.line.ratio>0.73</jacoco.min.line.ratio>
+        <jacoco.min.line.ratio>0.87</jacoco.min.line.ratio>
+        <jacoco.min.branch.ratio>0.62</jacoco.min.branch.ratio>
     </properties>
 
     <dependencies>

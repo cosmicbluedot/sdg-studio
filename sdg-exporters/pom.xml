@@ -15,7 +15,8 @@
     <description>Streaming writers for Direct JDBC batching (with rollback manifests), SQL scripts, CSV, and JSON/NDJSON</description>
 
     <properties>
-        <jacoco.min.line.ratio>0.75</jacoco.min.line.ratio>
+        <jacoco.min.line.ratio>0.90</jacoco.min.line.ratio>
+        <jacoco.min.branch.ratio>0.76</jacoco.min.branch.ratio>
     </properties>
 
     <dependencies>

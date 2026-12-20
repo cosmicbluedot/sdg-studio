@@ -75,7 +75,9 @@ final class PrivacyReleaseSupport {
         Map<String, Long> out = new LinkedHashMap<>();
         long other = 0L;
         List<Map.Entry<String, Long>> sorted = new ArrayList<>(raw.entrySet());
-        sorted.sort(Map.Entry.<String, Long>comparingByValue().reversed());
+        sorted.sort(java.util.Comparator.comparingLong(
+                (Map.Entry<String, Long> e) -> e.getValue() == null ? 0L : e.getValue()
+        ).reversed());
         for (Map.Entry<String, Long> e : sorted) {
             long c = e.getValue() == null ? 0L : e.getValue();
             if (c < k) other += c;

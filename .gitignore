@@ -10,6 +10,7 @@ hs_err_pid*
 # Node / React UI & E2E
 sdg-ui/node_modules/
 sdg-ui/dist/
+sdg-ui/coverage/
 sdg-e2e/node_modules/
 sdg-e2e/playwright-report/
 sdg-e2e/test-results/

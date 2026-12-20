@@ -28,7 +28,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run check:api-types
           npm run lint
-          npm test
+          npm run test:coverage
           npm run build
           npm run check:budget
 

@@ -15,7 +15,8 @@
     <description>Spring Boot 4 auto-configuration, programmatic seeding service, and @SdgSeed JUnit 5 test extension</description>
 
     <properties>
-        <jacoco.min.line.ratio>0.80</jacoco.min.line.ratio>
+        <jacoco.min.line.ratio>0.95</jacoco.min.line.ratio>
+        <jacoco.min.branch.ratio>0.85</jacoco.min.branch.ratio>
     </properties>
 
     <dependencies>

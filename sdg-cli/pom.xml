@@ -14,6 +14,11 @@
     <name>SDG CLI</name>
     <description>Picocli command-line interface for local development and CI/CD synthetic data pipelines</description>
 
+    <properties>
+        <jacoco.min.line.ratio>0.92</jacoco.min.line.ratio>
+        <jacoco.min.branch.ratio>0.74</jacoco.min.branch.ratio>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>dev.sdg</groupId>

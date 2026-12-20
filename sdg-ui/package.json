@@ -10,6 +10,7 @@
     "lint": "biome lint --diagnostic-level=error src",
     "format:check": "biome format src",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "gen:api-types": "node scripts/generate-openapi-types.mjs",
     "check:api-types": "node scripts/generate-openapi-types.mjs --check",
     "check:budget": "node scripts/check-bundle-budget.mjs"
@@ -41,6 +42,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.4.1",
+    "@vitest/coverage-v8": "^4.1.12",
     "jsdom": "^25.0.1",
     "postcss": "^8.5.35",
     "postcss-preset-mantine": "^1.17.0",
