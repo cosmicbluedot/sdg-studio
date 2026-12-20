@@ -9,7 +9,7 @@ COPY sdg-ui ./
 RUN npm run check:api-types && npm run lint && npm test && npm run build && npm run check:budget
 
 # Stage 2: Build & Test Java 25 + Spring Boot 4 Multi-Module Maven Project
-FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-25 AS java-builder
+FROM --platform=$BUILDPLATFORM maven:3.10.2-eclipse-temurin-27 AS java-builder
 WORKDIR /workspace
 
 COPY pom.xml ./
