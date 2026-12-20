@@ -162,7 +162,7 @@ jobs:
           cache-to: type=gha,scope=sdg-cli,mode=max
 
       - name: Set up Helm
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@v5
         with:
           version: "v3.17.2"
 
@@ -188,7 +188,7 @@ jobs:
           helm push helm-dist/sdg-studio-*.tgz "oci://ghcr.io/${GHCR_OWNER}/charts"
 
       - name: Upload packaged Helm chart artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: helm-chart
           path: helm-dist/sdg-studio-*.tgz
