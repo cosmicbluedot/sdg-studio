@@ -23,9 +23,14 @@ podman compose up -d --build
 
 # Optional: Keycloak OIDC SSO mode (IdP console on http://localhost:8180)
 SDG_AUTH_MODE=oidc podman compose --profile auth up -d --build
+
+# Optional: local enterprise database containers (SQL Server 2025 & IBM DB2 LUW CE)
+podman compose --profile mssql up -d      # SQL Server 2025 Developer (:1433)
+podman compose --profile db2 up -d        # IBM DB2 LUW Community Edition (:50000)
+podman compose --profile all-dbs up -d    # Start both SQL Server + DB2
 ```
 
-Open **http://localhost:8080**. Six sample projects (`enterprise-invariants`, `live-pg-mysql-multi-db`, `ecommerce-postgres`, `banking-db2-zos`, `orders-sqlserver`, `enterprise-multi-db`) are seeded automatically alongside PostgreSQL 19 (`sdg` / `sdg_dev_password`) and MySQL 8.4 (`sdg` / `sdg_dev_password`) demo databases.
+Open **http://localhost:8080**. Six sample projects (`enterprise-invariants`, `live-pg-mysql-multi-db`, `ecommerce-postgres`, `banking-db2-zos`, `orders-sqlserver`, `enterprise-multi-db`) are seeded automatically.
 
 #### Demo Login Accounts (`SDG_AUTH_MODE=oidc`, Keycloak `sdg-dev` Realm)
 
@@ -38,6 +43,17 @@ Open **http://localhost:8080**. Six sample projects (`enterprise-invariants`, `l
 | `auditor@sdg.local` | `sdg123` | `VIEWER` | Read-only inspection |
 
 *(Keycloak Admin Console: http://localhost:8180 with `admin` / `admin`. In default `SDG_AUTH_MODE=dev`, switch between these same 5 personas from the top-right user menu without signing in.)*
+
+#### Demo & Optional Container Databases (JDBC Connection Strings)
+
+| Database | Compose Profile | Username / Password | JDBC URL (inside SDG Studio UI) |
+|---|---|---|---|
+| **PostgreSQL 19** | Default | `sdg` / `sdg_dev_password` | `jdbc:postgresql://sdg-postgres:5432/sdg_demo` *(also `sdg_core`, `sdg_billing`, `sdg_meta`)* |
+| **MySQL 8.4** | Default | `sdg` / `sdg_dev_password` *(root: `root` / `sdg_root_password`)* | `jdbc:mysql://sdg-mysql:3306/sdg_analytics?allowPublicKeyRetrieval=true&useSSL=false` |
+| **SQL Server 2025** | `--profile mssql` | `sa` / `SdgDevPassword!2026` | `jdbc:sqlserver://sdg-mssql:1433;databaseName=master;encrypt=true;trustServerCertificate=true` |
+| **IBM DB2 LUW** | `--profile db2` | `db2inst1` / `SdgDevPassword!2026` | `jdbc:db2://sdg-db2:50000/SDGDEMO` |
+
+*(From your host machine—`psql`, `mysql`, DBeaver, or host CLI—replace the container hostname `sdg-postgres` / `sdg-mysql` / `sdg-mssql` / `sdg-db2` with `localhost`. PostgreSQL and MySQL drivers are bundled; for SQL Server and DB2, upload `mssql-jdbc` or IBM `jcc` via `Settings → JDBC Drivers` or mount `./ext-drivers:/app/ext-drivers:ro`.)*
 
 ### Run the CLI (Container or Native Binary)
 
@@ -108,13 +124,6 @@ helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio 
     current-ddl: db/current.sql
     formats: SQL,PARQUET
     seed: "2026"
-```
-
-### Optional Local Enterprise DB Profiles
-
-```bash
-podman compose --profile mssql up -d   # SQL Server 2025 Developer Edition
-podman compose --profile db2 up -d     # IBM DB2 LUW Community Edition
 ```
 
 ---

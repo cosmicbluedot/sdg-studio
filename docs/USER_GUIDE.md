@@ -164,6 +164,17 @@ Click **Live DB** on any data source card to inspect a live PostgreSQL, MySQL, S
 | **Include FK Dependencies** | Automatically resolves and selects upstream FK parent tables (and optional downstream children to configurable depth) so your introspected graph is referentially complete. |
 | **Introspect Tables** | Extracts tables, columns, exact SQL types/precisions, `NOT NULL`, `PK`, `FK`, `UNIQUE`, `CHECK`, and `IDENTITY` metadata into the project schema. |
 
+#### Bundled & Optional Compose Database Credentials
+
+| Database | Profile | Username / Password | JDBC URL (inside SDG Studio UI) |
+|---|---|---|---|
+| **PostgreSQL 19** | Default | `sdg` / `sdg_dev_password` | `jdbc:postgresql://sdg-postgres:5432/sdg_demo` *(also `sdg_core`, `sdg_billing`, `sdg_meta`)* |
+| **MySQL 8.4** | Default | `sdg` / `sdg_dev_password` *(root: `root` / `sdg_root_password`)* | `jdbc:mysql://sdg-mysql:3306/sdg_analytics?allowPublicKeyRetrieval=true&useSSL=false` |
+| **SQL Server 2025** | `--profile mssql` | `sa` / `SdgDevPassword!2026` | `jdbc:sqlserver://sdg-mssql:1433;databaseName=master;encrypt=true;trustServerCertificate=true` |
+| **IBM DB2 LUW** | `--profile db2` | `db2inst1` / `SdgDevPassword!2026` | `jdbc:db2://sdg-db2:50000/SDGDEMO` |
+
+*(From host tools outside Compose, replace `sdg-postgres` / `sdg-mysql` / `sdg-mssql` / `sdg-db2` with `localhost`. SQL Server and DB2 require uploading `mssql-jdbc` or IBM `jcc` via **Settings → JDBC Drivers**.)*
+
 ---
 
 ## 3. Zero-PII Statistical Profiling, Auto-PII Discovery & Schema Drift

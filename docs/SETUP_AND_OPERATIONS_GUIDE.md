@@ -519,6 +519,15 @@ podman run --rm sdg-cli doctor --json
 podman compose --profile dev run --rm maven-dev mvn -B test
 ```
 
+| Database Container | Profile | Username / Password | JDBC URL (Compose Network) | Host Port |
+|---|---|---|---|---|
+| **PostgreSQL 19** (`sdg-postgres`) | Default | `sdg` / `sdg_dev_password` | `jdbc:postgresql://sdg-postgres:5432/sdg_demo` *(also `sdg_core`, `sdg_billing`, `sdg_meta`)* | `5432` |
+| **MySQL 8.4** (`sdg-mysql`) | Default | `sdg` / `sdg_dev_password` *(root: `root` / `sdg_root_password`)* | `jdbc:mysql://sdg-mysql:3306/sdg_analytics?allowPublicKeyRetrieval=true&useSSL=false` | `3306` |
+| **SQL Server 2025** (`sdg-mssql`) | `--profile mssql` / `all-dbs` | `sa` / `SdgDevPassword!2026` | `jdbc:sqlserver://sdg-mssql:1433;databaseName=master;encrypt=true;trustServerCertificate=true` | `1433` |
+| **IBM DB2 LUW** (`sdg-db2`) | `--profile db2` / `all-dbs` | `db2inst1` / `SdgDevPassword!2026` | `jdbc:db2://sdg-db2:50000/SDGDEMO` | `50000` |
+
+*(From your host machine, replace the container hostname with `localhost`. SQL Server and DB2 require uploading `mssql-jdbc` / IBM `jcc` via `Settings → JDBC Drivers` or mounting `./ext-drivers:/app/ext-drivers:ro`.)*
+
 > **Volume & Windows Podman Desktop Notes:**
 > * `compose.yaml` uses **named volumes** (`sdg-workspaces`, `sdg-drivers`, `sdg-output`, `sdg-runs`) instead of host bind mounts so Windows Podman Desktop / WSL2 works cleanly out of the box with zero `statfs` mount failures.
 > * Because `sdg-server` runs as non-root **`USER 10001` (`sdg`)**, if you upgrade from an older root-owned volume, chown those named volumes once to `10001:10001` (or pass `fsGroup: 10001` in Kubernetes).
