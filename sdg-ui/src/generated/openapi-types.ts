@@ -3,7 +3,7 @@
 // Do not edit by hand — run `npm run gen:api-types` after changing PlatformOpenApiBuilder.java.
 
 export const OPENAPI_SPEC_VERSION = '3.1.0' as const;
-export const OPENAPI_API_VERSION = '1.0.1' as const;
+export const OPENAPI_API_VERSION = '1.1.0' as const;
 export const OPENAPI_SCHEMA_COUNT = 37 as const;
 
 export interface CursorPage<T = Record<string, unknown>> {

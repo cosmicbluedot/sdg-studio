@@ -4,6 +4,31 @@ All notable changes to **SDG Studio** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-20
+
+Durable webhook delivery outbox, full OpenAPI 3.1 platform coverage, major architectural modularization across backend and frontend, security edge hardening, 95.1% Java / 99.6% UI logic test coverage with strict CI Line+Branch gates, and BuildKit GHA layer caching.
+
+### Added
+- **Persistent Webhook Delivery Outbox & Log:** Added portable Liquibase changelog `007-webhook-deliveries.yaml` (`sdg_webhook_deliveries`), durable outbox persistence with CAS visibility leases in `JdbcWebhookStore` and `FilesystemWebhookStore`, restart-safe scheduled backoff retries (`WebhookService.processPendingDeliveries`), and `GET /api/v1/projects/{project}/webhooks/{webhookId}/deliveries`.
+- **Full OpenAPI 3.1 Platform Spec (`PlatformOpenApiBuilder` + `PlatformOpenApiSchemas`):** Expanded from 29 paths / 26 schemas to **74 paths / 85 operations / 37 strongly-typed schemas** (typing `/config`, `/schema`, `/revisions`, `/attestation`, and `WebhookDeliveryView`, plus documenting Profiler, Stats & Validation, Subset & FPE, Workspace/DDL, and Auth/Admin routes) with auto-synced TypeScript client types.
+- **Enforced Per-Module & Per-Package Coverage Gates:**
+  - Enforced strict Line + Branch `jacoco:check` thresholds across all 6 Maven modules (`sdg-core` 94%/76%, `sdg-spring-boot-starter` 95%/85%, `sdg-cli` 92%/74%, `sdg-exporter-parquet` 90%/90%, `sdg-exporters` 90%/76%, `sdg-server` 87%/62%) plus 10 package-level rules in `sdg-core/pom.xml` (`dev.sdg.core.security` 93%/90%).
+  - Added optional Java 25-compatible **PITest 1.31.0 (`-Pmutation`)** mutation-testing profile targeting `dev.sdg.core.security.*` and `FormatPreservingCipher`.
+  - Wired `@vitest/coverage-v8` in `sdg-ui` (`npm run test:coverage` in CI) enforcing 90% lines / 80% branches / 90% functions on `src/api/`, `src/hooks/`, and `src/utils/`.
+
+### Security & Bug Fixes
+- **Bounded SpEL Compilation & Hardened SQL/Vault Guards:** Capped `SpelExpressionEvaluator` cache at 1,024 entries + enforced `FORBIDDEN_SPEL` and 4,096-char cap at compile time; hardened `SqlSafetyGuard` against MySQL `\'` backslash escapes, PostgreSQL `$$` dollar-quoting, MySQL `#` comments, and `SELECT` subqueries; rejected percent-encoded traversal (`%`), query fragments (`?`), backslashes, and control characters in Vault paths in `SecretReferenceResolver`.
+- **Core Engine Bug Fixes:**
+  - Fixed `DynamicDateParser` regex alternation so minute offsets (`+15min`, `-1440min`) are not shadowed by `m` (months).
+  - Fixed `SeedFileLoader.loadCsv` so coerced `null` CSV cells (`NULL` / empty) remain SQL `null` instead of reverting to raw strings via `Optional.map(...).orElse(...)`.
+  - Fixed `PrivacyReleaseSupport.privatizeCounts` comparator to safely handle null map values without throwing NPE.
+
+### Changed
+- **Architecture & Maintainability Modularization:** Decomposed `StatisticalAccumulator` (982 → 209 LOC), `WorkspaceService` (987 → 333 LOC), `VendingService` (960 → 346 LOC), `SecurityController` (913 → 211 LOC across 3 focused `@RestController`s + `SecurityDtos`), and `App.tsx` (936 → 391 LOC with all 11 React Query hooks in `useProjectQueries.ts` wired).
+- **Strict Frontend Lint & TypeScript:** Promoted Biome correctness (`noExplicitAny`, `noUnusedImports`, `noUnusedVariables`, `useExhaustiveDependencies`, `useConst`) and `a11y/*` rules to `"error"` and enabled `noUnusedLocals`/`noUnusedParameters` in `tsconfig.json` (0 errors, 0 warnings across 142 files).
+- **CI Reliability & Speed:** Added shared BuildKit GitHub Actions layer caching (`cache-from/to: type=gha,scope=sdg-ci`) in `ci.yml` and `security.yml` plus throttled 3-attempt Maven retry backoff in `Containerfile` to eliminate Maven Central `429` flakes; removed orphaned `SKILL.md`, stale `sdg-ui/e2e/smoke.spec.ts`, and 14 unreferenced PNGs, and updated `CONTRIBUTING.md`.
+- **Test Suite Expansion:** Raised total Java coverage from 73.0%/51.3% → **95.1% line / 77.0% branch** (`sdg-core` 97.5%/79.7%, `sdg-server` 91.2%/66.3% including live OIDC BFF mock IdP & Liquibase H2 store parity), UI Vitest to **85 tests** (**99.6% logic lines / 89.4% branches**), and TypeScript/Python SDKs to **100%** coverage.
+
 ## [1.0.1] - 2026-12-19
 
 Security hardening, zero-CVE container images, Spring Boot 4.2.0 maintenance updates, and release pipeline polish.

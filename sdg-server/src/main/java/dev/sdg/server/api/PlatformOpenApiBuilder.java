@@ -21,7 +21,7 @@ public final class PlatformOpenApiBuilder {
         spec.put("openapi", "3.1.0");
         spec.put("info", Map.of(
                 "title", "SDG Studio Platform API",
-                "version", "1.0.1",
+                "version", "1.1.0",
                 "summary", "Constraint-aware synthetic data generation, copy-and-mask migration, zero-PII profiling, TTL-leased data vending, signed webhooks, and server-side secrets.",
                 "license", Map.of("name", "Apache-2.0")
         ));
