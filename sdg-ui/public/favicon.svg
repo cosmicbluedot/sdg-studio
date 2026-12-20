@@ -1,71 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1C202E"/>
-      <stop offset="100%" stop-color="#0D0F16"/>
-    </linearGradient>
-    <linearGradient id="rim" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F6D99F" stop-opacity="0.78"/>
-      <stop offset="50%" stop-color="#C89B54" stop-opacity="0.34"/>
-      <stop offset="100%" stop-color="#F6D99F" stop-opacity="0.60"/>
-    </linearGradient>
-    <linearGradient id="leafTop" x1="8" y1="15" x2="56" y2="35" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F8E2B4"/>
-      <stop offset="50%" stop-color="#E2B974"/>
-      <stop offset="100%" stop-color="#C6944A"/>
-    </linearGradient>
-    <linearGradient id="leafL2" x1="8" y1="28" x2="56" y2="42" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#C69247"/>
-      <stop offset="100%" stop-color="#9A6B2A"/>
-    </linearGradient>
-    <linearGradient id="leafL3" x1="8" y1="34" x2="56" y2="48" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#9E6E2B"/>
-      <stop offset="100%" stop-color="#704917"/>
-    </linearGradient>
-    <linearGradient id="leafBot" x1="8" y1="40" x2="56" y2="54" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#784F19"/>
-      <stop offset="100%" stop-color="#4A2D0B"/>
+    <linearGradient id="sdg-dag-grad" x1="12" y1="10" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="52%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#4338CA"/>
     </linearGradient>
   </defs>
-
-  <!-- Obsidian squircle container -->
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)"/>
-  <rect x="4" y="4" width="56" height="56" rx="12" stroke="url(#rim)" stroke-width="1.5"/>
-
-  <!-- Straight horizontal thick-stacked SDG Studio logo -->
-  <g>
-    <!-- 4 thick stacked palm-leaf layers with crisp dark crevices -->
-    <rect x="9.5" y="31.5" width="45" height="17" rx="3.4" fill="url(#leafBot)"/>
-    <rect x="9.5" y="28.3" width="45" height="17" rx="3.4" fill="#321C06" fill-opacity="0.72"/>
-    <rect x="9.5" y="27" width="45" height="17" rx="3.4" fill="url(#leafL3)"/>
-    <rect x="9.5" y="23.8" width="45" height="17" rx="3.4" fill="#321C06" fill-opacity="0.72"/>
-    <rect x="9.5" y="22.5" width="45" height="17" rx="3.4" fill="url(#leafL2)"/>
-    <rect x="9.5" y="19.3" width="45" height="17" rx="3.4" fill="#321C06" fill-opacity="0.68"/>
-    <!-- Top manuscript leaf -->
-    <rect x="9.5" y="17.8" width="45" height="17.2" rx="3.4" fill="url(#leafTop)" stroke="#FFF5DE" stroke-opacity="0.42" stroke-width="0.8"/>
-
-    <!-- Twin circular binding holes strictly outside the text area -->
-    <circle cx="15.2" cy="26.4" r="2.2" fill="#231407"/>
-    <circle cx="48.8" cy="26.4" r="2.2" fill="#231407"/>
-
-    <!-- Braided binding cords wrapping cleanly around the full thick stack -->
-    <path d="M15 26.4 H8.6 C7.8 26.4 7.8 27.4 7.8 29 V45.4 C7.8 46.8 8.7 47.6 10.2 47.6" stroke="#9C612B" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M14.8 26.4 H8.8 C8.3 26.4 8.2 27.3 8.2 28.8 V43.5" stroke="#E9BE7E" stroke-width="0.9" stroke-linecap="round"/>
-
-    <path d="M49 26.4 H55.4 C56.2 26.4 56.2 27.4 56.2 29 V45.4 C56.2 46.8 55.3 47.6 53.8 47.6" stroke="#9C612B" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M49.2 26.4 H55.2 C55.7 26.4 55.8 27.3 55.8 28.8 V43.5" stroke="#E9BE7E" stroke-width="0.9" stroke-linecap="round"/>
-
-    <!-- Pixel-aligned horizontal carved binary: 0 1 0 1 / 1 0 1 0 -->
-    <g stroke="#241506" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none">
-      <rect x="21.4" y="21.0" width="3.4" height="4.4" rx="1.6"/>
-      <path d="M28.1 21.9 L29.2 21.0 V25.4"/>
-      <rect x="33.4" y="21.0" width="3.4" height="4.4" rx="1.6"/>
-      <path d="M40.1 21.9 L41.2 21.0 V25.4"/>
-
-      <path d="M22.0 28.5 L23.1 27.6 V32.0"/>
-      <rect x="27.4" y="27.6" width="3.4" height="4.4" rx="1.6"/>
-      <path d="M34.0 28.5 L35.1 27.6 V32.0"/>
-      <rect x="39.4" y="27.6" width="3.4" height="4.4" rx="1.6"/>
-    </g>
-  </g>
+  <!-- Secondary cross-table relational lattice links (180-deg exact symmetry, anchored inside nodes) -->
+  <path d="M17.5 19.5 V39 M46.5 25 V44.5" stroke="#6366F1" stroke-opacity="0.28" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Primary directed topological DAG wave path tracing "S" -->
+  <path d="M48 14 H22 C16 14 14 19.5 18 23.5 L46 40.5 C50 44.5 48 50 42 50 H16" stroke="url(#sdg-dag-grad)" stroke-width="6.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Wave 0: Root Seed Node (top-right) -->
+  <circle cx="48" cy="14" r="6.8" fill="#38BDF8"/>
+  <circle cx="48" cy="14" r="2.6" fill="#0F172A"/>
+  <!-- Wave 1: Parent/Child Node (top-left) -->
+  <circle cx="17.5" cy="18.5" r="5.6" fill="#6366F1"/>
+  <circle cx="17.5" cy="18.5" r="2" fill="#E0F2FE"/>
+  <!-- Wave 2: Child/Join Node (bottom-right) -->
+  <circle cx="46.5" cy="45.5" r="5.6" fill="#4F46E5"/>
+  <circle cx="46.5" cy="45.5" r="2" fill="#E0F2FE"/>
+  <!-- Wave 3: Terminal Leaf / Rollup Node (bottom-left) -->
+  <circle cx="16" cy="50" r="6.8" fill="#4338CA"/>
+  <circle cx="16" cy="50" r="2.6" fill="#E0F2FE"/>
 </svg>

@@ -41,17 +41,17 @@ describe('shared UI primitives', () => {
     expect(screen.getByRole('button', { name: 'Add Rollup' })).toBeVisible();
   });
 
-  it('renders crisp vector SDG logo at compact sizes and full artwork at hero sizes', () => {
+  it('renders the unified square vector SDG topological S-graph emblem at compact and hero sizes', () => {
     const { container } = render(<BrandMark size={32} />);
     const svg = container.querySelector('svg');
     expect(svg).not.toBeNull();
     expect(svg?.getAttribute('height')).toBe('32');
-    expect(svg?.getAttribute('width')).toBe('50');
+    expect(svg?.getAttribute('width')).toBe('32');
 
     const { container: heroContainer } = render(<BrandMark size={76} />);
-    const heroImg = heroContainer.querySelector('img');
-    expect(heroImg).not.toBeNull();
-    expect(heroImg?.getAttribute('src')).toBe('/sdg-logo.png');
-    expect(heroImg?.getAttribute('height')).toBe('76');
+    const heroSvg = heroContainer.querySelector('svg');
+    expect(heroSvg).not.toBeNull();
+    expect(heroSvg?.getAttribute('height')).toBe('76');
+    expect(heroSvg?.getAttribute('width')).toBe('76');
   });
 });

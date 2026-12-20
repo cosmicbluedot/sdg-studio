@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="images/sdg-logo.png" alt="SDG Studio Logo" width="200" />
+  <img src="images/sdg-logo.png" alt="SDG Studio Logo" width="112" />
 </p>
 
 # SDG Studio — The Complete User Guide & Field Reference
