@@ -19,7 +19,12 @@ COPY sdg-exporter-parquet/pom.xml ./sdg-exporter-parquet/pom.xml
 COPY sdg-cli/pom.xml ./sdg-cli/pom.xml
 COPY sdg-server/pom.xml ./sdg-server/pom.xml
 COPY sdg-spring-boot-starter/pom.xml ./sdg-spring-boot-starter/pom.xml
-RUN mvn -B dependency:go-offline
+RUN for attempt in 1 2 3; do \
+      mvn -B -Daether.connector.basic.threads=2 dependency:go-offline && break; \
+      [ "$attempt" -eq 3 ] && exit 1; \
+      echo "Maven dependency fetch hit a transient error (attempt $attempt/3); retrying..."; \
+      sleep $((attempt * 15)); \
+    done
 
 COPY sdg-core ./sdg-core
 COPY sdg-exporters ./sdg-exporters
@@ -31,7 +36,7 @@ COPY examples ./examples
 COPY sdg-ui/openapi ./sdg-ui/openapi
 
 # Test & install all modules before overlaying UI dist so UI-only edits skip Java tests
-RUN mvn -B install -DskipITs
+RUN mvn -B -Daether.connector.basic.threads=2 install -DskipITs
 COPY --from=ui-builder /ui/dist ./sdg-server/src/main/resources/static
 RUN mvn -B -o -DskipTests -Dcyclonedx.skip=true -pl sdg-server package
 

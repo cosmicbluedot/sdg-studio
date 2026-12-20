@@ -72,10 +72,31 @@ jobs:
     needs: build-and-test
     steps:
       - uses: actions/checkout@v7
-      - name: Build server & CLI container images
-        run: |
-          docker build --target cli -t sdg-cli:ci -f Containerfile .
-          docker build --target server -t sdg-server:ci -f Containerfile .
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build CLI container image (with BuildKit GHA cache)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Containerfile
+          target: cli
+          load: true
+          tags: sdg-cli:ci
+          cache-from: type=gha,scope=sdg-ci
+          cache-to: type=gha,scope=sdg-ci,mode=max
+
+      - name: Build server container image (with BuildKit GHA cache)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Containerfile
+          target: server
+          load: true
+          tags: sdg-server:ci
+          cache-from: type=gha,scope=sdg-ci
+          cache-to: type=gha,scope=sdg-ci,mode=max
 
       - name: Start sdg-server container for Playwright E2E smoke suite
         run: |
