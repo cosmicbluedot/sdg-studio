@@ -46,7 +46,7 @@
         <fastcsv.version>4.4.1</fastcsv.version>
         <parquet.version>1.18.2</parquet.version>
         <avro.version>1.12.2</avro.version>
-        <snappy.version>1.1.10.9</snappy.version>
+        <snappy.version>1.1.10.12</snappy.version>
         <postgresql.version>42.7.15</postgresql.version>
         <liquibase.version>4.33.0</liquibase.version>
         <jacoco.version>0.8.16</jacoco.version>
