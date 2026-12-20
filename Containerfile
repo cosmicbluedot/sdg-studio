@@ -58,7 +58,7 @@ RUN native-image \
     -J-Xmx3g \
     --enable-url-protocols=http,https \
     -H:+ReportExceptionStackTraces \
-    --initialize-at-build-time=org.slf4j,ch.qos.logback,org.xml.sax.helpers.LocatorImpl \
+    --initialize-at-build-time=org.slf4j,ch.qos.logback,org.xml.sax \
     -jar /native/sdg-cli.jar \
     -o /native/sdg
 
