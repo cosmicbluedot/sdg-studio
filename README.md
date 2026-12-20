@@ -18,14 +18,26 @@ An open-source (Apache 2.0), container-first synthetic data generator, Copy & Ma
 ### Run the Web Studio + Demo Databases (Podman or Docker Compose)
 
 ```bash
-# Default local mode (Dev Role Switcher) -> http://localhost:8080
+# Default local mode (Dev Role Switcher, no login required) -> http://localhost:8080
 podman compose up -d --build
 
-# Optional: Keycloak OIDC SSO mode (http://localhost:8180, demo password: sdg123)
+# Optional: Keycloak OIDC SSO mode (IdP console on http://localhost:8180)
 SDG_AUTH_MODE=oidc podman compose --profile auth up -d --build
 ```
 
-Open **http://localhost:8080**. Six sample projects (`enterprise-invariants`, `live-pg-mysql-multi-db`, `ecommerce-postgres`, `banking-db2-zos`, `orders-sqlserver`, `enterprise-multi-db`) are seeded automatically alongside PostgreSQL 19 and MySQL 8.4 demo databases.
+Open **http://localhost:8080**. Six sample projects (`enterprise-invariants`, `live-pg-mysql-multi-db`, `ecommerce-postgres`, `banking-db2-zos`, `orders-sqlserver`, `enterprise-multi-db`) are seeded automatically alongside PostgreSQL 19 (`sdg` / `sdg_dev_password`) and MySQL 8.4 (`sdg` / `sdg_dev_password`) demo databases.
+
+#### Demo Login Accounts (`SDG_AUTH_MODE=oidc`, Keycloak `sdg-dev` Realm)
+
+| Email / Username | Password | Role | Access |
+|---|---|---|---|
+| `admin@sdg.local` | `sdg123` | `APP_ADMIN` | Global Platform Admin Portal + all projects |
+| `lead@sdg.local` | `sdg123` | `PROJECT_ADMIN` | Project admin on seeded sample projects |
+| `dev@sdg.local` | `sdg123` | `EDITOR` | Edit schemas, rules, YAML, and PII policies |
+| `qa@sdg.local` | `sdg123` | `RUNNER` | Run generate & Copy/Mask (PII masks locked) |
+| `auditor@sdg.local` | `sdg123` | `VIEWER` | Read-only inspection |
+
+*(Keycloak Admin Console: http://localhost:8180 with `admin` / `admin`. In default `SDG_AUTH_MODE=dev`, switch between these same 5 personas from the top-right user menu without signing in.)*
 
 ### Run the CLI (Container or Native Binary)
 

@@ -61,10 +61,20 @@ Depending on `SDG_AUTH_MODE`, SDG Studio opens in one of three modes:
 | Auth Mode | Experience | Typical Environment |
 |---|---|---|
 | `oidc` | Displays the **OIDC Sign-In Gate** with server-side `HttpOnly` session cookies (`JSESSIONID`) and zero browser-stored JWTs. | Shared QA, UAT, Production, or local Keycloak (`--profile auth`) |
-| `dev` | Opens immediately with a top-right **Role Switcher** (`Alex Admin`, `Jordan Project Admin`, `Sam Editor`, `Casey Runner`, `Morgan Auditor`). | Local development & RBAC demos |
+| `dev` | Opens immediately with a top-right **Role Switcher** (`Alex Admin`, `Priya Lead`, `Sam Developer`, `Jordan QA`, `Morgan Auditor`). | Local development & RBAC demos |
 | `none` | Open single-user local workspace with no login wall. | Solo local workstation |
 
 ![OIDC Sign-In Gate showing the SDG Studio hero logo and organization identity provider button](images/16-sso-signin-gate.png)
+
+When running locally with Keycloak (`SDG_AUTH_MODE=oidc podman compose --profile auth up -d`), five demo accounts are pre-seeded in the `sdg-dev` realm (password **`sdg123`** for all five; Keycloak Admin Console at http://localhost:8180 uses `admin` / `admin`):
+
+| Email / Username | Display Name | Password | Effective Role |
+|---|---|---|---|
+| `admin@sdg.local` | Alex Admin | `sdg123` | `APP_ADMIN` (Platform Admin Portal + all projects) |
+| `lead@sdg.local` | Priya Lead | `sdg123` | `PROJECT_ADMIN` (seeded projects) |
+| `dev@sdg.local` | Sam Developer | `sdg123` | `EDITOR` (schemas, rules, PII policies) |
+| `qa@sdg.local` | Jordan QA | `sdg123` | `RUNNER` (runs & Copy/Mask; PII masks locked) |
+| `auditor@sdg.local` | Morgan Auditor | `sdg123` | `VIEWER` (strictly read-only) |
 
 Six sample projects are seeded automatically on first boot so you can explore every dialect and rule immediately:
 - **`enterprise-invariants`** *(PostgreSQL, 9 tables)* — Flagship showcase of cross-table invariants, lifecycles, sibling splits, XOR settlement rails, unique partial keys, and tree depth limits.
