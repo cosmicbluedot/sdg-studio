@@ -7,6 +7,9 @@ updates:
     groups:
       maven-minor-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "npm"
     directory: "/sdg-ui"
@@ -15,18 +18,41 @@ updates:
     groups:
       ui-dependencies:
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "npm"
     directory: "/sdg-e2e"
     schedule:
       interval: "weekly"
+    groups:
+      e2e-dependencies:
+        update-types: ["minor", "patch"]
+    ignore:
+      # Keep @playwright/test pinned to mcr.microsoft.com/playwright:v1.52.0-noble in ci.yml & README.md
+      - dependency-name: "@playwright/test"
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      # Stay on Java 25 LTS (ignore non-LTS Java 26/27 base images)
+      - dependency-name: "maven"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]
+      # Stay on Node 26 Active LTS
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      github-actions:
+        patterns: ["*"]

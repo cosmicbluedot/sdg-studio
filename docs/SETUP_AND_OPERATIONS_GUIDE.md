@@ -25,7 +25,7 @@ This guide is the complete engineering, security, and operations reference for d
 
 ## 1. System Architecture & Verified Baseline Stack
 
-SDG Studio runs as a single self-contained **Spring Boot 4.0.10 (Java 25 LTS)** server running as non-root **`USER 10001` (`sdg`)** with **Java 25 virtual threads** and **Compact Object Headers** (`-XX:+UseCompactObjectHeaders`). It embeds the statically built **React 19 + TypeScript + Mantine 8 + CodeMirror 6 + React Flow** SPA and enforces all authentication, RBAC, SSRF, and PII boundaries server-side.
+SDG Studio runs as a single self-contained **Spring Boot 4.2.0 (Java 25 LTS)** server running as non-root **`USER 10001` (`sdg`)** with **Java 25 virtual threads** and **Compact Object Headers** (`-XX:+UseCompactObjectHeaders`). It embeds the statically built **React 19 + TypeScript + Mantine 8 + CodeMirror 6 + React Flow** SPA and enforces all authentication, RBAC, SSRF, and PII boundaries server-side.
 
 ```mermaid
 flowchart TB
@@ -81,11 +81,11 @@ flowchart TB
 | Component | Exact Version | Notes |
 |---|---|---|
 | **Java Runtime / Compiler** | **Java 25 LTS** (`eclipse-temurin:25-jre-alpine`, `maven:3.9-eclipse-temurin-25`) | Virtual threads enabled (`spring.threads.virtual.enabled=true`), `-XX:+UseCompactObjectHeaders`, `-XX:MaxRAMPercentage=75.0`, non-root `USER 10001` |
-| **Framework & Security** | **Spring Boot `4.0.10`** + Spring Security 7 + Jackson 3 (`tools.jackson.*`) | OIDC BFF, Resource Server JWT, Spring `JdbcClient`, Actuator + Micrometer |
+| **Framework & Security** | **Spring Boot `4.2.0`** + Spring Security 7 + Jackson 3 (`tools.jackson.*`) | OIDC BFF, Resource Server JWT, Spring `JdbcClient`, Actuator + Micrometer |
 | **Schema Migrations** | **Liquibase `4.33.0`** | 6 changelogs, 17 changesets, 15 tables, offline DBA DDL export |
-| **Core Engine Libraries** | **Datafaker `3.0.0`**, **JSqlParser `5.4`**, **JGraphT `1.5.3`**, **FastCSV `4.1.0`**, **Picocli `4.7.7`**, **Apache Parquet `1.18.2`** (Avro `1.12.0`, Hadoop Client `3.4.1`) | 6 Maven modules (`sdg-core`, `sdg-exporters`, `sdg-exporter-parquet`, `sdg-cli`, `sdg-server`, `sdg-spring-boot-starter`) |
-| **Bundled JDBC Drivers** | **PostgreSQL `42.7.15`**, **MySQL Connector/J** (Spring Boot 4.0.10 BOM) | Proprietary DB2, SQL Server, and Oracle drivers load via `/app/ext-drivers` or runtime upload |
-| **Quality & Supply-Chain Gates** | **ArchUnit `1.4.1`** (Java 25 bytecode), **JaCoCo `0.8.14`**, **CycloneDX `2.9.1`** (`application.cdx.json`) | Enforced in Maven `test` / `package` and GitHub Actions CI |
+| **Core Engine Libraries** | **Datafaker `3.0.0`**, **JSqlParser `5.4`**, **JGraphT `1.5.3`**, **FastCSV `4.4.1`**, **Picocli `4.7.7`**, **Apache Parquet `1.18.2`** (Avro `1.12.2`, Hadoop Client `3.5.0`, Snappy `1.1.10.9`) | 6 Maven modules (`sdg-core`, `sdg-exporters`, `sdg-exporter-parquet`, `sdg-cli`, `sdg-server`, `sdg-spring-boot-starter`) |
+| **Bundled JDBC Drivers** | **PostgreSQL `42.7.15`**, **MySQL Connector/J** (Spring Boot 4.2.0 BOM) | Proprietary DB2, SQL Server, and Oracle drivers load via `/app/ext-drivers` or runtime upload |
+| **Quality & Supply-Chain Gates** | **ArchUnit `1.5.1`** (Java 25 bytecode), **JaCoCo `0.8.16`**, **CycloneDX `2.9.3`** (`application.cdx.json`) | Enforced in Maven `test` / `package` and GitHub Actions CI |
 | **Frontend Toolchain** | **Node `26` Active LTS** (`node:26-alpine`), **React `19.3.1`**, **TypeScript `5.9.3`**, **Vite `6.4.6`**, **Mantine `8.3.18`**, **CodeMirror `6`**, **React Flow `12.12.1`**, **TanStack Query `5.108.9`**, **Inter & JetBrains Mono Variable** | Verified with **Biome `1.9.4`**, **Vitest `3.2.7`**, and bundle budget check (`<= 40 kB` entry gzip, `<= 260 kB` total eager gzip) |
 | **Local Compose Stack** | **PostgreSQL `19`** (`postgres:19-alpine`), **MySQL `8.4`** LTS, **Keycloak `26.8.2`** (`--profile auth`), **SQL Server `2025`** (`--profile mssql`), **IBM DB2 LUW CE** (`--profile db2`) | Multi-arch ARM64/AMD64 for SDG, PG 19, MySQL 8.4, Keycloak 26.8; `linux/amd64` for MSSQL/DB2 |
 
