@@ -10,6 +10,7 @@ Security hardening, zero-CVE container images, Spring Boot 4.2.0 maintenance upd
 
 ### Security
 - **Zero Container OS CVEs (Trivy):** Added `apk upgrade --no-cache` to both Alpine runtime stages (`cli` and `server`) in `Containerfile`, upgrading `openssl`, `libssl3`, `libcrypto3`, `busybox`, `ssl_client`, `libexpat`, and `zlib`.
+- **Zero Dependabot Alerts (npm dev-deps):** Upgraded `vitest` to `4.1.12` (patching `@vitest/mocker` & `tinypool` `2.1.2+`) and `@playwright/test` + CI Playwright container to `1.66.1` (`mcr.microsoft.com/playwright:v1.66.1-noble`).
 - **Zero Java Dependency CVEs (Trivy):** Pinned `org.xerial.snappy:snappy-java` to `1.1.10.12`.
 - **Kubernetes Pod Security Standards (Restricted):** Enabled `readOnlyRootFilesystem: true` with `emptyDir` scratch mounts (`/tmp`, `/app/workspaces`, `/app/drivers`, `/app/output`, `/app/runs`) in the `charts/sdg-studio` Helm chart.
 - **CodeQL SAST Remediation (31 alerts resolved):**

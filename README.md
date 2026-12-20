@@ -184,7 +184,7 @@ podman compose --profile dev run --rm maven-dev mvn -B test
 podman run --rm -v ./sdg-ui:/ui -w /ui node:26-alpine sh -c "npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm test && npm run build && npm run check:budget"
 
 # Automated Playwright E2E suite (smoke, WCAG 2.1 AA axe-core Light+Dark audit, Copy & Mask, negative RBAC lockouts)
-podman run --rm --network=host -v ./sdg-e2e:/e2e -w /e2e -e SDG_BASE_URL=http://localhost:8080 mcr.microsoft.com/playwright:v1.52.0-noble sh -c "npm ci --no-audit --no-fund && npx playwright test"
+podman run --rm --network=host -v ./sdg-e2e:/e2e -w /e2e -e SDG_BASE_URL=http://localhost:8080 mcr.microsoft.com/playwright:v1.66.1-noble sh -c "npm ci --no-audit --no-fund && npx playwright test"
 ```
 
 ## License

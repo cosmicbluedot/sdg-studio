@@ -97,7 +97,7 @@ jobs:
             -v "${{ github.workspace }}/sdg-e2e:/e2e" \
             -w /e2e \
             -e SDG_BASE_URL=http://127.0.0.1:8080 \
-            mcr.microsoft.com/playwright:v1.52.0-noble \
+            mcr.microsoft.com/playwright:v1.66.1-noble \
             sh -c "npm ci --no-audit --no-fund && npm test"
 
       - name: Upload Playwright report on failure
