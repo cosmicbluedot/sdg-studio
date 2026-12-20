@@ -146,7 +146,7 @@
                                 <buildArg>-J-Xmx4g</buildArg>
                                 <buildArg>--enable-url-protocols=http,https</buildArg>
                                 <buildArg>-H:+ReportExceptionStackTraces</buildArg>
-                                <buildArg>--initialize-at-build-time=org.slf4j,ch.qos.logback</buildArg>
+                                <buildArg>--initialize-at-build-time=org.slf4j,ch.qos.logback,org.xml.sax.helpers.LocatorImpl</buildArg>
                             </buildArgs>
                         </configuration>
                     </plugin>
