@@ -29,6 +29,7 @@ import {
 } from '../types';
 import { VisualConditionBuilder } from './VisualConditionBuilder';
 import { DriftPreviewChart } from './CurvePreviewChart';
+import { useStableRowIds, withStableKeys } from '../utils/listKeys';
 
 const NUMERIC_TYPES = new Set(['INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE']);
 
@@ -45,9 +46,7 @@ function buildParentPathOptions(
   for (const fk of extFks) {
     const targetFq = formatTableId(fk.targetTable);
     const fkCol = fk.sourceColumns[0] ?? fk.targetTable.name;
-    const pDef = allTables.find(
-      (t) => formatTableId(t.id) === targetFq || formatSqlTableName(t.id) === targetFq
-    );
+    const pDef = allTables.find((t) => formatTableId(t.id) === targetFq || formatSqlTableName(t.id) === targetFq);
     if (!pDef) continue;
     const isDriving =
       drivingKey != null &&
@@ -78,10 +77,7 @@ interface NullGroupsEditorProps {
 
 export function NullGroupsEditor({ table, tableConfig, canEdit, onUpdate }: NullGroupsEditorProps) {
   const groups = tableConfig.nullGroups ?? [];
-  const nullableCols = useMemo(
-    () => table.columns.filter((c) => c.nullable).map((c) => c.name),
-    [table]
-  );
+  const nullableCols = useMemo(() => table.columns.filter((c) => c.nullable).map((c) => c.name), [table]);
   const allColNames = useMemo(() => table.columns.map((c) => c.name), [table]);
 
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
@@ -129,52 +125,63 @@ export function NullGroupsEditor({ table, tableConfig, canEdit, onUpdate }: Null
   return (
     <Stack gap="sm">
       <Text size="xs" c="dimmed">
-        Keep optional columns either <strong>all blank (NULL) together</strong> or <strong>all filled together</strong>
-        — either at a fixed chance or whenever a condition holds (e.g., shipping fields blank when{' '}
-        <Text span ff="monospace">status = PENDING</Text>).
+        Keep optional columns either <strong>all blank (NULL) together</strong> or <strong>all filled together</strong>—
+        either at a fixed chance or whenever a condition holds (e.g., shipping fields blank when{' '}
+        <Text span ff="monospace">
+          status = PENDING
+        </Text>
+        ).
       </Text>
 
-      {groups.map((g, idx) => (
-        <Card key={idx} withBorder p="xs" radius="sm">
-          <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
-            <Stack gap={3} style={{ minWidth: 0 }}>
-              <Group gap="xs" wrap="wrap">
-                <Text size="xs" fw={700}>
-                  {g.name || `Blank Together #${idx + 1}`}
-                </Text>
-                <Badge size="xs" variant="light" color="gray">
-                  {Math.round((g.nullRate ?? (g.when ? 1 : 0.3)) * 100)}% blank
-                </Badge>
-                {g.when && (
-                  <Badge size="xs" variant="outline" color="indigo" ff="monospace">
-                    {g.when}
+      {withStableKeys(groups, (g) => `${g.name ?? ''}|${g.columns.join(',')}|${g.when ?? ''}`).map(
+        ({ item: g, key, index: idx }) => (
+          <Card key={key} withBorder p="xs" radius="sm">
+            <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+              <Stack gap={3} style={{ minWidth: 0 }}>
+                <Group gap="xs" wrap="wrap">
+                  <Text size="xs" fw={700}>
+                    {g.name || `Blank Together #${idx + 1}`}
+                  </Text>
+                  <Badge size="xs" variant="light" color="gray">
+                    {Math.round((g.nullRate ?? (g.when ? 1 : 0.3)) * 100)}% blank
                   </Badge>
-                )}
-              </Group>
-              <Text size="11px" c="dimmed">
-                Columns: {g.columns.join(', ')}
-                {g.when && g.inverseWhenFalse !== false ? ' (required when condition is false)' : ''}
-              </Text>
-            </Stack>
-            {canEdit && (
-              <Group gap={4} wrap="nowrap">
-                <ActionIcon size="sm" variant="subtle" aria-label="Edit blank-together group" onClick={() => startEdit(idx)}>
-                  <Pencil size={13} />
-                </ActionIcon>
-                <ActionIcon className="sdg-danger-hover"
-                  size="sm"
-                  variant="subtle"
-                  color="gray"
-                  aria-label="Delete blank-together group"
-                  onClick={() => onUpdate(groups.filter((_, i) => i !== idx))}
-                >
-                  <Trash2 size={13} />
-                </ActionIcon>
-              </Group>
-            )}
-          </Group>
-        </Card>
-      ))}
+                  {g.when && (
+                    <Badge size="xs" variant="outline" color="indigo" ff="monospace">
+                      {g.when}
+                    </Badge>
+                  )}
+                </Group>
+                <Text size="11px" c="dimmed">
+                  Columns: {g.columns.join(', ')}
+                  {g.when && g.inverseWhenFalse !== false ? ' (required when condition is false)' : ''}
+                </Text>
+              </Stack>
+              {canEdit && (
+                <Group gap={4} wrap="nowrap">
+                  <ActionIcon
+                    size="sm"
+                    variant="subtle"
+                    aria-label="Edit blank-together group"
+                    onClick={() => startEdit(idx)}
+                  >
+                    <Pencil size={13} />
+                  </ActionIcon>
+                  <ActionIcon
+                    className="sdg-danger-hover"
+                    size="sm"
+                    variant="subtle"
+                    color="gray"
+                    aria-label="Delete blank-together group"
+                    onClick={() => onUpdate(groups.filter((_, i) => i !== idx))}
+                  >
+                    <Trash2 size={13} />
+                  </ActionIcon>
+                </Group>
+              )}
+            </Group>
+          </Card>
+        )
+      )}
 
       {canEdit && (
         <Paper withBorder p="xs" radius="sm">
@@ -351,68 +358,71 @@ export function TimeSeriesDriftsEditor({
   return (
     <Stack gap="sm">
       <Text size="xs" c="dimmed">
-        Make consecutive rows for each entity evolve smoothly instead of jumping randomly — ideal for balances,
-        MRR, prices, and sensor readings. Set smoothness to <strong>1.0</strong> for a pure random walk.
+        Make consecutive rows for each entity evolve smoothly instead of jumping randomly — ideal for balances, MRR,
+        prices, and sensor readings. Set smoothness to <strong>1.0</strong> for a pure random walk.
       </Text>
 
-      {drifts.map((d, idx) => (
-        <Card key={idx} withBorder p="xs" radius="sm">
-          <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
-            <Stack gap={3} style={{ minWidth: 0 }}>
-              <Group gap="xs" wrap="wrap">
-                <Text size="xs" fw={700}>
-                  {d.name || `Drift #${idx + 1}`}
+      {withStableKeys(drifts, (d) => `${d.name ?? ''}|${d.column}|${d.autocorrelation ?? ''}`).map(
+        ({ item: d, key, index: idx }) => (
+          <Card key={key} withBorder p="xs" radius="sm">
+            <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+              <Stack gap={3} style={{ minWidth: 0 }}>
+                <Group gap="xs" wrap="wrap">
+                  <Text size="xs" fw={700}>
+                    {d.name || `Drift #${idx + 1}`}
+                  </Text>
+                  <Badge size="xs" variant="light" color="gray" ff="monospace">
+                    {d.column}
+                  </Badge>
+                  <Badge size="xs" variant="outline" color="gray">
+                    {(d.autocorrelation ?? 0.85) >= 0.999
+                      ? 'Random Walk'
+                      : `AR(1) φ=${(d.autocorrelation ?? 0.85).toFixed(2)}`}
+                  </Badge>
+                  {d.driftPerStep != null && d.driftPerStep !== 0 && (
+                    <Badge size="xs" variant="light" color={d.driftPerStep > 0 ? 'teal' : 'orange'}>
+                      {d.driftPerStep > 0 ? '+' : ''}
+                      {d.driftPerStep}/step
+                    </Badge>
+                  )}
+                  {d.driftPctPerStep != null && d.driftPctPerStep !== 0 && (
+                    <Badge size="xs" variant="light" color={d.driftPctPerStep > 0 ? 'teal' : 'orange'}>
+                      {d.driftPctPerStep > 0 ? '+' : ''}
+                      {(d.driftPctPerStep * 100).toFixed(1)}%/step
+                    </Badge>
+                  )}
+                </Group>
+                <Text size="11px" c="dimmed">
+                  Per: {d.partitionBy || 'driving parent'}
+                  {d.shockStdDev != null ? ` · noise ±${d.shockStdDev}` : ''}
+                  {d.initialExpression
+                    ? ` · start ${d.initialExpression}`
+                    : d.initialValue != null
+                      ? ` · start ${d.initialValue}`
+                      : ''}
                 </Text>
-                <Badge size="xs" variant="light" color="gray" ff="monospace">
-                  {d.column}
-                </Badge>
-                <Badge size="xs" variant="outline" color="gray">
-                  {(d.autocorrelation ?? 0.85) >= 0.999
-                    ? 'Random Walk'
-                    : `AR(1) φ=${(d.autocorrelation ?? 0.85).toFixed(2)}`}
-                </Badge>
-                {d.driftPerStep != null && d.driftPerStep !== 0 && (
-                  <Badge size="xs" variant="light" color={d.driftPerStep > 0 ? 'teal' : 'orange'}>
-                    {d.driftPerStep > 0 ? '+' : ''}
-                    {d.driftPerStep}/step
-                  </Badge>
-                )}
-                {d.driftPctPerStep != null && d.driftPctPerStep !== 0 && (
-                  <Badge size="xs" variant="light" color={d.driftPctPerStep > 0 ? 'teal' : 'orange'}>
-                    {d.driftPctPerStep > 0 ? '+' : ''}
-                    {(d.driftPctPerStep * 100).toFixed(1)}%/step
-                  </Badge>
-                )}
-              </Group>
-              <Text size="11px" c="dimmed">
-                Per: {d.partitionBy || 'driving parent'}
-                {d.shockStdDev != null ? ` · noise ±${d.shockStdDev}` : ''}
-                {d.initialExpression
-                  ? ` · start ${d.initialExpression}`
-                  : d.initialValue != null
-                    ? ` · start ${d.initialValue}`
-                    : ''}
-              </Text>
-            </Stack>
-            {canEdit && (
-              <Group gap={4} wrap="nowrap">
-                <ActionIcon size="sm" variant="subtle" aria-label="Edit drift rule" onClick={() => startEdit(idx)}>
-                  <Pencil size={13} />
-                </ActionIcon>
-                <ActionIcon className="sdg-danger-hover"
-                  size="sm"
-                  variant="subtle"
-                  color="gray"
-                  aria-label="Delete drift rule"
-                  onClick={() => onUpdate(drifts.filter((_, i) => i !== idx))}
-                >
-                  <Trash2 size={13} />
-                </ActionIcon>
-              </Group>
-            )}
-          </Group>
-        </Card>
-      ))}
+              </Stack>
+              {canEdit && (
+                <Group gap={4} wrap="nowrap">
+                  <ActionIcon size="sm" variant="subtle" aria-label="Edit drift rule" onClick={() => startEdit(idx)}>
+                    <Pencil size={13} />
+                  </ActionIcon>
+                  <ActionIcon
+                    className="sdg-danger-hover"
+                    size="sm"
+                    variant="subtle"
+                    color="gray"
+                    aria-label="Delete drift rule"
+                    onClick={() => onUpdate(drifts.filter((_, i) => i !== idx))}
+                  >
+                    <Trash2 size={13} />
+                  </ActionIcon>
+                </Group>
+              )}
+            </Group>
+          </Card>
+        )
+      )}
 
       {canEdit && (
         <Paper withBorder p="xs" radius="sm">
@@ -461,7 +471,14 @@ export function TimeSeriesDriftsEditor({
                   Memory / Smoothness (φ) — Random Walk = 1.00
                 </Text>
                 <Text size="xs" fw={600}>
-                  {phi.toFixed(2)} {phi >= 0.999 ? '(Random Walk)' : phi >= 0.7 ? '(Smooth)' : phi <= -0.3 ? '(Oscillating)' : '(Mean-Reverting)'}
+                  {phi.toFixed(2)}{' '}
+                  {phi >= 0.999
+                    ? '(Random Walk)'
+                    : phi >= 0.7
+                      ? '(Smooth)'
+                      : phi <= -0.3
+                        ? '(Oscillating)'
+                        : '(Mean-Reverting)'}
                 </Text>
               </Group>
               <Slider
@@ -613,6 +630,7 @@ export function CategoricalDependenciesEditor({
     { key: '', weightsText: '' },
     { key: '*', weightsText: '' },
   ]);
+  const cptRowIds = useStableRowIds(rows.length, 'cpt-row');
 
   function resetForm() {
     setEditingIdx(null);
@@ -663,8 +681,7 @@ export function CategoricalDependenciesEditor({
       targetColumn,
       distributions: compiledDistributions,
     };
-    const updated =
-      editingIdx != null ? deps.map((d, i) => (i === editingIdx ? nextRule : d)) : [...deps, nextRule];
+    const updated = editingIdx != null ? deps.map((d, i) => (i === editingIdx ? nextRule : d)) : [...deps, nextRule];
     onUpdate(updated);
     resetForm();
   }
@@ -672,55 +689,74 @@ export function CategoricalDependenciesEditor({
   return (
     <Stack gap="sm">
       <Text size="xs" c="dimmed">
-        Pick weighted category outcomes based on one or more other columns (on this table or a parent table).
-        Join multiple input values with <Text span ff="monospace">|</Text> (e.g.,{' '}
-        <Text span ff="monospace">US|ENTERPRISE</Text>), and use <Text span ff="monospace">*</Text> as a fallback.
+        Pick weighted category outcomes based on one or more other columns (on this table or a parent table). Join
+        multiple input values with{' '}
+        <Text span ff="monospace">
+          |
+        </Text>{' '}
+        (e.g.,{' '}
+        <Text span ff="monospace">
+          US|ENTERPRISE
+        </Text>
+        ), and use{' '}
+        <Text span ff="monospace">
+          *
+        </Text>{' '}
+        as a fallback.
       </Text>
 
-      {deps.map((d, idx) => (
-        <Card key={idx} withBorder p="xs" radius="sm">
-          <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
-            <Stack gap={3} style={{ minWidth: 0 }}>
-              <Group gap="xs" wrap="wrap">
-                <Text size="xs" fw={700}>
-                  {d.name || `Conditional Category #${idx + 1}`}
-                </Text>
-                <Badge size="xs" variant="light" color="gray">
-                  {d.givenColumns.join(' + ')} → {d.targetColumn}
-                </Badge>
-                <Badge size="xs" variant="outline" color="gray">
-                  {Object.keys(d.distributions ?? {}).length} cases
-                </Badge>
-              </Group>
-              <Group gap={4} wrap="wrap">
-                {Object.entries(d.distributions ?? {})
-                  .slice(0, 4)
-                  .map(([k, list]) => (
-                    <Text key={k} size="11px" c="dimmed" ff="monospace">
-                      {k} ⇒ {formatWeightsText(list)}
-                    </Text>
-                  ))}
-              </Group>
-            </Stack>
-            {canEdit && (
-              <Group gap={4} wrap="nowrap">
-                <ActionIcon size="sm" variant="subtle" aria-label="Edit conditional category" onClick={() => startEdit(idx)}>
-                  <Pencil size={13} />
-                </ActionIcon>
-                <ActionIcon className="sdg-danger-hover"
-                  size="sm"
-                  variant="subtle"
-                  color="gray"
-                  aria-label="Delete conditional category"
-                  onClick={() => onUpdate(deps.filter((_, i) => i !== idx))}
-                >
-                  <Trash2 size={13} />
-                </ActionIcon>
-              </Group>
-            )}
-          </Group>
-        </Card>
-      ))}
+      {withStableKeys(deps, (d) => `${d.name ?? ''}|${d.givenColumns.join(',')}|${d.targetColumn}`).map(
+        ({ item: d, key, index: idx }) => (
+          <Card key={key} withBorder p="xs" radius="sm">
+            <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+              <Stack gap={3} style={{ minWidth: 0 }}>
+                <Group gap="xs" wrap="wrap">
+                  <Text size="xs" fw={700}>
+                    {d.name || `Conditional Category #${idx + 1}`}
+                  </Text>
+                  <Badge size="xs" variant="light" color="gray">
+                    {d.givenColumns.join(' + ')} → {d.targetColumn}
+                  </Badge>
+                  <Badge size="xs" variant="outline" color="gray">
+                    {Object.keys(d.distributions ?? {}).length} cases
+                  </Badge>
+                </Group>
+                <Group gap={4} wrap="wrap">
+                  {Object.entries(d.distributions ?? {})
+                    .slice(0, 4)
+                    .map(([k, list]) => (
+                      <Text key={k} size="11px" c="dimmed" ff="monospace">
+                        {k} ⇒ {formatWeightsText(list)}
+                      </Text>
+                    ))}
+                </Group>
+              </Stack>
+              {canEdit && (
+                <Group gap={4} wrap="nowrap">
+                  <ActionIcon
+                    size="sm"
+                    variant="subtle"
+                    aria-label="Edit conditional category"
+                    onClick={() => startEdit(idx)}
+                  >
+                    <Pencil size={13} />
+                  </ActionIcon>
+                  <ActionIcon
+                    className="sdg-danger-hover"
+                    size="sm"
+                    variant="subtle"
+                    color="gray"
+                    aria-label="Delete conditional category"
+                    onClick={() => onUpdate(deps.filter((_, i) => i !== idx))}
+                  >
+                    <Trash2 size={13} />
+                  </ActionIcon>
+                </Group>
+              )}
+            </Group>
+          </Card>
+        )
+      )}
 
       {canEdit && (
         <Paper withBorder p="xs" radius="sm">
@@ -770,15 +806,18 @@ export function CategoricalDependenciesEditor({
 
             <Stack gap={6}>
               <Text size="11px" fw={600} c="dimmed">
-                Weighted Outcomes ({givenColumns.length > 0 ? givenColumns.join(' | ') : 'val1 | val2'} → VALUE:weight, …)
+                Weighted Outcomes ({givenColumns.length > 0 ? givenColumns.join(' | ') : 'val1 | val2'} → VALUE:weight,
+                …)
               </Text>
               {rows.map((r, idx) => (
-                <Group key={idx} gap="xs" wrap="nowrap" align="center">
+                <Group key={cptRowIds.ids[idx]} gap="xs" wrap="nowrap" align="center">
                   <TextInput
                     size="xs"
                     w={175}
                     ff="monospace"
-                    placeholder={idx === rows.length - 1 ? '*' : givenColumns.map((g) => g.toUpperCase()).join('|') || 'US|PRO'}
+                    placeholder={
+                      idx === rows.length - 1 ? '*' : givenColumns.map((g) => g.toUpperCase()).join('|') || 'US|PRO'
+                    }
                     value={r.key}
                     onChange={(e) =>
                       setRows((prev) =>
@@ -801,13 +840,17 @@ export function CategoricalDependenciesEditor({
                       )
                     }
                   />
-                  <ActionIcon className="sdg-danger-hover"
+                  <ActionIcon
+                    className="sdg-danger-hover"
                     size="sm"
                     variant="subtle"
                     color="gray"
                     aria-label={`Remove CPT row ${idx + 1}`}
                     disabled={rows.length <= 1}
-                    onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}
+                    onClick={() => {
+                      cptRowIds.removeAt(idx);
+                      setRows((prev) => prev.filter((_, i) => i !== idx));
+                    }}
                   >
                     <Trash2 size={12} />
                   </ActionIcon>

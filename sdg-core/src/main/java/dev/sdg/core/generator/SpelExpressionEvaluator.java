@@ -5,6 +5,8 @@ import org.springframework.expression.ExpressionParser;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.expression.spel.support.SimpleEvaluationContext;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -14,20 +16,42 @@ import java.util.regex.Pattern;
  * Sandboxed, compiled Spring Expression Language (SpEL) evaluator restricted to read-only
  * data binding over {@code #row}, {@code #parent}, {@code #fk}, and {@code #step}.
  * <p>
- * Expressions are parsed once and cached in a thread-safe {@link ConcurrentHashMap};
- * defense-in-depth guards reject type/constructor/reflection syntax alongside Spring's
+ * Expressions are parsed once and cached in a bounded, lock-free-read cache (default 1,024 entries);
+ * defense-in-depth guards enforce length caps and reject type/constructor/reflection syntax at both
+ * validation and compilation time alongside Spring's
  * {@link SimpleEvaluationContext#forReadOnlyDataBinding()}.
  */
 public final class SpelExpressionEvaluator {
 
-    public static final SpelExpressionEvaluator SHARED = new SpelExpressionEvaluator();
+    public static final int DEFAULT_MAX_CACHE_ENTRIES = 1_024;
+    public static final int MAX_EXPRESSION_LENGTH = 4_096;
+
+    public static final SpelExpressionEvaluator SHARED = new SpelExpressionEvaluator(DEFAULT_MAX_CACHE_ENTRIES);
 
     private static final Pattern FORBIDDEN_SPEL = Pattern.compile(
             "(?i)(?:\\bT\\s*\\(|\\bnew\\s+|\\bgetClass\\s*\\(|\\bclassLoader\\b|\\bRuntime\\b|\\bProcessBuilder\\b|\\bSystem\\s*\\.)"
     );
 
     private final ExpressionParser parser = new SpelExpressionParser();
+    private final int maxCacheEntries;
     private final Map<String, Expression> cache = new ConcurrentHashMap<>();
+    private final Deque<String> insertionOrder = new ArrayDeque<>();
+    private final Object evictionLock = new Object();
+
+    public SpelExpressionEvaluator() {
+        this(DEFAULT_MAX_CACHE_ENTRIES);
+    }
+
+    public SpelExpressionEvaluator(int maxCacheEntries) {
+        if (maxCacheEntries < 1) {
+            throw new IllegalArgumentException("maxCacheEntries must be >= 1");
+        }
+        this.maxCacheEntries = maxCacheEntries;
+    }
+
+    public int cacheSize() {
+        return cache.size();
+    }
 
     public Object evaluate(String expressionText, Map<String, Object> currentRow) {
         return evaluate(expressionText, currentRow, ParentContext.EMPTY);
@@ -65,12 +89,15 @@ public final class SpelExpressionEvaluator {
 
     /**
      * Validates SpEL expression parse syntax only (runtime sandboxing is still enforced by
-     * {@link SimpleEvaluationContext#forReadOnlyDataBinding()}).
+     * {@link SimpleEvaluationContext#forReadOnlyDataBinding()} and {@link #compileSafe(String)}).
      */
     public Optional<String> validateParseOnly(String expressionText) {
         if (expressionText == null || expressionText.isBlank()) return Optional.empty();
+        if (expressionText.length() > MAX_EXPRESSION_LENGTH) {
+            return Optional.of("SpEL expression exceeds maximum length (" + MAX_EXPRESSION_LENGTH + " chars)");
+        }
         try {
-            cache.computeIfAbsent(expressionText, parser::parseExpression);
+            parser.parseExpression(expressionText);
             return Optional.empty();
         } catch (Exception ex) {
             return Optional.of("Invalid SpEL syntax: " + ex.getMessage());
@@ -84,6 +111,9 @@ public final class SpelExpressionEvaluator {
      */
     public Optional<String> validateSyntax(String expressionText) {
         if (expressionText == null || expressionText.isBlank()) return Optional.empty();
+        if (expressionText.length() > MAX_EXPRESSION_LENGTH) {
+            return Optional.of("SpEL expression exceeds maximum length (" + MAX_EXPRESSION_LENGTH + " chars)");
+        }
         if (FORBIDDEN_SPEL.matcher(expressionText).find()) {
             return Optional.of("Forbidden SpEL construct (type/reflection/constructor calls are not allowed)");
         }
@@ -91,6 +121,30 @@ public final class SpelExpressionEvaluator {
     }
 
     private Expression compileSafe(String expressionText) {
-        return cache.computeIfAbsent(expressionText, parser::parseExpression);
+        Expression existing = cache.get(expressionText);
+        if (existing != null) {
+            return existing;
+        }
+        if (expressionText.length() > MAX_EXPRESSION_LENGTH) {
+            throw new SecurityException("SpEL expression exceeds maximum allowed length (" + MAX_EXPRESSION_LENGTH + " chars)");
+        }
+        if (FORBIDDEN_SPEL.matcher(expressionText).find()) {
+            throw new SecurityException("Forbidden SpEL construct (type/reflection/constructor calls are not allowed)");
+        }
+        Expression parsed = parser.parseExpression(expressionText);
+        synchronized (evictionLock) {
+            Expression raced = cache.putIfAbsent(expressionText, parsed);
+            if (raced != null) {
+                return raced;
+            }
+            insertionOrder.addLast(expressionText);
+            while (cache.size() > maxCacheEntries && !insertionOrder.isEmpty()) {
+                String oldest = insertionOrder.pollFirst();
+                if (oldest != null) {
+                    cache.remove(oldest);
+                }
+            }
+        }
+        return parsed;
     }
 }

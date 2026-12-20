@@ -31,9 +31,12 @@ export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Nod
   } = data;
 
   const updateNodeInternals = useUpdateNodeInternals();
+  const layoutSignature = `${id}:${expanded}:${direction}:${showRulesOverlay}:${table.columns.length}`;
   useEffect(() => {
-    updateNodeInternals(id);
-  }, [id, expanded, direction, showRulesOverlay, table.columns.length, updateNodeInternals]);
+    if (layoutSignature) {
+      updateNodeInternals(id);
+    }
+  }, [id, layoutSignature, updateNodeInternals]);
 
   const visibleCols = expanded ? table.columns : table.columns.slice(0, DEFAULT_VISIBLE_COLS);
   const hiddenCount = Math.max(0, table.columns.length - DEFAULT_VISIBLE_COLS);
@@ -129,31 +132,8 @@ export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Nod
           const editableCol = canEdit && !col.systemManaged && !isFk;
           const handleCls = `sdg-col-handle${isHighlighted || isConnected || isPk || isFk ? ' sdg-col-handle--active' : ''}`;
           const rowCls = `sdg-er-node-row sdg-er-node-row--col${isHighlighted ? ' sdg-er-node-row--highlighted' : ''}${editableCol ? ' sdg-er-node-row--clickable nodrag' : ''}`;
-          return (
-            <div
-              key={col.name}
-              className={rowCls}
-              title={
-                editableCol
-                  ? `Click to edit rule for ${table.id.name}.${col.name}`
-                  : `${table.id.name}.${col.name} (${formatSqlType(col, { lowercase: true })})`
-              }
-              onClick={
-                editableCol
-                  ? (e) => {
-                      e.stopPropagation();
-                      onColumnClick(id, col.name);
-                    }
-                  : undefined
-              }
-            >
-              <Handle
-                id={`col:${col.name}:L`}
-                type="source"
-                position={Position.Left}
-                className={handleCls}
-                title={`Drag from ${table.id.name}.${col.name} to link`}
-              />
+          const colContent = (
+            <>
               <Group gap={5} wrap="nowrap" style={{ minWidth: 0 }}>
                 {isPk ? (
                   <KeyRound size={11} color="var(--mantine-color-orange-6)" style={{ flexShrink: 0 }} />
@@ -169,6 +149,53 @@ export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Nod
               <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0, fontSize: 10.5 }}>
                 {formatSqlType(col, { lowercase: true })}
               </Text>
+            </>
+          );
+          return (
+            <div
+              key={col.name}
+              className={rowCls}
+              title={
+                editableCol
+                  ? `Click to edit rule for ${table.id.name}.${col.name}`
+                  : `${table.id.name}.${col.name} (${formatSqlType(col, { lowercase: true })})`
+              }
+            >
+              <Handle
+                id={`col:${col.name}:L`}
+                type="source"
+                position={Position.Left}
+                className={handleCls}
+                title={`Drag from ${table.id.name}.${col.name} to link`}
+              />
+              {editableCol ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onColumnClick(id, col.name);
+                  }}
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    minWidth: 0,
+                    background: 'transparent',
+                    border: 0,
+                    padding: 0,
+                    color: 'inherit',
+                    font: 'inherit',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {colContent}
+                </button>
+              ) : (
+                colContent
+              )}
               <Handle
                 id={`col:${col.name}:R`}
                 type="source"
@@ -180,8 +207,10 @@ export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Nod
           );
         })}
         {canToggle && (
-          <div
+          <button
+            type="button"
             className="sdg-er-node-row sdg-er-node-row--expand nodrag nopan"
+            style={{ width: '100%', border: 0, borderTop: '1px solid var(--sdg-border)', font: 'inherit' }}
             onClick={(e) => {
               e.stopPropagation();
               onToggleExpand(id);
@@ -196,7 +225,7 @@ export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Nod
                   : `+${hiddenCount} more column${hiddenCount === 1 ? '' : 's'} · expand`}
               </Text>
             </Group>
-          </div>
+          </button>
         )}
       </div>
 

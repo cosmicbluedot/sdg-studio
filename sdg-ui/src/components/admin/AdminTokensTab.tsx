@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -47,12 +47,12 @@ export function AdminTokensTab({
   const [justCreatedToken, setJustCreatedToken] = useState<CreatedApiToken | null>(null);
 
   useEffect(() => {
-    if (!isAppAdmin && !tokenScope && defaultProjectScope) {
-      setTokenScope(defaultProjectScope);
+    if (!isAppAdmin && defaultProjectScope) {
+      setTokenScope((prev) => prev || defaultProjectScope);
     }
   }, [isAppAdmin, defaultProjectScope]);
 
-  async function loadTokens() {
+  const loadTokens = useCallback(async () => {
     setLoadingTokens(true);
     try {
       setTokens(await api.listAdminTokens());
@@ -61,12 +61,12 @@ export function AdminTokensTab({
     } finally {
       setLoadingTokens(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || refreshKey < 0) return;
     void loadTokens();
-  }, [active, refreshKey]);
+  }, [active, refreshKey, loadTokens]);
 
   async function handleCreateToken() {
     if (!tokenName.trim()) return;
@@ -104,8 +104,8 @@ export function AdminTokensTab({
     <Stack gap="sm">
       <Alert color="teal" variant="light" p="xs">
         <Text size="xs">
-          <strong>Headless CI/CD API Tokens:</strong> GitHub Actions, Jenkins, or scheduled jobs cannot complete
-          browser SSO/MFA. Mint a least-privilege token (<Code fz="11px">sdg_pat_...</Code>) scoped to one project with{' '}
+          <strong>Headless CI/CD API Tokens:</strong> GitHub Actions, Jenkins, or scheduled jobs cannot complete browser
+          SSO/MFA. Mint a least-privilege token (<Code fz="11px">sdg_pat_...</Code>) scoped to one project with{' '}
           <Code fz="11px">RUNNER</Code> access — stored exclusively as a SHA-256 hash.
         </Text>
       </Alert>
@@ -213,9 +213,7 @@ export function AdminTokensTab({
                       {t.role}
                     </Badge>
                   </Table.Td>
-                  <Table.Td c="dimmed">
-                    {t.expiresAt ? new Date(t.expiresAt).toLocaleDateString() : 'Never'}
-                  </Table.Td>
+                  <Table.Td c="dimmed">{t.expiresAt ? new Date(t.expiresAt).toLocaleDateString() : 'Never'}</Table.Td>
                   <Table.Td>
                     <Badge size="xs" color={t.revokedAt ? 'red' : 'teal'} variant="light">
                       {t.revokedAt ? 'Revoked' : 'Active'}

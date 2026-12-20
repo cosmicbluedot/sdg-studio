@@ -1,6 +1,7 @@
 package dev.sdg.core.security;
 
 import dev.sdg.core.generator.DataMasker;
+import dev.sdg.core.generator.SpelExpressionEvaluator;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.LogicalType;
 import org.junit.jupiter.api.Test;
@@ -74,6 +75,39 @@ class SecurityHardeningTest {
                 .isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> SqlSafetyGuard.validateReadOnlyWhereClause("STATUS = 'UNCLOSED"))
                 .isInstanceOf(SecurityException.class);
+        // Dialect-specific bypasses: MySQL backslash quote breakout, Postgres dollar-quoting, subqueries, MySQL # comments
+        assertThatThrownBy(() -> SqlSafetyGuard.validateReadOnlyWhereClause("STATUS = 'a\\' OR 1=1"))
+                .isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> SqlSafetyGuard.validateReadOnlyWhereClause("STATUS = $$ACTIVE$$"))
+                .isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> SqlSafetyGuard.validateReadOnlyWhereClause("STATUS = $tag$ACTIVE$tag$"))
+                .isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> SqlSafetyGuard.validateReadOnlyWhereClause("ID IN (SELECT id FROM secret_users)"))
+                .isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> SqlSafetyGuard.validateReadOnlyWhereClause("ID = 1 # mysql comment"))
+                .isInstanceOf(SecurityException.class);
+        // Doubled single quotes and 'SELECT' inside a literal remain valid
+        assertThat(SqlSafetyGuard.validateReadOnlyWhereClause("NAME = 'O''Brien' AND STATUS = 'SELECTED'"))
+                .isEqualTo("NAME = 'O''Brien' AND STATUS = 'SELECTED'");
+    }
+
+    @Test
+    void spelExpressionEvaluatorEnforcesForbiddenConstructsAtCompileTimeAndBoundsCache() {
+        SpelExpressionEvaluator eval = new SpelExpressionEvaluator(8);
+        assertThatThrownBy(() -> eval.evaluate("T(java.lang.Runtime).getRuntime()", java.util.Map.of()))
+                .isInstanceOf(SecurityException.class)
+                .hasMessageContaining("Forbidden SpEL");
+        assertThatThrownBy(() -> eval.evaluate("new java.lang.String('x')", java.util.Map.of()))
+                .isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> eval.evaluate("1 + " + "1".repeat(5000), java.util.Map.of()))
+                .isInstanceOf(SecurityException.class)
+                .hasMessageContaining("maximum allowed length");
+
+        for (int i = 0; i < 20; i++) {
+            Object val = eval.evaluate(i + " + 1", java.util.Map.of());
+            assertThat(val).isEqualTo(i + 1);
+        }
+        assertThat(eval.cacheSize()).isLessThanOrEqualTo(8);
     }
 
     @Test

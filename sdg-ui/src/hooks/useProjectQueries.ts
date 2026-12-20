@@ -7,6 +7,17 @@ export function useAuthMeQuery() {
     queryKey: queryKeys.authMe,
     queryFn: () => api.getAuthMe(),
     staleTime: 30_000,
+    retry: false,
+  });
+}
+
+export function useAppMetadataQuery(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.appMetadata,
+    queryFn: () => api.getMetadata(),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
   });
 }
 
@@ -27,19 +38,35 @@ export function useProjectsQuery(enabled = true) {
   });
 }
 
-export function useProjectSchemaQuery(project: string | null) {
+export function useProjectSchemaQuery(project: string | null, enabled = true) {
   return useQuery({
     queryKey: queryKeys.projectSchema(project ?? ''),
     queryFn: () => api.getSchema(project!),
-    enabled: Boolean(project),
+    enabled: enabled && Boolean(project),
   });
 }
 
-export function useProjectRunsQuery(project: string | null) {
+export function useProjectConfigQuery(project: string | null, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.projectConfig(project ?? ''),
+    queryFn: () => api.getConfigWithVersion(project!),
+    enabled: enabled && Boolean(project),
+  });
+}
+
+export function useProjectYamlQuery(project: string | null, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.projectYaml(project ?? ''),
+    queryFn: () => api.getConfigYaml(project!),
+    enabled: enabled && Boolean(project),
+  });
+}
+
+export function useProjectRunsQuery(project: string | null, enabled = true) {
   return useQuery({
     queryKey: queryKeys.projectRuns(project ?? ''),
     queryFn: () => api.listWorkspaceRuns(project!),
-    enabled: Boolean(project),
+    enabled: enabled && Boolean(project),
   });
 }
 
@@ -55,6 +82,15 @@ export function useVendingScenariosQuery(project: string | null, enabled = true)
   return useQuery({
     queryKey: queryKeys.vendingScenarios(project ?? ''),
     queryFn: () => api.listVendScenarios(project!),
+    enabled: enabled && Boolean(project),
+  });
+}
+
+export function useVendLeasesQuery(project: string | null, scenario?: string | null, enabled = true) {
+  const scenarioKey = scenario ?? '';
+  return useQuery({
+    queryKey: queryKeys.vendingLeases(project ?? '', scenarioKey),
+    queryFn: () => api.listVendLeases(project!, scenario ?? undefined, 100),
     enabled: enabled && Boolean(project),
   });
 }

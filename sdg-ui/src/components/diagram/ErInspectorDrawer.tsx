@@ -317,12 +317,7 @@ export function ErLinkMappingModal({
   onSave,
 }: ErLinkMappingModalProps) {
   return (
-    <Modal
-      opened={linkDraft != null}
-      onClose={onClose}
-      title="Link Tables (Cross-DB / Logical Foreign Key)"
-      size="md"
-    >
+    <Modal opened={linkDraft != null} onClose={onClose} title="Link Tables (Cross-DB / Logical Foreign Key)" size="md">
       {linkDraft && (
         <Stack gap="sm">
           <Group justify="space-between" align="center" wrap="nowrap" gap="xs">

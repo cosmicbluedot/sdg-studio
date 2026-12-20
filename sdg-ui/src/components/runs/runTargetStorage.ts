@@ -24,10 +24,7 @@ type StoredRunTarget = Omit<JdbcTargetSpec, 'password'> & {
   passwordRef?: string;
 };
 
-export function persistRunTargetsWithoutPasswords(
-  workspace: string,
-  map: Record<string, JdbcTargetSpec>
-): void {
+export function persistRunTargetsWithoutPasswords(workspace: string, map: Record<string, JdbcTargetSpec>): void {
   try {
     const sanitized: Record<string, StoredRunTarget> = {};
     for (const [k, v] of Object.entries(map)) {

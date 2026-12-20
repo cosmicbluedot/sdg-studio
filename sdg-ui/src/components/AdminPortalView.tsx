@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Badge,
   Button,
@@ -65,7 +65,7 @@ export function AdminPortalView({
   const [roleGuideOpen, setRoleGuideOpen] = useState(false);
   const [defaultTokenScope, setDefaultTokenScope] = useState('');
 
-  async function loadSummary() {
+  const loadSummary = useCallback(async () => {
     setLoadingSummary(true);
     try {
       const s = await api.getAdminSummary();
@@ -79,7 +79,7 @@ export function AdminPortalView({
     } finally {
       setLoadingSummary(false);
     }
-  }
+  }, []);
 
   async function refreshCurrentTabAndSummary() {
     await loadSummary();
@@ -88,7 +88,7 @@ export function AdminPortalView({
 
   useEffect(() => {
     void loadSummary();
-  }, []);
+  }, [loadSummary]);
 
   return (
     <Stack gap="md">

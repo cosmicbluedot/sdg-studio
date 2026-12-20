@@ -179,9 +179,7 @@ export function computeHierarchyLevels(tables: TableDef[]): Map<string, number> 
 
   for (const t of tables) {
     const id = formatTableId(t.id);
-    const parents = t.foreignKeys
-      .map((fk) => formatTableId(fk.targetTable))
-      .filter((p) => p !== id && tableSet.has(p));
+    const parents = t.foreignKeys.map((fk) => formatTableId(fk.targetTable)).filter((p) => p !== id && tableSet.has(p));
     parentsMap.set(id, parents);
   }
 
@@ -458,7 +456,7 @@ export function applyNodeHighlightState(
   const activeNeighbors = edgeFocus
     ? new Set([edgeFocus.parentTable, edgeFocus.childTable])
     : hoveredId
-      ? neighborsByTable.get(hoveredId) ?? new Set([hoveredId])
+      ? (neighborsByTable.get(hoveredId) ?? new Set([hoveredId]))
       : null;
 
   return prevNodes.map((n) => {
@@ -515,7 +513,8 @@ export function applyEdgeHighlightState(
       ...e,
       sourceHandle,
       targetHandle,
-      label: isEdgeActive || showColumnLabels ? meta?.columnPairLabel ?? e.label : meta?.cardinalityLabel ?? e.label,
+      label:
+        isEdgeActive || showColumnLabels ? (meta?.columnPairLabel ?? e.label) : (meta?.cardinalityLabel ?? e.label),
       zIndex: isEdgeActive ? 40 : 20,
       style: {
         ...e.style,

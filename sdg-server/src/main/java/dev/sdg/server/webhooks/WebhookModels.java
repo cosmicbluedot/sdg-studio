@@ -5,7 +5,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Domain records and response views for outbound HMAC-SHA256 signed webhooks.
+ * Domain records and response views for outbound HMAC-SHA256 signed webhooks
+ * and their durable delivery outbox log.
  */
 public final class WebhookModels {
 
@@ -23,6 +24,13 @@ public final class WebhookModels {
             EVENT_SCHEMA_DRIFT,
             EVENT_LEASE_EXPIRED_ROLLBACK
     );
+
+    public enum DeliveryStatus {
+        PENDING,
+        RETRYING,
+        DELIVERED,
+        FAILED
+    }
 
     public record StoredWebhook(
             String webhookId,
@@ -75,5 +83,53 @@ public final class WebhookModels {
             int statusCode,
             long durationMs,
             String error
+    ) {}
+
+    public record WebhookDeliveryRecord(
+            String deliveryId,
+            String webhookId,
+            String projectName,
+            String eventType,
+            String payloadJson,
+            DeliveryStatus status,
+            int attempts,
+            int maxAttempts,
+            Instant nextAttemptAt,
+            Integer lastStatusCode,
+            String lastError,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+        public WebhookDeliveryView toView() {
+            return new WebhookDeliveryView(
+                    deliveryId,
+                    webhookId,
+                    projectName,
+                    eventType,
+                    status,
+                    attempts,
+                    maxAttempts,
+                    nextAttemptAt,
+                    lastStatusCode,
+                    lastError,
+                    createdAt,
+                    updatedAt
+            );
+        }
+    }
+
+    public record WebhookDeliveryView(
+            String deliveryId,
+            String webhookId,
+            String projectName,
+            String eventType,
+            DeliveryStatus status,
+            int attempts,
+            int maxAttempts,
+            Instant nextAttemptAt,
+            Integer lastStatusCode,
+            String lastError,
+            Instant createdAt,
+            Instant updatedAt
     ) {}
 }

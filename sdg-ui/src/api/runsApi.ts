@@ -50,8 +50,7 @@ export const runsApi = {
       body: JSON.stringify(payload),
     }),
 
-  detectPii: (name: string) =>
-    request<DetectedPiiColumn[]>(projectPath(name, '/detect-pii')),
+  detectPii: (name: string) => request<DetectedPiiColumn[]>(projectPath(name, '/detect-pii')),
 
   previewCopyAndMask: (
     name: string,

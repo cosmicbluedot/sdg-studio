@@ -22,9 +22,8 @@ export function OidcSignInGate({ appBrandName, authMe }: OidcSignInGateProps) {
           </Stack>
           <Alert color="indigo" variant="light" w="100%" ta="left">
             <Text size="xs">
-              Sign in with your organization identity provider (<strong>{authMe.providerName}</strong>).
-              Sessions use server-side <Code fz="11px">HttpOnly</Code> cookies with zero tokens stored in
-              browser JavaScript.
+              Sign in with your organization identity provider (<strong>{authMe.providerName}</strong>). Sessions use
+              server-side <Code fz="11px">HttpOnly</Code> cookies with zero tokens stored in browser JavaScript.
             </Text>
           </Alert>
           <Button

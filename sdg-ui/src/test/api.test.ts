@@ -41,18 +41,25 @@ describe('api client', () => {
 
   it('throws ApiConflictError with version metadata on 409', async () => {
     fetchMock.mockResolvedValueOnce(
-      jsonResponse(
-        { detail: 'Version mismatch', currentVersion: 7, expectedVersion: 5 },
-        409,
-        { 'content-type': 'application/problem+json' }
-      )
+      jsonResponse({ detail: 'Version mismatch', currentVersion: 7, expectedVersion: 5 }, 409, {
+        'content-type': 'application/problem+json',
+      })
     );
 
     let caught: unknown;
     try {
       await api.saveConfig(
         'demo',
-        { name: 'demo', dialect: 'POSTGRESQL', seed: 1, defaultRows: 10, edgeCaseRate: 0, chunkCommitSize: 1000, ddlFiles: [], tables: {} },
+        {
+          name: 'demo',
+          dialect: 'POSTGRESQL',
+          seed: 1,
+          defaultRows: 10,
+          edgeCaseRate: 0,
+          chunkCommitSize: 1000,
+          ddlFiles: [],
+          tables: {},
+        },
         5
       );
     } catch (err) {
@@ -77,9 +84,13 @@ describe('api client', () => {
 
   it('parses structured +json responses and dispatches sdg:unauthorized on 401', async () => {
     fetchMock.mockResolvedValueOnce(
-      jsonResponse({ data: [{ name: 'alpha', dialect: 'POSTGRESQL' }], nextCursor: null, hasMore: false, total: 1 }, 200, {
-        'content-type': 'application/vnd.sdg+json',
-      })
+      jsonResponse(
+        { data: [{ name: 'alpha', dialect: 'POSTGRESQL' }], nextCursor: null, hasMore: false, total: 1 },
+        200,
+        {
+          'content-type': 'application/vnd.sdg+json',
+        }
+      )
     );
     const list = await api.listWorkspaces();
     expect(list).toHaveLength(1);

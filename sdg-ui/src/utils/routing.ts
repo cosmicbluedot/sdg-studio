@@ -78,7 +78,8 @@ export function parseRoute(pathname?: string, hash?: string): ParsedRoute {
     const parsed = parseSegments(hashParts, 'p', true);
     if (parsed.ws || parsed.section) return parsed;
   }
-  const effectivePath = pathname !== undefined ? pathname : typeof window !== 'undefined' ? window.location.pathname : '/';
+  const effectivePath =
+    pathname !== undefined ? pathname : typeof window !== 'undefined' ? window.location.pathname : '/';
   const rawPath = effectivePath.replace(/^\/+|\/+$/g, '');
   if (!rawPath) return {};
   const pathParts = rawPath.split('/').filter(Boolean).map(decodeSegment);

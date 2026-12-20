@@ -51,7 +51,7 @@ interface ParsedCond {
 
 const RHS_ROW_COL_RE = /^#row\s*\[\s*['"]([^'"]+)['"]\s*\]$/;
 
-function parseSimpleCondition(expr: string, variable: 'parent' | 'row'): ParsedCond | null {
+export function parseSimpleCondition(expr: string, variable: 'parent' | 'row'): ParsedCond | null {
   if (!expr || !expr.trim()) return { colKey: '', op: '==', val: '', rhsIsColumn: false };
   const trimmed = expr.trim();
 
@@ -90,7 +90,7 @@ function unquote(raw: string): string {
   return s;
 }
 
-function buildCondition(colKey: string, op: string, val: string, rhsIsColumn = false): string {
+export function buildCondition(colKey: string, op: string, val: string, rhsIsColumn = false): string {
   if (!colKey) return '';
   const trimmed = val.trim();
   if (!trimmed) return '';
@@ -118,7 +118,7 @@ function buildCondition(colKey: string, op: string, val: string, rhsIsColumn = f
 export function formatSpelToPlainEnglish(expr?: string): string {
   if (!expr || !expr.trim()) return 'Always (every record)';
   const p = parseSimpleCondition(expr, 'parent');
-  if (p && p.colKey) {
+  if (p?.colKey) {
     const opStr = p.op === '==' ? '=' : p.op;
     if (p.colKey.startsWith('fk::')) {
       const [, fkCol, col] = p.colKey.split('::');
@@ -127,7 +127,7 @@ export function formatSpelToPlainEnglish(expr?: string): string {
     return `parent.${p.colKey.slice('parent::'.length)} ${opStr} ${p.val}`;
   }
   const r = parseSimpleCondition(expr, 'row');
-  if (r && r.colKey) {
+  if (r?.colKey) {
     const opStr = r.op === '==' ? '=' : r.op;
     return `${r.colKey.slice('row::'.length)} ${opStr} ${r.val}`;
   }
@@ -263,7 +263,7 @@ export function VisualConditionBuilder({
                 if (!nextKey) {
                   onChange('');
                 } else {
-                  const defaultRhs = effectiveRhsMode === 'column' ? (rhsColOptions[0] ?? '') : (val || 'VALUE');
+                  const defaultRhs = effectiveRhsMode === 'column' ? (rhsColOptions[0] ?? '') : val || 'VALUE';
                   onChange(buildCondition(nextKey, op, defaultRhs, effectiveRhsMode === 'column'));
                 }
               }}

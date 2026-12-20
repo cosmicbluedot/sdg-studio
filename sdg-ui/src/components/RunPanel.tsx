@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -15,9 +15,12 @@ import {
   Title,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, FileSpreadsheet, Play, ShieldAlert } from 'lucide-react';
 import { api } from '../api';
+import { useProjectRunsQuery } from '../hooks/useProjectQueries';
 import { useRunStream } from '../hooks/useRunStream';
+import { queryKeys } from '../queryClient';
 import {
   formatRunTitle,
   isCopyMaskRun,
@@ -76,6 +79,10 @@ export function RunPanel({
   onApplyFix,
   onRunCountChange,
 }: RunPanelProps) {
+  const queryClient = useQueryClient();
+  const runsQuery = useProjectRunsQuery(workspace);
+  const runs = useMemo(() => runsQuery.data ?? [], [runsQuery.data]);
+
   const hasBlockingErrors = validationIssues.some((i) => i.severity === 'ERROR');
   const projectScope = useMemo(() => resolveProjectScope(tables, projectTables), [tables, projectTables]);
   const [formats, setFormats] = useState<ExportFormat[]>(['SQL']);
@@ -87,7 +94,11 @@ export function RunPanel({
   const [subsetTables, setSubsetTables] = useState<string[]>([]);
   const [includeChildTables, setIncludeChildTables] = useState(false);
 
+  const prevWorkspaceRef = useRef(workspace);
   useEffect(() => {
+    if (prevWorkspaceRef.current !== workspace) {
+      prevWorkspaceRef.current = workspace;
+    }
     setScopeMode(projectScope.hasScope ? 'project' : 'all');
   }, [workspace, projectScope.hasScope]);
 
@@ -103,7 +114,6 @@ export function RunPanel({
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; msg: string }>>({});
   const [testingDs, setTestingDs] = useState<string | null>(null);
 
-  const [runs, setRuns] = useState<RunStatusResponse[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
@@ -124,27 +134,29 @@ export function RunPanel({
       ? dataSources
       : [{ id: 'default', name: 'Target Database', dialect: 'GENERIC', ddlFiles: [] }];
 
-  // Strictly reload & reset whenever active project changes (keeping sessionStorage credentials!)
+  const dataSourcesKey = dataSources.map((d) => `${d.id}:${d.jdbcUrl ?? ''}`).join('|');
+  const dataSourcesRef = useRef(dataSources);
+  dataSourcesRef.current = dataSources;
+
+  // Strictly reset per-project launch settings whenever active project or data sources change
   useEffect(() => {
-    setSeedOverride(defaultSeed);
-    setTargets(buildInitialTargets(workspace, dataSources));
-    setTestResults({});
-    setRuns([]);
-    setSelectedRunId(null);
-    let cancelled = false;
-    api
-      .listWorkspaceRuns(workspace)
-      .then((list) => {
-        if (cancelled) return;
-        setRuns(list);
-        onRunCountChange?.(list.length);
-        if (list.length > 0) setSelectedRunId(list[0].runId);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [workspace, defaultSeed, dataSources.map((d) => `${d.id}:${d.jdbcUrl ?? ''}`).join('|')]);
+    if (dataSourcesKey.length >= 0) {
+      setSeedOverride(defaultSeed);
+      setTargets(buildInitialTargets(workspace, dataSourcesRef.current));
+      setTestResults({});
+      setSelectedRunId(null);
+    }
+  }, [workspace, defaultSeed, dataSourcesKey]);
+
+  // Keep selectedRunId and optional external run-count callback in sync with React Query cache
+  useEffect(() => {
+    onRunCountChange?.(runs.length);
+    if (runs.length > 0) {
+      setSelectedRunId((prev) => (prev && runs.some((r) => r.runId === prev) ? prev : runs[0].runId));
+    } else {
+      setSelectedRunId(null);
+    }
+  }, [runs, onRunCountChange]);
 
   async function loadGraphPreview(rowsPerTable = graphPreviewRows) {
     setGraphPreviewLoading(true);
@@ -302,18 +314,20 @@ export function RunPanel({
         includeChildTables: scopeMode === 'subset' && subsetTables.length > 0 ? includeChildTables : undefined,
       });
 
-      setRuns((prev) => {
-        const next = [created, ...prev];
-        onRunCountChange?.(next.length);
-        return next;
-      });
+      queryClient.setQueryData<RunStatusResponse[]>(queryKeys.projectRuns(workspace), (prev = []) => [
+        created,
+        ...prev.filter((r) => r.runId !== created.runId),
+      ]);
       setSelectedRunId(created.runId);
 
       subscribe(created.runId, {
         onUpdate: (update) => {
-          setRuns((prev) => prev.map((r) => (r.runId === update.runId ? update : r)));
+          queryClient.setQueryData<RunStatusResponse[]>(queryKeys.projectRuns(workspace), (prev = []) =>
+            prev.map((r) => (r.runId === update.runId ? update : r))
+          );
         },
         onTerminal: (update) => {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.projectRuns(workspace) });
           if (update.status === 'COMPLETED' || update.status === 'FAILED') {
             notifications.show({
               title: update.status === 'COMPLETED' ? 'Generation Complete' : 'Generation Failed',
@@ -348,8 +362,7 @@ export function RunPanel({
         message: `Surgically deleted ${res.totalDeleted} synthetic rows across target database(s)`,
         color: 'teal',
       });
-      const refreshed = await api.listWorkspaceRuns(workspace);
-      setRuns(refreshed);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.projectRuns(workspace) });
     } catch (e) {
       notifications.show({ title: 'Rollback failed', message: String(e), color: 'red' });
     } finally {
@@ -433,7 +446,11 @@ export function RunPanel({
                       <Title order={5}>
                         {formatRunTitle(
                           selectedRun,
-                          runs.length - Math.max(0, runs.findIndex((r) => r.runId === selectedRun.runId))
+                          runs.length -
+                            Math.max(
+                              0,
+                              runs.findIndex((r) => r.runId === selectedRun.runId)
+                            )
                         )}
                       </Title>
                       <RunStatusBadge status={selectedRun.status} />
@@ -496,7 +513,11 @@ export function RunPanel({
                             onClick={async () => {
                               try {
                                 const updated = await api.cancelRun(selectedRun.runId);
-                                setRuns((prev) => prev.map((r) => (r.runId === updated.runId ? updated : r)));
+                                queryClient.setQueryData<RunStatusResponse[]>(
+                                  queryKeys.projectRuns(workspace),
+                                  (prev = []) => prev.map((r) => (r.runId === updated.runId ? updated : r))
+                                );
+                                void queryClient.invalidateQueries({ queryKey: queryKeys.projectRuns(workspace) });
                                 notifications.show({
                                   title: 'Cancellation requested',
                                   message: `Stopping ${selectedRun.runId}.`,

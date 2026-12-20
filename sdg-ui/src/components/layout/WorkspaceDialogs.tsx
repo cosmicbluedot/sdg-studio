@@ -17,30 +17,22 @@ import { ConflictResolutionModal } from './ConflictResolutionModal';
 const AccessControlModal = lazy(() =>
   import('../modals/AccessControlModal').then((m) => ({ default: m.AccessControlModal }))
 );
-const AutoPiiModal = lazy(() =>
-  import('../modals/AutoPiiModal').then((m) => ({ default: m.AutoPiiModal }))
-);
+const AutoPiiModal = lazy(() => import('../modals/AutoPiiModal').then((m) => ({ default: m.AutoPiiModal })));
 const CommandPaletteModal = lazy(() =>
   import('../modals/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal }))
 );
 const SchemaDriftModal = lazy(() =>
   import('../modals/SchemaDriftModal').then((m) => ({ default: m.SchemaDriftModal }))
 );
-const SmartRulesModal = lazy(() =>
-  import('../modals/SmartRulesModal').then((m) => ({ default: m.SmartRulesModal }))
-);
+const SmartRulesModal = lazy(() => import('../modals/SmartRulesModal').then((m) => ({ default: m.SmartRulesModal })));
 const ZeroPiiProfilerModal = lazy(() =>
   import('../modals/ZeroPiiProfilerModal').then((m) => ({ default: m.ZeroPiiProfilerModal }))
 );
-const UploadDdlModal = lazy(() =>
-  import('../modals/UploadDdlModal').then((m) => ({ default: m.UploadDdlModal }))
-);
+const UploadDdlModal = lazy(() => import('../modals/UploadDdlModal').then((m) => ({ default: m.UploadDdlModal })));
 const LiveDbConnectModal = lazy(() =>
   import('../modals/LiveDbConnectModal').then((m) => ({ default: m.LiveDbConnectModal }))
 );
-const ConfigDiffModal = lazy(() =>
-  import('../modals/ConfigDiffModal').then((m) => ({ default: m.ConfigDiffModal }))
-);
+const ConfigDiffModal = lazy(() => import('../modals/ConfigDiffModal').then((m) => ({ default: m.ConfigDiffModal })));
 const ProjectScopeModal = lazy(() =>
   import('../modals/ProjectLifecycleModals').then((m) => ({ default: m.ProjectScopeModal }))
 );
@@ -350,12 +342,20 @@ export function WorkspaceDialogs({
             actions={[
               { label: 'Schema (Sources & Tables)', group: 'Navigate', run: () => onNavigate('sources') },
               { label: 'Graph (ER Map)', group: 'Navigate', run: () => onNavigate('diagram') },
-              { label: 'Rules (Business Rules & Lifecycles)', group: 'Navigate', run: () => onNavigate('business-rules') },
+              {
+                label: 'Rules (Business Rules & Lifecycles)',
+                group: 'Navigate',
+                run: () => onNavigate('business-rules'),
+              },
               { label: 'Templates & Quality Gates', group: 'Navigate', run: () => onNavigate('templates') },
               { label: 'Integrate (YAML, CI/CD, Vending API)', group: 'Navigate', run: () => onOpenYamlTab('yaml') },
               { label: 'Runs (Generate & History)', group: 'Navigate', run: () => onNavigate('runs') },
               { label: 'Migrate (Copy & Mask)', group: 'Navigate', run: () => onNavigate('copy-mask') },
-              { label: 'Settings (Defaults, Drivers & Access)', group: 'Navigate', run: () => onOpenSettingsTab('general') },
+              {
+                label: 'Settings (Defaults, Drivers & Access)',
+                group: 'Navigate',
+                run: () => onOpenSettingsTab('general'),
+              },
               { label: 'Version History & Restore', group: 'Action', run: () => onOpenYamlTab('history') },
               { label: 'JDBC Drivers Manager', group: 'Action', run: () => onOpenSettingsTab('drivers') },
               { label: 'Access Control & API Tokens', group: 'Action', run: onOpenAccess },
@@ -427,12 +427,7 @@ export function WorkspaceDialogs({
         )}
 
         {accessOpen && (
-          <AccessControlModal
-            opened={accessOpen}
-            workspace={activeWs}
-            authMe={authMe}
-            onClose={onCloseAccess}
-          />
+          <AccessControlModal opened={accessOpen} workspace={activeWs} authMe={authMe} onClose={onCloseAccess} />
         )}
       </Suspense>
 

@@ -1,6 +1,7 @@
 import { Badge, Group, Paper, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { Zap } from 'lucide-react';
 import type { BulkLoadReport } from '../types';
+import { withStableKeys } from '../utils/listKeys';
 
 function loaderColor(loader: string): string {
   if (loader === 'PG_COPY' || loader === 'MYSQL_LOAD_DATA' || loader === 'MSSQL_BULK_COPY') return 'teal';
@@ -69,8 +70,8 @@ export function BulkLoadReportCard({ report }: { report: BulkLoadReport | null |
 
         {report.notes.length > 0 && (
           <Stack gap={2}>
-            {report.notes.map((n, i) => (
-              <Text key={i} size="11px" c="dimmed">
+            {withStableKeys(report.notes, (n) => n).map(({ item: n, key }) => (
+              <Text key={key} size="11px" c="dimmed">
                 • {n}
               </Text>
             ))}

@@ -35,9 +35,9 @@ export function ProjectScopeModal({
       <Stack gap="md">
         <Alert color="indigo" variant="light" py={8}>
           <Text size="xs">
-            Pick the core tables your project actually uses (e.g., 30 tables out of a 1,000-table schema).{' '}
-            <b>Schema</b>, <b>Graph</b>, <b>Runs</b>, and <b>Migrate</b> will default to your project scope while
-            letting you toggle to <b>+ FK Dependencies</b> or <b>All Tables</b> anytime.
+            Pick the core tables your project actually uses (e.g., 30 tables out of a 1,000-table schema). <b>Schema</b>
+            , <b>Graph</b>, <b>Runs</b>, and <b>Migrate</b> will default to your project scope while letting you toggle
+            to <b>+ FK Dependencies</b> or <b>All Tables</b> anytime.
           </Text>
         </Alert>
 

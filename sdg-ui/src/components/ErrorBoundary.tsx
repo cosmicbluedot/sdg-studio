@@ -69,12 +69,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           )}
 
           <Group justify="flex-end" gap="xs">
-            <Button
-              variant="default"
-              size="xs"
-              leftSection={<RotateCcw size={14} />}
-              onClick={this.handleReset}
-            >
+            <Button variant="default" size="xs" leftSection={<RotateCcw size={14} />} onClick={this.handleReset}>
               Recover View
             </Button>
             <Button

@@ -159,4 +159,28 @@ class SecretReferenceResolverTest {
         assertThat(resolver.resolve("vault:secret/sdg/prod-db#password")).isEqualTo("pass-from-hvs.k8s-token-2");
         assertThat(loginCalls.get()).isEqualTo(2);
     }
+
+    @Test
+    void rejectsEncodedTraversalAndQueryInjectionInVaultPaths() {
+        SecretReferenceResolver resolver = new SecretReferenceResolver(
+                new SecretReferenceResolver.Config(
+                        false, List.of(), false, tempDir,
+                        "http://127.0.0.1:8200", "hvs.test-token", "",
+                        "us-east-1", "", "", "", ""
+                )
+        );
+
+        assertThatThrownBy(() -> resolver.resolve("vault:secret/%2e%2e/sys/mounts#password"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid Vault secret path");
+        assertThatThrownBy(() -> resolver.resolve("vault:secret/sdg/qa?list=true#password"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid Vault secret path");
+        assertThatThrownBy(() -> resolver.resolve("vault:secret\\sdg\\qa#password"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid Vault secret path");
+        assertThatThrownBy(() -> resolver.resolve("vault:secret/sdg/qa#pass\nword"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid Vault secret field name");
+    }
 }

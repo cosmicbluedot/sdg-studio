@@ -42,9 +42,7 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const businessRuleCount = countProjectBusinessRules(config);
   const templateAndGateCount =
-    Object.keys(config?.templates ?? {}).length +
-    (config?.assertions?.length ?? 0) +
-    (config?.invariants?.length ?? 0);
+    Object.keys(config?.templates ?? {}).length + (config?.assertions?.length ?? 0) + (config?.invariants?.length ?? 0);
   const maskedPiiCount = Object.values(config?.masking?.tables ?? {}).reduce(
     (s, c) => s + Object.keys(c ?? {}).length,
     0

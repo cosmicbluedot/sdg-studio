@@ -33,6 +33,9 @@ export default defineConfig({
           if (pkg === 'react' || pkg === 'react-dom' || pkg === 'scheduler') {
             return 'vendor-react';
           }
+          if (pkg === '@tanstack/react-query' || pkg === '@tanstack/query-core') {
+            return 'vendor-query';
+          }
           if (pkg === 'codemirror' || pkg.startsWith('@codemirror/') || pkg.startsWith('@lezer/')) {
             return 'vendor-codemirror';
           }

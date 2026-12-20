@@ -20,6 +20,7 @@ import { AlertTriangle, KeyRound, Play, ShieldCheck } from 'lucide-react';
 import { api } from '../../api';
 import { RuleExamplePopover } from '../RuleExamplePopover';
 import type { FpeColumnConfig, FpePreviewResponse, MaskStrategy } from '../../types';
+import { withStableKeys } from '../../utils/listKeys';
 import { isFpeStrategy, MASK_STRATEGIES } from './copyMaskConstants';
 
 interface FpeTesterModalProps {
@@ -257,8 +258,8 @@ export function FpeTesterModal({
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {result.rows.map((r, i) => (
-                    <Table.Tr key={i}>
+                  {withStableKeys(result.rows, (r) => `${r.original}|${r.masked ?? ''}`).map(({ item: r, key }) => (
+                    <Table.Tr key={key}>
                       <Table.Td ff="monospace" fz="11px">
                         {r.original}
                       </Table.Td>
@@ -306,7 +307,13 @@ export function FpeTesterModal({
           <Button size="xs" variant="default" onClick={onClose}>
             Close
           </Button>
-          <Button size="xs" color="indigo" loading={busy} leftSection={<Play size={13} />} onClick={() => void handleRun()}>
+          <Button
+            size="xs"
+            color="indigo"
+            loading={busy}
+            leftSection={<Play size={13} />}
+            onClick={() => void handleRun()}
+          >
             Run Preview
           </Button>
         </Group>

@@ -25,15 +25,13 @@ import type {
   StateMachineTransitionConfig,
   TableConfig,
 } from '../../types';
-import { RULE_GUIDE_META, RuleExamplePopover } from '../RuleExamplePopover';
-import {
-  formatSpelToPlainEnglish,
-  VisualConditionBuilder,
-  type ParentColumnSource,
-} from '../VisualConditionBuilder';
+import { RuleExamplePopover } from '../RuleExamplePopover';
+import { withStableKeys } from '../../utils/listKeys';
+import { formatSpelToPlainEnglish, VisualConditionBuilder, type ParentColumnSource } from '../VisualConditionBuilder';
 import {
   DAY_GAP_CURVE_OPTIONS,
   parseAnchorParentCol,
+  RuleAccordionHeader,
   useEscapeToCancel,
   type UndoDeleteNotifier,
 } from './ruleAccordionShared';
@@ -203,19 +201,17 @@ export function StateMachineRuleAccordion({
 
   return (
     <Accordion.Item value="state-machine">
-      <Accordion.Control icon={<GitFork size={16} />}>
-        <Group gap="xs">
-          <Text fw={600} size="sm">
-            {RULE_GUIDE_META['state-machine'].title}
-          </Text>
-          <RuleExamplePopover ruleId="state-machine" />
-          {(stateMachine?.states?.length ?? 0) > 0 && (
+      <RuleAccordionHeader
+        icon={<GitFork size={16} />}
+        ruleId="state-machine"
+        badge={
+          (stateMachine?.states?.length ?? 0) > 0 ? (
             <Badge size="xs" color="gray">
               {stateMachine!.states.length} statuses
             </Badge>
-          )}
-        </Group>
-      </Accordion.Control>
+          ) : undefined
+        }
+      />
       <Accordion.Panel>
         <Stack gap="sm">
           <Text size="xs" c="dimmed">
@@ -333,13 +329,7 @@ export function StateMachineRuleAccordion({
                   label="Start Dates From"
                   disabled={!canEdit}
                   data={anchorDropdownData}
-                  value={
-                    smAnchorCol
-                      ? `col::${smAnchorCol}`
-                      : !stateMachine?.anchorDateExpression
-                        ? '__NONE__'
-                        : null
-                  }
+                  value={smAnchorCol ? `col::${smAnchorCol}` : !stateMachine?.anchorDateExpression ? '__NONE__' : null}
                   onChange={(v) => {
                     if (!v || v === '__NONE__') updateStateMachine({ anchorDateExpression: undefined });
                     else if (v.startsWith('col::'))
@@ -394,11 +384,8 @@ export function StateMachineRuleAccordion({
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {stateMachine!.states.map((st, idx) => (
-                    <Table.Tr
-                      key={idx}
-                      bg={editingSmStateIdx === idx ? 'var(--mantine-color-gray-light)' : undefined}
-                    >
+                  {withStableKeys(stateMachine!.states, (st) => st.name).map(({ item: st, key, index: idx }) => (
+                    <Table.Tr key={key} bg={editingSmStateIdx === idx ? 'var(--mantine-color-gray-light)' : undefined}>
                       <Table.Td fw={600}>
                         <Group gap={6}>
                           <Text size="xs" fw={600}>
@@ -426,12 +413,14 @@ export function StateMachineRuleAccordion({
                           </Text>
                         ) : (
                           <Group gap={4} wrap="wrap">
-                            {st.transitions.map((tr, ti) => (
-                              <Badge key={ti} size="xs" variant="light" color="gray">
-                                → {tr.to} ({tr.weight ?? 1})
-                                {tr.when ? ` if ${formatSpelToPlainEnglish(tr.when)}` : ''}
-                              </Badge>
-                            ))}
+                            {withStableKeys(st.transitions, (tr) => `${tr.to}|${tr.weight ?? 1}|${tr.when ?? ''}`).map(
+                              ({ item: tr, key: trKey }) => (
+                                <Badge key={trKey} size="xs" variant="light" color="gray">
+                                  → {tr.to} ({tr.weight ?? 1})
+                                  {tr.when ? ` if ${formatSpelToPlainEnglish(tr.when)}` : ''}
+                                </Badge>
+                              )
+                            )}
                           </Group>
                         )}
                       </Table.Td>
@@ -439,12 +428,7 @@ export function StateMachineRuleAccordion({
                         <Table.Td>
                           <Group gap={2} wrap="nowrap">
                             <Tooltip label="Edit state">
-                              <ActionIcon
-                                size="xs"
-                                variant="subtle"
-                                color="gray"
-                                onClick={() => startEditSmState(idx)}
-                              >
+                              <ActionIcon size="xs" variant="subtle" color="gray" onClick={() => startEditSmState(idx)}>
                                 <Pencil size={11} />
                               </ActionIcon>
                             </Tooltip>
@@ -498,20 +482,8 @@ export function StateMachineRuleAccordion({
                     value={smStateName}
                     onChange={(e) => setSmStateName(e.currentTarget.value)}
                   />
-                  <NumberInput
-                    size="xs"
-                    label="Min Days After Prev"
-                    min={0}
-                    value={smGapMin}
-                    onChange={setSmGapMin}
-                  />
-                  <NumberInput
-                    size="xs"
-                    label="Max Days After Prev"
-                    min={0}
-                    value={smGapMax}
-                    onChange={setSmGapMax}
-                  />
+                  <NumberInput size="xs" label="Min Days After Prev" min={0} value={smGapMin} onChange={setSmGapMin} />
+                  <NumberInput size="xs" label="Max Days After Prev" min={0} value={smGapMax} onChange={setSmGapMax} />
                   <Select
                     size="xs"
                     label={
@@ -544,27 +516,29 @@ export function StateMachineRuleAccordion({
                     </Text>
                     {smTransitions.length > 0 && (
                       <Group gap={6} wrap="wrap">
-                        {smTransitions.map((tr, ti) => (
-                          <Badge
-                            key={ti}
-                            size="sm"
-                            variant="light"
-                            color="gray"
-                            rightSection={
-                              <ActionIcon
-                                size={14}
-                                variant="transparent"
-                                color="red"
-                                onClick={() => setSmTransitions((prev) => prev.filter((_, i) => i !== ti))}
-                              >
-                                <X size={10} />
-                              </ActionIcon>
-                            }
-                          >
-                            → {tr.to} (wt {tr.weight ?? 1})
-                            {tr.when ? ` when ${formatSpelToPlainEnglish(tr.when)}` : ''}
-                          </Badge>
-                        ))}
+                        {withStableKeys(smTransitions, (tr) => `${tr.to}|${tr.weight ?? 1}|${tr.when ?? ''}`).map(
+                          ({ item: tr, key: trKey, index: ti }) => (
+                            <Badge
+                              key={trKey}
+                              size="sm"
+                              variant="light"
+                              color="gray"
+                              rightSection={
+                                <ActionIcon
+                                  size={14}
+                                  variant="transparent"
+                                  color="red"
+                                  onClick={() => setSmTransitions((prev) => prev.filter((_, i) => i !== ti))}
+                                >
+                                  <X size={10} />
+                                </ActionIcon>
+                              }
+                            >
+                              → {tr.to} (wt {tr.weight ?? 1})
+                              {tr.when ? ` when ${formatSpelToPlainEnglish(tr.when)}` : ''}
+                            </Badge>
+                          )
+                        )}
                       </Group>
                     )}
                     <Group align="flex-end" gap="xs" wrap="wrap">

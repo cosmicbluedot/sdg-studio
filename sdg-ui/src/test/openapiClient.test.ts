@@ -10,8 +10,8 @@ import {
 describe('OpenAPI 3.1 typed API client', () => {
   it('exposes generated OpenAPI version metadata and complete DTO schema count', () => {
     expect(OPENAPI_SPEC_VERSION).toBe('3.1.0');
-    expect(OPENAPI_API_VERSION).toBe('1.0.0');
-    expect(OPENAPI_SCHEMA_COUNT).toBeGreaterThanOrEqual(25);
+    expect(OPENAPI_API_VERSION).toBe('1.0.1');
+    expect(OPENAPI_SCHEMA_COUNT).toBeGreaterThanOrEqual(37);
     const sampleRun: OpenApiSchema<'RunStatus'> = {
       runId: 'run-1',
       workspace: 'demo',

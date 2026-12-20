@@ -17,7 +17,9 @@ export interface DiffResult {
  */
 export function computeLineDiff(before: string, after: string): DiffResult {
   if (before === after) {
-    const same = before ? before.split('\n').map((text, i) => ({ type: 'same' as const, text, oldLine: i + 1, newLine: i + 1 })) : [];
+    const same = before
+      ? before.split('\n').map((text, i) => ({ type: 'same' as const, text, oldLine: i + 1, newLine: i + 1 }))
+      : [];
     return { lines: same, added: 0, removed: 0 };
   }
   const a = before ? before.split('\n') : [];
@@ -80,7 +82,10 @@ export function computeLineDiff(before: string, after: string): DiffResult {
   return { lines, added, removed };
 }
 
-export function collapseDiffContext(lines: DiffLine[], context = 3): Array<DiffLine | { type: 'hunk'; skipped: number }> {
+export function collapseDiffContext(
+  lines: DiffLine[],
+  context = 3
+): Array<DiffLine | { type: 'hunk'; skipped: number }> {
   const keep = new Uint8Array(lines.length);
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].type !== 'same') {

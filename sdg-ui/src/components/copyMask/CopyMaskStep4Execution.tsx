@@ -87,7 +87,8 @@ export function CopyMaskStep4Execution({
               Execute Copy &amp; Mask Migration
             </Text>
             <Text size="xs" c="dimmed">
-              Streams masked rows asynchronously on a Virtual Thread with live progress, post-load <Code>SELECT COUNT(*)</Code> verification, and surgical Rollback.
+              Streams masked rows asynchronously on a Virtual Thread with live progress, post-load{' '}
+              <Code>SELECT COUNT(*)</Code> verification, and surgical Rollback.
             </Text>
           </div>
           <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
@@ -104,7 +105,11 @@ export function CopyMaskStep4Execution({
               disabled={!canRun || activeRun?.status === 'COMPLETED' || blocked}
               onClick={onStartMigration}
             >
-              {activeRun?.status === 'COMPLETED' ? 'Migration Completed' : canRun ? 'Start Migration' : 'Read-Only (VIEWER)'}
+              {activeRun?.status === 'COMPLETED'
+                ? 'Migration Completed'
+                : canRun
+                  ? 'Start Migration'
+                  : 'Read-Only (VIEWER)'}
             </Button>
           </Group>
         </Group>
@@ -132,7 +137,11 @@ export function CopyMaskStep4Execution({
                 style={{ cursor: missingTarget ? 'pointer' : 'default' }}
                 onClick={missingTarget ? () => onJumpToStep(0) : undefined}
               >
-                {missingTarget ? 'Target DB missing (Step 1)' : needsTargetJdbc ? 'Target DB ready' : 'File export only'}
+                {missingTarget
+                  ? 'Target DB missing (Step 1)'
+                  : needsTargetJdbc
+                    ? 'Target DB ready'
+                    : 'File export only'}
               </Badge>
               <Badge
                 size="sm"
@@ -205,7 +214,11 @@ export function CopyMaskStep4Execution({
                         size="xs"
                         variant="outline"
                         color={copied ? 'teal' : 'gray'}
-                        style={{ cursor: 'pointer', textTransform: 'none', fontFamily: 'var(--mantine-font-family-monospace)' }}
+                        style={{
+                          cursor: 'pointer',
+                          textTransform: 'none',
+                          fontFamily: 'var(--mantine-font-family-monospace)',
+                        }}
                         rightSection={copied ? <Check size={10} /> : <Copy size={10} />}
                         onClick={copy}
                       >
@@ -247,7 +260,9 @@ export function CopyMaskStep4Execution({
                 <Stack gap={4}>
                   <Group justify="space-between">
                     <Text size="xs" fw={600} c="indigo">
-                      {activeRun.currentTable ? `Copying & masking ${activeRun.currentTable}...` : 'Initializing migration...'}
+                      {activeRun.currentTable
+                        ? `Copying & masking ${activeRun.currentTable}...`
+                        : 'Initializing migration...'}
                     </Text>
                     <Text size="xs" c="dimmed">
                       {activeRun.rowsEmitted.toLocaleString()} rows copied
@@ -266,23 +281,41 @@ export function CopyMaskStep4Execution({
               {activeRun.copyMaskAudit && (
                 <Stack gap="md">
                   {activeRun.copyMaskAudit.totalRowsCopied === 0 && (
-                    <Alert color="orange" variant="light" icon={<AlertTriangle size={16} />} title="0 rows found in Source database">
+                    <Alert
+                      color="orange"
+                      variant="light"
+                      icon={<AlertTriangle size={16} />}
+                      title="0 rows found in Source database"
+                    >
                       <Text size="xs">
-                        Copy &amp; Mask reads live rows directly from the Source database. The selected source table(s) currently have 0 matching rows — if you generated data in <b>Generate &amp; Runs</b> with <b>SQL Script</b> only, also select <b>Direct DB (JDBC)</b> to load rows into the database first (or review your <code>WHERE</code> filter).
+                        Copy &amp; Mask reads live rows directly from the Source database. The selected source table(s)
+                        currently have 0 matching rows — if you generated data in <b>Generate &amp; Runs</b> with{' '}
+                        <b>SQL Script</b> only, also select <b>Direct DB (JDBC)</b> to load rows into the database first
+                        (or review your <code>WHERE</code> filter).
                       </Text>
                     </Alert>
                   )}
                   <SimpleGrid cols={{ base: 2, sm: 5 }} spacing="sm">
                     <Paper withBorder p="sm" radius="md">
-                      <Text size="xs" c="dimmed">Rows Copied</Text>
-                      <Text fw={700} size="lg">{activeRun.copyMaskAudit.totalRowsCopied.toLocaleString()}</Text>
+                      <Text size="xs" c="dimmed">
+                        Rows Copied
+                      </Text>
+                      <Text fw={700} size="lg">
+                        {activeRun.copyMaskAudit.totalRowsCopied.toLocaleString()}
+                      </Text>
                     </Paper>
                     <Paper withBorder p="sm" radius="md">
-                      <Text size="xs" c="dimmed">PII Values Masked</Text>
-                      <Text fw={700} size="lg" c="teal">{activeRun.copyMaskAudit.totalValuesMasked.toLocaleString()}</Text>
+                      <Text size="xs" c="dimmed">
+                        PII Values Masked
+                      </Text>
+                      <Text fw={700} size="lg" c="teal">
+                        {activeRun.copyMaskAudit.totalValuesMasked.toLocaleString()}
+                      </Text>
                     </Paper>
                     <Paper withBorder p="sm" radius="md">
-                      <Text size="xs" c="dimmed">Throughput</Text>
+                      <Text size="xs" c="dimmed">
+                        Throughput
+                      </Text>
                       <Text fw={700} size="lg" c="indigo">
                         {Math.round(activeRun.copyMaskAudit.rowsPerSecond ?? 0).toLocaleString()} rows/s
                       </Text>
@@ -292,16 +325,26 @@ export function CopyMaskStep4Execution({
                       </Text>
                     </Paper>
                     <Paper withBorder p="sm" radius="md">
-                      <Text size="xs" c="dimmed">PII Leak Audit</Text>
-                      <Text fw={700} size="lg" c={activeRun.copyMaskAudit.piiLeakChecksFailed === 0 ? 'teal' : 'orange'}>
+                      <Text size="xs" c="dimmed">
+                        PII Leak Audit
+                      </Text>
+                      <Text
+                        fw={700}
+                        size="lg"
+                        c={activeRun.copyMaskAudit.piiLeakChecksFailed === 0 ? 'teal' : 'orange'}
+                      >
                         {activeRun.copyMaskAudit.piiLeakChecksFailed === 0
                           ? '0 Leaks ✓'
                           : `${activeRun.copyMaskAudit.piiLeakChecksFailed} Warning`}
                       </Text>
                     </Paper>
                     <Paper withBorder p="sm" radius="md">
-                      <Text size="xs" c="dimmed">FK Mode</Text>
-                      <Text fw={700} size="sm" mt={4}>{activeRun.copyMaskAudit.fkMode}</Text>
+                      <Text size="xs" c="dimmed">
+                        FK Mode
+                      </Text>
+                      <Text fw={700} size="sm" mt={4}>
+                        {activeRun.copyMaskAudit.fkMode}
+                      </Text>
                     </Paper>
                   </SimpleGrid>
 
@@ -318,8 +361,12 @@ export function CopyMaskStep4Execution({
                     <Table.Tbody>
                       {Object.entries(activeRun.copyMaskAudit.rowsByTable).map(([tbl, cnt]) => (
                         <Table.Tr key={tbl}>
-                          <Table.Td ff="monospace" fw={500}>{tbl}</Table.Td>
-                          <Table.Td ta="right" fw={600}>{cnt.toLocaleString()}</Table.Td>
+                          <Table.Td ff="monospace" fw={500}>
+                            {tbl}
+                          </Table.Td>
+                          <Table.Td ta="right" fw={600}>
+                            {cnt.toLocaleString()}
+                          </Table.Td>
                           {activeRun.postLoadCounts && Object.keys(activeRun.postLoadCounts).length > 0 && (
                             <Table.Td ta="right">
                               <Badge size="xs" color="teal" variant="light">
@@ -341,7 +388,9 @@ export function CopyMaskStep4Execution({
                       </Text>
                       <Group gap={6}>
                         {activeRun.copyMaskAudit.maskedColumns.map((mc) => (
-                          <Badge key={mc} size="xs" color="teal" variant="outline">{mc}</Badge>
+                          <Badge key={mc} size="xs" color="teal" variant="outline">
+                            {mc}
+                          </Badge>
                         ))}
                       </Group>
                     </div>
@@ -358,7 +407,9 @@ export function CopyMaskStep4Execution({
                           return (
                             <Paper key={path} withBorder px="xs" py={4} radius="sm">
                               <Group gap={6} wrap="nowrap">
-                                <Text size="xs" ff="monospace">{path}</Text>
+                                <Text size="xs" ff="monospace">
+                                  {path}
+                                </Text>
                                 {canInspect && (
                                   <Button
                                     size="compact-xs"
@@ -430,9 +481,13 @@ export function CopyMaskStep4Execution({
         title={
           inspectArtifact ? (
             <Group gap="xs">
-              <Text fw={700} ff="monospace" size="sm">{inspectArtifact.path}</Text>
+              <Text fw={700} ff="monospace" size="sm">
+                {inspectArtifact.path}
+              </Text>
               {inspectArtifact.truncated && (
-                <Badge size="xs" color="gray" variant="light">First 250 lines</Badge>
+                <Badge size="xs" color="gray" variant="light">
+                  First 250 lines
+                </Badge>
               )}
             </Group>
           ) : null

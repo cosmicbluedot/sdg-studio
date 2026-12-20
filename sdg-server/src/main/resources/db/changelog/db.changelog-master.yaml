@@ -11,3 +11,5 @@ databaseChangeLog:
       file: db/changelog/005-idempotency-and-locks.yaml
   - include:
       file: db/changelog/006-webhooks.yaml
+  - include:
+      file: db/changelog/007-webhook-deliveries.yaml

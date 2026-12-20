@@ -1,7 +1,32 @@
-import { useEffect, useRef } from 'react';
-import { ActionIcon, Button, Group, Text, Tooltip } from '@mantine/core';
+import { type ReactNode, useEffect, useRef } from 'react';
+import { Accordion, ActionIcon, Button, Group, Text, Tooltip } from '@mantine/core';
 import { Pencil, Trash2, X } from 'lucide-react';
 import type { TableConfig } from '../../types';
+import { RULE_GUIDE_META, RuleExamplePopover, type RuleGuideId } from '../RuleExamplePopover';
+
+export function RuleAccordionHeader({
+  icon,
+  ruleId,
+  badge,
+}: {
+  icon: ReactNode;
+  ruleId: RuleGuideId;
+  badge?: ReactNode;
+}) {
+  return (
+    <Group gap={0} wrap="nowrap" pr="xs" align="center">
+      <Accordion.Control icon={icon} style={{ flex: 1 }}>
+        <Group gap="xs">
+          <Text fw={600} size="sm">
+            {RULE_GUIDE_META[ruleId].title}
+          </Text>
+          {badge}
+        </Group>
+      </Accordion.Control>
+      <RuleExamplePopover ruleId={ruleId} />
+    </Group>
+  );
+}
 
 export const DAY_GAP_CURVE_OPTIONS = [
   { value: 'UNIFORM', label: 'Flat' },

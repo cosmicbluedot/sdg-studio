@@ -16,7 +16,9 @@ export function DriversModal({ opened, driversInfo, uploading, onClose, onUpload
     <Modal opened={opened} onClose={onClose} title="JDBC Drivers Manager" size="lg">
       <Stack gap="md">
         <Text size="xs" c="dimmed">
-          PostgreSQL and MySQL drivers are bundled out-of-the-box. Upload proprietary enterprise JDBC driver JARs (e.g. DB2 <code>db2jcc4.jar</code>, SQL Server <code>mssql-jdbc.jar</code>, Oracle <code>ojdbc11.jar</code>) to hot-register them without restarting SDG.
+          PostgreSQL and MySQL drivers are bundled out-of-the-box. Upload proprietary enterprise JDBC driver JARs (e.g.
+          DB2 <code>db2jcc4.jar</code>, SQL Server <code>mssql-jdbc.jar</code>, Oracle <code>ojdbc11.jar</code>) to
+          hot-register them without restarting SDG.
         </Text>
 
         {driversInfo && (

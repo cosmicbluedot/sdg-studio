@@ -1,7 +1,6 @@
 import { Suspense, lazy } from 'react';
 import { Badge, Button, Center, Group, Loader, Paper, Stack, Text } from '@mantine/core';
 import { Play, Plus, Sparkles } from 'lucide-react';
-import { api } from '../../api';
 import type {
   AuthMeResponse,
   DialectType,
@@ -17,36 +16,20 @@ import type { BusinessRuleSectionId } from '../BusinessRulesPanel';
 import type { SettingsViewTab } from '../ProjectSettingsView';
 import type { YamlViewTab } from '../YamlCiCdView';
 
-const AdminPortalView = lazy(() =>
-  import('../AdminPortalView').then((m) => ({ default: m.AdminPortalView }))
-);
+const AdminPortalView = lazy(() => import('../AdminPortalView').then((m) => ({ default: m.AdminPortalView })));
 const BusinessRulesOverview = lazy(() =>
   import('../BusinessRulesOverview').then((m) => ({ default: m.BusinessRulesOverview }))
 );
-const ColumnRulesEditor = lazy(() =>
-  import('../ColumnRulesEditor').then((m) => ({ default: m.ColumnRulesEditor }))
-);
-const CopyMaskView = lazy(() =>
-  import('../CopyMaskView').then((m) => ({ default: m.CopyMaskView }))
-);
-const DataSourcesView = lazy(() =>
-  import('../DataSourcesView').then((m) => ({ default: m.DataSourcesView }))
-);
-const ErDiagram = lazy(() =>
-  import('../ErDiagram').then((m) => ({ default: m.ErDiagram }))
-);
+const ColumnRulesEditor = lazy(() => import('../ColumnRulesEditor').then((m) => ({ default: m.ColumnRulesEditor })));
+const CopyMaskView = lazy(() => import('../CopyMaskView').then((m) => ({ default: m.CopyMaskView })));
+const DataSourcesView = lazy(() => import('../DataSourcesView').then((m) => ({ default: m.DataSourcesView })));
+const ErDiagram = lazy(() => import('../ErDiagram').then((m) => ({ default: m.ErDiagram })));
 const ProjectSettingsView = lazy(() =>
   import('../ProjectSettingsView').then((m) => ({ default: m.ProjectSettingsView }))
 );
-const RunPanel = lazy(() =>
-  import('../RunPanel').then((m) => ({ default: m.RunPanel }))
-);
-const TemplatesView = lazy(() =>
-  import('../TemplatesView').then((m) => ({ default: m.TemplatesView }))
-);
-const YamlCiCdView = lazy(() =>
-  import('../YamlCiCdView').then((m) => ({ default: m.YamlCiCdView }))
-);
+const RunPanel = lazy(() => import('../RunPanel').then((m) => ({ default: m.RunPanel })));
+const TemplatesView = lazy(() => import('../TemplatesView').then((m) => ({ default: m.TemplatesView })));
+const YamlCiCdView = lazy(() => import('../YamlCiCdView').then((m) => ({ default: m.YamlCiCdView })));
 
 interface WorkspaceMainContentProps {
   section: NavSection;
@@ -103,7 +86,7 @@ interface WorkspaceMainContentProps {
   onRevertYaml: () => void;
   onSaveYaml: () => Promise<void>;
   onApplyValidationFix: (fix: ValidationQuickFix) => Promise<void>;
-  onRunCountChange: (count: number) => void;
+  onRunsChanged: () => void;
   onImportZip: (file: File | null) => Promise<void>;
 }
 
@@ -154,7 +137,7 @@ export function WorkspaceMainContent({
   onRevertYaml,
   onSaveYaml,
   onApplyValidationFix,
-  onRunCountChange,
+  onRunsChanged,
   onImportZip,
 }: WorkspaceMainContentProps) {
   return (
@@ -189,7 +172,8 @@ export function WorkspaceMainContent({
                         Quick Start Workflow for {activeWs}
                       </Text>
                       <Text size="xs" c="dimmed">
-                        1. Upload DDLs or Connect Live DB below → 2. Click Auto-Configure Rules → 3. Generate SQL or load directly into your DBs.
+                        1. Upload DDLs or Connect Live DB below → 2. Click Auto-Configure Rules → 3. Generate SQL or
+                        load directly into your DBs.
                       </Text>
                     </div>
                     <Group gap="xs">
@@ -197,12 +181,23 @@ export function WorkspaceMainContent({
                         {schema.tables.length > 0 ? `✓ ${schema.tables.length} tables loaded` : '1. Load schema'}
                       </Badge>
                       {schema.tables.length > 0 && (
-                        <Button size="xs" variant="default" leftSection={<Sparkles size={13} />} onClick={onOpenSmartRules}>
+                        <Button
+                          size="xs"
+                          variant="default"
+                          leftSection={<Sparkles size={13} />}
+                          onClick={onOpenSmartRules}
+                        >
                           2. Auto-Configure Rules
                         </Button>
                       )}
                       {schema.tables.length > 0 && (
-                        <Button size="xs" variant="filled" color="indigo" leftSection={<Play size={13} />} onClick={() => onSetSection('runs')}>
+                        <Button
+                          size="xs"
+                          variant="filled"
+                          color="indigo"
+                          leftSection={<Play size={13} />}
+                          onClick={() => onSetSection('runs')}
+                        >
                           3. Generate Data
                         </Button>
                       )}
@@ -339,7 +334,6 @@ export function WorkspaceMainContent({
               onSaveDraft={() => onSaveConfig(config)}
               validationIssues={liveValidationIssues}
               onApplyFix={onApplyValidationFix}
-              onRunCountChange={onRunCountChange}
             />
           )}
 
@@ -357,12 +351,7 @@ export function WorkspaceMainContent({
               onConfigChange={onConfigDraftChange}
               onSaveConfig={onSaveConfig}
               onRevertConfig={onRevertConfig}
-              onRunCreated={() => {
-                api
-                  .listWorkspaceRuns(activeWs)
-                  .then((list) => onRunCountChange(list.length))
-                  .catch(() => {});
-              }}
+              onRunCreated={onRunsChanged}
             />
           )}
 

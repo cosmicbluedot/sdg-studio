@@ -1,11 +1,4 @@
-export type DialectType =
-  | 'DB2_ZOS'
-  | 'DB2_LUW'
-  | 'SQL_SERVER'
-  | 'POSTGRESQL'
-  | 'MYSQL'
-  | 'ORACLE'
-  | 'GENERIC';
+export type DialectType = 'DB2_ZOS' | 'DB2_LUW' | 'SQL_SERVER' | 'POSTGRESQL' | 'MYSQL' | 'ORACLE' | 'GENERIC';
 
 export type TableMode = 'GENERATE' | 'SKIP' | 'EXISTING_DB' | 'SEED_FILE';
 

@@ -17,40 +17,39 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Plus, Send, Trash2, Webhook } from 'lucide-react';
-import { api, type WebhookRecord } from '../api';
+import { api } from '../api';
+import { useProjectWebhooksQuery } from '../hooks/useProjectQueries';
+import { queryKeys } from '../queryClient';
 
-const WEBHOOK_EVENTS = [
-  'run.completed',
-  'run.failed',
-  'schema.drift_detected',
-  'lease.expired_pending_rollback',
-];
+const WEBHOOK_EVENTS = ['run.completed', 'run.failed', 'schema.drift_detected', 'lease.expired_pending_rollback'];
 
 export function WebhooksTab({ workspace, canEdit }: { workspace: string; canEdit: boolean }) {
-  const [hooks, setHooks] = useState<WebhookRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const webhooksQuery = useProjectWebhooksQuery(workspace);
+  const hooks = webhooksQuery.data ?? [];
+  const loading = webhooksQuery.isLoading;
+
   const [targetUrl, setTargetUrl] = useState('');
   const [events, setEvents] = useState<string[]>(['run.completed', 'run.failed']);
   const [creating, setCreating] = useState(false);
   const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
 
-  async function load() {
-    setLoading(true);
-    try {
-      setHooks(await api.listWebhooks(workspace));
-    } catch (e) {
-      notifications.show({ color: 'red', title: 'Could not load webhooks', message: String(e) });
-    } finally {
-      setLoading(false);
-    }
-  }
+  useEffect(() => {
+    if (workspace) setRevealedSecret(null);
+  }, [workspace]);
 
   useEffect(() => {
-    setRevealedSecret(null);
-    void load();
-  }, [workspace]);
+    if (!webhooksQuery.isError) return;
+    notifications.show({
+      id: `sdg-webhooks-error-${workspace}`,
+      color: 'red',
+      title: 'Could not load webhooks',
+      message: String(webhooksQuery.error),
+    });
+  }, [webhooksQuery.isError, webhooksQuery.error, workspace]);
 
   async function handleCreate() {
     if (!targetUrl.trim() || events.length === 0) return;
@@ -64,7 +63,7 @@ export function WebhooksTab({ workspace, canEdit }: { workspace: string; canEdit
         title: 'Webhook registered',
         message: 'Copy the signing secret now — it is masked on subsequent reads.',
       });
-      await load();
+      await queryClient.invalidateQueries({ queryKey: queryKeys.projectWebhooks(workspace) });
     } catch (e) {
       notifications.show({ color: 'red', title: 'Failed to create webhook', message: String(e) });
     } finally {
@@ -79,7 +78,9 @@ export function WebhooksTab({ workspace, canEdit }: { workspace: string; canEdit
       notifications.show({
         color: res.delivered ? 'teal' : 'red',
         title: res.delivered ? `Test delivered (HTTP ${res.statusCode})` : 'Test delivery failed',
-        message: res.delivered ? `Delivery ${res.deliveryId} succeeded in ${res.durationMs} ms.` : (res.error ?? 'Unknown error'),
+        message: res.delivered
+          ? `Delivery ${res.deliveryId} succeeded in ${res.durationMs} ms.`
+          : (res.error ?? 'Unknown error'),
       });
     } catch (e) {
       notifications.show({ color: 'red', title: 'Test failed', message: String(e) });
@@ -92,7 +93,7 @@ export function WebhooksTab({ workspace, canEdit }: { workspace: string; canEdit
     try {
       await api.deleteWebhook(workspace, id);
       notifications.show({ color: 'gray', title: 'Webhook removed', message: 'Endpoint deleted.' });
-      await load();
+      await queryClient.invalidateQueries({ queryKey: queryKeys.projectWebhooks(workspace) });
     } catch (e) {
       notifications.show({ color: 'red', title: 'Delete failed', message: String(e) });
     }
@@ -117,12 +118,23 @@ export function WebhooksTab({ workspace, canEdit }: { workspace: string; canEdit
       </Group>
 
       {revealedSecret && (
-        <Alert color="teal" variant="light" title="Copy your signing secret (shown once)" withCloseButton onClose={() => setRevealedSecret(null)}>
+        <Alert
+          color="teal"
+          variant="light"
+          title="Copy your signing secret (shown once)"
+          withCloseButton
+          onClose={() => setRevealedSecret(null)}
+        >
           <Group gap="xs" wrap="wrap">
             <Code fz="xs">{revealedSecret}</Code>
             <CopyButton value={revealedSecret}>
               {({ copied, copy }) => (
-                <Button size="compact-xs" variant="default" leftSection={copied ? <Check size={12} /> : <Copy size={12} />} onClick={copy}>
+                <Button
+                  size="compact-xs"
+                  variant="default"
+                  leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
+                  onClick={copy}
+                >
                   {copied ? 'Copied' : 'Copy secret'}
                 </Button>
               )}

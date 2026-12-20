@@ -55,8 +55,14 @@ export function YamlCodeEditor({
   const readOnlyCompartment = useRef(new Compartment()).current;
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
+  const initialValueRef = useRef(value);
+  const initialColorSchemeRef = useRef(colorScheme);
+  const initialReadOnlyRef = useRef(readOnly);
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
+  initialValueRef.current = value;
+  initialColorSchemeRef.current = colorScheme;
+  initialReadOnlyRef.current = readOnly;
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -64,14 +70,17 @@ export function YamlCodeEditor({
       '.cm-scroller': { minHeight: `${minHeight}px`, maxHeight: `${maxHeight}px` },
     });
     const state = EditorState.create({
-      doc: value,
+      doc: initialValueRef.current,
       extensions: [
         basicSetup,
         yaml(),
         baseTheme,
         heightTheme,
-        themeCompartment.of(colorScheme === 'dark' ? oneDark : []),
-        readOnlyCompartment.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
+        themeCompartment.of(initialColorSchemeRef.current === 'dark' ? oneDark : []),
+        readOnlyCompartment.of([
+          EditorState.readOnly.of(initialReadOnlyRef.current),
+          EditorView.editable.of(!initialReadOnlyRef.current),
+        ]),
         keymap.of([
           {
             key: 'Mod-s',
@@ -94,7 +103,7 @@ export function YamlCodeEditor({
       view.destroy();
       viewRef.current = null;
     };
-  }, [minHeight, maxHeight]);
+  }, [minHeight, maxHeight, themeCompartment, readOnlyCompartment]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -108,10 +117,7 @@ export function YamlCodeEditor({
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
-      effects: readOnlyCompartment.reconfigure([
-        EditorState.readOnly.of(readOnly),
-        EditorView.editable.of(!readOnly),
-      ]),
+      effects: readOnlyCompartment.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
     });
   }, [readOnly, readOnlyCompartment]);
 

@@ -11,13 +11,7 @@ interface UseLiveDbModalOptions {
   onRefreshProject: () => Promise<void>;
 }
 
-export function useLiveDbModal({
-  activeWs,
-  schema,
-  config,
-  onDriftDetected,
-  onRefreshProject,
-}: UseLiveDbModalOptions) {
+export function useLiveDbModal({ activeWs, schema, config, onDriftDetected, onRefreshProject }: UseLiveDbModalOptions) {
   const [opened, setOpened] = useState(false);
   const [targetDs, setTargetDs] = useState<string | undefined>(undefined);
   const [url, setUrl] = useState('');
@@ -162,7 +156,11 @@ export function useLiveDbModal({
         if (res.diff?.hasChanges) onDriftDetected(res.diff);
         setOpened(false);
         await onRefreshProject();
-        notifications.show({ title: 'Introspected Live DB', message: `Found ${res.tables.length} tables`, color: 'teal' });
+        notifications.show({
+          title: 'Introspected Live DB',
+          message: `Found ${res.tables.length} tables`,
+          color: 'teal',
+        });
       } else {
         await api.profileLiveDb(activeWs, {
           jdbcUrl: url,

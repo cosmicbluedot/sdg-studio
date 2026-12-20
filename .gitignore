@@ -15,6 +15,7 @@ sdg-e2e/playwright-report/
 sdg-e2e/test-results/
 sdg-server/src/main/resources/static/
 npm-debug.log*
+*.tsbuildinfo
 
 # IDE / OS
 .idea/

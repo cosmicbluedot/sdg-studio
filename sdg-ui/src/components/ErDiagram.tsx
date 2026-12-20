@@ -369,7 +369,7 @@ function ErDiagramCanvas({
     downloadErDiagramSvg(workspace, getNodes(), edges, direction);
   }
 
-  const inspectTable = inspectTableId ? tableById.get(inspectTableId) ?? null : null;
+  const inspectTable = inspectTableId ? (tableById.get(inspectTableId) ?? null) : null;
   const inspectIncoming = useMemo(() => {
     if (!inspectTableId) return [];
     return schema.tables.flatMap((t) =>

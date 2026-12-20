@@ -11,11 +11,15 @@ export function formatSqlType(
   },
   opts?: { lowercase?: boolean }
 ): string {
-  const raw = (col.rawSqlType ?? '').trim().replace(/\s+\(/g, '(').replace(/\s*,\s*/g, ', ');
+  const raw = (col.rawSqlType ?? '')
+    .trim()
+    .replace(/\s+\(/g, '(')
+    .replace(/\s*,\s*/g, ', ');
   let formatted = raw;
   if (raw && !raw.includes('(')) {
     if (col.precision != null && col.precision > 0) {
-      formatted = col.scale != null && col.scale > 0 ? `${raw}(${col.precision}, ${col.scale})` : `${raw}(${col.precision})`;
+      formatted =
+        col.scale != null && col.scale > 0 ? `${raw}(${col.precision}, ${col.scale})` : `${raw}(${col.precision})`;
     } else if (col.length != null && col.length > 0) {
       formatted = `${raw}(${col.length})`;
     }

@@ -159,8 +159,7 @@ public final class ProjectConfigLoader {
                     }
                 }
                 if (rule.getType() == GeneratorType.COMPUTED && rule.getExpression() != null) {
-                    SpelExpressionEvaluator.SHARED.validateParseOnly(rule.getExpression())
-                            .ifPresent(err -> issues.add("COMPUTED expression on " + table.id() + "." + col.name() + ": " + err));
+                    validateSpel(rule.getExpression(), "COMPUTED expression on " + table.id() + "." + col.name(), issues);
                 }
                 if (rule.getType() == GeneratorType.CONDITIONAL) {
                     if (rule.getWhen() != null && !rule.getWhen().isBlank()) {

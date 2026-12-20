@@ -1,16 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import {
-  Badge,
-  Button,
-  Card,
-  Group,
-  Stack,
-  Stepper,
-  Table,
-  Text,
-  ThemeIcon,
-  Title,
-} from '@mantine/core';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Badge, Button, Card, Group, Stack, Stepper, Table, Text, ThemeIcon, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Lock, RotateCcw, Save, ShieldAlert } from 'lucide-react';
 import { api } from '../api';
@@ -101,7 +90,9 @@ export function CopyMaskView({
   const [launching, setLaunching] = useState(false);
   const [activeRun, setActiveRun] = useState<RunStatusResponse | null>(null);
   const [rollingBack, setRollingBack] = useState(false);
-  const [inspectArtifact, setInspectArtifact] = useState<{ path: string; content: string; truncated: boolean } | null>(null);
+  const [inspectArtifact, setInspectArtifact] = useState<{ path: string; content: string; truncated: boolean } | null>(
+    null
+  );
   const [inspectLoading, setInspectLoading] = useState<string | null>(null);
 
   const { subscribe } = useRunStream(workspace);
@@ -125,10 +116,12 @@ export function CopyMaskView({
     return (config.projectTables?.length ?? 0) > 0 ? 'project' : 'all';
   });
 
+  const hasCustomIncludedTables = (config.masking?.includedTables?.length ?? 0) > 0;
   useEffect(() => {
-    if ((config.masking?.includedTables?.length ?? 0) > 0) setTableScopeChoice('custom');
+    if (!workspace) return;
+    if (hasCustomIncludedTables) setTableScopeChoice('custom');
     else setTableScopeChoice(projectScope.hasScope ? 'project' : 'all');
-  }, [workspace, projectScope.hasScope]);
+  }, [workspace, projectScope.hasScope, hasCustomIncludedTables]);
 
   const effectiveIncludedTables = useMemo(() => {
     if (tableScopeChoice === 'project' && projectScope.hasScope) {
@@ -142,8 +135,11 @@ export function CopyMaskView({
 
   const unlimitedRows = (masking.defaultMaxRowsPerTable ?? 5000) === 0;
 
+  const effectiveSourcesRef = useRef(effectiveSources);
+  effectiveSourcesRef.current = effectiveSources;
+
   useEffect(() => {
-    setCreds(loadSessionCreds(workspace, effectiveSources));
+    setCreds(loadSessionCreds(workspace, effectiveSourcesRef.current));
     setSourceTestMsg(null);
     setTargetTestMsg(null);
     setPreviewData(null);
@@ -322,7 +318,7 @@ export function CopyMaskView({
     else setTestingTarget(true);
     try {
       const res = await api.testDb({ jdbcUrl: url.trim(), username, password });
-      const msg = res.connected ? `Connected: ${res.productName} ${res.productVersion}` : res.error ?? 'Failed';
+      const msg = res.connected ? `Connected: ${res.productName} ${res.productVersion}` : (res.error ?? 'Failed');
       if (which === 'source') setSourceTestMsg({ ok: res.connected, msg });
       else setTargetTestMsg({ ok: res.connected, msg });
       notifications.show({
@@ -357,7 +353,11 @@ export function CopyMaskView({
 
   async function handleDryRunPreview() {
     if (!creds.sourceUrl.trim()) {
-      notifications.show({ title: 'Source JDBC URL required', message: 'Configure Source DB in Step 1 first.', color: 'orange' });
+      notifications.show({
+        title: 'Source JDBC URL required',
+        message: 'Configure Source DB in Step 1 first.',
+        color: 'orange',
+      });
       return;
     }
     setPreviewLoading(true);
@@ -397,15 +397,27 @@ export function CopyMaskView({
 
   async function handleStartMigration() {
     if (!creds.sourceUrl.trim()) {
-      notifications.show({ title: 'Source JDBC URL required', message: 'Enter a Source JDBC URL in Step 1.', color: 'orange' });
+      notifications.show({
+        title: 'Source JDBC URL required',
+        message: 'Enter a Source JDBC URL in Step 1.',
+        color: 'orange',
+      });
       return;
     }
     if (formats.length === 0) {
-      notifications.show({ title: 'Select Output Format', message: 'Pick at least one output format.', color: 'orange' });
+      notifications.show({
+        title: 'Select Output Format',
+        message: 'Pick at least one output format.',
+        color: 'orange',
+      });
       return;
     }
     if (formats.includes('JDBC') && !creds.targetUrl.trim()) {
-      notifications.show({ title: 'Target JDBC URL required', message: 'Enter a Target Dev/QA JDBC URL in Step 1.', color: 'orange' });
+      notifications.show({
+        title: 'Target JDBC URL required',
+        message: 'Enter a Target Dev/QA JDBC URL in Step 1.',
+        color: 'orange',
+      });
       return;
     }
     setLaunching(true);
@@ -455,7 +467,7 @@ export function CopyMaskView({
               message:
                 update.status === 'COMPLETED'
                   ? `Copied ${(update.copyMaskAudit?.totalRowsCopied ?? update.rowsEmitted).toLocaleString()} rows & masked ${(update.copyMaskAudit?.totalValuesMasked ?? 0).toLocaleString()} PII values.`
-                  : update.error ?? 'Unknown error',
+                  : (update.error ?? 'Unknown error'),
               color: update.status === 'COMPLETED' ? 'teal' : 'red',
             });
           }
@@ -492,6 +504,7 @@ export function CopyMaskView({
         color: 'teal',
       });
       setActiveRun((prev) => (prev ? { ...prev, status: 'ROLLED_BACK' } : prev));
+      onRunCreated?.();
     } catch (e) {
       notifications.show({ title: 'Rollback Failed', message: String(e), color: 'red' });
     } finally {
@@ -529,12 +542,19 @@ export function CopyMaskView({
               )}
             </Group>
             <Text size="xs" c="dimmed" mt={4}>
-              Copy live data from a Source database to a Target Dev/QA database (or SQL/CSV/Parquet) while deterministically masking PII columns — with FK-coherent subsetting or target FK suspension.
+              Copy live data from a Source database to a Target Dev/QA database (or SQL/CSV/Parquet) while
+              deterministically masking PII columns — with FK-coherent subsetting or target FK suspension.
             </Text>
           </div>
           {canEditPolicy && (
             <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
-              <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} disabled={!isDirty} onClick={onRevertConfig}>
+              <Button
+                size="xs"
+                variant="default"
+                leftSection={<RotateCcw size={13} />}
+                disabled={!isDirty}
+                onClick={onRevertConfig}
+              >
                 Revert
               </Button>
               <Button
@@ -561,7 +581,8 @@ export function CopyMaskView({
                   Saved PII Masking Policy (Read-Only)
                 </Text>
                 <Text size="xs" c="dimmed">
-                  Executing Copy &amp; Mask migrations requires RUNNER access; editing PII policies requires EDITOR or PROJECT_ADMIN.
+                  Executing Copy &amp; Mask migrations requires RUNNER access; editing PII policies requires EDITOR or
+                  PROJECT_ADMIN.
                 </Text>
               </div>
               <Group gap="xs">
@@ -591,9 +612,13 @@ export function CopyMaskView({
                     Object.entries(cols ?? {}).map(([col, strat]) => (
                       <Table.Tr key={`${tbl}.${col}`}>
                         <Table.Td ff="monospace">{tbl}</Table.Td>
-                        <Table.Td ff="monospace" fw={600}>{col}</Table.Td>
+                        <Table.Td ff="monospace" fw={600}>
+                          {col}
+                        </Table.Td>
                         <Table.Td>
-                          <Badge size="xs" color="teal" variant="light">{strat}</Badge>
+                          <Badge size="xs" color="teal" variant="light">
+                            {strat}
+                          </Badge>
                         </Table.Td>
                       </Table.Tr>
                     ))
@@ -604,131 +629,131 @@ export function CopyMaskView({
           </Stack>
         </Card>
       ) : (
-      <Card withBorder shadow="xs" padding="md">
-        <Stepper
-          active={step === 3 && activeRun?.status === 'COMPLETED' ? 4 : step}
-          onStepClick={setStep}
-          size="sm"
-          color="indigo"
-          mb="lg"
-        >
-          <Stepper.Step
-            label="1. Connections & Scope"
-            description={
-              masking.subset?.enabled && masking.subset.anchorTable
-                ? `Subset: ${masking.subset.anchorTable}`
-                : 'Source → Target & FK mode'
-            }
-          />
-          <Stepper.Step
-            label="2. Per-Table PII Policy"
-            description={`${totalConfiguredPiiCols} column${totalConfiguredPiiCols === 1 ? '' : 's'} masked`}
-          />
-          <Stepper.Step label="3. Dry-Run Preview" description="Zero-PII leak & pre-flight" />
-          <Stepper.Step label="4. Run & Audit" description="Live stream & rollback" />
-        </Stepper>
+        <Card withBorder shadow="xs" padding="md">
+          <Stepper
+            active={step === 3 && activeRun?.status === 'COMPLETED' ? 4 : step}
+            onStepClick={setStep}
+            size="sm"
+            color="indigo"
+            mb="lg"
+          >
+            <Stepper.Step
+              label="1. Connections & Scope"
+              description={
+                masking.subset?.enabled && masking.subset.anchorTable
+                  ? `Subset: ${masking.subset.anchorTable}`
+                  : 'Source → Target & FK mode'
+              }
+            />
+            <Stepper.Step
+              label="2. Per-Table PII Policy"
+              description={`${totalConfiguredPiiCols} column${totalConfiguredPiiCols === 1 ? '' : 's'} masked`}
+            />
+            <Stepper.Step label="3. Dry-Run Preview" description="Zero-PII leak & pre-flight" />
+            <Stepper.Step label="4. Run & Audit" description="Live stream & rollback" />
+          </Stepper>
 
-        {step === 0 && (
-          <CopyMaskStep1Connections
-            workspace={workspace}
-            effectiveSources={effectiveSources}
-            scopedTablesForSource={scopedTablesForSource}
-            config={config}
-            masking={masking}
-            creds={creds}
-            formats={formats}
-            maskSecret={maskSecret}
-            allowProdOverride={allowProdOverride}
-            allowSameDatabase={allowSameDatabase}
-            bulkLoadMode={bulkLoadMode}
-            allowLocalInfile={allowLocalInfile}
-            generateBulkScripts={generateBulkScripts}
-            testingSource={testingSource}
-            testingTarget={testingTarget}
-            sourceTestMsg={sourceTestMsg}
-            targetTestMsg={targetTestMsg}
-            projectScope={projectScope}
-            tableScopeChoice={tableScopeChoice}
-            effectiveIncludedTables={effectiveIncludedTables}
-            unlimitedRows={unlimitedRows}
-            onUpdateCreds={updateCreds}
-            onUpdateMasking={updateMasking}
-            onFormatsChange={setFormats}
-            onMaskSecretChange={setMaskSecret}
-            onAllowProdOverrideChange={setAllowProdOverride}
-            onAllowSameDatabaseChange={setAllowSameDatabase}
-            onBulkLoadModeChange={setBulkLoadMode}
-            onAllowLocalInfileChange={setAllowLocalInfile}
-            onGenerateBulkScriptsChange={setGenerateBulkScripts}
-            onTableScopeChoiceChange={setTableScopeChoice}
-            onTestConnection={handleTestConnection}
-            onNext={() => setStep(1)}
-          />
-        )}
+          {step === 0 && (
+            <CopyMaskStep1Connections
+              workspace={workspace}
+              effectiveSources={effectiveSources}
+              scopedTablesForSource={scopedTablesForSource}
+              config={config}
+              masking={masking}
+              creds={creds}
+              formats={formats}
+              maskSecret={maskSecret}
+              allowProdOverride={allowProdOverride}
+              allowSameDatabase={allowSameDatabase}
+              bulkLoadMode={bulkLoadMode}
+              allowLocalInfile={allowLocalInfile}
+              generateBulkScripts={generateBulkScripts}
+              testingSource={testingSource}
+              testingTarget={testingTarget}
+              sourceTestMsg={sourceTestMsg}
+              targetTestMsg={targetTestMsg}
+              projectScope={projectScope}
+              tableScopeChoice={tableScopeChoice}
+              effectiveIncludedTables={effectiveIncludedTables}
+              unlimitedRows={unlimitedRows}
+              onUpdateCreds={updateCreds}
+              onUpdateMasking={updateMasking}
+              onFormatsChange={setFormats}
+              onMaskSecretChange={setMaskSecret}
+              onAllowProdOverrideChange={setAllowProdOverride}
+              onAllowSameDatabaseChange={setAllowSameDatabase}
+              onBulkLoadModeChange={setBulkLoadMode}
+              onAllowLocalInfileChange={setAllowLocalInfile}
+              onGenerateBulkScriptsChange={setGenerateBulkScripts}
+              onTableScopeChoiceChange={setTableScopeChoice}
+              onTestConnection={handleTestConnection}
+              onNext={() => setStep(1)}
+            />
+          )}
 
-        {step === 1 && (
-          <CopyMaskStep2PiiPolicy
-            workspace={workspace}
-            seed={masking.seed ?? config.seed}
-            maskSecret={maskSecret}
-            scopedTablesForSource={scopedTablesForSource}
-            filteredPiiTables={filteredPiiTables}
-            selectedTableDef={selectedTableDef}
-            activePiiTable={activePiiTable}
-            masking={masking}
-            piiTableSearch={piiTableSearch}
-            piiTableFilter={piiTableFilter}
-            scanningPii={scanningPii}
-            canEditPolicy={canEditPolicy}
-            savedMaskingTables={savedMaskingTables}
-            migrationScopeResolved={migrationScopeResolved}
-            onSearchChange={setPiiTableSearch}
-            onFilterChange={setPiiTableFilter}
-            onSelectTable={setActivePiiTable}
-            onSetColumnMask={setColumnMask}
-            onSetColumnFpe={setColumnFpe}
-            onClearTableMasks={clearTableMasks}
-            onAutoDetectPii={handleAutoDetectPii}
-            onBack={() => setStep(0)}
-            onNext={() => setStep(2)}
-          />
-        )}
+          {step === 1 && (
+            <CopyMaskStep2PiiPolicy
+              workspace={workspace}
+              seed={masking.seed ?? config.seed}
+              maskSecret={maskSecret}
+              scopedTablesForSource={scopedTablesForSource}
+              filteredPiiTables={filteredPiiTables}
+              selectedTableDef={selectedTableDef}
+              activePiiTable={activePiiTable}
+              masking={masking}
+              piiTableSearch={piiTableSearch}
+              piiTableFilter={piiTableFilter}
+              scanningPii={scanningPii}
+              canEditPolicy={canEditPolicy}
+              savedMaskingTables={savedMaskingTables}
+              migrationScopeResolved={migrationScopeResolved}
+              onSearchChange={setPiiTableSearch}
+              onFilterChange={setPiiTableFilter}
+              onSelectTable={setActivePiiTable}
+              onSetColumnMask={setColumnMask}
+              onSetColumnFpe={setColumnFpe}
+              onClearTableMasks={clearTableMasks}
+              onAutoDetectPii={handleAutoDetectPii}
+              onBack={() => setStep(0)}
+              onNext={() => setStep(2)}
+            />
+          )}
 
-        {step === 2 && (
-          <CopyMaskStep3DryRun
-            sourceUrl={creds.sourceUrl}
-            previewLoading={previewLoading}
-            previewData={previewData}
-            onRunPreview={handleDryRunPreview}
-            onBack={() => setStep(1)}
-            onNext={() => setStep(3)}
-          />
-        )}
+          {step === 2 && (
+            <CopyMaskStep3DryRun
+              sourceUrl={creds.sourceUrl}
+              previewLoading={previewLoading}
+              previewData={previewData}
+              onRunPreview={handleDryRunPreview}
+              onBack={() => setStep(1)}
+              onNext={() => setStep(3)}
+            />
+          )}
 
-        {step === 3 && (
-          <CopyMaskStep4Execution
-            sourceUrl={creds.sourceUrl}
-            targetUrl={creds.targetUrl}
-            needsTargetJdbc={formats.includes('JDBC')}
-            maskedColumnCount={totalConfiguredPiiCols}
-            dryRunVerified={previewData ? previewData.zeroPiiLeakVerified : null}
-            launching={launching}
-            rollingBack={rollingBack}
-            canRun={canRun}
-            activeRun={activeRun}
-            cliSnippet={cliSnippet}
-            inspectArtifact={inspectArtifact}
-            inspectLoading={inspectLoading}
-            onJumpToStep={setStep}
-            onStartMigration={handleStartMigration}
-            onResetRun={() => setActiveRun(null)}
-            onRollback={handleRollbackMigration}
-            onInspectFile={handleInspectRunFile}
-            onCloseInspect={() => setInspectArtifact(null)}
-            onBack={() => setStep(2)}
-          />
-        )}
-      </Card>
+          {step === 3 && (
+            <CopyMaskStep4Execution
+              sourceUrl={creds.sourceUrl}
+              targetUrl={creds.targetUrl}
+              needsTargetJdbc={formats.includes('JDBC')}
+              maskedColumnCount={totalConfiguredPiiCols}
+              dryRunVerified={previewData ? previewData.zeroPiiLeakVerified : null}
+              launching={launching}
+              rollingBack={rollingBack}
+              canRun={canRun}
+              activeRun={activeRun}
+              cliSnippet={cliSnippet}
+              inspectArtifact={inspectArtifact}
+              inspectLoading={inspectLoading}
+              onJumpToStep={setStep}
+              onStartMigration={handleStartMigration}
+              onResetRun={() => setActiveRun(null)}
+              onRollback={handleRollbackMigration}
+              onInspectFile={handleInspectRunFile}
+              onCloseInspect={() => setInspectArtifact(null)}
+              onBack={() => setStep(2)}
+            />
+          )}
+        </Card>
       )}
     </Stack>
   );

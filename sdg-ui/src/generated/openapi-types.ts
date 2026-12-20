@@ -3,8 +3,8 @@
 // Do not edit by hand — run `npm run gen:api-types` after changing PlatformOpenApiBuilder.java.
 
 export const OPENAPI_SPEC_VERSION = '3.1.0' as const;
-export const OPENAPI_API_VERSION = '1.0.0' as const;
-export const OPENAPI_SCHEMA_COUNT = 26 as const;
+export const OPENAPI_API_VERSION = '1.0.1' as const;
+export const OPENAPI_SCHEMA_COUNT = 37 as const;
 
 export interface CursorPage<T = Record<string, unknown>> {
   data: T[];
@@ -56,6 +56,81 @@ export interface ApiSchemas {
   CloneProjectRequest: {
     targetName: string;
   };
+  ColumnRuleSpec: {
+    afterColumn?: string;
+    alpha?: number;
+    asNumber?: boolean;
+    beta?: number;
+    businessDaysOnly?: boolean;
+    cases?: {
+      thenRule?: ApiSchemas['ColumnRuleSpec'];
+      when?: string;
+    }[];
+    charset?: string;
+    constantValue?: unknown;
+    dispersion?: number;
+    distribution?: string;
+    edgeCaseRate?: number;
+    elseRule?: ApiSchemas['ColumnRuleSpec'];
+    endDate?: string;
+    expression?: string;
+    format?: string;
+    mask?: string;
+    max?: number;
+    maxDays?: number;
+    maxLength?: number;
+    mean?: number;
+    median?: number;
+    min?: number;
+    minDays?: number;
+    minLength?: number;
+    nullRate?: number;
+    p10?: number;
+    p90?: number;
+    payloadFormat?: string;
+    payloadTemplate?: string;
+    provider?: string;
+    quantiles?: {
+      p: number;
+      value: number;
+    }[];
+    regex?: string;
+    scale?: number;
+    seasonalPattern?: Record<string, unknown>;
+    start?: number;
+    startDate?: string;
+    stdDev?: number;
+    step?: number;
+    template?: string;
+    thenRule?: ApiSchemas['ColumnRuleSpec'];
+    type?: string;
+    unique?: boolean;
+    values?: {
+      value: string;
+      weight?: number;
+    }[];
+    variants?: {
+      label?: string;
+      rule?: ApiSchemas['ColumnRuleSpec'];
+      weight?: number;
+    }[];
+    whatIf?: Record<string, unknown>;
+    when?: string;
+    zeroRate?: number;
+  };
+  ColumnSchemaView: {
+    computed: boolean;
+    defaultExpression?: string | null;
+    identity: boolean;
+    length?: number | null;
+    logicalType: string;
+    name: string;
+    nullable: boolean;
+    precision?: number | null;
+    rawSqlType: string;
+    scale?: number | null;
+    temporal: boolean;
+  };
   ComplianceAttestation: {
     attestationId: string;
     generatedAt?: string;
@@ -64,6 +139,16 @@ export interface ApiSchemas {
     kind: string;
     projectName: string;
     zeroPiiGuaranteed?: boolean;
+  };
+  ConfigRevisionView: {
+    changeSummary?: string | null;
+    configYaml?: string | null;
+    contentHash: string;
+    createdAt: string;
+    createdBy?: string | null;
+    projectName: string;
+    revNo: number;
+    revisionId: string;
   };
   CopyMaskStartRequest: {
     fkMode?: string;
@@ -102,6 +187,22 @@ export interface ApiSchemas {
     targetUrl: string;
   };
   CursorPage: CursorPage;
+  ForeignKeyView: {
+    logical: boolean;
+    name: string;
+    sourceColumns: string[];
+    sourceTable: {
+      dataSource?: string | null;
+      name: string;
+      schema?: string | null;
+    };
+    targetColumns: string[];
+    targetTable: {
+      dataSource?: string | null;
+      name: string;
+      schema?: string | null;
+    };
+  };
   LeaseView: {
     expiresAt?: string | null;
     holder?: string | null;
@@ -113,6 +214,53 @@ export interface ApiSchemas {
     status: string;
   };
   ProblemDetail: ProblemDetail;
+  ProjectConfigDocument: {
+    assertions?: Record<string, unknown>[];
+    chunkCommitSize?: number;
+    dataSources?: ({
+      ddlFiles?: string[];
+      dialect?: string;
+      id?: string;
+      includeTables?: string[];
+      jdbcUrl?: string | null;
+      name?: string;
+      schemas?: string[];
+    })[];
+    ddlFiles?: string[];
+    defaultRows?: number;
+    dialect: string;
+    edgeCaseRate?: number;
+    includeChildTables?: boolean;
+    invariants?: Record<string, unknown>[];
+    locale?: string;
+    logicalForeignKeys?: {
+      name?: string;
+      sourceColumns?: string[];
+      sourceTable?: string;
+      targetColumns?: string[];
+      targetTable?: string;
+    }[];
+    masking?: Record<string, unknown>;
+    name: string;
+    projectTables?: string[];
+    protectedHostPatterns?: string[];
+    referenceDate?: string | null;
+    seed?: number;
+    subsetTables?: string[];
+    tables?: Record<string, unknown>;
+    templateColumnPatterns?: Record<string, unknown>;
+    templates?: Record<string, unknown>;
+  };
+  ProjectSchemaResponse: {
+    dataSources?: Record<string, unknown>[];
+    detailedValidationIssues?: ApiSchemas['ValidationIssue'][];
+    dialect: string;
+    diff?: Record<string, unknown>;
+    plan?: Record<string, unknown>;
+    tables: ApiSchemas['TableSchemaView'][];
+    validationIssues?: string[];
+    workspace: string;
+  };
   ProjectSummary: {
     dataSourceCount?: number;
     ddlFileCount?: number;
@@ -174,6 +322,89 @@ export interface ApiSchemas {
     subsetTables?: string[];
     username?: string;
   };
+  StatisticalProfileDocument: {
+    dialect?: string | null;
+    generatedAt: string;
+    notes?: string[];
+    piiFindings?: Record<string, unknown>[];
+    privacy?: {
+      differentialPrivacyEnabled?: boolean;
+      epsilon?: number | null;
+      kAnonymityThreshold?: number;
+      maxEnumCardinality?: number;
+      maxSampleRowsPerTable?: number;
+      seed?: number;
+      suppressPiiHistograms?: boolean;
+    };
+    schemaVersion: number;
+    sourceKind: string;
+    tables: Record<string, unknown>[];
+  };
+  TableConfigSpec: {
+    cardinalityDispersion?: number | null;
+    cardinalityDistribution?: string | null;
+    cardinalityMean?: number | null;
+    categoricalDependencies?: Record<string, unknown>[];
+    columns?: Record<string, unknown>;
+    correlatedGroups?: Record<string, unknown>[];
+    exclusiveGroups?: Record<string, unknown>[];
+    filteredForeignKeys?: Record<string, unknown>[];
+    fkDistribution?: string;
+    lifecycleChain?: Record<string, unknown>;
+    linkedColumns?: Record<string, unknown>[];
+    logicalUniqueKeys?: Record<string, unknown>[];
+    lookupGroups?: Record<string, unknown>[];
+    maxPerParent?: number | null;
+    minPerParent?: number | null;
+    mode?: "GENERATE" | "SKIP" | "EXISTING_DB" | "SEED_FILE";
+    nonOverlappingRanges?: Record<string, unknown>[];
+    nullGroups?: Record<string, unknown>[];
+    parentCardinalityRules?: Record<string, unknown>[];
+    parentTable?: string | null;
+    polymorphicForeignKeys?: Record<string, unknown>[];
+    rollups?: Record<string, unknown>[];
+    rowInvariants?: Record<string, unknown>[];
+    rows?: number | null;
+    scd2?: Record<string, unknown>;
+    scenarios?: Record<string, unknown>[];
+    scopedForeignKeys?: Record<string, unknown>[];
+    seedFile?: string | null;
+    selfRefHierarchy?: Record<string, unknown>;
+    siblingSplits?: Record<string, unknown>[];
+    stateMachine?: Record<string, unknown>;
+    timeSeriesDrifts?: Record<string, unknown>[];
+  };
+  TableSchemaView: {
+    checkConstraints?: Record<string, unknown>[];
+    columns: ApiSchemas['ColumnSchemaView'][];
+    foreignKeys: ApiSchemas['ForeignKeyView'][];
+    id: {
+      dataSource?: string | null;
+      name: string;
+      schema?: string | null;
+    };
+    primaryKeyColumns: string[];
+    uniqueConstraints?: {
+      columns: string[];
+      name: string;
+      primaryKey: boolean;
+    }[];
+  };
+  ValidationIssue: {
+    code: string;
+    column?: string | null;
+    message: string;
+    precedenceNote?: string | null;
+    quickFix?: {
+      action?: string;
+      description?: string | null;
+      label?: string;
+      params?: Record<string, unknown>;
+    };
+    ruleType?: string | null;
+    severity: "ERROR" | "WARNING";
+    table?: string | null;
+  };
   VendRefillResponse: {
     added: number;
     counts?: Record<string, unknown>;
@@ -207,6 +438,20 @@ export interface ApiSchemas {
     };
     scenario: Record<string, unknown>;
   };
+  WebhookDeliveryView: {
+    attempts: number;
+    createdAt: string;
+    deliveryId: string;
+    eventType: string;
+    lastError?: string | null;
+    lastStatusCode?: number | null;
+    maxAttempts: number;
+    nextAttemptAt?: string | null;
+    projectName: string;
+    status: "PENDING" | "RETRYING" | "DELIVERED" | "FAILED";
+    updatedAt: string;
+    webhookId: string;
+  };
   WebhookTestResult: {
     delivered: boolean;
     deliveryId: string;
@@ -231,6 +476,146 @@ export interface ApiSchemas {
 export type OpenApiSchema<K extends keyof ApiSchemas> = ApiSchemas[K];
 
 export interface ApiPaths {
+  '/api/admin/audit': {
+    get: {
+      queryParams?: { q?: string; category?: string; page?: number; size?: number };
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/admin/overview': {
+    get: {
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/auth/me': {
+    get: {
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/drivers': {
+    get: {
+      responses: {
+        200: {
+            dialects: Record<string, unknown>[];
+            uploadedJars: string[];
+          };
+      };
+    };
+  };
+  '/api/metadata': {
+    get: {
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/stats/fit-samples': {
+    post: {
+      requestBody: {
+        discrete?: boolean;
+        samples: number[];
+      };
+      responses: {
+        200: {
+            explanation: string;
+            fitScorePct: number;
+            ksDistance: number;
+            recommendedDistribution: string;
+            suggestedRule: ApiSchemas['ColumnRuleSpec'];
+          };
+      };
+    };
+  };
+  '/api/stats/preview-curve': {
+    post: {
+      requestBody: {
+        buckets?: number;
+        logicalType?: string;
+        max?: number;
+        min?: number;
+        rule?: ApiSchemas['ColumnRuleSpec'];
+        sampleCount?: number;
+        seed?: number;
+      };
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/stats/preview-drift': {
+    post: {
+      requestBody: Record<string, unknown>;
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/stats/preview-scatter': {
+    post: {
+      requestBody: {
+        count?: number;
+        maxX?: number;
+        maxY?: number;
+        minX?: number;
+        minY?: number;
+        r?: number;
+        ruleX?: ApiSchemas['ColumnRuleSpec'];
+        ruleY?: ApiSchemas['ColumnRuleSpec'];
+        seed?: number;
+        tailDegreesOfFreedom?: number | null;
+      };
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/stats/repair-matrix': {
+    post: {
+      requestBody: {
+        correlations?: Record<string, unknown>[];
+        variables?: string[];
+      };
+      responses: {
+        200: {
+            correlations: Record<string, unknown>[];
+            maxDelta: number;
+            wasModified: boolean;
+          };
+      };
+    };
+  };
+  '/api/tokens': {
+    get: {
+      responses: {
+        200: Record<string, unknown>[];
+      };
+    };
+    post: {
+      requestBody: {
+        expiresInDays?: number;
+        projectScope?: string | null;
+        role?: string;
+        tokenName: string;
+      };
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/tokens/{tokenId}': {
+    delete: {
+      pathParams: { tokenId: string };
+      responses: {
+        200: unknown;
+      };
+    };
+  };
   '/api/v1/projects': {
     get: {
       queryParams?: { cursor?: string; limit?: number };
@@ -243,6 +628,214 @@ export interface ApiPaths {
       responses: {
         201: ApiSchemas['ProjectSummary'];
         422: ApiSchemas['ProblemDetail'];
+      };
+    };
+  };
+  '/api/v1/projects/import-zip': {
+    post: {
+      queryParams?: { name?: string };
+      responses: {
+        200: ApiSchemas['ProjectSummary'];
+      };
+    };
+  };
+  '/api/v1/projects/{name}/mask/fpe-preview': {
+    post: {
+      pathParams: { name: string };
+      requestBody: {
+        fpeConfig?: Record<string, unknown>;
+        maskSecret?: string;
+        samples?: string[];
+        seed?: number;
+        strategy: string;
+      };
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/v1/projects/{name}/memberships': {
+    get: {
+      pathParams: { name: string };
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+    post: {
+      pathParams: { name: string };
+      requestBody: {
+        principalId: string;
+        principalType: string;
+        role: string;
+      };
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/v1/projects/{name}/memberships/{membershipId}': {
+    delete: {
+      pathParams: { name: string; membershipId: string };
+      responses: {
+        200: unknown;
+      };
+    };
+  };
+  '/api/v1/projects/{name}/pii/apply': {
+    post: {
+      pathParams: { name: string };
+      requestBody: {
+        applyGenerationRules?: boolean;
+        applyMaskingPolicy?: boolean;
+        config?: ApiSchemas['ProjectConfigDocument'];
+        findings?: Record<string, unknown>[];
+        overwriteExisting?: boolean;
+      };
+      responses: {
+        200: {
+            config: ApiSchemas['ProjectConfigDocument'];
+            details: string[];
+            generationRulesAdded: number;
+            issues: ApiSchemas['ValidationIssue'][];
+            maskingRulesAdded: number;
+          };
+      };
+    };
+  };
+  '/api/v1/projects/{name}/pii/scan': {
+    post: {
+      pathParams: { name: string };
+      responses: {
+        200: {
+            findings: Record<string, unknown>[];
+          };
+      };
+    };
+  };
+  '/api/v1/projects/{name}/profile/csv': {
+    post: {
+      pathParams: { name: string };
+      queryParams?: { table?: string };
+      responses: {
+        200: {
+            applyResult: Record<string, unknown>;
+            profile: ApiSchemas['StatisticalProfileDocument'];
+            saved: boolean;
+          };
+      };
+    };
+  };
+  '/api/v1/projects/{name}/profile/import': {
+    post: {
+      pathParams: { name: string };
+      requestBody: {
+        configOverride?: ApiSchemas['ProjectConfigDocument'];
+        options?: Record<string, unknown>;
+        profile: ApiSchemas['StatisticalProfileDocument'];
+      };
+      responses: {
+        200: {
+            applyResult: Record<string, unknown>;
+            profile: ApiSchemas['StatisticalProfileDocument'];
+            saved: boolean;
+          };
+      };
+    };
+  };
+  '/api/v1/projects/{name}/profile/jdbc': {
+    post: {
+      pathParams: { name: string };
+      requestBody: {
+        configOverride?: ApiSchemas['ProjectConfigDocument'];
+        connection?: Record<string, unknown>;
+        options?: Record<string, unknown>;
+        privacy?: Record<string, unknown>;
+        save?: boolean;
+      };
+      responses: {
+        200: {
+            applyResult: Record<string, unknown>;
+            profile: ApiSchemas['StatisticalProfileDocument'];
+            saved: boolean;
+          };
+      };
+    };
+  };
+  '/api/v1/projects/{name}/schema/drift-heal': {
+    post: {
+      pathParams: { name: string };
+      requestBody: {
+        config?: ApiSchemas['ProjectConfigDocument'];
+      };
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/v1/projects/{name}/schema/drift-impact': {
+    post: {
+      pathParams: { name: string };
+      requestBody: {
+        config?: ApiSchemas['ProjectConfigDocument'];
+        diff?: Record<string, unknown>;
+      };
+      responses: {
+        200: Record<string, unknown>[];
+      };
+    };
+  };
+  '/api/v1/projects/{name}/subset/estimate': {
+    post: {
+      pathParams: { name: string };
+      requestBody: {
+        configOverride?: ApiSchemas['ProjectConfigDocument'];
+        seed?: number;
+        sourceDataSourceId?: string;
+        sourceDialect?: string;
+        sourceJdbcUrl: string;
+        sourcePassword?: string;
+        sourceUsername?: string;
+        subset: Record<string, unknown>;
+      };
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/v1/projects/{name}/subset/plan': {
+    post: {
+      pathParams: { name: string };
+      requestBody: {
+        configOverride?: ApiSchemas['ProjectConfigDocument'];
+        dataSourceId?: string | null;
+        subset: Record<string, unknown>;
+      };
+      responses: {
+        200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/v1/projects/{name}/validate': {
+    post: {
+      pathParams: { name: string };
+      requestBody: ApiSchemas['ProjectConfigDocument'];
+      responses: {
+        200: ApiSchemas['ValidationIssue'][];
+      };
+    };
+  };
+  '/api/v1/projects/{name}/validate/apply-fix': {
+    post: {
+      pathParams: { name: string };
+      requestBody: {
+        config?: ApiSchemas['ProjectConfigDocument'];
+        quickFix: Record<string, unknown>;
+      };
+      responses: {
+        200: {
+            config: ApiSchemas['ProjectConfigDocument'];
+            issues: ApiSchemas['ValidationIssue'][];
+          };
       };
     };
   };
@@ -269,6 +862,15 @@ export interface ApiPaths {
       };
     };
   };
+  '/api/v1/projects/{project}/audit': {
+    get: {
+      pathParams: { project: string };
+      queryParams?: { limit?: number };
+      responses: {
+        200: Record<string, unknown>[];
+      };
+    };
+  };
   '/api/v1/projects/{project}/clone': {
     post: {
       pathParams: { project: string };
@@ -283,14 +885,31 @@ export interface ApiPaths {
     get: {
       pathParams: { project: string };
       responses: {
-        200: Record<string, unknown>;
+        200: ApiSchemas['ProjectConfigDocument'];
       };
     };
     put: {
       pathParams: { project: string };
-      requestBody: Record<string, unknown>;
+      queryParams?: { expectedVersion?: number; summary?: string };
+      requestBody: ApiSchemas['ProjectConfigDocument'];
       responses: {
-        200: Record<string, unknown>;
+        200: ApiSchemas['ProjectConfigDocument'];
+        409: ApiSchemas['ProblemDetail'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/config/yaml': {
+    get: {
+      pathParams: { project: string };
+      responses: {
+        200: unknown;
+      };
+    };
+    put: {
+      pathParams: { project: string };
+      queryParams?: { expectedVersion?: number; summary?: string };
+      responses: {
+        200: ApiSchemas['ProjectConfigDocument'];
         409: ApiSchemas['ProblemDetail'];
       };
     };
@@ -301,6 +920,78 @@ export interface ApiPaths {
       requestBody: ApiSchemas['CopyMaskStartRequest'];
       responses: {
         202: ApiSchemas['RunStatus'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/datasources': {
+    post: {
+      pathParams: { project: string };
+      requestBody: {
+        dialect?: string;
+        id?: string;
+        name?: string;
+      };
+      responses: {
+        200: ApiSchemas['ProjectSchemaResponse'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/datasources/{dsId}': {
+    delete: {
+      pathParams: { project: string; dsId: string };
+      responses: {
+        200: ApiSchemas['ProjectSchemaResponse'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/ddls': {
+    post: {
+      pathParams: { project: string };
+      queryParams?: { dataSourceId?: string };
+      responses: {
+        200: ApiSchemas['ProjectSchemaResponse'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/ddls/text': {
+    post: {
+      pathParams: { project: string };
+      queryParams?: { filename?: string; dataSourceId?: string };
+      responses: {
+        200: ApiSchemas['ProjectSchemaResponse'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/ddls/{filename}': {
+    get: {
+      pathParams: { project: string; filename: string };
+      responses: {
+        200: unknown;
+      };
+    };
+  };
+  '/api/v1/projects/{project}/detect-pii': {
+    get: {
+      pathParams: { project: string };
+      responses: {
+        200: Record<string, unknown>[];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/export-zip': {
+    get: {
+      pathParams: { project: string };
+      responses: {
+        200: unknown;
+      };
+    };
+  };
+  '/api/v1/projects/{project}/introspect': {
+    post: {
+      pathParams: { project: string };
+      requestBody: Record<string, unknown>;
+      responses: {
+        200: ApiSchemas['ProjectSchemaResponse'];
       };
     };
   };
@@ -333,10 +1024,69 @@ export interface ApiPaths {
       };
     };
   };
-  '/api/v1/projects/{project}/profile/attestation': {
+  '/api/v1/projects/{project}/mappings': {
     post: {
       pathParams: { project: string };
       requestBody: Record<string, unknown>;
+      responses: {
+        200: ApiSchemas['ProjectSchemaResponse'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/mappings/{mappingName}': {
+    delete: {
+      pathParams: { project: string; mappingName: string };
+      responses: {
+        200: ApiSchemas['ProjectSchemaResponse'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/preview': {
+    post: {
+      pathParams: { project: string };
+      requestBody: {
+        configOverride?: ApiSchemas['ProjectConfigDocument'];
+        sampleSize?: number;
+        table?: string;
+      };
+      responses: {
+        200: {
+            columns: string[];
+            rows: Record<string, unknown>[];
+            table: string;
+          };
+      };
+    };
+  };
+  '/api/v1/projects/{project}/preview-graph': {
+    post: {
+      pathParams: { project: string };
+      requestBody: {
+        includeChildTables?: boolean;
+        rowsPerTable?: number;
+        subsetTables?: string[];
+      };
+      responses: {
+        200: {
+            tables: Record<string, unknown>[];
+          };
+      };
+    };
+  };
+  '/api/v1/projects/{project}/profile': {
+    post: {
+      pathParams: { project: string };
+      requestBody: Record<string, unknown>;
+      responses: {
+        200: ApiSchemas['ProjectConfigDocument'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/profile/attestation': {
+    post: {
+      pathParams: { project: string };
+      queryParams?: { format?: "json" | "markdown" | "html" };
+      requestBody: ApiSchemas['StatisticalProfileDocument'];
       responses: {
         200: ApiSchemas['ComplianceAttestation'];
       };
@@ -351,11 +1101,20 @@ export interface ApiPaths {
       };
     };
   };
+  '/api/v1/projects/{project}/revisions/{revNo}': {
+    get: {
+      pathParams: { project: string; revNo: string };
+      responses: {
+        200: ApiSchemas['ConfigRevisionView'];
+        404: ApiSchemas['ProblemDetail'];
+      };
+    };
+  };
   '/api/v1/projects/{project}/revisions/{revNo}/restore': {
     post: {
       pathParams: { project: string; revNo: string };
       responses: {
-        200: Record<string, unknown>;
+        200: ApiSchemas['ProjectConfigDocument'];
       };
     };
   };
@@ -433,6 +1192,15 @@ export interface ApiPaths {
     get: {
       pathParams: { project: string };
       responses: {
+        200: ApiSchemas['ProjectSchemaResponse'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/suggest-rules': {
+    post: {
+      pathParams: { project: string };
+      queryParams?: { apply?: boolean };
+      responses: {
         200: Record<string, unknown>;
       };
     };
@@ -467,6 +1235,15 @@ export interface ApiPaths {
       pathParams: { project: string; webhookId: string };
       responses: {
         204: undefined;
+      };
+    };
+  };
+  '/api/v1/projects/{project}/webhooks/{webhookId}/deliveries': {
+    get: {
+      pathParams: { project: string; webhookId: string };
+      queryParams?: { limit?: number };
+      responses: {
+        200: ApiSchemas['WebhookDeliveryView'][];
       };
     };
   };

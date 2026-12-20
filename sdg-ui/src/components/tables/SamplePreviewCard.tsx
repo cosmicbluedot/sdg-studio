@@ -1,6 +1,7 @@
 import { Badge, Button, Card, Group, ScrollArea, Table, Text } from '@mantine/core';
 import { Sparkles } from 'lucide-react';
 import type { PreviewResponse } from '../../types';
+import { withStableKeys } from '../../utils/listKeys';
 
 interface SamplePreviewCardProps {
   preview: PreviewResponse;
@@ -29,10 +30,7 @@ export function SamplePreviewCard({ preview, activeColumn, onSelectColumn, onHid
           Hide Preview
         </Button>
       </Group>
-      <section
-        aria-label={`Sample preview rows for ${preview.table}`}
-        className="sdg-preview-scroll"
-      >
+      <section aria-label={`Sample preview rows for ${preview.table}`} className="sdg-preview-scroll">
         <ScrollArea type="auto" offsetScrollbars viewportProps={{ tabIndex: 0 }}>
           <Table withTableBorder fz="xs" highlightOnHover>
             <Table.Thead>
@@ -53,24 +51,26 @@ export function SamplePreviewCard({ preview, activeColumn, onSelectColumn, onHid
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {preview.rows.map((r, i) => (
-                <Table.Tr key={i}>
-                  {preview.columns.map((c) => {
-                    const isActive = activeUpper != null && c.toUpperCase() === activeUpper;
-                    return (
-                      <Table.Td key={c} ff="monospace" className={isActive ? 'sdg-preview-col-active' : undefined}>
-                        {r[c] == null ? (
-                          <Text span c="dimmed" fs="italic">
-                            NULL
-                          </Text>
-                        ) : (
-                          String(r[c])
-                        )}
-                      </Table.Td>
-                    );
-                  })}
-                </Table.Tr>
-              ))}
+              {withStableKeys(preview.rows, (r) => preview.columns.map((c) => String(r[c] ?? '')).join('\x1f')).map(
+                ({ item: r, key }) => (
+                  <Table.Tr key={key}>
+                    {preview.columns.map((c) => {
+                      const isActive = activeUpper != null && c.toUpperCase() === activeUpper;
+                      return (
+                        <Table.Td key={c} ff="monospace" className={isActive ? 'sdg-preview-col-active' : undefined}>
+                          {r[c] == null ? (
+                            <Text span c="dimmed" fs="italic">
+                              NULL
+                            </Text>
+                          ) : (
+                            String(r[c])
+                          )}
+                        </Table.Td>
+                      );
+                    })}
+                  </Table.Tr>
+                )
+              )}
             </Table.Tbody>
           </Table>
         </ScrollArea>

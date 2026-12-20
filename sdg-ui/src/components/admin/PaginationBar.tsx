@@ -20,9 +20,7 @@ export function PaginationBar({ page, totalPages, totalElements, size, onChange 
         </strong>{' '}
         of <strong>{totalElements.toLocaleString()}</strong>
       </Text>
-      {totalPages > 1 && (
-        <Pagination size="xs" value={page + 1} total={totalPages} onChange={(p) => onChange(p - 1)} />
-      )}
+      {totalPages > 1 && <Pagination size="xs" value={page + 1} total={totalPages} onChange={(p) => onChange(p - 1)} />}
     </Group>
   );
 }

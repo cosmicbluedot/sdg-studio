@@ -69,7 +69,9 @@ export function CommandPaletteModal({
                     <NavLink
                       key={fq}
                       label={t.id.name}
-                      description={t.id.dataSource ? `${t.id.dataSource} · ${t.id.schema ?? ''}` : t.id.schema ?? undefined}
+                      description={
+                        t.id.dataSource ? `${t.id.dataSource} · ${t.id.schema ?? ''}` : (t.id.schema ?? undefined)
+                      }
                       leftSection={<Table2 size={14} />}
                       onClick={() => {
                         onSelectTable(fq);

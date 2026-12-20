@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -147,7 +147,11 @@ export function ProjectSettingsView({
     try {
       const info = await api.uploadDriverJar(file);
       setDriversInfo(info);
-      notifications.show({ title: 'JDBC Driver Loaded', message: `${file.name} uploaded and registered live!`, color: 'teal' });
+      notifications.show({
+        title: 'JDBC Driver Loaded',
+        message: `${file.name} uploaded and registered live!`,
+        color: 'teal',
+      });
     } catch (e) {
       notifications.show({ title: 'Driver upload failed', message: String(e), color: 'red' });
     } finally {
@@ -177,7 +181,7 @@ export function ProjectSettingsView({
   const [grantRole, setGrantRole] = useState<ProjectRole>('EDITOR');
   const [savingMember, setSavingMember] = useState(false);
 
-  async function loadAll() {
+  const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       const [mRes, uRes, tRes, aRes] = await Promise.all([
@@ -196,19 +200,23 @@ export function ProjectSettingsView({
     } finally {
       setLoading(false);
     }
-  }
+  }, [workspace, canManage]);
 
   useEffect(() => {
     setRenameValue(workspace);
     setCloneValue(`${workspace}-copy`);
     void loadAll();
-  }, [workspace, canManage]);
+  }, [workspace, loadAll]);
 
   async function handleSaveDefaults() {
     setSavingDefaults(true);
     try {
       await onSaveConfig(config);
-      notifications.show({ title: 'Project defaults saved', message: `Updated generation defaults for ${workspace}.`, color: 'teal' });
+      notifications.show({
+        title: 'Project defaults saved',
+        message: `Updated generation defaults for ${workspace}.`,
+        color: 'teal',
+      });
     } catch (e) {
       notifications.show({ title: 'Save failed', message: String(e), color: 'red' });
     } finally {
@@ -320,7 +328,8 @@ export function ProjectSettingsView({
               </Badge>
             </Group>
             <Text size="xs" c="dimmed" mt={2}>
-              Configure project generation defaults, manage workspace actions, control project access, and review security audit events.
+              Configure project generation defaults, manage workspace actions, control project access, and review
+              security audit events.
             </Text>
           </div>
           <Group gap="xs" wrap="wrap">
@@ -409,15 +418,28 @@ export function ProjectSettingsView({
                         )}
                       </Group>
                       <Text size="xs" c="dimmed" mt={2}>
-                        Default locale, reference date, deterministic seed, row count, and edge-case injection rate applied across this project.
+                        Default locale, reference date, deterministic seed, row count, and edge-case injection rate
+                        applied across this project.
                       </Text>
                     </div>
                     {canEdit && (
                       <Group gap="xs">
-                        <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} disabled={!isDirty} onClick={onRevertConfig}>
+                        <Button
+                          size="xs"
+                          variant="default"
+                          leftSection={<RotateCcw size={13} />}
+                          disabled={!isDirty}
+                          onClick={onRevertConfig}
+                        >
                           Revert
                         </Button>
-                        <Button size="xs" leftSection={<Save size={13} />} loading={savingDefaults} disabled={!isDirty} onClick={handleSaveDefaults}>
+                        <Button
+                          size="xs"
+                          leftSection={<Save size={13} />}
+                          loading={savingDefaults}
+                          disabled={!isDirty}
+                          onClick={handleSaveDefaults}
+                        >
                           Save Defaults
                         </Button>
                       </Group>
@@ -478,10 +500,17 @@ export function ProjectSettingsView({
                           Danger Zone
                         </Text>
                         <Text size="xs" c="dimmed">
-                          Permanently delete project <strong>{workspace}</strong>, its DDL/CSV files, revision history, memberships, and run artifacts.
+                          Permanently delete project <strong>{workspace}</strong>, its DDL/CSV files, revision history,
+                          memberships, and run artifacts.
                         </Text>
                       </div>
-                      <Button size="xs" color="red" variant="light" leftSection={<Trash2 size={14} />} onClick={onRequestDelete}>
+                      <Button
+                        size="xs"
+                        color="red"
+                        variant="light"
+                        leftSection={<Trash2 size={14} />}
+                        onClick={onRequestDelete}
+                      >
                         Delete Project
                       </Button>
                     </Group>
@@ -523,8 +552,16 @@ export function ProjectSettingsView({
                     </Stack>
                     <Autocomplete
                       size="xs"
-                      label={principalType === 'USER' ? 'User Email (pick existing or type any email)' : 'SDG Team or Entra/OIDC Group'}
-                      placeholder={principalType === 'USER' ? 'e.g. qa@sdg.local or alice@company.com' : 'Pick an SDG team or type group name'}
+                      label={
+                        principalType === 'USER'
+                          ? 'User Email (pick existing or type any email)'
+                          : 'SDG Team or Entra/OIDC Group'
+                      }
+                      placeholder={
+                        principalType === 'USER'
+                          ? 'e.g. qa@sdg.local or alice@company.com'
+                          : 'Pick an SDG team or type group name'
+                      }
                       style={{ flex: 1, minWidth: 230 }}
                       data={
                         principalType === 'USER'
@@ -562,7 +599,8 @@ export function ProjectSettingsView({
               ) : memberships.length === 0 ? (
                 <Alert color="gray" variant="light">
                   <Text size="xs">
-                    No explicit user or group memberships yet. Only Platform Admins (<Code fz="11px">APP_ADMIN</Code>) can see this project until you grant access above.
+                    No explicit user or group memberships yet. Only Platform Admins (<Code fz="11px">APP_ADMIN</Code>)
+                    can see this project until you grant access above.
                   </Text>
                 </Alert>
               ) : (
@@ -605,7 +643,8 @@ export function ProjectSettingsView({
                         {canManage && (
                           <Table.Td ta="right">
                             <Tooltip label="Remove access">
-                              <ActionIcon className="sdg-danger-hover"
+                              <ActionIcon
+                                className="sdg-danger-hover"
                                 size="sm"
                                 variant="subtle"
                                 color="gray"
@@ -669,8 +708,9 @@ export function ProjectSettingsView({
                 <div style={{ flex: 1, minWidth: 240 }}>
                   <Title order={5}>JDBC Drivers Manager</Title>
                   <Text size="xs" c="dimmed" mt={2}>
-                    PostgreSQL and MySQL drivers are bundled out-of-the-box. Upload proprietary enterprise JDBC driver JARs (e.g. DB2{' '}
-                    <code>db2jcc4.jar</code>, SQL Server <code>mssql-jdbc.jar</code>, Oracle <code>ojdbc11.jar</code>) to hot-register them without restarting SDG.
+                    PostgreSQL and MySQL drivers are bundled out-of-the-box. Upload proprietary enterprise JDBC driver
+                    JARs (e.g. DB2 <code>db2jcc4.jar</code>, SQL Server <code>mssql-jdbc.jar</code>, Oracle{' '}
+                    <code>ojdbc11.jar</code>) to hot-register them without restarting SDG.
                   </Text>
                 </div>
                 <CanGlobal
@@ -683,7 +723,13 @@ export function ProjectSettingsView({
                 >
                   <FileButton accept=".jar" onChange={handleUploadDriverJar}>
                     {(props) => (
-                      <Button {...props} size="xs" variant="light" loading={uploadingDriver} leftSection={<Upload size={14} />}>
+                      <Button
+                        {...props}
+                        size="xs"
+                        variant="light"
+                        loading={uploadingDriver}
+                        leftSection={<Upload size={14} />}
+                      >
                         Upload JDBC Driver (.jar)
                       </Button>
                     )}
@@ -710,7 +756,11 @@ export function ProjectSettingsView({
                           <Text size="sm" fw={600}>
                             {d.displayName}
                           </Text>
-                          <Badge size="xs" color={d.available ? 'teal' : 'gray'} variant={d.available ? 'filled' : 'light'}>
+                          <Badge
+                            size="xs"
+                            color={d.available ? 'teal' : 'gray'}
+                            variant={d.available ? 'filled' : 'light'}
+                          >
                             {d.available ? 'Loaded' : 'Not installed'}
                           </Badge>
                           {d.bulkLoaderCapability && (
@@ -748,8 +798,9 @@ export function ProjectSettingsView({
             <Tabs.Panel value="audit">
               <Stack gap="sm">
                 <Text size="xs" c="dimmed">
-                  Governance &amp; security audit trail for <strong>{workspace}</strong> (access changes, masking runs, schema updates, and denied attempts).
-                  For YAML snapshot diffs and rollbacks, see <strong>YAML &amp; CI/CD → Version History</strong>.
+                  Governance &amp; security audit trail for <strong>{workspace}</strong> (access changes, masking runs,
+                  schema updates, and denied attempts). For YAML snapshot diffs and rollbacks, see{' '}
+                  <strong>YAML &amp; CI/CD → Version History</strong>.
                 </Text>
                 {auditEvents.length === 0 ? (
                   <Text size="xs" c="dimmed" py="md" ta="center">
@@ -777,7 +828,9 @@ export function ProjectSettingsView({
                                 size="xs"
                                 variant="light"
                                 color={
-                                  ev.action.includes('DENIED') || ev.action.includes('VIOLATION') || ev.action.includes('DELETE')
+                                  ev.action.includes('DENIED') ||
+                                  ev.action.includes('VIOLATION') ||
+                                  ev.action.includes('DELETE')
                                     ? 'red'
                                     : ev.action.includes('MASK')
                                       ? 'teal'
@@ -804,15 +857,11 @@ export function ProjectSettingsView({
       </Card>
 
       {/* Lightweight Rename Project Modal */}
-      <Modal
-        opened={renameModalOpen}
-        onClose={() => setRenameModalOpen(false)}
-        title="Rename Project"
-        size="sm"
-      >
+      <Modal opened={renameModalOpen} onClose={() => setRenameModalOpen(false)} title="Rename Project" size="sm">
         <Stack gap="sm">
           <Text size="xs" c="dimmed">
-            Updates project ID across all metadata tables (files, revisions, memberships, runs, and API tokens) transactionally.
+            Updates project ID across all metadata tables (files, revisions, memberships, runs, and API tokens)
+            transactionally.
           </Text>
           <TextInput
             size="xs"
@@ -838,15 +887,11 @@ export function ProjectSettingsView({
       </Modal>
 
       {/* Lightweight Duplicate / Clone Project Modal */}
-      <Modal
-        opened={cloneModalOpen}
-        onClose={() => setCloneModalOpen(false)}
-        title="Duplicate Project"
-        size="sm"
-      >
+      <Modal opened={cloneModalOpen} onClose={() => setCloneModalOpen(false)} title="Duplicate Project" size="sm">
         <Stack gap="sm">
           <Text size="xs" c="dimmed">
-            Creates a new private copy of <strong>{workspace}</strong>&apos;s YAML, DDLs, and CSVs with you as its PROJECT_ADMIN.
+            Creates a new private copy of <strong>{workspace}</strong>&apos;s YAML, DDLs, and CSVs with you as its
+            PROJECT_ADMIN.
           </Text>
           <TextInput
             size="xs"
@@ -859,13 +904,7 @@ export function ProjectSettingsView({
             <Button size="xs" variant="default" onClick={() => setCloneModalOpen(false)}>
               Cancel
             </Button>
-            <Button
-              size="xs"
-              color="indigo"
-              loading={cloning}
-              disabled={!cloneValue.trim()}
-              onClick={handleClone}
-            >
+            <Button size="xs" color="indigo" loading={cloning} disabled={!cloneValue.trim()} onClick={handleClone}>
               Duplicate Project
             </Button>
           </Group>

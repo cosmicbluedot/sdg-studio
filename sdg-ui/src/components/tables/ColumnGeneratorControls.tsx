@@ -23,6 +23,7 @@ import type {
   WeightedVariantConfig,
 } from '../../types';
 import { RuleExamplePopover } from '../RuleExamplePopover';
+import { useStableRowIds } from '../../utils/listKeys';
 import { NumericCurveEditor, SeasonalDateEditor } from '../StatisticalRangeEditor';
 import { VisualConditionBuilder } from '../VisualConditionBuilder';
 import {
@@ -182,22 +183,60 @@ function SubRuleFields({
   if (rule.type === 'RANGE') {
     return isDateColumn(col) ? (
       <SimpleGrid cols={2}>
-        <TextInput size="xs" label="Start" ff="monospace" value={rule.startDate ?? 'TODAY-30d'} onChange={(e) => onUpdate({ ...rule, startDate: e.currentTarget.value })} />
-        <TextInput size="xs" label="End" ff="monospace" value={rule.endDate ?? 'TODAY'} onChange={(e) => onUpdate({ ...rule, endDate: e.currentTarget.value })} />
+        <TextInput
+          size="xs"
+          label="Start"
+          ff="monospace"
+          value={rule.startDate ?? 'TODAY-30d'}
+          onChange={(e) => onUpdate({ ...rule, startDate: e.currentTarget.value })}
+        />
+        <TextInput
+          size="xs"
+          label="End"
+          ff="monospace"
+          value={rule.endDate ?? 'TODAY'}
+          onChange={(e) => onUpdate({ ...rule, endDate: e.currentTarget.value })}
+        />
       </SimpleGrid>
     ) : (
       <SimpleGrid cols={2}>
-        <NumberInput size="xs" label="Min" value={rule.min ?? 0} onChange={(val) => onUpdate({ ...rule, min: Number(val) })} />
-        <NumberInput size="xs" label="Max" value={rule.max ?? 100} onChange={(val) => onUpdate({ ...rule, max: Number(val) })} />
+        <NumberInput
+          size="xs"
+          label="Min"
+          value={rule.min ?? 0}
+          onChange={(val) => onUpdate({ ...rule, min: Number(val) })}
+        />
+        <NumberInput
+          size="xs"
+          label="Max"
+          value={rule.max ?? 100}
+          onChange={(val) => onUpdate({ ...rule, max: Number(val) })}
+        />
       </SimpleGrid>
     );
   }
   if (rule.type === 'RELATIVE_DATE') {
     return (
       <Group grow>
-        <Select size="xs" label="After" data={otherCols} value={rule.afterColumn ?? null} onChange={(val) => onUpdate({ ...rule, afterColumn: val ?? undefined })} />
-        <NumberInput size="xs" label={minDayLabel} value={rule.minDays ?? 1} onChange={(val) => onUpdate({ ...rule, minDays: Number(val) || 0 })} />
-        <NumberInput size="xs" label={maxDayLabel} value={rule.maxDays ?? 30} onChange={(val) => onUpdate({ ...rule, maxDays: Number(val) || 1 })} />
+        <Select
+          size="xs"
+          label="After"
+          data={otherCols}
+          value={rule.afterColumn ?? null}
+          onChange={(val) => onUpdate({ ...rule, afterColumn: val ?? undefined })}
+        />
+        <NumberInput
+          size="xs"
+          label={minDayLabel}
+          value={rule.minDays ?? 1}
+          onChange={(val) => onUpdate({ ...rule, minDays: Number(val) || 0 })}
+        />
+        <NumberInput
+          size="xs"
+          label={maxDayLabel}
+          value={rule.maxDays ?? 30}
+          onChange={(val) => onUpdate({ ...rule, maxDays: Number(val) || 1 })}
+        />
       </Group>
     );
   }
@@ -213,6 +252,12 @@ export interface ColumnGeneratorControlsProps {
 
 export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGeneratorControlsProps) {
   const type = rule.type ?? 'AUTO';
+  const codeSetRowIds = useStableRowIds(rule.values?.length ?? 2, 'code');
+  const branchRowIds = useStableRowIds(rule.cases && rule.cases.length > 0 ? rule.cases.length : 1, 'branch');
+  const variantRowIds = useStableRowIds(
+    rule.variants && rule.variants.length > 0 ? rule.variants.length : 2,
+    'variant'
+  );
   switch (type) {
     case 'PATTERN':
       return (
@@ -271,10 +316,25 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
       return (
         <Stack gap="xs">
           <SimpleGrid cols={2}>
-            <NumberInput label="Min Length" min={1} value={rule.minLength ?? 4} onChange={(v) => onPatch({ minLength: Number(v) || 1 })} />
-            <NumberInput label="Max Length" min={1} value={rule.maxLength ?? col.length ?? 16} onChange={(v) => onPatch({ maxLength: Number(v) || 16 })} />
+            <NumberInput
+              label="Min Length"
+              min={1}
+              value={rule.minLength ?? 4}
+              onChange={(v) => onPatch({ minLength: Number(v) || 1 })}
+            />
+            <NumberInput
+              label="Max Length"
+              min={1}
+              value={rule.maxLength ?? col.length ?? 16}
+              onChange={(v) => onPatch({ maxLength: Number(v) || 16 })}
+            />
           </SimpleGrid>
-          <Select label="Character Set" data={CHARSET_OPTIONS} value={rule.charset ?? 'ALPHANUMERIC'} onChange={(v) => onPatch({ charset: v ?? 'ALPHANUMERIC' })} />
+          <Select
+            label="Character Set"
+            data={CHARSET_OPTIONS}
+            value={rule.charset ?? 'ALPHANUMERIC'}
+            onChange={(v) => onPatch({ charset: v ?? 'ALPHANUMERIC' })}
+          />
         </Stack>
       );
     case 'CODE_SET': {
@@ -287,7 +347,9 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
       return (
         <Stack gap="xs">
           <Group justify="space-between">
-            <Text size="sm" fw={500}>Allowed Values &amp; Weights</Text>
+            <Text size="sm" fw={500}>
+              Allowed Values &amp; Weights
+            </Text>
             <Button
               size="compact-xs"
               variant="light"
@@ -300,7 +362,7 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
           {values.map((wv, idx) => {
             const pct = totalWeight > 0 ? Math.round((Math.max(1, wv.weight || 1) / totalWeight) * 100) : 0;
             return (
-              <Group key={idx} gap="xs" wrap="nowrap">
+              <Group key={codeSetRowIds.ids[idx]} gap="xs" wrap="nowrap">
                 <TextInput
                   size="xs"
                   flex={1}
@@ -322,14 +384,19 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
                     setValues(next);
                   }}
                 />
-                <Badge size="xs" variant="light" color="gray" w={44}>{pct}%</Badge>
+                <Badge size="xs" variant="light" color="gray" w={44}>
+                  {pct}%
+                </Badge>
                 <ActionIcon
                   className="sdg-danger-hover"
                   size="sm"
                   variant="subtle"
                   color="gray"
                   disabled={values.length <= 1}
-                  onClick={() => setValues(values.filter((_, i) => i !== idx))}
+                  onClick={() => {
+                    codeSetRowIds.removeAt(idx);
+                    setValues(values.filter((_, i) => i !== idx));
+                  }}
                 >
                   <Trash2 size={13} />
                 </ActionIcon>
@@ -382,8 +449,16 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
             onChange={(v) => onPatch({ afterColumn: v ?? undefined })}
           />
           <SimpleGrid cols={2}>
-            <NumberInput label="Min Days After" value={rule.minDays ?? 1} onChange={(v) => onPatch({ minDays: Number(v) || 0 })} />
-            <NumberInput label="Max Days After" value={rule.maxDays ?? 30} onChange={(v) => onPatch({ maxDays: Number(v) || 1 })} />
+            <NumberInput
+              label="Min Days After"
+              value={rule.minDays ?? 1}
+              onChange={(v) => onPatch({ minDays: Number(v) || 0 })}
+            />
+            <NumberInput
+              label="Max Days After"
+              value={rule.maxDays ?? 30}
+              onChange={(v) => onPatch({ maxDays: Number(v) || 1 })}
+            />
           </SimpleGrid>
           <Select
             size="xs"
@@ -483,7 +558,12 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
     case 'PAYLOAD':
       return (
         <Stack gap="xs">
-          <Select label="Format" data={['JSON', 'XML']} value={rule.payloadFormat ?? 'JSON'} onChange={(v) => onPatch({ payloadFormat: v ?? 'JSON' })} />
+          <Select
+            label="Format"
+            data={['JSON', 'XML']}
+            value={rule.payloadFormat ?? 'JSON'}
+            onChange={(v) => onPatch({ payloadFormat: v ?? 'JSON' })}
+          />
           <TextInput
             label="Template"
             description="Supports {{enum:A,B}}, {{int:1,99}}, {{uuid}}, {{date}}, {{row.colName}}"
@@ -520,7 +600,9 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
       ) => (
         <Stack gap={6} p="xs" style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}>
           <Group justify="space-between">
-            <Badge size="xs" color={color} variant="light">{label}</Badge>
+            <Badge size="xs" color={color} variant="light">
+              {label}
+            </Badge>
             <Select
               size="xs"
               w={190}
@@ -544,7 +626,7 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
       return (
         <Stack gap="xs">
           {branches.map((br, bi) => (
-            <Card key={bi} withBorder p="xs" radius="sm">
+            <Card key={branchRowIds.ids[bi]} withBorder p="xs" radius="sm">
               <Stack gap="xs">
                 <Group justify="space-between">
                   <Badge size="xs" color="gray" variant="filled">
@@ -557,7 +639,10 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
                       variant="subtle"
                       color="gray"
                       aria-label="Remove branch"
-                      onClick={() => saveBranches(branches.filter((_, idx) => idx !== bi))}
+                      onClick={() => {
+                        branchRowIds.removeAt(bi);
+                        saveBranches(branches.filter((_, idx) => idx !== bi));
+                      }}
                     >
                       <Trash2 size={12} />
                     </ActionIcon>
@@ -616,11 +701,13 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
             const updateSub = (nextRule: ColumnRuleConfig) =>
               saveVariants(variants.map((item, idx) => (idx === vi ? { ...item, rule: nextRule } : item)));
             return (
-              <Card key={vi} withBorder p="xs" radius="sm">
+              <Card key={variantRowIds.ids[vi]} withBorder p="xs" radius="sm">
                 <Stack gap="xs">
                   <Group justify="space-between" wrap="nowrap">
                     <Group gap="xs" wrap="nowrap" style={{ flex: 1 }}>
-                      <Badge size="xs" color="gray" variant="filled">{pct}%</Badge>
+                      <Badge size="xs" color="gray" variant="filled">
+                        {pct}%
+                      </Badge>
                       <TextInput
                         size="xs"
                         placeholder={`Mix ${vi + 1}`}
@@ -653,7 +740,10 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
                         variant="subtle"
                         color="gray"
                         aria-label="Remove variant"
-                        onClick={() => saveVariants(variants.filter((_, idx) => idx !== vi))}
+                        onClick={() => {
+                          variantRowIds.removeAt(vi);
+                          saveVariants(variants.filter((_, idx) => idx !== vi));
+                        }}
                       >
                         <Trash2 size={12} />
                       </ActionIcon>
@@ -664,7 +754,9 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
                     label="Generator for this slice"
                     data={MIX_SUBRULE_OPTIONS}
                     value={v.rule?.type ?? 'RANGE'}
-                    onChange={(nextType) => updateSub(buildSubRuleForType(nextType, col, otherCols, 'ACC-####') ?? { type: 'AUTO' })}
+                    onChange={(nextType) =>
+                      updateSub(buildSubRuleForType(nextType, col, otherCols, 'ACC-####') ?? { type: 'AUTO' })
+                    }
                   />
                   <SubRuleFields
                     col={col}

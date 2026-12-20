@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Alert, Badge, Button, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { AlertTriangle, RefreshCw, ShieldAlert, Wrench } from 'lucide-react';
 import type { ValidationIssue, ValidationQuickFix } from '../types';
+import { withStableKeys } from '../utils/listKeys';
 
 interface ValidationIssuesBannerProps {
   issues: ValidationIssue[];
@@ -67,36 +68,36 @@ export function ValidationIssuesBanner({
           }
         >
           <Stack gap={6}>
-            {errors.map((iss, idx) => {
-              const key = `err-${iss.code}-${idx}`;
-              return (
-                <Group key={key} justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
-                  <Stack gap={2} style={{ minWidth: 0 }}>
-                    <Text size="xs">
-                      <Badge size="xs" color="red" variant="filled" mr={6}>
-                        ERROR
-                      </Badge>
-                      {iss.message}
-                    </Text>
-                  </Stack>
-                  {canEdit && iss.quickFix && onApplyFix && (
-                    <Tooltip label={iss.quickFix.description} multiline maw={260}>
-                      <Button
-                        size="compact-xs"
-                        variant="light"
-                        color="red"
-                        leftSection={<Wrench size={11} />}
-                        loading={fixingKey === key}
-                        style={{ flexShrink: 0 }}
-                        onClick={() => handleFix(key, iss.quickFix!)}
-                      >
-                        {iss.quickFix.label}
-                      </Button>
-                    </Tooltip>
-                  )}
-                </Group>
-              );
-            })}
+            {withStableKeys(
+              errors,
+              (iss) => `err-${iss.code}-${iss.table ?? ''}-${iss.column ?? ''}-${iss.message}`
+            ).map(({ item: iss, key }) => (
+              <Group key={key} justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+                <Stack gap={2} style={{ minWidth: 0 }}>
+                  <Text component="div" size="xs">
+                    <Badge size="xs" color="red" variant="filled" mr={6}>
+                      ERROR
+                    </Badge>
+                    {iss.message}
+                  </Text>
+                </Stack>
+                {canEdit && iss.quickFix && onApplyFix && (
+                  <Tooltip label={iss.quickFix.description} multiline maw={260}>
+                    <Button
+                      size="compact-xs"
+                      variant="light"
+                      color="red"
+                      leftSection={<Wrench size={11} />}
+                      loading={fixingKey === key}
+                      style={{ flexShrink: 0 }}
+                      onClick={() => handleFix(key, iss.quickFix!)}
+                    >
+                      {iss.quickFix.label}
+                    </Button>
+                  </Tooltip>
+                )}
+              </Group>
+            ))}
           </Stack>
         </Alert>
       )}
@@ -114,41 +115,41 @@ export function ValidationIssuesBanner({
           }
         >
           <Stack gap={6}>
-            {warnings.map((iss, idx) => {
-              const key = `warn-${iss.code}-${idx}`;
-              return (
-                <Group key={key} justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
-                  <Stack gap={2} style={{ minWidth: 0 }}>
-                    <Text size="xs">
-                      <Badge size="xs" color="orange" variant="filled" mr={6}>
-                        WARN
-                      </Badge>
-                      {iss.message}
+            {withStableKeys(
+              warnings,
+              (iss) => `warn-${iss.code}-${iss.table ?? ''}-${iss.column ?? ''}-${iss.message}`
+            ).map(({ item: iss, key }) => (
+              <Group key={key} justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+                <Stack gap={2} style={{ minWidth: 0 }}>
+                  <Text component="div" size="xs">
+                    <Badge size="xs" color="orange" variant="filled" mr={6}>
+                      WARN
+                    </Badge>
+                    {iss.message}
+                  </Text>
+                  {iss.precedenceNote && (
+                    <Text size="11px" c="dimmed" pl={4}>
+                      {iss.precedenceNote}
                     </Text>
-                    {iss.precedenceNote && (
-                      <Text size="11px" c="dimmed" pl={4}>
-                        {iss.precedenceNote}
-                      </Text>
-                    )}
-                  </Stack>
-                  {canEdit && iss.quickFix && onApplyFix && (
-                    <Tooltip label={iss.quickFix.description} multiline maw={260}>
-                      <Button
-                        size="compact-xs"
-                        variant="light"
-                        color="orange"
-                        leftSection={<Wrench size={11} />}
-                        loading={fixingKey === key}
-                        style={{ flexShrink: 0 }}
-                        onClick={() => handleFix(key, iss.quickFix!)}
-                      >
-                        {iss.quickFix.label}
-                      </Button>
-                    </Tooltip>
                   )}
-                </Group>
-              );
-            })}
+                </Stack>
+                {canEdit && iss.quickFix && onApplyFix && (
+                  <Tooltip label={iss.quickFix.description} multiline maw={260}>
+                    <Button
+                      size="compact-xs"
+                      variant="light"
+                      color="orange"
+                      leftSection={<Wrench size={11} />}
+                      loading={fixingKey === key}
+                      style={{ flexShrink: 0 }}
+                      onClick={() => handleFix(key, iss.quickFix!)}
+                    >
+                      {iss.quickFix.label}
+                    </Button>
+                  </Tooltip>
+                )}
+              </Group>
+            ))}
           </Stack>
         </Alert>
       )}

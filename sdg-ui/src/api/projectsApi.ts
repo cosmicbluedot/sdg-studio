@@ -39,8 +39,7 @@ export const projectsApi = {
       body: JSON.stringify(payload),
     }),
 
-  deleteWorkspace: (name: string) =>
-    request<void>(projectPath(name), { method: 'DELETE' }),
+  deleteWorkspace: (name: string) => request<void>(projectPath(name), { method: 'DELETE' }),
 
   renameWorkspace: (name: string, newName: string) =>
     request<WorkspaceSummary>(projectPath(name), {
@@ -101,19 +100,16 @@ export const projectsApi = {
       method: 'DELETE',
     }),
 
-  getSchema: (name: string) =>
-    request<SchemaResponse>(projectPath(name, '/schema')),
+  getSchema: (name: string) => request<SchemaResponse>(projectPath(name, '/schema')),
 
   reloadFromDdls: (name: string) =>
     request<SchemaResponse>(projectPath(name, '/schema/reload-ddls'), {
       method: 'POST',
     }),
 
-  getConfig: (name: string) =>
-    request<ProjectConfig>(projectPath(name, '/config')),
+  getConfig: (name: string) => request<ProjectConfig>(projectPath(name, '/config')),
 
-  getConfigWithVersion: (name: string) =>
-    requestWithVersion<ProjectConfig>(projectPath(name, '/config')),
+  getConfigWithVersion: (name: string) => requestWithVersion<ProjectConfig>(projectPath(name, '/config')),
 
   saveConfig: (name: string, config: ProjectConfig, expectedVersion?: number | null, summary?: string) => {
     const qs = summary ? `?summary=${encodeURIComponent(summary)}` : '';
@@ -128,8 +124,7 @@ export const projectsApi = {
     });
   },
 
-  getConfigYaml: (name: string) =>
-    request<string>(projectPath(name, '/config/yaml')),
+  getConfigYaml: (name: string) => request<string>(projectPath(name, '/config/yaml')),
 
   saveConfigYaml: (name: string, yaml: string, expectedVersion?: number | null, summary?: string) => {
     const qs = summary ? `?summary=${encodeURIComponent(summary)}` : '';
@@ -151,16 +146,14 @@ export const projectsApi = {
     return Array.isArray(res) ? res : res.data;
   },
 
-  getRevision: (name: string, revNo: number) =>
-    request<ProjectRevision>(projectPath(name, `/revisions/${revNo}`)),
+  getRevision: (name: string, revNo: number) => request<ProjectRevision>(projectPath(name, `/revisions/${revNo}`)),
 
   restoreRevision: (name: string, revNo: number) =>
     requestWithVersion<ProjectConfig>(projectPath(name, `/revisions/${revNo}/restore`), {
       method: 'POST',
     }),
 
-  listWorkspaceAudit: (name: string, limit = 50) =>
-    request<AuditEvent[]>(projectPath(name, `/audit?limit=${limit}`)),
+  listWorkspaceAudit: (name: string, limit = 50) => request<AuditEvent[]>(projectPath(name, `/audit?limit=${limit}`)),
 
   uploadDdlFile: (name: string, file: File, dataSourceId?: string) => {
     const fd = new FormData();
@@ -192,14 +185,11 @@ export const projectsApi = {
   },
 
   testDb: (payload: { jdbcUrl: string; username: string; password: string; dialect?: DialectType }) =>
-    request<{ connected: boolean; productName?: string; productVersion?: string; error?: string }>(
-      '/api/db/test',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }
-    ),
+    request<{ connected: boolean; productName?: string; productVersion?: string; error?: string }>('/api/db/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
 
   discoverSchemas: (payload: { jdbcUrl: string; username: string; password: string; dialect?: DialectType }) =>
     request<{ items: string[]; error?: string }>('/api/db/schemas', {
@@ -301,12 +291,7 @@ export const projectsApi = {
       body: JSON.stringify({ config, quickFix }),
     }),
 
-  analyzeDriftImpact: (
-    name: string,
-    diff: SchemaDiff,
-    config?: ProjectConfig | null,
-    signal?: AbortSignal
-  ) =>
+  analyzeDriftImpact: (name: string, diff: SchemaDiff, config?: ProjectConfig | null, signal?: AbortSignal) =>
     request<ImpactedRule[]>(projectPath(name, '/schema/drift-impact'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

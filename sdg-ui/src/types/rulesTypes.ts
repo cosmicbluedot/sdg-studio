@@ -1,5 +1,12 @@
 import type { MaskingConfig } from './runAndMaskingTypes';
-import type { DataSourceConfig, DialectType, GeneratorType, LogicalForeignKeyConfig, TableMode, ValidationIssue } from './schemaTypes';
+import type {
+  DataSourceConfig,
+  DialectType,
+  GeneratorType,
+  LogicalForeignKeyConfig,
+  TableMode,
+  ValidationIssue,
+} from './schemaTypes';
 
 export interface WeightedValue {
   value: string;

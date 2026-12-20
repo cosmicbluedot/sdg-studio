@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -24,13 +24,7 @@ import { notifications } from '@mantine/notifications';
 import { Check, Copy, KeyRound, Plus, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { roleBadgeColor } from '../../utils/projectHelpers';
 import { api } from '../../api';
-import type {
-  ApiTokenRecord,
-  AuthMeResponse,
-  CreatedApiToken,
-  MembershipRecord,
-  ProjectRole,
-} from '../../types';
+import type { ApiTokenRecord, AuthMeResponse, CreatedApiToken, MembershipRecord, ProjectRole } from '../../types';
 
 interface AccessControlModalProps {
   opened: boolean;
@@ -48,12 +42,7 @@ const ROLE_OPTIONS: { value: ProjectRole; label: string }[] = [
 
 export { roleBadgeColor };
 
-export function AccessControlModal({
-  opened,
-  workspace,
-  authMe,
-  onClose,
-}: AccessControlModalProps) {
+export function AccessControlModal({ opened, workspace, authMe, onClose }: AccessControlModalProps) {
   const [tab, setTab] = useState<string>('memberships');
   const [loading, setLoading] = useState(false);
 
@@ -75,7 +64,7 @@ export function AccessControlModal({
   const [creatingToken, setCreatingToken] = useState(false);
   const [justCreatedToken, setJustCreatedToken] = useState<CreatedApiToken | null>(null);
 
-  async function loadAll() {
+  const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       const [mRes, tRes] = await Promise.all([
@@ -93,14 +82,14 @@ export function AccessControlModal({
     } finally {
       setLoading(false);
     }
-  }
+  }, [workspace]);
 
   useEffect(() => {
     if (!opened) return;
     setJustCreatedToken(null);
     setTokenScope(workspace ?? '');
     void loadAll();
-  }, [opened, workspace]);
+  }, [opened, workspace, loadAll]);
 
   async function handleGrantMembership() {
     if (!workspace || !principalId.trim()) return;
@@ -208,8 +197,8 @@ export function AccessControlModal({
               <Alert color="indigo" variant="light" p="xs">
                 <Text size="xs">
                   Assign individual <strong>USER</strong> emails or OIDC/Entra/Keycloak <strong>GROUP</strong> names.{' '}
-                  <strong>PII Separation of Duties:</strong> <Code fz="11px">RUNNER</Code> accounts can run generation &amp;
-                  Copy/Mask jobs, but are blocked from removing or weakening saved PII masking rules.
+                  <strong>PII Separation of Duties:</strong> <Code fz="11px">RUNNER</Code> accounts can run generation
+                  &amp; Copy/Mask jobs, but are blocked from removing or weakening saved PII masking rules.
                 </Text>
               </Alert>
 
@@ -294,7 +283,8 @@ export function AccessControlModal({
                         {canManage && (
                           <Table.Td>
                             <Tooltip label="Revoke access">
-                              <ActionIcon className="sdg-danger-hover"
+                              <ActionIcon
+                                className="sdg-danger-hover"
                                 size="sm"
                                 variant="subtle"
                                 color="gray"
@@ -342,7 +332,8 @@ export function AccessControlModal({
                     </CopyButton>
                   </Group>
                   <Text size="11px" ff="monospace" c="dimmed">
-                    curl -H &quot;X-SDG-API-Key: {justCreatedToken.plaintextSecret}&quot; http://localhost:8080/api/v1/projects
+                    curl -H &quot;X-SDG-API-Key: {justCreatedToken.plaintextSecret}&quot;
+                    http://localhost:8080/api/v1/projects
                   </Text>
                 </Stack>
               </Alert>
@@ -360,7 +351,7 @@ export function AccessControlModal({
               <TextInput
                 size="xs"
                 label="Project Scope (blank = all)"
-                placeholder={authMe?.user?.appAdmin ? 'All projects' : workspace ?? ''}
+                placeholder={authMe?.user?.appAdmin ? 'All projects' : (workspace ?? '')}
                 w={180}
                 value={tokenScope}
                 onChange={(e) => setTokenScope(e.currentTarget.value)}

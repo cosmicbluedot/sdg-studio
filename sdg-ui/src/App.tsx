@@ -1,676 +1,135 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Alert, AppShell, Text, useMantineColorScheme } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { ShieldCheck } from 'lucide-react';
-import { ApiConflictError, api } from './api';
 import { AuthzProvider } from './auth/AuthzContext';
-import type { BusinessRuleSectionId } from './components/BusinessRulesPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppHeader } from './components/layout/AppHeader';
 import { AppSidebar } from './components/layout/AppSidebar';
-import type { ConflictState } from './components/layout/ConflictResolutionModal';
 import { OidcSignInGate } from './components/layout/OidcSignInGate';
 import { UnsavedChangesBar } from './components/layout/UnsavedChangesBar';
 import { WorkspaceBreadcrumbBar } from './components/layout/WorkspaceBreadcrumbBar';
 import { WorkspaceDialogs } from './components/layout/WorkspaceDialogs';
 import { WorkspaceMainContent } from './components/layout/WorkspaceMainContent';
-import type { SettingsViewTab } from './components/ProjectSettingsView';
 import { ValidationIssuesBanner } from './components/ValidationIssuesBanner';
-import type { YamlViewTab } from './components/YamlCiCdView';
 import { useLiveDbModal } from './hooks/useLiveDbModal';
+import { useProjectDraft } from './hooks/useProjectDraft';
 import { useSidebarResize } from './hooks/useSidebarResize';
 import { useWorkspaceModals } from './hooks/useWorkspaceModals';
-import { queryClient, queryKeys } from './queryClient';
-import {
-  formatSqlTableName,
-  formatTableId,
-  type AuthMeResponse,
-  type ProjectConfig,
-  type SchemaDiff,
-  type SchemaResponse,
-  type ValidationIssue,
-  type ValidationQuickFix,
-  type WorkspaceSummary,
-} from './types';
-import { buildRoutePath, parseRoute, SECTION_LABELS, type NavSection } from './utils/routing';
-
-interface NavEntry {
-  section: NavSection;
-  table: string | null;
-  label: string;
-}
-
-const MAX_UNDO_STEPS = 25;
+import { useWorkspaceNavigation } from './hooks/useWorkspaceNavigation';
+import { useWorkspaceSession } from './hooks/useWorkspaceSession';
+import { formatTableId, type SchemaDiff } from './types';
 
 export function App() {
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
-
-  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
-  const [activeWs, setActiveWs] = useState<string | null>(null);
-  const [schema, setSchema] = useState<SchemaResponse | null>(null);
-  const [config, setConfig] = useState<ProjectConfig | null>(null);
-  const [savedConfig, setSavedConfig] = useState<ProjectConfig | null>(null);
-  const [undoStack, setUndoStack] = useState<ProjectConfig[]>([]);
-  const [diffOpen, setDiffOpen] = useState(false);
-  const [yamlText, setYamlText] = useState('');
-  const [savedYamlText, setSavedYamlText] = useState('');
-  const [projectRunCount, setProjectRunCount] = useState(0);
-  const [liveValidationIssues, setLiveValidationIssues] = useState<ValidationIssue[]>([]);
-  const [profilerModalOpen, setProfilerModalOpen] = useState(false);
-  const [piiModalOpen, setPiiModalOpen] = useState(false);
-  const [selectedTable, setSelectedTable] = useState<string | null>(() => parseRoute().table ?? null);
-  const [focusRuleSection, setFocusRuleSection] = useState<BusinessRuleSectionId | null>(null);
-  const [focusColumn, setFocusColumn] = useState<string | null>(null);
-  const [section, setSection] = useState<NavSection>(() => parseRoute().section ?? 'sources');
-  const [navHistory, setNavHistory] = useState<NavEntry[]>([]);
-  const [globalSaving, setGlobalSaving] = useState(false);
-  const applyingRouteRef = useRef(false);
   const { sidebarWidth, resizingSidebar, handleStartSidebarResize } = useSidebarResize(246, 210, 420);
 
-  // Auth, RBAC & Access Control state
-  const [authMe, setAuthMe] = useState<AuthMeResponse | null>(null);
-  const [authLoaded, setAuthLoaded] = useState(false);
+  // Lightweight modal / overlay toggles
+  const [diffOpen, setDiffOpen] = useState(false);
+  const [profilerModalOpen, setProfilerModalOpen] = useState(false);
+  const [piiModalOpen, setPiiModalOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
-
-  // Storage metadata & optimistic-locking conflict state
-  const [allowProjectDelete, setAllowProjectDelete] = useState(true);
-  const [storageMode, setStorageMode] = useState<string>('filesystem');
-  const [storageEngine, setStorageEngine] = useState<string>('Local Filesystem');
-  const [projectVersion, setProjectVersion] = useState<number | null>(null);
-  const [yamlInitialTab, setYamlInitialTab] = useState<YamlViewTab>('yaml');
-  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsViewTab>('general');
-  const [conflictState, setConflictState] = useState<ConflictState | null>(null);
-
-  // Schema drift and Command Palette state
   const [driftDiff, setDriftDiff] = useState<SchemaDiff | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
 
+  const handleBeforeProjectSwitch = useCallback(() => {
+    setDiffOpen(false);
+    setDriftDiff(null);
+  }, []);
+
+  const session = useWorkspaceSession({ onBeforeProjectSwitch: handleBeforeProjectSwitch });
+
+  const draft = useProjectDraft({
+    activeWs: session.activeWs,
+    schema: session.schema,
+    serverConfig: session.serverConfig,
+    serverVersion: session.serverVersion,
+    serverYaml: session.serverYaml,
+    serverSyncNonce: session.serverSyncNonce,
+    canEditActive: session.canEditActive,
+    onRefreshActiveProject: session.refreshActiveProject,
+  });
+
+  const handleToggleCommandPalette = useCallback(() => {
+    setCmdQuery('');
+    setCmdOpen((prev) => !prev);
+  }, []);
+
+  const nav = useWorkspaceNavigation({
+    activeWs: session.activeWs,
+    workspaces: session.workspaces,
+    schema: session.schema,
+    preferredTableRef: session.preferredTableRef,
+    authLoaded: session.authLoaded,
+    authMe: session.authMe,
+    appBrandName: session.appBrandName,
+    hasUnsaved: draft.hasUnsaved,
+    undoCount: draft.undoStack.length,
+    onSwitchProject: session.switchProject,
+    onGlobalSave: draft.handleGlobalSave,
+    onUndoDraft: draft.handleUndoDraft,
+    onToggleCommandPalette: handleToggleCommandPalette,
+  });
+
   const liveDb = useLiveDbModal({
-    activeWs,
-    schema,
-    config,
+    activeWs: session.activeWs,
+    schema: session.schema,
+    config: draft.config,
     onDriftDetected: setDriftDiff,
-    onRefreshProject: refreshActiveProject,
+    onRefreshProject: session.refreshActiveProject,
   });
 
   const modals = useWorkspaceModals({
-    activeWs,
-    config,
+    activeWs: session.activeWs,
+    config: draft.config,
     onDriftDetected: setDriftDiff,
-    onRefreshProject: refreshActiveProject,
-    onLoadWorkspaces: loadWorkspaces,
-    onSwitchProject: switchProject,
-    onWorkspacesReplaced: setWorkspaces,
-    onClearActiveProject: () => {
-      setActiveWs(null);
-      setSchema(null);
-      setConfig(null);
-      setSavedConfig(null);
-      setSelectedTable(null);
-      setProjectRunCount(0);
-    },
-    onSaveConfig: handleSaveConfig,
-    onSetSection: setSection,
+    onRefreshProject: session.refreshActiveProject,
+    onLoadWorkspaces: session.loadWorkspaces,
+    onSwitchProject: session.switchProject,
+    onClearActiveProject: session.clearActiveProject,
+    onSaveConfig: draft.handleSaveConfig,
+    onSetSection: nav.setSection,
   });
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCmdQuery('');
-        setCmdOpen((prev) => !prev);
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'Enter') {
-        const target = e.target as HTMLElement | null;
-        if (
-          target &&
-          (target.tagName === 'INPUT' ||
-            target.tagName === 'TEXTAREA' ||
-            target.tagName === 'SELECT' ||
-            target.isContentEditable ||
-            target.closest('.cm-content'))
-        ) {
-          return;
-        }
-        e.preventDefault();
-        setSection('runs');
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
-  function describeView(sec: NavSection, tbl: string | null): string {
-    if (sec === 'rules' && tbl) {
-      const found = schema?.tables.find((t) => formatTableId(t.id) === tbl);
-      return found ? formatSqlTableName(found.id) : tbl;
-    }
-    return SECTION_LABELS[sec];
+  if (session.isOidcSignInRequired && session.authMe) {
+    return <OidcSignInGate appBrandName={session.appBrandName} authMe={session.authMe} />;
   }
 
-  function navigateTo(
-    nextSection: NavSection,
-    opts?: {
-      table?: string | null;
-      focusSection?: BusinessRuleSectionId | null;
-      focusColumn?: string | null;
-      pushHistory?: boolean;
-    }
-  ) {
-    const nextTable = opts?.table !== undefined ? opts.table : selectedTable;
-    const isDifferent = nextSection !== section || (nextSection === 'rules' && nextTable !== selectedTable);
-    if (opts?.pushHistory && isDifferent) {
-      setNavHistory((prev) => [
-        ...prev.slice(-14),
-        { section, table: selectedTable, label: describeView(section, selectedTable) },
-      ]);
-    } else if (!opts?.pushHistory && nextSection !== 'rules') {
-      setNavHistory([]);
-    }
-    if (opts?.table !== undefined) setSelectedTable(opts.table);
-    setFocusRuleSection(opts?.focusSection ?? null);
-    setFocusColumn(opts?.focusColumn ?? null);
-    setSection(nextSection);
-  }
-
-  function handleGoBack() {
-    if (navHistory.length === 0) {
-      navigateTo('business-rules');
-      return;
-    }
-    const prev = navHistory[navHistory.length - 1];
-    setNavHistory((h) => h.slice(0, -1));
-    if (prev.table !== undefined) setSelectedTable(prev.table);
-    setFocusRuleSection(null);
-    setFocusColumn(null);
-    setSection(prev.section);
-  }
-
-  // Live debounced draft validation
-  useEffect(() => {
-    if (!activeWs || !config) {
-      setLiveValidationIssues([]);
-      return;
-    }
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      try {
-        const res = await api.validateDraft(activeWs, config, controller.signal);
-        if (!controller.signal.aborted) setLiveValidationIssues(res);
-      } catch {
-        if (!controller.signal.aborted && schema?.detailedValidationIssues) {
-          setLiveValidationIssues(schema.detailedValidationIssues);
-        }
-      }
-    }, 300);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [activeWs, config, schema]);
-
-  function handleConfigDraftChange(next: ProjectConfig) {
-    if (config && JSON.stringify(config) !== JSON.stringify(next)) {
-      const snapshot = structuredClone(config);
-      setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_STEPS - 1)), snapshot]);
-    }
-    setConfig(next);
-  }
-
-  function handleUndoDraft() {
-    if (undoStack.length === 0) return;
-    const previous = undoStack[undoStack.length - 1];
-    setUndoStack((prev) => prev.slice(0, -1));
-    setConfig(previous);
-  }
-
-  async function handleApplyValidationFix(fix: ValidationQuickFix) {
-    if (!activeWs || !config) return;
-    try {
-      const res = await api.applyValidationFix(activeWs, config, fix);
-      handleConfigDraftChange(res.config);
-      setLiveValidationIssues(res.issues);
-      notifications.show({
-        color: 'teal',
-        title: 'Fix applied to draft',
-        message: `${fix.label} — click Save to persist changes.`,
-      });
-    } catch (e) {
-      notifications.show({ color: 'red', title: 'Could not apply fix', message: String(e) });
-    }
-  }
-
-  // Sync active project, section, and selected table to clean History API URLs
-  useEffect(() => {
-    if (applyingRouteRef.current || (!activeWs && section !== 'admin')) return;
-    const targetPath = buildRoutePath(activeWs, section, selectedTable);
-    const hasLegacyHash = window.location.hash.startsWith('#/');
-    if (window.location.pathname !== targetPath || hasLegacyHash) {
-      if (hasLegacyHash || window.location.pathname === '/') {
-        window.history.replaceState(null, '', targetPath);
-      } else {
-        window.history.pushState(null, '', targetPath);
-      }
-    }
-  }, [activeWs, section, selectedTable]);
-
-  useEffect(() => {
-    const onRouteChange = () => {
-      const parsed = parseRoute();
-      if (!parsed.section && !parsed.ws) return;
-      applyingRouteRef.current = true;
-      if (parsed.ws && parsed.ws !== activeWs && workspaces.some((w) => w.name === parsed.ws)) {
-        switchProject(parsed.ws, parsed.table).finally(() => {
-          if (parsed.section) setSection(parsed.section);
-          applyingRouteRef.current = false;
-        });
-      } else {
-        if (parsed.table) setSelectedTable(parsed.table);
-        if (parsed.section) setSection(parsed.section);
-        window.setTimeout(() => {
-          applyingRouteRef.current = false;
-        }, 0);
-      }
-    };
-    window.addEventListener('popstate', onRouteChange);
-    window.addEventListener('hashchange', onRouteChange);
-    return () => {
-      window.removeEventListener('popstate', onRouteChange);
-      window.removeEventListener('hashchange', onRouteChange);
-    };
-  }, [activeWs, workspaces]);
-
-  async function loadWorkspaces(selectName?: string) {
-    const list = await api.listWorkspaces();
-    setWorkspaces(list);
-    void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-    const initialRoute = parseRoute();
-    const chosen = selectName ?? activeWs ?? initialRoute.ws ?? list[0]?.name ?? null;
-    if (chosen && list.some((w) => w.name === chosen)) {
-      await switchProject(chosen, chosen === initialRoute.ws ? initialRoute.table : undefined);
-    } else if (list.length > 0) {
-      await switchProject(list[0].name);
-    } else {
-      setActiveWs(null);
-      setSchema(null);
-      setConfig(null);
-      setSavedConfig(null);
-      setSelectedTable(null);
-      setProjectRunCount(0);
-    }
-  }
-
-  async function switchProject(name: string, preferredTable?: string) {
-    setActiveWs(name);
-    setSchema(null);
-    setConfig(null);
-    setSavedConfig(null);
-    setUndoStack([]);
-    setDiffOpen(false);
-    setSelectedTable(null);
-    setNavHistory([]);
-    setDriftDiff(null);
-
-    const [s, cfgRes, y, runs] = await Promise.all([
-      api.getSchema(name),
-      api.getConfigWithVersion(name),
-      api.getConfigYaml(name),
-      api.listWorkspaceRuns(name),
-    ]);
-    setSchema(s);
-    setConfig(cfgRes.data);
-    setSavedConfig(structuredClone(cfgRes.data));
-    setUndoStack([]);
-    setProjectVersion(cfgRes.version);
-    setYamlText(y);
-    setSavedYamlText(y);
-    setProjectRunCount(runs.length);
-    if (preferredTable && s.tables.some((t) => formatTableId(t.id) === preferredTable)) {
-      setSelectedTable(preferredTable);
-    } else if (s.tables.length > 0) {
-      setSelectedTable(formatTableId(s.tables[0].id));
-    }
-  }
-
-  async function refreshActiveProject() {
-    if (!activeWs) return;
-    const [list, s, cfgRes, y, runs] = await Promise.all([
-      api.listWorkspaces(),
-      api.getSchema(activeWs),
-      api.getConfigWithVersion(activeWs),
-      api.getConfigYaml(activeWs),
-      api.listWorkspaceRuns(activeWs),
-    ]);
-    setWorkspaces(list);
-    setSchema(s);
-    setConfig(cfgRes.data);
-    setSavedConfig(structuredClone(cfgRes.data));
-    setUndoStack([]);
-    setProjectVersion(cfgRes.version);
-    setYamlText(y);
-    setSavedYamlText(y);
-    setProjectRunCount(runs.length);
-    if (s.tables.length > 0 && (!selectedTable || !s.tables.some((t) => formatTableId(t.id) === selectedTable))) {
-      setSelectedTable(formatTableId(s.tables[0].id));
-    }
-  }
-
-  useEffect(() => {
-    const onUnauthorized = () => {
-      notifications.show({
-        id: 'sdg-session-expired',
-        color: 'orange',
-        autoClose: 10000,
-        title: 'Session expired',
-        message: 'Refresh the page or sign in again to load live previews and save changes.',
-      });
-    };
-    window.addEventListener('sdg:unauthorized', onUnauthorized);
-    return () => window.removeEventListener('sdg:unauthorized', onUnauthorized);
-  }, []);
-
-  useEffect(() => {
-    api
-      .getAuthMe()
-      .then((me) => {
-        setAuthMe(me);
-        setAuthLoaded(true);
-        if (!me.authenticated && me.authMode === 'oidc') return;
-        api
-          .getMetadata()
-          .then((m) => {
-            setAllowProjectDelete(m.allowProjectDelete !== false);
-            if (m.storageMode) setStorageMode(m.storageMode);
-            if (m.storageEngine) setStorageEngine(m.storageEngine);
-          })
-          .catch(() => {});
-        loadWorkspaces().catch((e) =>
-          notifications.show({ title: 'Load error', message: String(e), color: 'red' })
-        );
-      })
-      .catch(() => {
-        setAuthLoaded(true);
-        loadWorkspaces().catch((e) =>
-          notifications.show({ title: 'Load error', message: String(e), color: 'red' })
-        );
-      });
-  }, []);
-
-  async function handleSwitchDevPersona(email: string) {
-    try {
-      const updated = await api.switchDevPersona(email);
-      setAuthMe(updated);
-      if (section === 'admin' && !updated.user?.canAccessAdminPortal) {
-        setSection('sources');
-      }
-      notifications.show({
-        title: 'Switched persona',
-        message: `Active as ${updated.user?.displayName ?? email} (${updated.user?.appAdmin ? 'APP_ADMIN' : (updated.user?.groups?.[0] ?? 'USER')})`,
-        color: 'indigo',
-      });
-      await loadWorkspaces(activeWs ?? undefined);
-    } catch (e) {
-      notifications.show({ title: 'Persona switch failed', message: String(e), color: 'red' });
-    }
-  }
-
-  async function handleLogout() {
-    try {
-      const res = await api.logout();
-      if (res.endSessionUrl) {
-        window.location.href = res.endSessionUrl;
-        return;
-      }
-      setAuthMe((prev) => (prev ? { ...prev, authenticated: false, user: null } : null));
-      setWorkspaces([]);
-      setActiveWs(null);
-      setSchema(null);
-      setConfig(null);
-    } catch (e) {
-      notifications.show({ title: 'Sign out failed', message: String(e), color: 'red' });
-    }
-  }
-
-  async function handleSaveConfig(updated: ProjectConfig, forceOverwrite = false) {
-    if (!activeWs) return;
-    try {
-      const { data: saved, version } = await api.saveConfig(
-        activeWs,
-        updated,
-        forceOverwrite ? null : projectVersion
-      );
-      const freshYaml = await api.getConfigYaml(activeWs);
-      setConfig(saved);
-      setSavedConfig(structuredClone(saved));
-      setUndoStack([]);
-      if (version != null) setProjectVersion(version);
-      setYamlText(freshYaml);
-      setSavedYamlText(freshYaml);
-      setSchema(await api.getSchema(activeWs));
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projectSchema(activeWs) });
-    } catch (e) {
-      if (e instanceof ApiConflictError) {
-        setConflictState({
-          message: e.message,
-          currentVersion: e.currentVersion,
-          pendingKind: 'config',
-          pendingConfig: updated,
-        });
-        return;
-      }
-      throw e;
-    }
-  }
-
-  function handleRevertConfig() {
-    if (!savedConfig) return;
-    setConfig(structuredClone(savedConfig));
-    setUndoStack([]);
-    notifications.show({ title: 'Changes reverted', message: 'Restored last saved table rules.', color: 'gray' });
-  }
-
-  async function handleSaveYaml(forceOverwrite = false) {
-    if (!activeWs) return;
-    try {
-      const { data: saved, version } = await api.saveConfigYaml(
-        activeWs,
-        yamlText,
-        forceOverwrite ? null : projectVersion
-      );
-      const freshYaml = await api.getConfigYaml(activeWs);
-      setConfig(saved);
-      setSavedConfig(structuredClone(saved));
-      setUndoStack([]);
-      if (version != null) setProjectVersion(version);
-      setYamlText(freshYaml);
-      setSavedYamlText(freshYaml);
-      setSchema(await api.getSchema(activeWs));
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projectSchema(activeWs) });
-      notifications.show({
-        title: 'YAML Saved',
-        message: `sdg-project.yaml saved as v${version ?? (projectVersion ?? 1)}`,
-        color: 'teal',
-      });
-    } catch (e) {
-      if (e instanceof ApiConflictError) {
-        setConflictState({
-          message: e.message,
-          currentVersion: e.currentVersion,
-          pendingKind: 'yaml',
-          pendingYaml: yamlText,
-        });
-        return;
-      }
-      notifications.show({ title: 'Invalid YAML', message: String(e), color: 'red' });
-    }
-  }
-
-  function handleRevertYaml() {
-    setYamlText(savedYamlText);
-    notifications.show({ title: 'YAML reverted', message: 'Restored last saved sdg-project.yaml.', color: 'gray' });
-  }
-
-  async function handleReloadFromDdls() {
-    if (!activeWs) return;
-    await api.reloadFromDdls(activeWs);
-    await refreshActiveProject();
-    notifications.show({
-      title: 'Reloaded from DDLs',
-      message: 'Cleared live DB cache and restored DDL schema',
-      color: 'indigo',
-    });
-  }
-
-  const activeSummary = workspaces.find((w) => w.name === activeWs) ?? null;
-  const activeTableDef = schema?.tables.find((t) => formatTableId(t.id) === selectedTable) ?? null;
-  const dataSources = schema?.dataSources ?? [];
-  const isMultiDs = dataSources.length > 1;
-  const isConfigDirty =
-    config != null && savedConfig != null && JSON.stringify(config) !== JSON.stringify(savedConfig);
-  const isYamlDirty = yamlText !== savedYamlText;
-  const openAuthMode = authMe?.authMode === 'none';
-  const activePermSet = new Set(activeSummary?.myPermissions ?? []);
-  const canEditActive = openAuthMode || activePermSet.has('PROJECT_EDIT' as never);
-
-  async function handleGlobalSave() {
-    if (!canEditActive || globalSaving) return;
-    if (section === 'yaml' && isYamlDirty) {
-      setGlobalSaving(true);
-      try {
-        await handleSaveYaml();
-      } finally {
-        setGlobalSaving(false);
-      }
-      return;
-    }
-    if (isConfigDirty && config) {
-      setGlobalSaving(true);
-      try {
-        await handleSaveConfig(config);
-        notifications.show({ title: 'Changes Saved', message: `Saved configuration for ${activeWs}.`, color: 'teal' });
-      } catch (e) {
-        notifications.show({ title: 'Save failed', message: String(e), color: 'red' });
-      } finally {
-        setGlobalSaving(false);
-      }
-    }
-  }
-
-  // Global Cmd+S / Ctrl+S save shortcut, Cmd+Z undo, and tab-close guard
-  const hasUnsaved = canEditActive && (isConfigDirty || isYamlDirty);
-  useEffect(() => {
-    if (!hasUnsaved) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        void handleGlobalSave();
-        return;
-      }
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        !e.shiftKey &&
-        e.key.toLowerCase() === 'z' &&
-        section !== 'yaml' &&
-        undoStack.length > 0
-      ) {
-        const target = e.target as HTMLElement | null;
-        if (
-          target &&
-          (target.tagName === 'INPUT' ||
-            target.tagName === 'TEXTAREA' ||
-            target.tagName === 'SELECT' ||
-            target.isContentEditable ||
-            target.closest('.cm-content'))
-        ) {
-          return;
-        }
-        e.preventDefault();
-        handleUndoDraft();
-      }
-    };
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('beforeunload', onBeforeUnload);
-    };
-  }, [hasUnsaved, config, yamlText, section, activeWs, projectVersion, undoStack]);
-
-  const myProjects = workspaces.filter((w) => !w.sample).map((w) => ({ value: w.name, label: w.name }));
-  const sampleProjects = workspaces
-    .filter((w) => w.sample)
-    .map((w) => ({ value: w.name, label: `${w.name} (Sample)` }));
-  const projectSelectData = [
-    ...(myProjects.length > 0 ? [{ group: 'My Projects', items: myProjects }] : []),
-    ...(sampleProjects.length > 0 ? [{ group: 'Sample Projects', items: sampleProjects }] : []),
-  ];
-
-  const appBrandName = authMe?.appName?.trim() || 'SDG Studio';
-
-  useEffect(() => {
-    if (authLoaded && authMe?.authMode === 'oidc' && !authMe.authenticated) {
-      document.title = `Sign in · ${appBrandName}`;
-      return;
-    }
-    const label = SECTION_LABELS[section];
-    const parts = [label];
-    if (activeWs && section !== 'admin') parts.push(activeWs);
-    parts.push(appBrandName);
-    document.title = parts.join(' · ');
-  }, [section, activeWs, appBrandName, authLoaded, authMe]);
-
-  if (authLoaded && authMe?.authMode === 'oidc' && !authMe.authenticated) {
-    return <OidcSignInGate appBrandName={appBrandName} authMe={authMe} />;
-  }
-
-  const activeUserRole = authMe?.user?.appAdmin ? 'APP_ADMIN' : (activeSummary?.myRole ?? 'VIEWER');
-  const globalPermSet = new Set(authMe?.user?.globalPermissions ?? []);
-  const canActive = (perm: string) => openAuthMode || activePermSet.has(perm as never);
-  const canGlobal = (perm: string) => openAuthMode || globalPermSet.has(perm as never);
-
-  const canManageActive = canActive('MEMBERSHIP_MANAGE');
-  const canRunActive = canActive('RUN_EXECUTE');
-  const canDeleteActive = allowProjectDelete && Boolean(activeWs) && canActive('PROJECT_DELETE');
-  const canCreateProjects = canGlobal('PROJECT_CREATE');
+  const activeTableDef = session.schema?.tables.find((t) => formatTableId(t.id) === nav.selectedTable) ?? null;
 
   return (
     <AuthzProvider
-      projectPermissions={activeSummary?.myPermissions}
-      globalPermissions={authMe?.user?.globalPermissions}
-      role={activeUserRole}
-      openMode={openAuthMode}
+      projectPermissions={session.activeSummary?.myPermissions}
+      globalPermissions={session.authMe?.user?.globalPermissions}
+      role={session.activeUserRole}
+      openMode={session.openAuthMode}
     >
       <AppShell header={{ height: 62 }} navbar={{ width: sidebarWidth, breakpoint: 'sm' }} padding="lg">
         <AppHeader
-          appBrandName={appBrandName}
+          appBrandName={session.appBrandName}
           colorScheme={colorScheme}
           onToggleColorScheme={() => toggleColorScheme()}
-          workspaces={workspaces}
-          activeWs={activeWs}
-          activeSummary={activeSummary}
-          projectSelectData={projectSelectData}
-          isMultiDs={isMultiDs}
-          dataSourceCount={dataSources.length}
-          projectVersion={projectVersion}
-          storageEngine={storageEngine}
-          tableCount={schema?.tables.length ?? 0}
-          section={section}
-          authMe={authMe}
-          openAuthMode={openAuthMode}
-          activeUserRole={activeUserRole}
-          canEditActive={canEditActive}
-          canCreateProjects={canCreateProjects}
-          onGoHome={() => navigateTo('sources')}
-          onSwitchProject={switchProject}
+          workspaces={session.workspaces}
+          activeWs={session.activeWs}
+          activeSummary={session.activeSummary}
+          projectSelectData={session.projectSelectData}
+          isMultiDs={session.isMultiDs}
+          dataSourceCount={session.dataSources.length}
+          projectVersion={draft.projectVersion}
+          storageEngine={session.storageEngine}
+          tableCount={session.schema?.tables.length ?? 0}
+          section={nav.section}
+          authMe={session.authMe}
+          openAuthMode={session.openAuthMode}
+          activeUserRole={session.activeUserRole}
+          canEditActive={session.canEditActive}
+          canCreateProjects={session.canCreateProjects}
+          onGoHome={() => nav.navigateTo('sources')}
+          onSwitchProject={(name) => void session.switchProject(name)}
           onOpenVersionHistory={() => {
-            setYamlInitialTab('history');
-            navigateTo('yaml', { pushHistory: true });
+            nav.setYamlInitialTab('history');
+            nav.navigateTo('yaml', { pushHistory: true });
           }}
           onOpenCommandPalette={() => {
             setCmdQuery('');
@@ -678,81 +137,88 @@ export function App() {
           }}
           onOpenSmartRules={modals.handleOpenSmartRules}
           onOpenNewProject={() => modals.setNewWsOpen(true)}
-          onSwitchDevPersona={handleSwitchDevPersona}
-          onOpenAdminPortal={() => setSection('admin')}
+          onSwitchDevPersona={(email) =>
+            void session.handleSwitchDevPersona(email, () => {
+              if (nav.section === 'admin') nav.setSection('sources');
+            })
+          }
+          onOpenAdminPortal={() => nav.setSection('admin')}
           onOpenAccessControl={() => setAccessOpen(true)}
-          onLogout={handleLogout}
+          onLogout={() => void session.handleLogout()}
         />
 
         <AppSidebar
-          section={section}
-          tableCount={schema?.tables.length ?? 0}
+          section={nav.section}
+          tableCount={session.schema?.tables.length ?? 0}
           activeTableDef={activeTableDef}
-          config={config}
-          projectRunCount={projectRunCount}
+          config={draft.config}
+          projectRunCount={session.projectRunCount}
           resizingSidebar={resizingSidebar}
           onStartSidebarResize={handleStartSidebarResize}
-          onNavigate={(sec) => navigateTo(sec)}
+          onNavigate={(sec) => nav.navigateTo(sec)}
           onOpenYaml={() => {
-            setYamlInitialTab('yaml');
-            navigateTo('yaml');
+            nav.setYamlInitialTab('yaml');
+            nav.navigateTo('yaml');
           }}
           onOpenSettings={() => {
-            setSettingsInitialTab('general');
-            navigateTo('settings');
+            nav.setSettingsInitialTab('general');
+            nav.navigateTo('settings');
           }}
         />
 
         <AppShell.Main>
-          <ErrorBoundary scopeLabel={section} resetKey={`${activeWs ?? ''}::${section}::${selectedTable ?? ''}`}>
-            {activeWs && section !== 'admin' && (navHistory.length > 0 || section === 'rules') && (
+          <ErrorBoundary
+            scopeLabel={nav.section}
+            resetKey={`${session.activeWs ?? ''}::${nav.section}::${nav.selectedTable ?? ''}`}
+          >
+            {session.activeWs && nav.section !== 'admin' && (nav.navHistory.length > 0 || nav.section === 'rules') && (
               <WorkspaceBreadcrumbBar
-                activeWs={activeWs}
-                section={section}
-                selectedTable={selectedTable}
-                tables={schema?.tables ?? []}
-                backLabel={navHistory.length > 0 ? navHistory[navHistory.length - 1].label : 'Schema'}
-                currentLabel={describeView(section, selectedTable)}
+                activeWs={session.activeWs}
+                section={nav.section}
+                selectedTable={nav.selectedTable}
+                tables={session.schema?.tables ?? []}
+                backLabel={nav.navHistory.length > 0 ? nav.navHistory[nav.navHistory.length - 1].label : 'Schema'}
+                currentLabel={nav.describeView(nav.section, nav.selectedTable)}
                 onGoBack={() => {
-                  if (navHistory.length > 0) handleGoBack();
-                  else navigateTo('sources');
+                  if (nav.navHistory.length > 0) nav.handleGoBack();
+                  else nav.navigateTo('sources');
                 }}
-                onGoSources={() => navigateTo('sources')}
-                onSwitchTable={(tbl) => navigateTo('rules', { table: tbl, focusSection: null, pushHistory: false })}
-                onOpenBusinessRules={() => navigateTo('business-rules')}
+                onGoSources={() => nav.navigateTo('sources')}
+                onSwitchTable={(tbl) => nav.navigateTo('rules', { table: tbl, focusSection: null, pushHistory: false })}
+                onOpenBusinessRules={() => nav.navigateTo('business-rules')}
               />
             )}
 
-            {liveValidationIssues.length > 0 && (
+            {draft.liveValidationIssues.length > 0 && (
               <div style={{ marginBottom: 12 }}>
                 <ValidationIssuesBanner
-                  canEdit={canEditActive}
-                  issues={liveValidationIssues}
-                  onApplyFix={handleApplyValidationFix}
-                  onReloadDdls={handleReloadFromDdls}
+                  canEdit={session.canEditActive}
+                  issues={draft.liveValidationIssues}
+                  onApplyFix={draft.handleApplyValidationFix}
+                  onReloadDdls={draft.handleReloadFromDdls}
                 />
               </div>
             )}
 
-            {activeWs && authMe && authMe.authMode !== 'none' && !canEditActive && (
+            {session.activeWs && session.authMe && session.authMe.authMode !== 'none' && !session.canEditActive && (
               <Alert
-                color={canRunActive ? 'teal' : 'gray'}
+                color={session.canRunActive ? 'teal' : 'gray'}
                 variant="light"
                 py={8}
                 mb="md"
                 icon={<ShieldCheck size={16} />}
               >
                 <Text size="xs">
-                  {canRunActive ? (
+                  {session.canRunActive ? (
                     <>
-                      Signed in with <strong>RUNNER</strong> access on <strong>{activeWs}</strong> — you can run{' '}
-                      <strong>Generate</strong> and <strong>Copy &amp; Mask</strong> jobs and rollbacks. Schema/rule edits and
-                      weakening saved PII masking policies are locked for Editors &amp; Admins.
+                      Signed in with <strong>RUNNER</strong> access on <strong>{session.activeWs}</strong> — you can run{' '}
+                      <strong>Generate</strong> and <strong>Copy &amp; Mask</strong> jobs and rollbacks. Schema/rule
+                      edits and weakening saved PII masking policies are locked for Editors &amp; Admins.
                     </>
                   ) : (
                     <>
-                      Signed in with read-only <strong>VIEWER</strong> access on <strong>{activeWs}</strong> — you can inspect
-                      schemas, rules, YAML, and run history, while editing and execution are disabled.
+                      Signed in with read-only <strong>VIEWER</strong> access on <strong>{session.activeWs}</strong> —
+                      you can inspect schemas, rules, YAML, and run history, while editing and execution are disabled.
                     </>
                   )}
                 </Text>
@@ -760,37 +226,37 @@ export function App() {
             )}
 
             <WorkspaceMainContent
-              section={section}
-              activeWs={activeWs}
-              workspaces={workspaces}
-              schema={schema}
-              config={config}
-              savedConfig={savedConfig}
+              section={nav.section}
+              activeWs={session.activeWs}
+              workspaces={session.workspaces}
+              schema={session.schema}
+              config={draft.config}
+              savedConfig={draft.savedConfig}
               activeTableDef={activeTableDef}
-              selectedTable={selectedTable}
-              focusRuleSection={focusRuleSection}
-              focusColumn={focusColumn}
-              yamlText={yamlText}
-              isConfigDirty={isConfigDirty}
-              isYamlDirty={isYamlDirty}
-              projectVersion={projectVersion}
-              storageMode={storageMode}
-              storageEngine={storageEngine}
-              yamlInitialTab={yamlInitialTab}
-              settingsInitialTab={settingsInitialTab}
-              liveValidationIssues={liveValidationIssues}
-              authMe={authMe}
-              activeUserRole={activeUserRole}
-              canEditActive={canEditActive}
-              canRunActive={canRunActive}
-              canManageActive={canManageActive}
-              canCreateProjects={canCreateProjects}
-              canDeleteActive={canDeleteActive}
-              onSetSection={setSection}
-              onNavigateTo={navigateTo}
-              onSwitchProject={switchProject}
-              onLoadWorkspaces={loadWorkspaces}
-              onRefreshActiveProject={refreshActiveProject}
+              selectedTable={nav.selectedTable}
+              focusRuleSection={nav.focusRuleSection}
+              focusColumn={nav.focusColumn}
+              yamlText={draft.yamlText}
+              isConfigDirty={draft.isConfigDirty}
+              isYamlDirty={draft.isYamlDirty}
+              projectVersion={draft.projectVersion}
+              storageMode={session.storageMode}
+              storageEngine={session.storageEngine}
+              yamlInitialTab={nav.yamlInitialTab}
+              settingsInitialTab={nav.settingsInitialTab}
+              liveValidationIssues={draft.liveValidationIssues}
+              authMe={session.authMe}
+              activeUserRole={session.activeUserRole}
+              canEditActive={session.canEditActive}
+              canRunActive={session.canRunActive}
+              canManageActive={session.canManageActive}
+              canCreateProjects={session.canCreateProjects}
+              canDeleteActive={session.canDeleteActive}
+              onSetSection={nav.setSection}
+              onNavigateTo={nav.navigateTo}
+              onSwitchProject={session.switchProject}
+              onLoadWorkspaces={session.loadWorkspaces}
+              onRefreshActiveProject={session.refreshActiveProject}
               onOpenUploadDdl={modals.openUploadDdl}
               onOpenLiveDb={liveDb.open}
               onOpenSmartRules={modals.handleOpenSmartRules}
@@ -799,48 +265,48 @@ export function App() {
               onOpenScopeModal={modals.openProjectScopeModal}
               onOpenNewProject={() => modals.setNewWsOpen(true)}
               onRequestDeleteProject={() => modals.setDeleteWsOpen(true)}
-              onConfigDraftChange={handleConfigDraftChange}
-              onSaveConfig={handleSaveConfig}
-              onRevertConfig={handleRevertConfig}
-              onYamlChange={setYamlText}
-              onRevertYaml={handleRevertYaml}
-              onSaveYaml={handleSaveYaml}
-              onApplyValidationFix={handleApplyValidationFix}
-              onRunCountChange={setProjectRunCount}
+              onConfigDraftChange={draft.handleConfigDraftChange}
+              onSaveConfig={draft.handleSaveConfig}
+              onRevertConfig={draft.handleRevertConfig}
+              onYamlChange={draft.setYamlText}
+              onRevertYaml={draft.handleRevertYaml}
+              onSaveYaml={draft.handleSaveYaml}
+              onApplyValidationFix={draft.handleApplyValidationFix}
+              onRunsChanged={() => session.invalidateProjectRuns()}
               onImportZip={modals.handleImportZip}
             />
           </ErrorBoundary>
 
-          {hasUnsaved && activeWs && section !== 'admin' && (
+          {draft.hasUnsaved && session.activeWs && nav.section !== 'admin' && (
             <UnsavedChangesBar
-              activeWs={activeWs}
-              isYamlContext={section === 'yaml' && isYamlDirty}
-              undoCount={undoStack.length}
-              saving={globalSaving}
-              onUndo={handleUndoDraft}
+              activeWs={session.activeWs}
+              isYamlContext={nav.section === 'yaml' && draft.isYamlDirty}
+              undoCount={draft.undoStack.length}
+              saving={draft.globalSaving}
+              onUndo={draft.handleUndoDraft}
               onReviewDiff={() => setDiffOpen(true)}
               onDiscard={() => {
-                if (section === 'yaml' && isYamlDirty) handleRevertYaml();
-                else handleRevertConfig();
+                if (nav.section === 'yaml' && draft.isYamlDirty) draft.handleRevertYaml();
+                else draft.handleRevertConfig();
               }}
-              onSave={() => void handleGlobalSave()}
+              onSave={() => void draft.handleGlobalSave(nav.section)}
             />
           )}
         </AppShell.Main>
 
         <WorkspaceDialogs
-          activeWs={activeWs}
-          section={section}
-          schema={schema}
-          config={config}
-          savedConfig={savedConfig}
-          yamlText={yamlText}
-          savedYamlText={savedYamlText}
-          isYamlDirty={isYamlDirty}
-          globalSaving={globalSaving}
-          canEditActive={canEditActive}
-          workspaces={workspaces}
-          authMe={authMe}
+          activeWs={session.activeWs}
+          section={nav.section}
+          schema={session.schema}
+          config={draft.config}
+          savedConfig={draft.savedConfig}
+          yamlText={draft.yamlText}
+          savedYamlText={draft.savedYamlText}
+          isYamlDirty={draft.isYamlDirty}
+          globalSaving={draft.globalSaving}
+          canEditActive={session.canEditActive}
+          workspaces={session.workspaces}
+          authMe={session.authMe}
           scopeModalOpen={modals.scopeModalOpen}
           scopeDraft={modals.scopeDraft}
           savingScope={modals.savingScope}
@@ -870,7 +336,7 @@ export function App() {
           liveDb={liveDb}
           diffOpen={diffOpen}
           onCloseDiff={() => setDiffOpen(false)}
-          onGlobalSave={handleGlobalSave}
+          onGlobalSave={() => draft.handleGlobalSave(nav.section)}
           smartModalOpen={modals.smartModalOpen}
           smartLoading={modals.smartLoading}
           smartApplying={modals.smartApplying}
@@ -881,14 +347,14 @@ export function App() {
           cmdQuery={cmdQuery}
           onCmdQueryChange={setCmdQuery}
           onCloseCmd={() => setCmdOpen(false)}
-          onNavigate={navigateTo}
+          onNavigate={nav.navigateTo}
           onOpenYamlTab={(tab) => {
-            setYamlInitialTab(tab);
-            navigateTo('yaml', { pushHistory: tab === 'history' });
+            nav.setYamlInitialTab(tab);
+            nav.navigateTo('yaml', { pushHistory: tab === 'history' });
           }}
           onOpenSettingsTab={(tab) => {
-            setSettingsInitialTab(tab);
-            navigateTo('settings', { pushHistory: tab === 'drivers' });
+            nav.setSettingsInitialTab(tab);
+            nav.navigateTo('settings', { pushHistory: tab === 'drivers' });
           }}
           onOpenAccess={() => setAccessOpen(true)}
           onOpenScope={modals.openProjectScopeModal}
@@ -896,7 +362,7 @@ export function App() {
           onOpenProfiler={() => setProfilerModalOpen(true)}
           onOpenPii={() => setPiiModalOpen(true)}
           onOpenNewWs={() => modals.setNewWsOpen(true)}
-          onSwitchProject={switchProject}
+          onSwitchProject={(name) => void session.switchProject(name)}
           driftDiff={driftDiff}
           onCloseDrift={() => setDriftDiff(null)}
           profilerModalOpen={profilerModalOpen}
@@ -905,30 +371,19 @@ export function App() {
           onClosePii={() => setPiiModalOpen(false)}
           accessOpen={accessOpen}
           onCloseAccess={() => setAccessOpen(false)}
-          onConfigDraftChange={handleConfigDraftChange}
-          onValidationIssuesChange={setLiveValidationIssues}
-          conflictState={conflictState}
-          onCloseConflict={() => setConflictState(null)}
+          onConfigDraftChange={draft.handleConfigDraftChange}
+          onValidationIssuesChange={draft.setLiveValidationIssues}
+          conflictState={draft.conflictState}
+          onCloseConflict={() => draft.setConflictState(null)}
           onReloadLatest={async () => {
-            await refreshActiveProject();
+            await session.refreshActiveProject();
             notifications.show({
               title: 'Reloaded latest version',
               message: 'Your workspace is now synced with the newest saved revision.',
               color: 'indigo',
             });
           }}
-          onForceSaveConflict={async (pending) => {
-            if (pending.pendingKind === 'config' && pending.pendingConfig) {
-              await handleSaveConfig(pending.pendingConfig, true);
-              notifications.show({
-                title: 'Force-saved changes',
-                message: 'Saved as a new revision.',
-                color: 'orange',
-              });
-            } else if (pending.pendingKind === 'yaml') {
-              await handleSaveYaml(true);
-            }
-          }}
+          onForceSaveConflict={draft.handleForceSaveConflict}
         />
       </AppShell>
     </AuthzProvider>

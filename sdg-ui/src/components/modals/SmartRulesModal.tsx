@@ -1,6 +1,7 @@
 import { Alert, Badge, Button, Card, Group, Modal, ScrollArea, Stack, Text } from '@mantine/core';
 import { Sparkles } from 'lucide-react';
 import type { RuleSuggestion } from '../../types';
+import { withStableKeys } from '../../utils/listKeys';
 
 interface SmartRulesModalProps {
   opened: boolean;
@@ -11,19 +12,13 @@ interface SmartRulesModalProps {
   onApply: () => void;
 }
 
-export function SmartRulesModal({
-  opened,
-  loading,
-  applying,
-  suggestions,
-  onClose,
-  onApply,
-}: SmartRulesModalProps) {
+export function SmartRulesModal({ opened, loading, applying, suggestions, onClose, onApply }: SmartRulesModalProps) {
   return (
     <Modal opened={opened} onClose={onClose} title="Auto-Configure Smart Rules" size="lg">
       <Stack gap="sm">
         <Text size="sm" c="dimmed">
-          SDG analyzed your tables, column names, CHECK/ENUM constraints, and foreign keys. Existing rules you already configured will never be overwritten.
+          SDG analyzed your tables, column names, CHECK/ENUM constraints, and foreign keys. Existing rules you already
+          configured will never be overwritten.
         </Text>
         {loading ? (
           <Text size="sm" c="dimmed">
@@ -36,25 +31,27 @@ export function SmartRulesModal({
         ) : (
           <ScrollArea.Autosize mah={380}>
             <Stack gap={6}>
-              {suggestions.map((s, idx) => (
-                <Card key={idx} withBorder padding="xs" radius="sm">
-                  <Group justify="space-between" wrap="nowrap" gap="xs">
-                    <Stack gap={2} style={{ minWidth: 0 }}>
-                      <Group gap={6}>
-                        <Badge size="xs" color="teal" variant="light">
-                          {s.category}
-                        </Badge>
-                        <Text size="xs" fw={700} ff="monospace" truncate>
-                          {s.table} · {s.target}
+              {withStableKeys(suggestions, (s) => `${s.category}|${s.table}|${s.target}|${s.summary}`).map(
+                ({ item: s, key }) => (
+                  <Card key={key} withBorder padding="xs" radius="sm">
+                    <Group justify="space-between" wrap="nowrap" gap="xs">
+                      <Stack gap={2} style={{ minWidth: 0 }}>
+                        <Group gap={6}>
+                          <Badge size="xs" color="teal" variant="light">
+                            {s.category}
+                          </Badge>
+                          <Text size="xs" fw={700} ff="monospace" truncate>
+                            {s.table} · {s.target}
+                          </Text>
+                        </Group>
+                        <Text size="xs" c="dimmed">
+                          {s.summary}
                         </Text>
-                      </Group>
-                      <Text size="xs" c="dimmed">
-                        {s.summary}
-                      </Text>
-                    </Stack>
-                  </Group>
-                </Card>
-              ))}
+                      </Stack>
+                    </Group>
+                  </Card>
+                )
+              )}
             </Stack>
           </ScrollArea.Autosize>
         )}

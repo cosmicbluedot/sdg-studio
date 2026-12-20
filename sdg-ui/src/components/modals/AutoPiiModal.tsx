@@ -47,14 +47,7 @@ function sourceLabel(s: string): string {
   return 'Name';
 }
 
-export function AutoPiiModal({
-  opened,
-  workspace,
-  config,
-  canEdit,
-  onApplyDraft,
-  onClose,
-}: AutoPiiModalProps) {
+export function AutoPiiModal({ opened, workspace, config, canEdit, onApplyDraft, onClose }: AutoPiiModalProps) {
   const [findings, setFindings] = useState<PiiFinding[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
@@ -78,11 +71,7 @@ export function AutoPiiModal({
       setFindings(res.findings);
       // Pre-select HIGH and MEDIUM findings by default; leave LOW unchecked for explicit opt-in
       setSelected(
-        new Set(
-          res.findings
-            .filter((f) => f.sensitivity === 'HIGH' || f.sensitivity === 'MEDIUM')
-            .map(findingKey)
-        )
+        new Set(res.findings.filter((f) => f.sensitivity === 'HIGH' || f.sensitivity === 'MEDIUM').map(findingKey))
       );
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') setError(String(e));
@@ -113,8 +102,7 @@ export function AutoPiiModal({
     });
   }, [findings, tierFilter, search]);
 
-  const allFilteredSelected =
-    filtered.length > 0 && filtered.every((f) => selected.has(findingKey(f)));
+  const allFilteredSelected = filtered.length > 0 && filtered.every((f) => selected.has(findingKey(f)));
 
   function toggleAllFiltered() {
     setSelected((prev) => {
@@ -196,7 +184,8 @@ export function AutoPiiModal({
       <Stack gap="sm">
         <Group justify="space-between" wrap="wrap" gap="xs">
           <Text size="xs" c="dimmed">
-            Scans table metadata for sensitive columns (for content-based SSN/Luhn/IBAN/email scanning, use the Zero-PII Profiler).
+            Scans table metadata for sensitive columns (for content-based SSN/Luhn/IBAN/email scanning, use the Zero-PII
+            Profiler).
           </Text>
           <Button
             size="compact-xs"
@@ -229,9 +218,7 @@ export function AutoPiiModal({
           </Group>
         ) : findings.length === 0 ? (
           <Alert color="teal" icon={<ShieldCheck size={16} />} title="No PII columns detected">
-            <Text size="xs">
-              None of the current schema column names matched known PII/sensitive patterns.
-            </Text>
+            <Text size="xs">None of the current schema column names matched known PII/sensitive patterns.</Text>
           </Alert>
         ) : (
           <>

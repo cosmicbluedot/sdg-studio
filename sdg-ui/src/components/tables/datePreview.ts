@@ -157,7 +157,14 @@ export function previewDynamicDate(raw?: string, allowSpel = true): { text: stri
   const anchor = anchorMatch[1].toUpperCase();
   const rem = anchorMatch[2].trim();
   const now = new Date();
-  let cur = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds());
+  let cur = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    now.getHours(),
+    now.getMinutes(),
+    now.getSeconds()
+  );
   if (anchor === 'START_OF_MONTH') cur.setDate(1);
   else if (anchor === 'END_OF_MONTH') cur = new Date(now.getFullYear(), now.getMonth() + 1, 0);
   else if (anchor === 'START_OF_YEAR') cur = new Date(now.getFullYear(), 0, 1);
@@ -199,8 +206,7 @@ export function previewDynamicDate(raw?: string, allowSpel = true): { text: stri
 }
 
 export function resolveTableConfig(config: ProjectConfig, table: TableDef, tableKey: string): TableConfig {
-  const existing =
-    config.tables?.[tableKey] ??
+  const existing = config.tables?.[tableKey] ??
     config.tables?.[formatSqlTableName(table.id)] ??
     config.tables?.[table.id.name] ?? { mode: 'GENERATE', columns: {} };
   return {
@@ -324,7 +330,9 @@ export function filterTableColumns(
   return columns.filter((col) => {
     if (q && !col.name.toLowerCase().includes(q) && !col.rawSqlType.toLowerCase().includes(q)) return false;
     const rule = columnRules?.[col.name];
-    const hasCustom = Boolean(rule && ((rule.type && rule.type !== 'AUTO') || rule.template || (rule.nullRate ?? 0) > 0));
+    const hasCustom = Boolean(
+      rule && ((rule.type && rule.type !== 'AUTO') || rule.template || (rule.nullRate ?? 0) > 0)
+    );
     const isKey = pkColSet.has(col.name.toUpperCase()) || fkColSet.has(col.name.toUpperCase());
     const hasCheck = checkConstraints.some((c) => c.columnName?.toUpperCase() === col.name.toUpperCase());
     if (colFilter === 'custom') return hasCustom || correlatedByCol.has(col.name.toUpperCase());
@@ -382,10 +390,7 @@ export function buildColumnCheckConfig(
   };
 }
 
-export function getCardinalityDistributionPatch(
-  value: string | null,
-  tableCfg: TableConfig
-): Partial<TableConfig> {
+export function getCardinalityDistributionPatch(value: string | null, tableCfg: TableConfig): Partial<TableConfig> {
   return {
     cardinalityDistribution:
       !value || value === 'UNIFORM' ? undefined : (value as TableConfig['cardinalityDistribution']),

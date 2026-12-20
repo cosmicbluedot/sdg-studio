@@ -1,4 +1,15 @@
-import { Badge, Button, Group, Modal, MultiSelect, PasswordInput, Stack, Text, TextInput, Tooltip } from '@mantine/core';
+import {
+  Badge,
+  Button,
+  Group,
+  Modal,
+  MultiSelect,
+  PasswordInput,
+  Stack,
+  Text,
+  TextInput,
+  Tooltip,
+} from '@mantine/core';
 import { KeyRound, Search } from 'lucide-react';
 import { useSecretProvidersQuery } from '../../hooks/useProjectQueries';
 import type { DialectType } from '../../types';
@@ -69,7 +80,12 @@ export function LiveDbConnectModal({
       <Stack gap="sm">
         <TextInput label="JDBC URL" value={dbUrl} onChange={(e) => onUrlChange(e.currentTarget.value)} />
         <Group grow align="flex-start">
-          <TextInput label="Username" autoComplete="off" value={dbUser} onChange={(e) => onUserChange(e.currentTarget.value)} />
+          <TextInput
+            label="Username"
+            autoComplete="off"
+            value={dbUser}
+            onChange={(e) => onUserChange(e.currentTarget.value)}
+          />
           <PasswordInput
             label="Password or Secret Ref"
             placeholder="Memory only, or env:SDG_DB_PASS / file: / vault: / aws-sm:"
@@ -92,7 +108,11 @@ export function LiveDbConnectModal({
                   size="xs"
                   variant="light"
                   color="indigo"
-                  style={{ cursor: 'pointer', textTransform: 'none', fontFamily: 'var(--mantine-font-family-monospace)' }}
+                  style={{
+                    cursor: 'pointer',
+                    textTransform: 'none',
+                    fontFamily: 'var(--mantine-font-family-monospace)',
+                  }}
                   onClick={() => onPassChange(ex)}
                 >
                   {ex}

@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
+import { withStableKeys } from '../utils/listKeys';
 import {
   formatSqlTableName,
   formatTableId,
@@ -38,13 +39,8 @@ import {
   type TableConfig,
   type TableDef,
 } from '../types';
-import {
-  CategoricalDependenciesEditor,
-  NullGroupsEditor,
-  TimeSeriesDriftsEditor,
-} from './AdvancedStatsRulesEditors';
+import { CategoricalDependenciesEditor, NullGroupsEditor, TimeSeriesDriftsEditor } from './AdvancedStatsRulesEditors';
 import { LinkedColumnsEditor } from './LinkedColumnsEditor';
-import { RULE_GUIDE_META, RuleExamplePopover } from './RuleExamplePopover';
 import type { ParentColumnSource } from './VisualConditionBuilder';
 import {
   CardinalityRuleAccordion,
@@ -54,7 +50,7 @@ import {
 import { LifecycleRuleAccordion } from './rules/LifecycleRuleAccordion';
 import { SplitsAndIntervalsAccordions } from './rules/SplitsAndIntervalsAccordions';
 import { StateMachineRuleAccordion } from './rules/StateMachineRuleAccordion';
-import { buildAnchorDropdownData } from './rules/ruleAccordionShared';
+import { buildAnchorDropdownData, RuleAccordionHeader } from './rules/ruleAccordionShared';
 
 export type BusinessRuleSectionId =
   | 'cardinality'
@@ -153,12 +149,12 @@ export function BusinessRulesPanel({
   const drivingParentDef = useMemo(
     () =>
       drivingParentKey
-        ? allTables.find(
+        ? (allTables.find(
             (t) =>
               formatTableId(t.id) === drivingParentKey ||
               formatSqlTableName(t.id) === drivingParentKey ||
               t.id.name === drivingParentKey
-          ) ?? null
+          ) ?? null)
         : null,
     [allTables, drivingParentKey]
   );
@@ -175,8 +171,7 @@ export function BusinessRulesPanel({
     () =>
       allTables.filter(
         (t) =>
-          formatTableId(t.id) !== tableKey &&
-          t.foreignKeys.some((fk) => formatTableId(fk.targetTable) === tableKey)
+          formatTableId(t.id) !== tableKey && t.foreignKeys.some((fk) => formatTableId(fk.targetTable) === tableKey)
       ),
     [allTables, tableKey]
   );
@@ -287,7 +282,14 @@ export function BusinessRulesPanel({
                 its <strong>child tables</strong>:
               </Text>
               {workspace && (
-                <Button size="compact-xs" variant="white" color="indigo" leftSection={<Eye size={12} />} loading={rulePreviewLoading} onClick={runRulePreview}>
+                <Button
+                  size="compact-xs"
+                  variant="white"
+                  color="indigo"
+                  leftSection={<Eye size={12} />}
+                  loading={rulePreviewLoading}
+                  onClick={runRulePreview}
+                >
                   Preview Sample Rows
                 </Button>
               )}
@@ -315,8 +317,12 @@ export function BusinessRulesPanel({
           <Group gap="xs" wrap="wrap">
             {parentSources.length > 1 ? (
               <>
-                <Badge size="xs" color="indigo" variant="light">Multi-Parent Table ({parentSources.length} parents)</Badge>
-                <Text size="xs" c="dimmed">Primary driver:</Text>
+                <Badge size="xs" color="indigo" variant="light">
+                  Multi-Parent Table ({parentSources.length} parents)
+                </Badge>
+                <Text size="xs" c="dimmed">
+                  Primary driver:
+                </Text>
                 <Select
                   size="xs"
                   w={200}
@@ -338,7 +344,14 @@ export function BusinessRulesPanel({
           </Group>
           <Group gap="xs" wrap="wrap">
             {workspace && (
-              <Button size="compact-xs" variant="light" color="indigo" leftSection={<Eye size={12} />} loading={rulePreviewLoading} onClick={runRulePreview}>
+              <Button
+                size="compact-xs"
+                variant="light"
+                color="indigo"
+                leftSection={<Eye size={12} />}
+                loading={rulePreviewLoading}
+                onClick={runRulePreview}
+              >
                 Test &amp; Preview Rows
               </Button>
             )}
@@ -365,16 +378,30 @@ export function BusinessRulesPanel({
           <Stack gap={6}>
             <Group justify="space-between" wrap="wrap" gap="xs">
               <Group gap="xs">
-                <Badge size="xs" color="teal" variant="light">Live Rule Preview ({rulePreview.rows.length} rows)</Badge>
+                <Badge size="xs" color="teal" variant="light">
+                  Live Rule Preview ({rulePreview.rows.length} rows)
+                </Badge>
                 <Text size="xs" c="dimmed">
                   Generated live from your current draft rules for <Code>{table.id.name}</Code>
                 </Text>
               </Group>
               <Group gap={4}>
-                <Button size="compact-xs" variant="subtle" leftSection={<RefreshCw size={11} />} loading={rulePreviewLoading} onClick={runRulePreview}>
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  leftSection={<RefreshCw size={11} />}
+                  loading={rulePreviewLoading}
+                  onClick={runRulePreview}
+                >
                   Refresh
                 </Button>
-                <ActionIcon size="xs" variant="subtle" color="gray" onClick={() => setRulePreview(null)} aria-label="Close preview">
+                <ActionIcon
+                  size="xs"
+                  variant="subtle"
+                  color="gray"
+                  onClick={() => setRulePreview(null)}
+                  aria-label="Close preview"
+                >
                   <X size={12} />
                 </ActionIcon>
               </Group>
@@ -389,16 +416,26 @@ export function BusinessRulesPanel({
                   <Table.Thead>
                     <Table.Tr>
                       {rulePreview.columns.map((c) => (
-                        <Table.Th key={c} ff="monospace">{c}</Table.Th>
+                        <Table.Th key={c} ff="monospace">
+                          {c}
+                        </Table.Th>
                       ))}
                     </Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
-                    {rulePreview.rows.map((row, rIdx) => (
-                      <Table.Tr key={rIdx}>
+                    {withStableKeys(rulePreview.rows, (row) =>
+                      rulePreview.columns.map((c) => String(row[c] ?? '')).join('\x1f')
+                    ).map(({ item: row, key }) => (
+                      <Table.Tr key={key}>
                         {rulePreview.columns.map((c) => (
                           <Table.Td key={c} ff="monospace">
-                            {row[c] == null ? <Text span c="dimmed" fs="italic">NULL</Text> : String(row[c])}
+                            {row[c] == null ? (
+                              <Text span c="dimmed" fs="italic">
+                                NULL
+                              </Text>
+                            ) : (
+                              String(row[c])
+                            )}
                           </Table.Td>
                         ))}
                       </Table.Tr>
@@ -510,13 +547,17 @@ export function BusinessRulesPanel({
           (hasParentFks && numericColumnOptions.length + dateColumnOptions.length >= 1) ||
           linkedColumns.length > 0) && (
           <Accordion.Item value="linked-columns">
-            <Accordion.Control icon={<Link2 size={16} />}>
-              <Group gap="xs">
-                <Text fw={600} size="sm">{RULE_GUIDE_META['linked-columns'].title}</Text>
-                <RuleExamplePopover ruleId="linked-columns" />
-                {linkedColumns.length > 0 && <Badge size="xs" color="indigo">{linkedColumns.length}</Badge>}
-              </Group>
-            </Accordion.Control>
+            <RuleAccordionHeader
+              icon={<Link2 size={16} />}
+              ruleId="linked-columns"
+              badge={
+                linkedColumns.length > 0 ? (
+                  <Badge size="xs" color="indigo">
+                    {linkedColumns.length}
+                  </Badge>
+                ) : undefined
+              }
+            />
             <Accordion.Panel>
               <LinkedColumnsEditor
                 table={table}
@@ -533,13 +574,17 @@ export function BusinessRulesPanel({
         {/* 6c. Correlated Nullability ("Blank Together") */}
         {(nullableColumnOptions.length >= 2 || nullGroups.length > 0) && (
           <Accordion.Item value="null-groups">
-            <Accordion.Control icon={<EyeOff size={16} />}>
-              <Group gap="xs">
-                <Text fw={600} size="sm">{RULE_GUIDE_META['null-groups'].title}</Text>
-                <RuleExamplePopover ruleId="null-groups" />
-                {nullGroups.length > 0 && <Badge size="xs" color="gray">{nullGroups.length}</Badge>}
-              </Group>
-            </Accordion.Control>
+            <RuleAccordionHeader
+              icon={<EyeOff size={16} />}
+              ruleId="null-groups"
+              badge={
+                nullGroups.length > 0 ? (
+                  <Badge size="xs" color="gray">
+                    {nullGroups.length}
+                  </Badge>
+                ) : undefined
+              }
+            />
             <Accordion.Panel>
               <NullGroupsEditor
                 table={table}
@@ -554,13 +599,17 @@ export function BusinessRulesPanel({
         {/* 6d. Sequential Time-Series Drift (AR(1) / Random Walk) */}
         {(numericColumnOptions.length >= 1 || timeSeriesDrifts.length > 0) && (
           <Accordion.Item value="time-series">
-            <Accordion.Control icon={<TrendingUp size={16} />}>
-              <Group gap="xs">
-                <Text fw={600} size="sm">{RULE_GUIDE_META['time-series'].title}</Text>
-                <RuleExamplePopover ruleId="time-series" />
-                {timeSeriesDrifts.length > 0 && <Badge size="xs" color="gray">{timeSeriesDrifts.length}</Badge>}
-              </Group>
-            </Accordion.Control>
+            <RuleAccordionHeader
+              icon={<TrendingUp size={16} />}
+              ruleId="time-series"
+              badge={
+                timeSeriesDrifts.length > 0 ? (
+                  <Badge size="xs" color="gray">
+                    {timeSeriesDrifts.length}
+                  </Badge>
+                ) : undefined
+              }
+            />
             <Accordion.Panel>
               <TimeSeriesDriftsEditor
                 table={table}
@@ -576,13 +625,17 @@ export function BusinessRulesPanel({
         {/* 6e. Joint Categorical Dependencies (CPT) */}
         {(table.columns.length >= 2 || categoricalDependencies.length > 0) && (
           <Accordion.Item value="cat-deps">
-            <Accordion.Control icon={<ListTree size={16} />}>
-              <Group gap="xs">
-                <Text fw={600} size="sm">{RULE_GUIDE_META['cat-deps'].title}</Text>
-                <RuleExamplePopover ruleId="cat-deps" />
-                {categoricalDependencies.length > 0 && <Badge size="xs" color="gray">{categoricalDependencies.length}</Badge>}
-              </Group>
-            </Accordion.Control>
+            <RuleAccordionHeader
+              icon={<ListTree size={16} />}
+              ruleId="cat-deps"
+              badge={
+                categoricalDependencies.length > 0 ? (
+                  <Badge size="xs" color="gray">
+                    {categoricalDependencies.length}
+                  </Badge>
+                ) : undefined
+              }
+            />
             <Accordion.Panel>
               <CategoricalDependenciesEditor
                 table={table}

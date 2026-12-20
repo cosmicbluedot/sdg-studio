@@ -20,6 +20,7 @@ import {
 } from '@mantine/core';
 import { AlertTriangle, Calculator, GitFork, ShieldCheck } from 'lucide-react';
 import { api } from '../../api';
+import { withStableKeys } from '../../utils/listKeys';
 import { RuleExamplePopover } from '../RuleExamplePopover';
 import {
   formatTableId,
@@ -104,6 +105,7 @@ export function SmartSubsetPanel({
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    if (!workspace) return;
     abortRef.current?.abort();
     setPlan(null);
     setEstimate(null);
@@ -346,9 +348,7 @@ export function SmartSubsetPanel({
                 label="Exclude Tables from Downward Walk"
                 description="Skip noisy audit/log child tables"
                 placeholder="Pick tables to skip..."
-                data={scopedTables
-                  .map((t) => formatTableId(t.id))
-                  .filter((fq) => fq !== effective.anchorTable)}
+                data={scopedTables.map((t) => formatTableId(t.id)).filter((fq) => fq !== effective.anchorTable)}
                 value={effective.excludedTables ?? []}
                 onChange={(v) => patch({ excludedTables: v })}
               />
@@ -420,12 +420,11 @@ export function SmartSubsetPanel({
                 Preview Graph Plan (Offline)
               </Button>
               <Button
-        size="xs"
-        variant="default"
-        
-        loading={estimating}
-        disabled={!effective.anchorTable || anchorMissingPk || !sourceUrl.trim()}
-        leftSection={<Calculator size={13} />}
+                size="xs"
+                variant="default"
+                loading={estimating}
+                disabled={!effective.anchorTable || anchorMissingPk || !sourceUrl.trim()}
+                leftSection={<Calculator size={13} />}
                 onClick={() => void handleEstimateLive()}
               >
                 Estimate Live Row Counts
@@ -450,14 +449,16 @@ export function SmartSubsetPanel({
                   {estimate && (
                     <>
                       <Badge size="xs" color="teal" variant="filled">
-                        {estimate.totalSelectedRows.toLocaleString()} / {estimate.totalSourceRows.toLocaleString()} rows (
-                        {estimate.reductionPct.toFixed(1)}% reduction)
+                        {estimate.totalSelectedRows.toLocaleString()} / {estimate.totalSourceRows.toLocaleString()} rows
+                        ({estimate.reductionPct.toFixed(1)}% reduction)
                       </Badge>
                       <Badge
                         size="xs"
                         color={estimate.zeroOrphanGuaranteed ? 'teal' : 'orange'}
                         variant="light"
-                        leftSection={estimate.zeroOrphanGuaranteed ? <ShieldCheck size={11} /> : <AlertTriangle size={11} />}
+                        leftSection={
+                          estimate.zeroOrphanGuaranteed ? <ShieldCheck size={11} /> : <AlertTriangle size={11} />
+                        }
                       >
                         {estimate.zeroOrphanGuaranteed ? 'Zero-orphan guaranteed' : 'Check warnings'}
                       </Badge>
@@ -478,8 +479,8 @@ export function SmartSubsetPanel({
                 {displayedWarnings.length > 0 && (
                   <Alert color="orange" icon={<AlertTriangle size={14} />} py={6}>
                     <Stack gap={2}>
-                      {displayedWarnings.map((w, i) => (
-                        <Text key={i} size="xs">
+                      {withStableKeys(displayedWarnings, (w) => w).map(({ item: w, key }) => (
+                        <Text key={key} size="xs">
                           • {w}
                         </Text>
                       ))}

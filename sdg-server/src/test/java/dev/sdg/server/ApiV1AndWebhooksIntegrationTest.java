@@ -135,7 +135,27 @@ class ApiV1AndWebhooksIntegrationTest {
         mvc.perform(get("/api/v1/openapi.json"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.openapi").value("3.1.0"))
-                .andExpect(jsonPath("$.paths['/api/v1/projects']").exists());
+                .andExpect(jsonPath("$.info.version").value("1.0.1"))
+                .andExpect(jsonPath("$.paths['/api/v1/projects']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/projects/{project}/webhooks/{webhookId}/deliveries'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/projects/{project}/config'].get.responses['200'].content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/ProjectConfigDocument"))
+                .andExpect(jsonPath("$.paths['/api/v1/projects/{project}/schema'].get.responses['200'].content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/ProjectSchemaResponse"))
+                .andExpect(jsonPath("$.paths['/api/v1/projects/{project}/revisions/{revNo}/restore'].post.responses['200'].content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/ProjectConfigDocument"))
+                .andExpect(jsonPath("$.paths['/api/v1/projects/{project}/profile/attestation'].post.requestBody.content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/StatisticalProfileDocument"))
+                .andExpect(jsonPath("$.components.schemas.WebhookDeliveryView").exists())
+                .andExpect(jsonPath("$.components.schemas.ValidationIssue").exists())
+                .andExpect(jsonPath("$.components.schemas.ConfigRevisionView").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/projects/{name}/profile/jdbc'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/stats/preview-curve'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/projects/{name}/validate'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/projects/{name}/subset/plan'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/projects/{project}/config/yaml'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/auth/me'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/admin/overview'].get").exists());
 
         mvc.perform(get("/api/v1/docs"))
                 .andExpect(status().isOk())
@@ -236,6 +256,63 @@ class ApiV1AndWebhooksIntegrationTest {
             mvc.perform(delete("/api/v1/projects/wh-proj/webhooks/" + webhookId)
                             .header(DevPersonaFilter.HEADER_NAME, "admin"))
                     .andExpect(status().isNoContent());
+        } finally {
+            receiver.stop(0);
+        }
+    }
+
+    @Test
+    void listsWebhookDeliveryHistoryAndRespectsLimit() throws Exception {
+        mvc.perform(post("/api/v1/projects")
+                        .header(DevPersonaFilter.HEADER_NAME, "admin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"wh-deliveries-v1\",\"dialect\":\"POSTGRESQL\",\"defaultRows\":2}"))
+                .andExpect(status().isCreated());
+
+        HttpServer receiver = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        receiver.createContext("/hook", ex -> {
+            ex.getRequestBody().readAllBytes();
+            ex.sendResponseHeaders(200, -1);
+            ex.close();
+        });
+        receiver.start();
+
+        try {
+            String hookUrl = "http://127.0.0.1:" + receiver.getAddress().getPort() + "/hook";
+            MvcResult createRes = mvc.perform(post("/api/v1/projects/wh-deliveries-v1/webhooks")
+                            .header(DevPersonaFilter.HEADER_NAME, "admin")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"targetUrl\":\"" + hookUrl + "\",\"events\":[\"run.completed\"]}"))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+            String webhookId = mapper.readTree(createRes.getResponse().getContentAsString())
+                    .get("webhookId").asText();
+
+            for (int i = 0; i < 2; i++) {
+                mvc.perform(post("/api/v1/projects/wh-deliveries-v1/webhooks/" + webhookId + "/test")
+                                .header(DevPersonaFilter.HEADER_NAME, "admin"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.delivered").value(true));
+            }
+
+            mvc.perform(get("/api/v1/projects/wh-deliveries-v1/webhooks/" + webhookId + "/deliveries")
+                            .header(DevPersonaFilter.HEADER_NAME, "admin"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(2))
+                    .andExpect(jsonPath("$[0].deliveryId").isNotEmpty())
+                    .andExpect(jsonPath("$[0].webhookId").value(webhookId))
+                    .andExpect(jsonPath("$[0].projectName").value("wh-deliveries-v1"))
+                    .andExpect(jsonPath("$[0].eventType").value("webhook.test"))
+                    .andExpect(jsonPath("$[0].status").value("DELIVERED"))
+                    .andExpect(jsonPath("$[0].attempts").value(1))
+                    .andExpect(jsonPath("$[0].maxAttempts").value(1))
+                    .andExpect(jsonPath("$[0].lastStatusCode").value(200));
+
+            mvc.perform(get("/api/v1/projects/wh-deliveries-v1/webhooks/" + webhookId + "/deliveries?limit=1")
+                            .header(DevPersonaFilter.HEADER_NAME, "admin"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].webhookId").value(webhookId));
         } finally {
             receiver.stop(0);
         }

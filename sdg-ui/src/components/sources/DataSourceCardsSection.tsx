@@ -67,7 +67,12 @@ export function DataSourceCardsSection({
     setBusy(true);
     try {
       await api.addDataSource(workspace, {
-        id: dsId.trim() || dsName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        id:
+          dsId.trim() ||
+          dsName
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-'),
         name: dsName.trim() || dsId.trim(),
         dialect: dsDialect,
       });
@@ -121,7 +126,12 @@ export function DataSourceCardsSection({
           <Group gap="xs" wrap="wrap">
             {canEdit && onOpenZeroPiiProfiler && (
               <Tooltip label="Learn curves, categories, correlations, and PII from a live DB, CSV, or air-gapped profile.json without storing raw rows">
-                <Button size="xs" variant="default" leftSection={<Activity size={13} />} onClick={onOpenZeroPiiProfiler}>
+                <Button
+                  size="xs"
+                  variant="default"
+                  leftSection={<Activity size={13} />}
+                  onClick={onOpenZeroPiiProfiler}
+                >
                   Zero-PII Profile
                 </Button>
               </Tooltip>
@@ -135,7 +145,12 @@ export function DataSourceCardsSection({
             )}
             {canEdit && onOpenScopeModal && tables.length > 1 && (
               <Tooltip label="Choose which core tables belong to your project scope">
-                <Button size="xs" variant="default" leftSection={<SlidersHorizontal size={13} />} onClick={onOpenScopeModal}>
+                <Button
+                  size="xs"
+                  variant="default"
+                  leftSection={<SlidersHorizontal size={13} />}
+                  onClick={onOpenScopeModal}
+                >
                   Table Scope{projectScope.hasScope ? ` (${projectScope.coreIds.size}/${tables.length})` : ''}
                 </Button>
               </Tooltip>

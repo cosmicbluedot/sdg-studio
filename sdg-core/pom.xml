@@ -14,6 +14,10 @@
     <name>SDG Core Engine</name>
     <description>Schema model, multi-dialect DDL parsers, live JDBC introspector, JGraphT planner, deterministic data generator, and quality reporting</description>
 
+    <properties>
+        <jacoco.min.line.ratio>0.80</jacoco.min.line.ratio>
+    </properties>
+
     <dependencies>
         <!-- Data generation & realistic values -->
         <dependency>

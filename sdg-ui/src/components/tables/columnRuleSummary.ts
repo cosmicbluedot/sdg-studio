@@ -22,9 +22,7 @@ export function summarizeColumnRule(
     return { badge: 'DB Managed', color: 'gray', detail: 'Populated automatically by database' };
   }
   if (fkColSet.has(col.name.toUpperCase())) {
-    const fk = table.foreignKeys.find((f) =>
-      f.sourceColumns.some((sc) => sc.toUpperCase() === col.name.toUpperCase())
-    );
+    const fk = table.foreignKeys.find((f) => f.sourceColumns.some((sc) => sc.toUpperCase() === col.name.toUpperCase()));
     return {
       badge: fk?.logical ? 'Mapped FK' : 'Foreign Key',
       color: 'indigo',

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActionIcon,
   Badge,
@@ -43,22 +43,25 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
   const [drawerUserAddTeam, setDrawerUserAddTeam] = useState<string | null>(null);
   const [drawerUserBusy, setDrawerUserBusy] = useState(false);
 
-  async function loadUsersPage(p = userPageIdx) {
-    setLoadingUsers(true);
-    try {
-      const res = await api.listAdminUsersPage({ q: userQuery, filter: userFilter, page: p, size: 15 });
-      setUserPage(res);
-    } catch (e) {
-      notifications.show({ title: 'Failed loading users', message: String(e), color: 'red' });
-    } finally {
-      setLoadingUsers(false);
-    }
-  }
+  const loadUsersPage = useCallback(
+    async (p: number) => {
+      setLoadingUsers(true);
+      try {
+        const res = await api.listAdminUsersPage({ q: userQuery, filter: userFilter, page: p, size: 15 });
+        setUserPage(res);
+      } catch (e) {
+        notifications.show({ title: 'Failed loading users', message: String(e), color: 'red' });
+      } finally {
+        setLoadingUsers(false);
+      }
+    },
+    [userQuery, userFilter]
+  );
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || refreshKey < 0) return;
     void loadUsersPage(userPageIdx);
-  }, [active, refreshKey, userQuery, userFilter, userPageIdx]);
+  }, [active, refreshKey, userPageIdx, loadUsersPage]);
 
   async function openUserDrawer(userId: string) {
     setDrawerUserId(userId);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Badge,
   Button,
@@ -52,6 +52,19 @@ export function RevisionHistoryModal({
   const [loadingYaml, setLoadingYaml] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
+  const loadRevisionYaml = useCallback(async (ws: string, revNo: number) => {
+    setSelectedRevNo(revNo);
+    setLoadingYaml(true);
+    try {
+      const full = await api.getRevision(ws, revNo);
+      setSelectedYaml(full.configYaml ?? '');
+    } catch (e) {
+      setSelectedYaml(`# Could not load YAML for v${revNo}: ${String(e)}`);
+    } finally {
+      setLoadingYaml(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!opened || !workspace) return;
     setLoading(true);
@@ -68,24 +81,9 @@ export function RevisionHistoryModal({
           void loadRevisionYaml(workspace, revs[0].revNo);
         }
       })
-      .catch((e) =>
-        notifications.show({ title: 'Could not load version history', message: String(e), color: 'red' })
-      )
+      .catch((e) => notifications.show({ title: 'Could not load version history', message: String(e), color: 'red' }))
       .finally(() => setLoading(false));
-  }, [opened, workspace]);
-
-  async function loadRevisionYaml(ws: string, revNo: number) {
-    setSelectedRevNo(revNo);
-    setLoadingYaml(true);
-    try {
-      const full = await api.getRevision(ws, revNo);
-      setSelectedYaml(full.configYaml ?? '');
-    } catch (e) {
-      setSelectedYaml(`# Could not load YAML for v${revNo}: ${String(e)}`);
-    } finally {
-      setLoadingYaml(false);
-    }
-  }
+  }, [opened, workspace, canViewAudit, loadRevisionYaml]);
 
   async function handleRestore(revNo: number) {
     if (!workspace) return;
@@ -119,7 +117,12 @@ export function RevisionHistoryModal({
           <Text fw={700} size="sm">
             Version History &amp; Audit — {workspace}
           </Text>
-          <Badge size="xs" variant="light" color={storageMode === 'database' ? 'teal' : 'gray'} leftSection={<Database size={10} />}>
+          <Badge
+            size="xs"
+            variant="light"
+            color={storageMode === 'database' ? 'teal' : 'gray'}
+            leftSection={<Database size={10} />}
+          >
             {storageEngine}
           </Badge>
         </Group>
@@ -171,7 +174,11 @@ export function RevisionHistoryModal({
                           >
                             <Group justify="space-between" wrap="nowrap" gap={6} mb={2}>
                               <Group gap={6} wrap="nowrap">
-                                <Badge size="xs" variant={isCurrent ? 'filled' : 'light'} color={isCurrent ? 'indigo' : 'gray'}>
+                                <Badge
+                                  size="xs"
+                                  variant={isCurrent ? 'filled' : 'light'}
+                                  color={isCurrent ? 'indigo' : 'gray'}
+                                >
                                   v{rev.revNo}
                                 </Badge>
                                 {isCurrent && (
@@ -218,10 +225,9 @@ export function RevisionHistoryModal({
                     </Group>
                     {canRestore && selectedRev && selectedRev.revNo !== currentVersion && (
                       <Button
-            size="compact-xs"
-            
-            variant="default"
-            leftSection={<RotateCcw size={12} />}
+                        size="compact-xs"
+                        variant="default"
+                        leftSection={<RotateCcw size={12} />}
                         loading={restoring}
                         onClick={() => handleRestore(selectedRev.revNo)}
                       >
@@ -265,11 +271,19 @@ export function RevisionHistoryModal({
                 <Table.Tbody>
                   {auditEvents.map((ev) => (
                     <Table.Tr key={ev.eventId}>
-                      <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                        {new Date(ev.occurredAt).toLocaleString()}
-                      </Table.Td>
+                      <Table.Td style={{ whiteSpace: 'nowrap' }}>{new Date(ev.occurredAt).toLocaleString()}</Table.Td>
                       <Table.Td>
-                        <Badge size="xs" variant="light" color={ev.action.includes('DELETE') || ev.action.includes('FAILED') ? 'red' : ev.action.includes('MASK') ? 'teal' : 'indigo'}>
+                        <Badge
+                          size="xs"
+                          variant="light"
+                          color={
+                            ev.action.includes('DELETE') || ev.action.includes('FAILED')
+                              ? 'red'
+                              : ev.action.includes('MASK')
+                                ? 'teal'
+                                : 'indigo'
+                          }
+                        >
                           {ev.action}
                         </Badge>
                       </Table.Td>

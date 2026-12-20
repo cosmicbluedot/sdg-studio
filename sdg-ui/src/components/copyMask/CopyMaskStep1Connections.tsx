@@ -324,7 +324,8 @@ export function CopyMaskStep1Connections({
                 Foreign Key Handling Strategy
               </Text>
               <Text size="xs" c="dimmed">
-                Choose whether to maintain full relational parent→child consistency or migrate selected tables without worrying about foreign keys.
+                Choose whether to maintain full relational parent→child consistency or migrate selected tables without
+                worrying about foreign keys.
               </Text>
             </div>
             <SegmentedControl
@@ -344,19 +345,26 @@ export function CopyMaskStep1Connections({
           {masking.fkMode === 'DISABLE_TARGET_FKS' ? (
             <Alert color="orange" variant="light" py={8}>
               <Text size="xs">
-                <b>Suspend Target FKs:</b> Copies <b>only</b> the exact tables you select (no forced parent pull-in). Temporarily disables Target DB FK constraints before loading (MySQL <Code>FOREIGN_KEY_CHECKS=0</Code>, SQL Server <Code>NOCHECK CONSTRAINT ALL</Code>, DB2 <Code>NOT ENFORCED</Code>, Postgres <Code>session_replication_role=&apos;replica&apos;</Code>, Oracle <Code>DISABLE CONSTRAINT</Code>) and restores them automatically in a <Code>finally</Code> block.
+                <b>Suspend Target FKs:</b> Copies <b>only</b> the exact tables you select (no forced parent pull-in).
+                Temporarily disables Target DB FK constraints before loading (MySQL <Code>FOREIGN_KEY_CHECKS=0</Code>,
+                SQL Server <Code>NOCHECK CONSTRAINT ALL</Code>, DB2 <Code>NOT ENFORCED</Code>, Postgres{' '}
+                <Code>session_replication_role=&apos;replica&apos;</Code>, Oracle <Code>DISABLE CONSTRAINT</Code>) and
+                restores them automatically in a <Code>finally</Code> block.
               </Text>
             </Alert>
           ) : masking.fkMode === 'IGNORE_FKS' ? (
             <Alert color="indigo" variant="light" py={8}>
               <Text size="xs">
-                <b>Ignore FKs:</b> Copies <b>only</b> the exact tables you select without pulling parent tables and without altering target constraints. Best for tables without enforced FKs or standalone SQL/CSV/Parquet dumps.
+                <b>Ignore FKs:</b> Copies <b>only</b> the exact tables you select without pulling parent tables and
+                without altering target constraints. Best for tables without enforced FKs or standalone SQL/CSV/Parquet
+                dumps.
               </Text>
             </Alert>
           ) : (
             <Alert color="indigo" variant="light" py={8}>
               <Text size="xs">
-                <b>FK-Coherent Subset (Recommended):</b> Orders tables parent → child, automatically includes required parent tables, and filters child rows so 100% of copied FKs match copied parent primary keys.
+                <b>FK-Coherent Subset (Recommended):</b> Orders tables parent → child, automatically includes required
+                parent tables, and filters child rows so 100% of copied FKs match copied parent primary keys.
               </Text>
             </Alert>
           )}
@@ -389,7 +397,8 @@ export function CopyMaskStep1Connections({
                 Table Scope, Row Limits &amp; High-Speed Parallel Engine
               </Text>
               <Text size="xs" c="dimmed">
-                Choose which tables to migrate, whether to copy all rows or cap per table, JDBC commit batch size, and concurrent table workers.
+                Choose which tables to migrate, whether to copy all rows or cap per table, JDBC commit batch size, and
+                concurrent table workers.
               </Text>
             </div>
             <SegmentedControl
@@ -450,9 +459,7 @@ export function CopyMaskStep1Connections({
                   color="indigo"
                   label="All rows"
                   checked={unlimitedRows}
-                  onChange={(e) =>
-                    onUpdateMasking({ defaultMaxRowsPerTable: e.currentTarget.checked ? 0 : 5000 })
-                  }
+                  onChange={(e) => onUpdateMasking({ defaultMaxRowsPerTable: e.currentTarget.checked ? 0 : 5000 })}
                 />
               </Group>
               <NumberInput

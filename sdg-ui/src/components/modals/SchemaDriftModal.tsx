@@ -1,18 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  Badge,
-  Button,
-  Divider,
-  Group,
-  Loader,
-  Modal,
-  ScrollArea,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { Alert, Badge, Button, Divider, Group, Loader, Modal, ScrollArea, Stack, Text } from '@mantine/core';
 import { AlertTriangle, CheckCircle2, Wrench } from 'lucide-react';
 import { api } from '../../api';
+import { withStableKeys } from '../../utils/listKeys';
 import { RuleExamplePopover } from '../RuleExamplePopover';
 import {
   formatTableId,
@@ -122,8 +112,8 @@ export function SchemaDriftModal({
             >
               {healedActions.length > 0 ? (
                 <Stack gap={2}>
-                  {healedActions.map((a, i) => (
-                    <Text key={i} size="xs">
+                  {withStableKeys(healedActions, (a) => a).map(({ item: a, key }) => (
+                    <Text key={key} size="xs">
                       • {a}
                     </Text>
                   ))}
@@ -150,8 +140,11 @@ export function SchemaDriftModal({
 
           <ScrollArea.Autosize mah={220} offsetScrollbars>
             <Stack gap={6}>
-              {driftDiff.columnChanges.map((cc, i) => (
-                <Group key={`col-${i}`} gap="xs" wrap="nowrap">
+              {withStableKeys(
+                driftDiff.columnChanges,
+                (cc) => `col|${formatTableId(cc.tableId)}|${cc.columnName}|${cc.kind}|${cc.details}`
+              ).map(({ item: cc, key }) => (
+                <Group key={key} gap="xs" wrap="nowrap">
                   <Badge color={cc.breaking ? 'red' : 'indigo'} size="xs" style={{ flexShrink: 0 }}>
                     {cc.kind}
                   </Badge>
@@ -160,8 +153,11 @@ export function SchemaDriftModal({
                   </Text>
                 </Group>
               ))}
-              {constraintChanges.map((cc, i) => (
-                <Group key={`con-${i}`} gap="xs" wrap="nowrap">
+              {withStableKeys(
+                constraintChanges,
+                (cc) => `con|${formatTableId(cc.tableId)}|${cc.name}|${cc.kind}|${cc.details}`
+              ).map(({ item: cc, key }) => (
+                <Group key={key} gap="xs" wrap="nowrap">
                   <Badge color={cc.breaking ? 'orange' : 'gray'} variant="light" size="xs" style={{ flexShrink: 0 }}>
                     {cc.kind}
                   </Badge>
@@ -192,8 +188,11 @@ export function SchemaDriftModal({
               {!loadingImpact && impacted.length > 0 && (
                 <ScrollArea.Autosize mah={160} offsetScrollbars>
                   <Stack gap={4}>
-                    {impacted.map((imp, i) => (
-                      <Group key={i} gap="xs" wrap="nowrap" align="flex-start">
+                    {withStableKeys(
+                      impacted,
+                      (imp) => `${imp.ruleKind}|${imp.table}|${imp.column ?? ''}|${imp.reason}`
+                    ).map(({ item: imp, key }) => (
+                      <Group key={key} gap="xs" wrap="nowrap" align="flex-start">
                         <Badge
                           size="xs"
                           color={imp.severity === 'ERROR' ? 'red' : 'orange'}
@@ -222,11 +221,10 @@ export function SchemaDriftModal({
             <div>
               {showAutoHeal && (
                 <Button
-         size="xs"
-         
-         variant="default"
-         loading={healing}
-         leftSection={<Wrench size={14} />}
+                  size="xs"
+                  variant="default"
+                  loading={healing}
+                  leftSection={<Wrench size={14} />}
                   onClick={handleAutoHeal}
                 >
                   Auto-Heal Draft Rules

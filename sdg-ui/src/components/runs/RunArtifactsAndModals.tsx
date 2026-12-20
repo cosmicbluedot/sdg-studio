@@ -17,18 +17,9 @@ import {
   ThemeIcon,
   Tooltip,
 } from '@mantine/core';
-import {
-  Check,
-  Copy,
-  Download,
-  Eye,
-  FileArchive,
-  GitBranch,
-  RefreshCw,
-  RotateCcw,
-  ShieldCheck,
-} from 'lucide-react';
+import { Check, Copy, Download, Eye, FileArchive, GitBranch, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react';
 import { formatBytes, type GraphPreviewResponse, type RunStatusResponse } from '../../types';
+import { withStableKeys } from '../../utils/listKeys';
 
 const CATEGORY_ORDER: Record<string, number> = {
   SQL: 0,
@@ -368,8 +359,10 @@ export function ConnectedGraphPreviewModal({
                         </Table.Tr>
                       </Table.Thead>
                       <Table.Tbody>
-                        {tbl.rows.map((row, rIdx) => (
-                          <Table.Tr key={rIdx}>
+                        {withStableKeys(tbl.rows, (row) =>
+                          tbl.columns.map((c) => String(row[c] ?? '')).join('\x1f')
+                        ).map(({ item: row, key }) => (
+                          <Table.Tr key={key}>
                             {tbl.columns.map((c) => {
                               const val = row[c];
                               return (

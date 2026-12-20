@@ -43,12 +43,7 @@ export interface BuildRuleSummariesParams {
   onDeleteWithUndo: (desc: string, nextConfig: ProjectConfig) => void;
 }
 
-export function resolveTableConfigKey(
-  config: ProjectConfig,
-  fq: string,
-  label: string,
-  name: string
-): string {
+export function resolveTableConfigKey(config: ProjectConfig, fq: string, label: string, name: string): string {
   if (config.tables?.[fq]) return fq;
   if (config.tables?.[label]) return label;
   if (config.tables?.[name]) return name;
@@ -332,7 +327,11 @@ export function buildRuleSummaries({
       const matchIdx = invariants.findIndex(
         (inv) => inv.type === 'STATE_MACHINE' && sameTbl(inv.table, fq, label, t.id.name)
       );
-      const statePreview = sm.states.slice(0, 4).map((s) => s.name).join(' → ') + (sm.states.length > 4 ? ' …' : '');
+      const statePreview =
+        sm.states
+          .slice(0, 4)
+          .map((s) => s.name)
+          .join(' → ') + (sm.states.length > 4 ? ' …' : '');
       out.push({
         id: `${fq}::sm`,
         tableKey: fq,

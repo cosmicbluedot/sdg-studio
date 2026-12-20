@@ -1,0 +1,100 @@
+databaseChangeLog:
+  # Persistent Webhook Delivery Outbox & Log (Apache License 2.0)
+  # Portable across PostgreSQL, MySQL 8+, SQL Server, IBM DB2 LUW/z/OS, Oracle, and H2:
+  #  - All identifiers <= 28 chars, lowercase snake_case, zero SQL reserved words
+  #  - IDs use VARCHAR(36)/VARCHAR(64)/VARCHAR(128); JSON payload uses CLOB; timestamps use UTC epoch millis BIGINT
+
+  - changeSet:
+      id: 018-create-sdg-wh-deliveries
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_webhook_deliveries
+            columns:
+              - column:
+                  name: delivery_id
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: webhook_id
+                  type: VARCHAR(36)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: project_name
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: event_type
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: payload_json
+                  type: CLOB
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(24)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: attempts
+                  type: INT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: max_attempts
+                  type: INT
+                  defaultValueNumeric: 4
+                  constraints:
+                    nullable: false
+              - column:
+                  name: next_attempt_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_status_code
+                  type: INT
+              - column:
+                  name: last_error
+                  type: VARCHAR(512)
+              - column:
+                  name: created_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            baseTableName: sdg_webhook_deliveries
+            baseColumnNames: webhook_id
+            referencedTableName: sdg_webhooks
+            referencedColumnNames: webhook_id
+            constraintName: fk_sdg_wh_dlv_hook
+            onDelete: CASCADE
+        - createIndex:
+            tableName: sdg_webhook_deliveries
+            indexName: idx_sdg_wh_dlv_due
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: next_attempt_at
+        - createIndex:
+            tableName: sdg_webhook_deliveries
+            indexName: idx_sdg_wh_dlv_hook
+            columns:
+              - column:
+                  name: webhook_id
+              - column:
+                  name: created_at

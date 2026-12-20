@@ -1,10 +1,4 @@
-import type {
-  DataSourceConfig,
-  ExportFormat,
-  MaskingConfig,
-  MaskStrategy,
-  ProjectConfig,
-} from '../../types';
+import type { DataSourceConfig, ExportFormat, MaskingConfig, MaskStrategy, ProjectConfig } from '../../types';
 import { isSecretReference } from '../runs/runTargetStorage';
 
 export const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
@@ -219,9 +213,7 @@ export function buildCopyMaskCliSnippet(params: {
           ...((masking.subset.mode ?? 'PERCENT') === 'PERCENT'
             ? [`  --subset-percent ${masking.subset.percent ?? 10} \\`]
             : []),
-          ...(masking.subset.mode === 'ROW_COUNT'
-            ? [`  --subset-rows ${masking.subset.rowCount ?? 500} \\`]
-            : []),
+          ...(masking.subset.mode === 'ROW_COUNT' ? [`  --subset-rows ${masking.subset.rowCount ?? 500} \\`] : []),
           ...(masking.subset.whereClause
             ? [`  --subset-where "${masking.subset.whereClause.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}" \\`]
             : []),

@@ -14,16 +14,9 @@ import {
   Text,
   ThemeIcon,
 } from '@mantine/core';
-import {
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  Clock,
-  Gauge,
-  Layers,
-  ShieldCheck,
-} from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronRight, Clock, Gauge, Layers, ShieldCheck } from 'lucide-react';
 import { formatDurationSeconds, type RunStatusResponse } from '../../types';
+import { withStableKeys } from '../../utils/listKeys';
 import { BulkLoadReportCard } from '../BulkLoadReportCard';
 import { RuleExamplePopover } from '../RuleExamplePopover';
 
@@ -48,7 +41,7 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
   const [showDiagnostics, setShowDiagnostics] = useState(false);
 
   useEffect(() => {
-    setShowDiagnostics(false);
+    if (run.runId) setShowDiagnostics(false);
   }, [run.runId]);
 
   if (run.qualityReport) {
@@ -145,33 +138,35 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
                 {qr.allAssertionsPassed ? 'ALL PASS' : 'FAILED'}
               </Badge>
             </Group>
-            {qr.assertions!.map((ar, idx) => (
-              <Group
-                key={idx}
-                justify="space-between"
-                px="xs"
-                py={5}
-                style={{
-                  border: `1px solid var(--mantine-color-${ar.passed ? 'teal' : 'red'}-3)`,
-                  borderRadius: 6,
-                }}
-              >
-                <Group gap="xs">
-                  <Badge size="xs" color={ar.passed ? 'teal' : 'red'} variant="light">
-                    {ar.passed ? 'PASS' : 'FAIL'}
-                  </Badge>
-                  <Text size="xs" fw={600}>
-                    {ar.name}
-                  </Text>
-                  <Text size="xs" ff="monospace" c="dimmed">
-                    ({ar.table})
+            {withStableKeys(qr.assertions!, (ar) => `${ar.table}|${ar.name}|${ar.details ?? ''}`).map(
+              ({ item: ar, key }) => (
+                <Group
+                  key={key}
+                  justify="space-between"
+                  px="xs"
+                  py={5}
+                  style={{
+                    border: `1px solid var(--mantine-color-${ar.passed ? 'teal' : 'red'}-3)`,
+                    borderRadius: 6,
+                  }}
+                >
+                  <Group gap="xs">
+                    <Badge size="xs" color={ar.passed ? 'teal' : 'red'} variant="light">
+                      {ar.passed ? 'PASS' : 'FAIL'}
+                    </Badge>
+                    <Text size="xs" fw={600}>
+                      {ar.name}
+                    </Text>
+                    <Text size="xs" ff="monospace" c="dimmed">
+                      ({ar.table})
+                    </Text>
+                  </Group>
+                  <Text size="xs" c={ar.passed ? 'dimmed' : 'red'}>
+                    {ar.details}
                   </Text>
                 </Group>
-                <Text size="xs" c={ar.passed ? 'dimmed' : 'red'}>
-                  {ar.details}
-                </Text>
-              </Group>
-            ))}
+              )
+            )}
           </Stack>
         )}
 
@@ -231,55 +226,57 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {rules.map((rf, i) => {
-                    const meta = RULE_TYPE_META[rf.ruleType] ?? { label: rf.ruleType, color: 'gray' };
-                    return (
-                      <Table.Tr key={i}>
-                        <Table.Td>
-                          <Text size="xs" fw={600}>
-                            {rf.ruleName}
-                          </Text>
-                          <Text size="10px" ff="monospace" c="dimmed">
-                            {rf.table}
-                          </Text>
-                        </Table.Td>
-                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                          <Badge
-                            size="xs"
-                            variant="light"
-                            color={meta.color}
-                            styles={{ label: { overflow: 'visible' } }}
-                          >
-                            {meta.label}
-                          </Badge>
-                        </Table.Td>
-                        <Table.Td>{rf.targetSummary}</Table.Td>
-                        <Table.Td fw={500}>{rf.observedSummary}</Table.Td>
-                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                          <Badge
-                            size="xs"
-                            variant="light"
-                            styles={{ label: { overflow: 'visible' } }}
-                            color={
-                              rf.status === 'PASS'
-                                ? 'teal'
-                                : rf.status === 'DRIFT'
-                                  ? 'orange'
-                                  : rf.status === 'INFO'
-                                    ? 'indigo'
-                                    : 'gray'
-                            }
-                          >
-                            {rf.status === 'INFO'
-                              ? 'Info'
-                              : rf.status === 'LOW_SAMPLE'
-                                ? `n=${rf.sampleCount}`
-                                : `${(rf.fidelityScorePct ?? 0).toFixed(1)}%`}
-                          </Badge>
-                        </Table.Td>
-                      </Table.Tr>
-                    );
-                  })}
+                  {withStableKeys(rules, (rf) => `${rf.table}|${rf.ruleType}|${rf.ruleName}`).map(
+                    ({ item: rf, key }) => {
+                      const meta = RULE_TYPE_META[rf.ruleType] ?? { label: rf.ruleType, color: 'gray' };
+                      return (
+                        <Table.Tr key={key}>
+                          <Table.Td>
+                            <Text size="xs" fw={600}>
+                              {rf.ruleName}
+                            </Text>
+                            <Text size="10px" ff="monospace" c="dimmed">
+                              {rf.table}
+                            </Text>
+                          </Table.Td>
+                          <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                            <Badge
+                              size="xs"
+                              variant="light"
+                              color={meta.color}
+                              styles={{ label: { overflow: 'visible' } }}
+                            >
+                              {meta.label}
+                            </Badge>
+                          </Table.Td>
+                          <Table.Td>{rf.targetSummary}</Table.Td>
+                          <Table.Td fw={500}>{rf.observedSummary}</Table.Td>
+                          <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                            <Badge
+                              size="xs"
+                              variant="light"
+                              styles={{ label: { overflow: 'visible' } }}
+                              color={
+                                rf.status === 'PASS'
+                                  ? 'teal'
+                                  : rf.status === 'DRIFT'
+                                    ? 'orange'
+                                    : rf.status === 'INFO'
+                                      ? 'indigo'
+                                      : 'gray'
+                              }
+                            >
+                              {rf.status === 'INFO'
+                                ? 'Info'
+                                : rf.status === 'LOW_SAMPLE'
+                                  ? `n=${rf.sampleCount}`
+                                  : `${(rf.fidelityScorePct ?? 0).toFixed(1)}%`}
+                            </Badge>
+                          </Table.Td>
+                        </Table.Tr>
+                      );
+                    }
+                  )}
                 </Table.Tbody>
               </Table>
             )}
@@ -298,33 +295,35 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {sf.columnCurves.map((cf, i) => (
-                    <Table.Tr key={i}>
-                      <Table.Td ff="monospace">
-                        {cf.table}.{cf.column}
-                      </Table.Td>
-                      <Table.Td>{cf.distribution}</Table.Td>
-                      <Table.Td>
-                        {cf.targetMedian} /{' '}
-                        <Text span fw={600}>
-                          {cf.observedMedian}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td>
-                        {cf.observedP10} – {cf.observedP90}
-                      </Table.Td>
-                      <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                        <Badge
-                          size="xs"
-                          variant="light"
-                          styles={{ label: { overflow: 'visible' } }}
-                          color={cf.status === 'PASS' ? 'teal' : cf.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
-                        >
-                          {cf.status === 'LOW_SAMPLE' ? `n=${cf.sampleCount}` : `${cf.fidelityScorePct.toFixed(1)}%`}
-                        </Badge>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
+                  {withStableKeys(sf.columnCurves, (cf) => `${cf.table}.${cf.column}|${cf.distribution}`).map(
+                    ({ item: cf, key }) => (
+                      <Table.Tr key={key}>
+                        <Table.Td ff="monospace">
+                          {cf.table}.{cf.column}
+                        </Table.Td>
+                        <Table.Td>{cf.distribution}</Table.Td>
+                        <Table.Td>
+                          {cf.targetMedian} /{' '}
+                          <Text span fw={600}>
+                            {cf.observedMedian}
+                          </Text>
+                        </Table.Td>
+                        <Table.Td>
+                          {cf.observedP10} – {cf.observedP90}
+                        </Table.Td>
+                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                          <Badge
+                            size="xs"
+                            variant="light"
+                            styles={{ label: { overflow: 'visible' } }}
+                            color={cf.status === 'PASS' ? 'teal' : cf.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
+                          >
+                            {cf.status === 'LOW_SAMPLE' ? `n=${cf.sampleCount}` : `${cf.fidelityScorePct.toFixed(1)}%`}
+                          </Badge>
+                        </Table.Td>
+                      </Table.Tr>
+                    )
+                  )}
                 </Table.Tbody>
               </Table>
             )}
@@ -342,39 +341,41 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {sf.correlations.map((cr, i) => (
-                    <Table.Tr key={i}>
-                      <Table.Td>
-                        <Text size="xs" ff="monospace">
-                          {cr.table}: {cr.columnA} ↔ {cr.columnB}
-                        </Text>
-                        {cr.tailDegreesOfFreedom != null && (
-                          <Group gap={4} mt={2}>
-                            <Badge size="xs" variant="light" color="gray">
-                              Student-t df={cr.tailDegreesOfFreedom}
-                            </Badge>
-                            {cr.observedJointTailPct != null && (
-                              <Text size="10px" c="dimmed">
-                                top-10% joint: {cr.observedJointTailPct.toFixed(1)}%
-                              </Text>
-                            )}
-                          </Group>
-                        )}
-                      </Table.Td>
-                      <Table.Td>{cr.targetR.toFixed(2)}</Table.Td>
-                      <Table.Td fw={600}>{cr.observedR.toFixed(2)}</Table.Td>
-                      <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                        <Badge
-                          size="xs"
-                          variant="light"
-                          styles={{ label: { overflow: 'visible' } }}
-                          color={cr.status === 'PASS' ? 'teal' : cr.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
-                        >
-                          {cr.status === 'LOW_SAMPLE' ? `n=${cr.pairCount}` : `${cr.fidelityScorePct.toFixed(1)}%`}
-                        </Badge>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
+                  {withStableKeys(sf.correlations, (cr) => `${cr.table}|${cr.columnA}|${cr.columnB}`).map(
+                    ({ item: cr, key }) => (
+                      <Table.Tr key={key}>
+                        <Table.Td>
+                          <Text size="xs" ff="monospace">
+                            {cr.table}: {cr.columnA} ↔ {cr.columnB}
+                          </Text>
+                          {cr.tailDegreesOfFreedom != null && (
+                            <Group gap={4} mt={2}>
+                              <Badge size="xs" variant="light" color="gray">
+                                Student-t df={cr.tailDegreesOfFreedom}
+                              </Badge>
+                              {cr.observedJointTailPct != null && (
+                                <Text size="10px" c="dimmed">
+                                  top-10% joint: {cr.observedJointTailPct.toFixed(1)}%
+                                </Text>
+                              )}
+                            </Group>
+                          )}
+                        </Table.Td>
+                        <Table.Td>{cr.targetR.toFixed(2)}</Table.Td>
+                        <Table.Td fw={600}>{cr.observedR.toFixed(2)}</Table.Td>
+                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                          <Badge
+                            size="xs"
+                            variant="light"
+                            styles={{ label: { overflow: 'visible' } }}
+                            color={cr.status === 'PASS' ? 'teal' : cr.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
+                          >
+                            {cr.status === 'LOW_SAMPLE' ? `n=${cr.pairCount}` : `${cr.fidelityScorePct.toFixed(1)}%`}
+                          </Badge>
+                        </Table.Td>
+                      </Table.Tr>
+                    )
+                  )}
                 </Table.Tbody>
               </Table>
             )}
@@ -393,8 +394,8 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {cats.map((ct, i) => (
-                    <Table.Tr key={i}>
+                  {withStableKeys(cats, (ct) => `${ct.table}.${ct.column}`).map(({ item: ct, key }) => (
+                    <Table.Tr key={key}>
                       <Table.Td ff="monospace">
                         {ct.table}.{ct.column}
                       </Table.Td>
@@ -430,25 +431,27 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {seas.map((sc, i) => (
-                    <Table.Tr key={i}>
-                      <Table.Td ff="monospace">
-                        {sc.table}.{sc.column}
-                      </Table.Td>
-                      <Table.Td>{sc.distribution}</Table.Td>
-                      <Table.Td>{sc.totalVariationDistance.toFixed(3)}</Table.Td>
-                      <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                        <Badge
-                          size="xs"
-                          variant="light"
-                          styles={{ label: { overflow: 'visible' } }}
-                          color={sc.status === 'PASS' ? 'teal' : sc.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
-                        >
-                          {sc.status === 'LOW_SAMPLE' ? `n=${sc.sampleCount}` : `${sc.fidelityScorePct.toFixed(1)}%`}
-                        </Badge>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
+                  {withStableKeys(seas, (sc) => `${sc.table}.${sc.column}|${sc.distribution}`).map(
+                    ({ item: sc, key }) => (
+                      <Table.Tr key={key}>
+                        <Table.Td ff="monospace">
+                          {sc.table}.{sc.column}
+                        </Table.Td>
+                        <Table.Td>{sc.distribution}</Table.Td>
+                        <Table.Td>{sc.totalVariationDistance.toFixed(3)}</Table.Td>
+                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                          <Badge
+                            size="xs"
+                            variant="light"
+                            styles={{ label: { overflow: 'visible' } }}
+                            color={sc.status === 'PASS' ? 'teal' : sc.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
+                          >
+                            {sc.status === 'LOW_SAMPLE' ? `n=${sc.sampleCount}` : `${sc.fidelityScorePct.toFixed(1)}%`}
+                          </Badge>
+                        </Table.Td>
+                      </Table.Tr>
+                    )
+                  )}
                 </Table.Tbody>
               </Table>
             )}
@@ -469,8 +472,8 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
                 <Collapse in={showDiagnostics}>
                   <Paper withBorder p="xs" radius="sm" style={{ background: 'var(--sdg-surface-subtle)' }}>
                     <Stack gap={4}>
-                      {sf.diagnostics.map((d, i) => (
-                        <Text key={i} size="xs" c="orange">
+                      {withStableKeys(sf.diagnostics, (d) => d).map(({ item: d, key }) => (
+                        <Text key={key} size="xs" c="orange">
                           • {d}
                         </Text>
                       ))}

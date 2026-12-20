@@ -27,13 +27,11 @@ import type {
   SelfRefHierarchyConfig,
   TableConfig,
 } from '../../types';
-import { RULE_GUIDE_META, RuleExamplePopover } from '../RuleExamplePopover';
+import { RuleExamplePopover } from '../RuleExamplePopover';
+import { withStableKeys } from '../../utils/listKeys';
+import { formatSpelToPlainEnglish, VisualConditionBuilder, type ParentColumnSource } from '../VisualConditionBuilder';
 import {
-  formatSpelToPlainEnglish,
-  VisualConditionBuilder,
-  type ParentColumnSource,
-} from '../VisualConditionBuilder';
-import {
+  RuleAccordionHeader,
   RuleFormHeader,
   RuleRowActions,
   useEscapeToCancel,
@@ -154,13 +152,17 @@ export function CardinalityRuleAccordion({
 
   return (
     <Accordion.Item value="cardinality">
-      <Accordion.Control icon={<GitBranch size={16} />}>
-        <Group gap="xs">
-          <Text fw={600} size="sm">{RULE_GUIDE_META.cardinality.title}</Text>
-          <RuleExamplePopover ruleId="cardinality" />
-          {pcrRules.length > 0 && <Badge size="xs" color="indigo">{pcrRules.length}</Badge>}
-        </Group>
-      </Accordion.Control>
+      <RuleAccordionHeader
+        icon={<GitBranch size={16} />}
+        ruleId="cardinality"
+        badge={
+          pcrRules.length > 0 ? (
+            <Badge size="xs" color="indigo">
+              {pcrRules.length}
+            </Badge>
+          ) : undefined
+        }
+      />
       <Accordion.Panel>
         <Stack gap="sm">
           <Text size="xs" c="dimmed">
@@ -179,8 +181,11 @@ export function CardinalityRuleAccordion({
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {pcrRules.map((r, i) => (
-                  <Table.Tr key={i} bg={editingPcrIdx === i ? 'var(--mantine-color-indigo-light)' : undefined}>
+                {withStableKeys(
+                  pcrRules,
+                  (r) => `${r.name ?? ''}|${r.when ?? ''}|${r.minPerParent}-${r.maxPerParent}`
+                ).map(({ item: r, key, index: i }) => (
+                  <Table.Tr key={key} bg={editingPcrIdx === i ? 'var(--mantine-color-indigo-light)' : undefined}>
                     <Table.Td fw={500}>{r.name || `Rule ${i + 1}`}</Table.Td>
                     <Table.Td>{formatSpelToPlainEnglish(r.when)}</Table.Td>
                     <Table.Td fw={600}>
@@ -193,7 +198,9 @@ export function CardinalityRuleAccordion({
                     </Table.Td>
                     <Table.Td>
                       {r.columnOverrides
-                        ? Object.entries(r.columnOverrides).map(([k, v]) => `${k}=${v.constantValue ?? v.type}`).join(', ')
+                        ? Object.entries(r.columnOverrides)
+                            .map(([k, v]) => `${k}=${v.constantValue ?? v.type}`)
+                            .join(', ')
                         : '—'}
                     </Table.Td>
                     {canEdit && (
@@ -208,7 +215,9 @@ export function CardinalityRuleAccordion({
                             const prev = pcrRules;
                             onUpdateTableConfig({ parentCardinalityRules: pcrRules.filter((_, idx) => idx !== i) });
                             if (editingPcrIdx === i) resetPcrForm();
-                            onShowUndoDelete(`Removed "${r.name || `Rule ${i + 1}`}"`, { parentCardinalityRules: prev });
+                            onShowUndoDelete(`Removed "${r.name || `Rule ${i + 1}`}"`, {
+                              parentCardinalityRules: prev,
+                            });
                           }}
                         />
                       </Table.Td>
@@ -236,7 +245,13 @@ export function CardinalityRuleAccordion({
                   label="When parent row matches"
                 />
                 <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs" style={{ alignItems: 'end' }}>
-                  <TextInput size="xs" label="Rule Name" placeholder="Enterprise tier seats" value={pcrName} onChange={(e) => setPcrName(e.currentTarget.value)} />
+                  <TextInput
+                    size="xs"
+                    label="Rule Name"
+                    placeholder="Enterprise tier seats"
+                    value={pcrName}
+                    onChange={(e) => setPcrName(e.currentTarget.value)}
+                  />
                   <NumberInput size="xs" label="Min Rows / Parent" min={0} value={pcrMin} onChange={setPcrMin} />
                   <NumberInput size="xs" label="Max Rows / Parent" min={0} value={pcrMax} onChange={setPcrMax} />
                   <Select
@@ -255,23 +270,57 @@ export function CardinalityRuleAccordion({
                     value={pcrDist}
                     onChange={(v) => setPcrDist(v ?? 'UNIFORM')}
                   />
-                  <Select size="xs" label="Optional Fixed Column" clearable data={columnOptions} value={pcrOvCol} onChange={setPcrOvCol} />
+                  <Select
+                    size="xs"
+                    label="Optional Fixed Column"
+                    clearable
+                    data={columnOptions}
+                    value={pcrOvCol}
+                    onChange={setPcrOvCol}
+                  />
                 </SimpleGrid>
                 {pcrDist !== 'UNIFORM' && (
                   <SimpleGrid cols={{ base: 1, sm: pcrDist === 'NEGATIVE_BINOMIAL' ? 2 : 1 }} spacing="xs">
-                    <NumberInput size="xs" label="Average Rows / Parent (opt)" placeholder="Auto" min={0.1} step={0.5} value={pcrMean} onChange={setPcrMean} />
+                    <NumberInput
+                      size="xs"
+                      label="Average Rows / Parent (opt)"
+                      placeholder="Auto"
+                      min={0.1}
+                      step={0.5}
+                      value={pcrMean}
+                      onChange={setPcrMean}
+                    />
                     {pcrDist === 'NEGATIVE_BINOMIAL' && (
-                      <NumberInput size="xs" label="Spikiness r (opt, smaller = spikier)" placeholder="1.0" min={0.1} step={0.25} value={pcrDisp} onChange={setPcrDisp} />
+                      <NumberInput
+                        size="xs"
+                        label="Spikiness r (opt, smaller = spikier)"
+                        placeholder="1.0"
+                        min={0.1}
+                        step={0.25}
+                        value={pcrDisp}
+                        onChange={setPcrDisp}
+                      />
                     )}
                   </SimpleGrid>
                 )}
                 <Group justify="space-between" align="flex-end">
                   {pcrOvCol ? (
-                    <TextInput size="xs" label={`Set ${pcrOvCol} =`} placeholder="e.g. COLLABORATOR" value={pcrOvVal} onChange={(e) => setPcrOvVal(e.currentTarget.value)} style={{ flex: 1 }} />
+                    <TextInput
+                      size="xs"
+                      label={`Set ${pcrOvCol} =`}
+                      placeholder="e.g. COLLABORATOR"
+                      value={pcrOvVal}
+                      onChange={(e) => setPcrOvVal(e.currentTarget.value)}
+                      style={{ flex: 1 }}
+                    />
                   ) : (
                     <div />
                   )}
-                  <Button size="xs" leftSection={editingPcrIdx != null ? <Check size={13} /> : <Plus size={13} />} onClick={saveCardinalityRule}>
+                  <Button
+                    size="xs"
+                    leftSection={editingPcrIdx != null ? <Check size={13} /> : <Plus size={13} />}
+                    onClick={saveCardinalityRule}
+                  >
                     {editingPcrIdx != null ? 'Update Rule' : 'Add Rule'}
                   </Button>
                 </Group>
@@ -450,48 +499,58 @@ export function RowConstraintsAccordions({
     <>
       {/* 4. Either / Or Columns (XOR) */}
       <Accordion.Item value="xor">
-        <Accordion.Control icon={<Split size={16} />}>
-          <Group gap="xs">
-            <Text fw={600} size="sm">{RULE_GUIDE_META.xor.title}</Text>
-            <RuleExamplePopover ruleId="xor" />
-            {exclusiveGroups.length > 0 && <Badge size="xs" color="orange">{exclusiveGroups.length}</Badge>}
-          </Group>
-        </Accordion.Control>
+        <RuleAccordionHeader
+          icon={<Split size={16} />}
+          ruleId="xor"
+          badge={
+            exclusiveGroups.length > 0 ? (
+              <Badge size="xs" color="orange">
+                {exclusiveGroups.length}
+              </Badge>
+            ) : undefined
+          }
+        />
         <Accordion.Panel>
           <Stack gap="xs">
             <Text size="xs" c="dimmed">
-              Ensure each generated row populates <strong>exactly one</strong> (or at most one) of the selected
-              nullable columns while forcing the other branches to <Code>NULL</Code>.
+              Ensure each generated row populates <strong>exactly one</strong> (or at most one) of the selected nullable
+              columns while forcing the other branches to <Code>NULL</Code>.
             </Text>
-            {exclusiveGroups.map((eg, i) => (
-              <Group
-                key={i}
-                justify="space-between"
-                p={8}
-                bg={editingXorIdx === i ? 'var(--mantine-color-orange-light)' : undefined}
-                style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
-              >
-                <Group gap="xs">
-                  <Badge size="xs" color="orange">{eg.required !== false ? 'EXACTLY 1' : 'AT MOST 1'}</Badge>
-                  <Text size="xs" fw={500}>{eg.name}</Text>
-                  <Code>{eg.columns.join(' OR ')}</Code>
+            {withStableKeys(exclusiveGroups, (eg) => `${eg.name ?? ''}|${eg.columns.join(',')}`).map(
+              ({ item: eg, key, index: i }) => (
+                <Group
+                  key={key}
+                  justify="space-between"
+                  p={8}
+                  bg={editingXorIdx === i ? 'var(--mantine-color-orange-light)' : undefined}
+                  style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
+                >
+                  <Group gap="xs">
+                    <Badge size="xs" color="orange">
+                      {eg.required !== false ? 'EXACTLY 1' : 'AT MOST 1'}
+                    </Badge>
+                    <Text size="xs" fw={500}>
+                      {eg.name}
+                    </Text>
+                    <Code>{eg.columns.join(' OR ')}</Code>
+                  </Group>
+                  {canEdit && (
+                    <RuleRowActions
+                      editLabel="Edit XOR group"
+                      deleteLabel="Delete XOR group"
+                      editColor="orange"
+                      onEdit={() => startEditXor(i)}
+                      onDelete={() => {
+                        const prev = exclusiveGroups;
+                        onUpdateTableConfig({ exclusiveGroups: exclusiveGroups.filter((_, idx) => idx !== i) });
+                        if (editingXorIdx === i) resetXorForm();
+                        onShowUndoDelete(`Removed "${eg.name || 'XOR rule'}"`, { exclusiveGroups: prev });
+                      }}
+                    />
+                  )}
                 </Group>
-                {canEdit && (
-                  <RuleRowActions
-                    editLabel="Edit XOR group"
-                    deleteLabel="Delete XOR group"
-                    editColor="orange"
-                    onEdit={() => startEditXor(i)}
-                    onDelete={() => {
-                      const prev = exclusiveGroups;
-                      onUpdateTableConfig({ exclusiveGroups: exclusiveGroups.filter((_, idx) => idx !== i) });
-                      if (editingXorIdx === i) resetXorForm();
-                      onShowUndoDelete(`Removed "${eg.name || 'XOR rule'}"`, { exclusiveGroups: prev });
-                    }}
-                  />
-                )}
-              </Group>
-            ))}
+              )
+            )}
             {canEdit &&
               (nullableColumnOptions.length >= 2 ? (
                 <Card withBorder p="xs" radius="sm">
@@ -505,10 +564,35 @@ export function RowConstraintsAccordions({
                       />
                     )}
                     <Group align="flex-end" gap="xs">
-                      <TextInput size="xs" label="Rule Name" placeholder="Payment Method XOR" value={xorName} onChange={(e) => setXorName(e.currentTarget.value)} style={{ flex: 1 }} />
-                      <MultiSelect size="xs" label="Nullable Columns (pick 2+)" data={nullableColumnOptions} value={xorCols} onChange={setXorCols} style={{ flex: 2 }} />
-                      <Switch size="xs" label="Required" checked={xorReq} onChange={(e) => setXorReq(e.currentTarget.checked)} mb={6} />
-                      <Button size="xs" leftSection={editingXorIdx != null ? <Check size={13} /> : <Plus size={13} />} onClick={saveExclusiveGroup} disabled={xorCols.length < 2}>
+                      <TextInput
+                        size="xs"
+                        label="Rule Name"
+                        placeholder="Payment Method XOR"
+                        value={xorName}
+                        onChange={(e) => setXorName(e.currentTarget.value)}
+                        style={{ flex: 1 }}
+                      />
+                      <MultiSelect
+                        size="xs"
+                        label="Nullable Columns (pick 2+)"
+                        data={nullableColumnOptions}
+                        value={xorCols}
+                        onChange={setXorCols}
+                        style={{ flex: 2 }}
+                      />
+                      <Switch
+                        size="xs"
+                        label="Required"
+                        checked={xorReq}
+                        onChange={(e) => setXorReq(e.currentTarget.checked)}
+                        mb={6}
+                      />
+                      <Button
+                        size="xs"
+                        leftSection={editingXorIdx != null ? <Check size={13} /> : <Plus size={13} />}
+                        onClick={saveExclusiveGroup}
+                        disabled={xorCols.length < 2}
+                      >
                         {editingXorIdx != null ? 'Update XOR' : 'Add XOR'}
                       </Button>
                     </Group>
@@ -525,31 +609,44 @@ export function RowConstraintsAccordions({
 
       {/* 5. Conditional / Logical Unique Keys */}
       <Accordion.Item value="unique">
-        <Accordion.Control icon={<KeyRound size={16} />}>
-          <Group gap="xs">
-            <Text fw={600} size="sm">{RULE_GUIDE_META.unique.title}</Text>
-            <RuleExamplePopover ruleId="unique" />
-            {logicalUniques.length > 0 && <Badge size="xs" color="gray">{logicalUniques.length}</Badge>}
-          </Group>
-        </Accordion.Control>
+        <RuleAccordionHeader
+          icon={<KeyRound size={16} />}
+          ruleId="unique"
+          badge={
+            logicalUniques.length > 0 ? (
+              <Badge size="xs" color="gray">
+                {logicalUniques.length}
+              </Badge>
+            ) : undefined
+          }
+        />
         <Accordion.Panel>
           <Stack gap="xs">
             <Text size="xs" c="dimmed">
-              Enforce uniqueness across one or more columns even without a physical SQL <Code>UNIQUE</Code> constraint
-              — with an optional filter (e.g., at most 1 <Code>ACTIVE</Code> record per key).
+              Enforce uniqueness across one or more columns even without a physical SQL <Code>UNIQUE</Code> constraint —
+              with an optional filter (e.g., at most 1 <Code>ACTIVE</Code> record per key).
             </Text>
-            {logicalUniques.map((luk, i) => (
+            {withStableKeys(
+              logicalUniques,
+              (luk) => `${luk.name ?? ''}|${luk.columns.join(',')}|${luk.where ?? ''}`
+            ).map(({ item: luk, key, index: i }) => (
               <Group
-                key={i}
+                key={key}
                 justify="space-between"
                 p={8}
                 bg={editingLukIdx === i ? 'var(--mantine-color-gray-light)' : undefined}
                 style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
               >
                 <Group gap="xs">
-                  <Text size="xs" fw={500}>{luk.name}</Text>
+                  <Text size="xs" fw={500}>
+                    {luk.name}
+                  </Text>
                   <Code>({luk.columns.join(', ')})</Code>
-                  {luk.where && <Text size="xs" c="dimmed">when {formatSpelToPlainEnglish(luk.where)}</Text>}
+                  {luk.where && (
+                    <Text size="xs" c="dimmed">
+                      when {formatSpelToPlainEnglish(luk.where)}
+                    </Text>
+                  )}
                 </Group>
                 {canEdit && (
                   <RuleRowActions
@@ -579,8 +676,22 @@ export function RowConstraintsAccordions({
                     />
                   )}
                   <Group align="flex-end" gap="xs">
-                    <TextInput size="xs" label="Rule Name" placeholder="One ACTIVE per org + module" value={lukName} onChange={(e) => setLukName(e.currentTarget.value)} style={{ flex: 1 }} />
-                    <MultiSelect size="xs" label="Unique Columns" data={columnOptions} value={lukCols} onChange={setLukCols} style={{ flex: 2 }} />
+                    <TextInput
+                      size="xs"
+                      label="Rule Name"
+                      placeholder="One ACTIVE per org + module"
+                      value={lukName}
+                      onChange={(e) => setLukName(e.currentTarget.value)}
+                      style={{ flex: 1 }}
+                    />
+                    <MultiSelect
+                      size="xs"
+                      label="Unique Columns"
+                      data={columnOptions}
+                      value={lukCols}
+                      onChange={setLukCols}
+                      style={{ flex: 2 }}
+                    />
                   </Group>
                   <VisualConditionBuilder
                     variable="row"
@@ -591,7 +702,12 @@ export function RowConstraintsAccordions({
                     placeholderValue="e.g. ACTIVE"
                   />
                   <Group justify="flex-end">
-                    <Button size="xs" leftSection={editingLukIdx != null ? <Check size={13} /> : <Plus size={13} />} onClick={saveLogicalUnique} disabled={lukCols.length === 0}>
+                    <Button
+                      size="xs"
+                      leftSection={editingLukIdx != null ? <Check size={13} /> : <Plus size={13} />}
+                      onClick={saveLogicalUnique}
+                      disabled={lukCols.length === 0}
+                    >
                       {editingLukIdx != null ? 'Update Unique Key' : 'Add Unique Key'}
                     </Button>
                   </Group>
@@ -604,47 +720,55 @@ export function RowConstraintsAccordions({
 
       {/* 6. Row-Level Validation Rules */}
       <Accordion.Item value="row-rules">
-        <Accordion.Control icon={<Layers size={16} />}>
-          <Group gap="xs">
-            <Text fw={600} size="sm">{RULE_GUIDE_META['row-rules'].title}</Text>
-            <RuleExamplePopover ruleId="row-rules" />
-            {rowInvariants.length > 0 && <Badge size="xs" color="gray">{rowInvariants.length}</Badge>}
-          </Group>
-        </Accordion.Control>
+        <RuleAccordionHeader
+          icon={<Layers size={16} />}
+          ruleId="row-rules"
+          badge={
+            rowInvariants.length > 0 ? (
+              <Badge size="xs" color="gray">
+                {rowInvariants.length}
+              </Badge>
+            ) : undefined
+          }
+        />
         <Accordion.Panel>
           <Stack gap="xs">
             <Text size="xs" c="dimmed">
               Enforce custom row-level conditions during generation (automatically retries any candidate row that
               violates the rule).
             </Text>
-            {rowInvariants.map((ri, i) => (
-              <Group
-                key={i}
-                justify="space-between"
-                p={8}
-                bg={editingRiIdx === i ? 'var(--mantine-color-gray-light)' : undefined}
-                style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
-              >
-                <Group gap="xs">
-                  <Text size="xs" fw={500}>{ri.name}</Text>
-                  <Code>{formatSpelToPlainEnglish(ri.expression)}</Code>
+            {withStableKeys(rowInvariants, (ri) => `${ri.name ?? ''}|${ri.expression ?? ''}`).map(
+              ({ item: ri, key, index: i }) => (
+                <Group
+                  key={key}
+                  justify="space-between"
+                  p={8}
+                  bg={editingRiIdx === i ? 'var(--mantine-color-gray-light)' : undefined}
+                  style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
+                >
+                  <Group gap="xs">
+                    <Text size="xs" fw={500}>
+                      {ri.name}
+                    </Text>
+                    <Code>{formatSpelToPlainEnglish(ri.expression)}</Code>
+                  </Group>
+                  {canEdit && (
+                    <RuleRowActions
+                      editLabel="Edit row rule"
+                      deleteLabel="Delete row rule"
+                      editColor="gray"
+                      onEdit={() => startEditRi(i)}
+                      onDelete={() => {
+                        const prev = rowInvariants;
+                        onUpdateTableConfig({ rowInvariants: rowInvariants.filter((_, idx) => idx !== i) });
+                        if (editingRiIdx === i) resetRiForm();
+                        onShowUndoDelete(`Removed "${ri.name || 'Row rule'}"`, { rowInvariants: prev });
+                      }}
+                    />
+                  )}
                 </Group>
-                {canEdit && (
-                  <RuleRowActions
-                    editLabel="Edit row rule"
-                    deleteLabel="Delete row rule"
-                    editColor="gray"
-                    onEdit={() => startEditRi(i)}
-                    onDelete={() => {
-                      const prev = rowInvariants;
-                      onUpdateTableConfig({ rowInvariants: rowInvariants.filter((_, idx) => idx !== i) });
-                      if (editingRiIdx === i) resetRiForm();
-                      onShowUndoDelete(`Removed "${ri.name || 'Row rule'}"`, { rowInvariants: prev });
-                    }}
-                  />
-                )}
-              </Group>
-            ))}
+              )
+            )}
             {canEdit && (
               <Card withBorder p="xs" radius="sm">
                 <Stack gap="xs">
@@ -656,7 +780,13 @@ export function RowConstraintsAccordions({
                       onCancel={resetRiForm}
                     />
                   )}
-                  <TextInput size="xs" label="Rule Name" placeholder="Amount must be positive" value={riName} onChange={(e) => setRiName(e.currentTarget.value)} />
+                  <TextInput
+                    size="xs"
+                    label="Rule Name"
+                    placeholder="Amount must be positive"
+                    value={riName}
+                    onChange={(e) => setRiName(e.currentTarget.value)}
+                  />
                   <VisualConditionBuilder
                     variable="row"
                     columns={columnOptions}
@@ -666,7 +796,12 @@ export function RowConstraintsAccordions({
                     placeholderValue="e.g. 0"
                   />
                   <Group justify="flex-end">
-                    <Button size="xs" leftSection={editingRiIdx != null ? <Check size={13} /> : <Plus size={13} />} onClick={saveRowInvariant} disabled={!riExpr.trim()}>
+                    <Button
+                      size="xs"
+                      leftSection={editingRiIdx != null ? <Check size={13} /> : <Plus size={13} />}
+                      onClick={saveRowInvariant}
+                      disabled={!riExpr.trim()}
+                    >
                       {editingRiIdx != null ? 'Update Row Rule' : 'Add Row Rule'}
                     </Button>
                   </Group>
@@ -695,13 +830,17 @@ export function SelfRefHierarchyAccordion({
 }: SelfRefHierarchyAccordionProps) {
   return (
     <Accordion.Item value="hierarchy">
-      <Accordion.Control icon={<GitBranch size={16} />}>
-        <Group gap="xs">
-          <Text fw={600} size="sm">{RULE_GUIDE_META.hierarchy.title}</Text>
-          <RuleExamplePopover ruleId="hierarchy" />
-          {selfRef != null && <Badge size="xs" color="indigo">Max ≤ {selfRef.maxDepth ?? 5}</Badge>}
-        </Group>
-      </Accordion.Control>
+      <RuleAccordionHeader
+        icon={<GitBranch size={16} />}
+        ruleId="hierarchy"
+        badge={
+          selfRef != null ? (
+            <Badge size="xs" color="indigo">
+              Max ≤ {selfRef.maxDepth ?? 5}
+            </Badge>
+          ) : undefined
+        }
+      />
       <Accordion.Panel>
         <Card withBorder p="xs" radius="sm">
           <Stack gap="xs">

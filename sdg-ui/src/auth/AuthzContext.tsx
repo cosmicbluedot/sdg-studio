@@ -72,13 +72,7 @@ interface AuthzProviderProps {
   children: ReactNode;
 }
 
-export function AuthzProvider({
-  projectPermissions,
-  globalPermissions,
-  role,
-  openMode,
-  children,
-}: AuthzProviderProps) {
+export function AuthzProvider({ projectPermissions, globalPermissions, role, openMode, children }: AuthzProviderProps) {
   const value = useMemo<AuthzContextValue>(() => {
     const projSet = new Set<ProjectPermission>(openMode ? ALL_PROJECT_PERMS : (projectPermissions ?? []));
     const globSet = new Set<GlobalPermission>(openMode ? ALL_GLOBAL_PERMS : (globalPermissions ?? []));

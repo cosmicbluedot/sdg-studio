@@ -28,6 +28,7 @@ import {
   type ValidationQuickFix,
 } from '../../types';
 import { formatSqlType } from '../../utils/sqlTypeFormat';
+import { withStableKeys } from '../../utils/listKeys';
 import { ValidationIssuesBanner } from '../ValidationIssuesBanner';
 import { formatSpelToPlainEnglish, VisualConditionBuilder } from '../VisualConditionBuilder';
 import { ColumnGeneratorControls, defaultWeightedMixVariants } from './ColumnGeneratorControls';
@@ -155,22 +156,24 @@ export function ColumnInspectorPanel({
             </Tooltip>
           </Group>
           <Group gap={6} wrap="wrap">
-            {(preview?.rows ?? []).slice(0, 5).map((r, idx) => {
-              const val = r[col.name];
-              return (
-                <Badge
-                  key={idx}
-                  size="xs"
-                  variant="default"
-                  color="gray"
-                  ff="monospace"
-                  maw={180}
-                  style={{ fontWeight: 500, textTransform: 'none' }}
-                >
-                  {val == null ? 'NULL' : String(val)}
-                </Badge>
-              );
-            })}
+            {withStableKeys((preview?.rows ?? []).slice(0, 5), (r) => String(r[col.name] ?? 'NULL')).map(
+              ({ item: r, key }) => {
+                const val = r[col.name];
+                return (
+                  <Badge
+                    key={key}
+                    size="xs"
+                    variant="default"
+                    color="gray"
+                    ff="monospace"
+                    maw={180}
+                    style={{ fontWeight: 500, textTransform: 'none' }}
+                  >
+                    {val == null ? 'NULL' : String(val)}
+                  </Badge>
+                );
+              }
+            )}
             {!preview && !previewLoading && (
               <Text size="11px" c="dimmed">
                 Generating live preview...
@@ -262,8 +265,8 @@ export function ColumnInspectorPanel({
               <Text size="xs" c="dimmed">
                 Also governed by:
               </Text>
-              {linkedBadges.map((b, bi) => (
-                <Badge key={bi} size="xs" color={b.color} variant="light">
+              {withStableKeys(linkedBadges, (b) => `${b.color}:${b.label}`).map(({ item: b, key }) => (
+                <Badge key={key} size="xs" color={b.color} variant="light">
                   {b.label}
                 </Badge>
               ))}
@@ -330,8 +333,8 @@ export function ColumnInspectorPanel({
                 />
                 {hasDbManagedCols && (
                   <Text size="11px" c="dimmed">
-                    Tip: DB-managed columns (like <code>SYS_START</code>) are populated by the database at insert time, so
-                    use <code>End Date = TODAY-1d</code> instead of comparing against them here.
+                    Tip: DB-managed columns (like <code>SYS_START</code>) are populated by the database at insert time,
+                    so use <code>End Date = TODAY-1d</code> instead of comparing against them here.
                   </Text>
                 )}
                 <Group justify="flex-end">
@@ -396,13 +399,7 @@ export function ColumnInspectorPanel({
                 {formatSqlType(editingCol)}
               </Badge>
             </Group>
-            <ActionIcon
-              size="sm"
-              variant="subtle"
-              color="gray"
-              aria-label="Close inspector"
-              onClick={handleClose}
-            >
+            <ActionIcon size="sm" variant="subtle" color="gray" aria-label="Close inspector" onClick={handleClose}>
               <X size={15} />
             </ActionIcon>
           </Group>

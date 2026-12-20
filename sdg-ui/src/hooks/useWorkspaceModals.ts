@@ -1,15 +1,9 @@
 import { useState } from 'react';
 import { notifications } from '@mantine/notifications';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
-import { queryClient, queryKeys } from '../queryClient';
-import type {
-  DialectType,
-  ProjectConfig,
-  RuleSuggestion,
-  SchemaDiff,
-  SchemaResponse,
-  WorkspaceSummary,
-} from '../types';
+import { queryKeys } from '../queryClient';
+import type { DialectType, ProjectConfig, RuleSuggestion, SchemaDiff, SchemaResponse } from '../types';
 import type { NavSection } from '../utils/routing';
 
 interface UseWorkspaceModalsOptions {
@@ -19,7 +13,6 @@ interface UseWorkspaceModalsOptions {
   onRefreshProject: () => Promise<void>;
   onLoadWorkspaces: (selectName?: string) => Promise<void>;
   onSwitchProject: (name: string) => Promise<void>;
-  onWorkspacesReplaced: (list: WorkspaceSummary[]) => void;
   onClearActiveProject: () => void;
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
   onSetSection: (sec: NavSection) => void;
@@ -32,11 +25,11 @@ export function useWorkspaceModals({
   onRefreshProject,
   onLoadWorkspaces,
   onSwitchProject,
-  onWorkspacesReplaced,
   onClearActiveProject,
   onSaveConfig,
   onSetSection,
 }: UseWorkspaceModalsOptions) {
+  const queryClient = useQueryClient();
   // Project Scope modal
   const [scopeModalOpen, setScopeModalOpen] = useState(false);
   const [scopeDraft, setScopeDraft] = useState<string[]>([]);
@@ -107,9 +100,12 @@ export function useWorkspaceModals({
       await api.deleteWorkspace(toDelete);
       setDeleteWsOpen(false);
       notifications.show({ title: 'Project deleted', message: `Removed project "${toDelete}"`, color: 'gray' });
-      const remaining = await api.listWorkspaces();
-      onWorkspacesReplaced(remaining);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+      queryClient.removeQueries({ queryKey: ['projects', toDelete] });
+      const remaining = await queryClient.fetchQuery({
+        queryKey: queryKeys.projects,
+        queryFn: () => api.listWorkspaces(),
+        staleTime: 0,
+      });
       if (remaining.length > 0) {
         await onSwitchProject(remaining[0].name);
       } else {

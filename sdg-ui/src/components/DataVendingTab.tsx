@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -28,6 +28,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Check,
@@ -43,6 +44,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { api } from '../api';
+import { useVendingScenariosQuery, useVendLeasesQuery } from '../hooks/useProjectQueries';
+import { queryKeys } from '../queryClient';
 import {
   formatTableId,
   type SaveVendScenarioRequest,
@@ -100,12 +103,20 @@ function summarizeRowCounts(counts: Record<string, number>): string {
 }
 
 export function DataVendingTab({ workspace, tables, canEdit, canRun }: DataVendingTabProps) {
+  const queryClient = useQueryClient();
   const [subTab, setSubTab] = useState<string>('scenarios');
-  const [scenarios, setScenarios] = useState<VendScenarioSummary[]>([]);
-  const [leases, setLeases] = useState<VendLeaseView[]>([]);
   const [leaseFilter, setLeaseFilter] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+
+  const scenariosQuery = useVendingScenariosQuery(workspace);
+  const leasesQuery = useVendLeasesQuery(workspace, leaseFilter);
+  const scenarios = scenariosQuery.data ?? [];
+  const leases = leasesQuery.data ?? [];
+  const loading = scenariosQuery.isFetching || leasesQuery.isFetching;
+  const error = scenariosQuery.isError
+    ? String(scenariosQuery.error)
+    : leasesQuery.isError
+      ? String(leasesQuery.error)
+      : null;
 
   // Scenario editor modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -137,25 +148,11 @@ export function DataVendingTab({ workspace, tables, canEdit, canRun }: DataVendi
   const tableOptions = useMemo(() => tables.map((t) => formatTableId(t.id)), [tables]);
 
   const loadAll = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [sc, ls] = await Promise.all([
-        api.listVendScenarios(workspace),
-        api.listVendLeases(workspace, leaseFilter ?? undefined, 100),
-      ]);
-      setScenarios(sc);
-      setLeases(ls);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [workspace, leaseFilter]);
-
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.vendingScenarios(workspace) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.vendingLeasesAll(workspace) }),
+    ]);
+  }, [queryClient, workspace]);
 
   function openCreate() {
     setEditingSlug(null);
@@ -186,7 +183,11 @@ export function DataVendingTab({ workspace, tables, canEdit, canRun }: DataVendi
 
   async function handleSaveScenario() {
     if (!form.displayName.trim()) {
-      notifications.show({ title: 'Name required', message: 'Enter a display name for the scenario.', color: 'orange' });
+      notifications.show({
+        title: 'Name required',
+        message: 'Enter a display name for the scenario.',
+        color: 'orange',
+      });
       return;
     }
     setSaving(true);
@@ -215,7 +216,11 @@ export function DataVendingTab({ workspace, tables, canEdit, canRun }: DataVendi
     setBusySlug(slug);
     try {
       await api.deleteVendScenario(workspace, slug);
-      notifications.show({ title: 'Scenario deleted', message: `Removed '${slug}' and its pool items.`, color: 'teal' });
+      notifications.show({
+        title: 'Scenario deleted',
+        message: `Removed '${slug}' and its pool items.`,
+        color: 'teal',
+      });
       await loadAll();
     } catch (e) {
       notifications.show({ title: 'Delete failed', message: String(e), color: 'red' });
@@ -412,7 +417,13 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
           >
             OpenAPI 3.1 JSON
           </Button>
-          <Button size="xs" variant="default" leftSection={<RefreshCw size={12} />} loading={loading} onClick={() => void loadAll()}>
+          <Button
+            size="xs"
+            variant="default"
+            leftSection={<RefreshCw size={12} />}
+            loading={loading}
+            onClick={() => void loadAll()}
+          >
             Refresh
           </Button>
         </Group>
@@ -428,7 +439,8 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
         <Tabs.List mb="sm">
           <Tabs.Tab value="scenarios">Scenarios &amp; Pools ({scenarios.length})</Tabs.Tab>
           <Tabs.Tab value="leases">
-            Leases &amp; Pool Items ({leases.filter((l) => l.status === 'CHECKED_OUT' || l.status === 'EXPIRED_PENDING_ROLLBACK').length} active)
+            Leases &amp; Pool Items (
+            {leases.filter((l) => l.status === 'CHECKED_OUT' || l.status === 'EXPIRED_PENDING_ROLLBACK').length} active)
           </Tabs.Tab>
           <Tabs.Tab value="tryit">Try It &amp; Snippets</Tabs.Tab>
         </Tabs.List>
@@ -459,7 +471,8 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                   No vending scenarios saved yet
                 </Text>
                 <Text size="xs" c="dimmed" mt={4}>
-                  Create a scenario to pre-warm exclusive slices for parallel test workers, or use Try It &amp; Snippets for stateless vending.
+                  Create a scenario to pre-warm exclusive slices for parallel test workers, or use Try It &amp; Snippets
+                  for stateless vending.
                 </Text>
               </Paper>
             ) : (
@@ -481,10 +494,14 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                       return (
                         <Table.Tr key={s.scenarioId}>
                           <Table.Td>
-                            <Text size="xs" fw={600}>{s.displayName}</Text>
+                            <Text size="xs" fw={600}>
+                              {s.displayName}
+                            </Text>
                             <Code fz="10px">{s.slug}</Code>
                             {s.description && (
-                              <Text size="10px" c="dimmed" mt={2}>{s.description}</Text>
+                              <Text size="10px" c="dimmed" mt={2}>
+                                {s.description}
+                              </Text>
                             )}
                           </Table.Td>
                           <Table.Td>
@@ -499,11 +516,21 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                           </Table.Td>
                           <Table.Td>
                             <Group gap={4} wrap="wrap">
-                              <Badge size="xs" color="teal" variant="light">{c.available} avail</Badge>
-                              <Badge size="xs" color="indigo" variant="light">{c.checkedOut} out</Badge>
-                              {c.consumed > 0 && <Badge size="xs" color="gray" variant="light">{c.consumed} used</Badge>}
+                              <Badge size="xs" color="teal" variant="light">
+                                {c.available} avail
+                              </Badge>
+                              <Badge size="xs" color="indigo" variant="light">
+                                {c.checkedOut} out
+                              </Badge>
+                              {c.consumed > 0 && (
+                                <Badge size="xs" color="gray" variant="light">
+                                  {c.consumed} used
+                                </Badge>
+                              )}
                               {c.expiredPendingRollback > 0 && (
-                                <Badge size="xs" color="orange" variant="filled">{c.expiredPendingRollback} rollback</Badge>
+                                <Badge size="xs" color="orange" variant="filled">
+                                  {c.expiredPendingRollback} rollback
+                                </Badge>
                               )}
                             </Group>
                           </Table.Td>
@@ -512,11 +539,10 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                               {canRun && (
                                 <>
                                   <Button
-                  size="compact-xs"
-                  variant="default"
-                  
-                  loading={isBusy}
-                  onClick={() => void handleRefill(s.slug, s.poolTargetSize > 0 ? undefined : 1)}
+                                    size="compact-xs"
+                                    variant="default"
+                                    loading={isBusy}
+                                    onClick={() => void handleRefill(s.slug, s.poolTargetSize > 0 ? undefined : 1)}
                                   >
                                     Refill
                                   </Button>
@@ -534,12 +560,24 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                               {canEdit && (
                                 <>
                                   <Tooltip label="Edit scenario">
-                                    <ActionIcon size="sm" variant="subtle" aria-label={`Edit ${s.slug}`} onClick={() => openEdit(sum)}>
+                                    <ActionIcon
+                                      size="sm"
+                                      variant="subtle"
+                                      aria-label={`Edit ${s.slug}`}
+                                      onClick={() => openEdit(sum)}
+                                    >
                                       <Pencil size={13} />
                                     </ActionIcon>
                                   </Tooltip>
                                   <Tooltip label="Delete scenario">
-                                    <ActionIcon className="sdg-danger-hover" size="sm" variant="subtle" color="gray" aria-label={`Delete ${s.slug}`} onClick={() => void handleDeleteScenario(s.slug)}>
+                                    <ActionIcon
+                                      className="sdg-danger-hover"
+                                      size="sm"
+                                      variant="subtle"
+                                      color="gray"
+                                      aria-label={`Delete ${s.slug}`}
+                                      onClick={() => void handleDeleteScenario(s.slug)}
+                                    >
                                       <Trash2 size={13} />
                                     </ActionIcon>
                                   </Tooltip>
@@ -565,7 +603,10 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                 w={240}
                 clearable
                 placeholder="Filter by scenario..."
-                data={scenarios.map((s) => ({ value: s.scenario.slug, label: `${s.scenario.displayName} (${s.scenario.slug})` }))}
+                data={scenarios.map((s) => ({
+                  value: s.scenario.slug,
+                  label: `${s.scenario.displayName} (${s.scenario.slug})`,
+                }))}
                 value={leaseFilter}
                 onChange={setLeaseFilter}
               />
@@ -606,7 +647,11 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                         </Table.Td>
                         <Table.Td>{l.scenarioSlug}</Table.Td>
                         <Table.Td>
-                          <Badge size="xs" color={leaseStatusColor(l.status)} variant={l.status === 'EXPIRED_PENDING_ROLLBACK' ? 'filled' : 'light'}>
+                          <Badge
+                            size="xs"
+                            color={leaseStatusColor(l.status)}
+                            variant={l.status === 'EXPIRED_PENDING_ROLLBACK' ? 'filled' : 'light'}
+                          >
                             {l.status}
                           </Badge>
                         </Table.Td>
@@ -625,7 +670,12 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                           {canRun && (l.status === 'CHECKED_OUT' || l.status === 'EXPIRED_PENDING_ROLLBACK') && (
                             <Group gap={4} justify="flex-end" wrap="nowrap">
                               {l.status === 'CHECKED_OUT' && (
-                                <Button size="compact-xs" variant="subtle" leftSection={<Clock size={11} />} onClick={() => void handleRenew(l.leaseId)}>
+                                <Button
+                                  size="compact-xs"
+                                  variant="subtle"
+                                  leftSection={<Clock size={11} />}
+                                  onClick={() => void handleRenew(l.leaseId)}
+                                >
                                   Renew
                                 </Button>
                               )}
@@ -658,7 +708,14 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                   Interactive Stateless Vend (POST /api/v1/projects/{workspace}/vend)
                 </Text>
                 <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
-                  <NumberInput size="xs" label="Rows / Table" min={1} max={1000} value={vendRows} onChange={(v) => setVendRows(typeof v === 'number' ? v : 1)} />
+                  <NumberInput
+                    size="xs"
+                    label="Rows / Table"
+                    min={1}
+                    max={1000}
+                    value={vendRows}
+                    onChange={(v) => setVendRows(typeof v === 'number' ? v : 1)}
+                  />
                   <Select
                     size="xs"
                     label="Format"
@@ -666,8 +723,20 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                     value={vendFormat}
                     onChange={(v) => setVendFormat((v as VendOutputFormat) ?? 'JSON')}
                   />
-                  <NumberInput size="xs" label="Seed (optional)" placeholder="Auto-unique" value={vendSeed} onChange={(v) => setVendSeed(typeof v === 'number' ? v : '')} />
-                  <TextInput size="xs" label="Idempotency-Key (opt)" placeholder="e.g. test-1" value={vendIdemKey} onChange={(e) => setVendIdemKey(e.currentTarget.value)} />
+                  <NumberInput
+                    size="xs"
+                    label="Seed (optional)"
+                    placeholder="Auto-unique"
+                    value={vendSeed}
+                    onChange={(v) => setVendSeed(typeof v === 'number' ? v : '')}
+                  />
+                  <TextInput
+                    size="xs"
+                    label="Idempotency-Key (opt)"
+                    placeholder="e.g. test-1"
+                    value={vendIdemKey}
+                    onChange={(e) => setVendIdemKey(e.currentTarget.value)}
+                  />
                 </SimpleGrid>
                 <MultiSelect
                   size="xs"
@@ -679,7 +748,14 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                   onChange={setVendTables}
                 />
                 <Group justify="flex-end">
-                  <Button size="xs" color="indigo" leftSection={<Play size={12} />} loading={vending} disabled={!canRun} onClick={() => void handleVendNow()}>
+                  <Button
+                    size="xs"
+                    color="indigo"
+                    leftSection={<Play size={12} />}
+                    loading={vending}
+                    disabled={!canRun}
+                    onClick={() => void handleVendNow()}
+                  >
                     Vend Now
                   </Button>
                 </Group>
@@ -687,16 +763,37 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                 {vendResult && (
                   <Stack gap={6}>
                     <Group gap={6} wrap="wrap">
-                      <Badge size="xs" color="teal" variant="light">{vendResult.vendId}</Badge>
-                      <Badge size="xs" variant="outline">seed {vendResult.seed}</Badge>
-                      <Badge size="xs" variant="light">{vendResult.durationMs} ms</Badge>
-                      <Badge size="xs" variant="light">{summarizeRowCounts(vendResult.rowCounts)}</Badge>
-                      {vendResult.replayedFromIdempotencyKey && <Badge size="xs" color="gray">Idempotent Replay</Badge>}
-                      {vendResult.truncated && <Badge size="xs" color="orange">Truncated at 10k rows</Badge>}
+                      <Badge size="xs" color="teal" variant="light">
+                        {vendResult.vendId}
+                      </Badge>
+                      <Badge size="xs" variant="outline">
+                        seed {vendResult.seed}
+                      </Badge>
+                      <Badge size="xs" variant="light">
+                        {vendResult.durationMs} ms
+                      </Badge>
+                      <Badge size="xs" variant="light">
+                        {summarizeRowCounts(vendResult.rowCounts)}
+                      </Badge>
+                      {vendResult.replayedFromIdempotencyKey && (
+                        <Badge size="xs" color="gray">
+                          Idempotent Replay
+                        </Badge>
+                      )}
+                      {vendResult.truncated && (
+                        <Badge size="xs" color="orange">
+                          Truncated at 10k rows
+                        </Badge>
+                      )}
                     </Group>
                     <ScrollArea.Autosize mah={280} offsetScrollbars>
                       <Code block fz="11px">
-                        {formatOutputPreview(vendResult.format, vendResult.tables, vendResult.formattedText, vendResult.formattedFiles)}
+                        {formatOutputPreview(
+                          vendResult.format,
+                          vendResult.tables,
+                          vendResult.formattedText,
+                          vendResult.formattedFiles
+                        )}
                       </Code>
                     </ScrollArea.Autosize>
                   </Stack>
@@ -720,13 +817,21 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
                     <Group justify="flex-end">
                       <CopyButton value={item.text}>
                         {({ copied, copy }) => (
-                          <Button size="compact-xs" variant="light" color={copied ? 'teal' : 'indigo'} leftSection={copied ? <Check size={11} /> : <Copy size={11} />} onClick={copy}>
+                          <Button
+                            size="compact-xs"
+                            variant="light"
+                            color={copied ? 'teal' : 'indigo'}
+                            leftSection={copied ? <Check size={11} /> : <Copy size={11} />}
+                            onClick={copy}
+                          >
                             {copied ? 'Copied' : 'Copy'}
                           </Button>
                         )}
                       </CopyButton>
                     </Group>
-                    <Code block fz="11px">{item.text}</Code>
+                    <Code block fz="11px">
+                      {item.text}
+                    </Code>
                   </Stack>
                 </Tabs.Panel>
               ))}
@@ -742,7 +847,9 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
         size="lg"
         title={
           <Group gap="xs">
-            <Text fw={700} size="sm">{editingSlug ? `Edit Scenario · ${editingSlug}` : 'New Vending Scenario'}</Text>
+            <Text fw={700} size="sm">
+              {editingSlug ? `Edit Scenario · ${editingSlug}` : 'New Vending Scenario'}
+            </Text>
             <RuleExamplePopover ruleId="vending-pools" size="sm" />
           </Group>
         }
@@ -784,24 +891,79 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
             onChange={(v) => setForm((f) => ({ ...f, subsetTables: v }))}
           />
           <SimpleGrid cols={3} spacing="xs">
-            <NumberInput size="xs" label="Rows / Table" min={1} max={1000} value={form.rowsPerTable ?? 1} onChange={(v) => setForm((f) => ({ ...f, rowsPerTable: typeof v === 'number' ? v : 1 }))} />
-            <Select size="xs" label="Output Format" data={['JSON', 'SQL', 'CSV']} value={form.outputFormat ?? 'JSON'} onChange={(v) => setForm((f) => ({ ...f, outputFormat: (v as VendOutputFormat) ?? 'JSON' }))} />
-            <Select size="xs" label="Seed Mode" data={['SEQUENTIAL', 'RANDOM', 'FIXED']} value={form.seedMode ?? 'SEQUENTIAL'} onChange={(v) => setForm((f) => ({ ...f, seedMode: (v as VendSeedMode) ?? 'SEQUENTIAL' }))} />
+            <NumberInput
+              size="xs"
+              label="Rows / Table"
+              min={1}
+              max={1000}
+              value={form.rowsPerTable ?? 1}
+              onChange={(v) => setForm((f) => ({ ...f, rowsPerTable: typeof v === 'number' ? v : 1 }))}
+            />
+            <Select
+              size="xs"
+              label="Output Format"
+              data={['JSON', 'SQL', 'CSV']}
+              value={form.outputFormat ?? 'JSON'}
+              onChange={(v) => setForm((f) => ({ ...f, outputFormat: (v as VendOutputFormat) ?? 'JSON' }))}
+            />
+            <Select
+              size="xs"
+              label="Seed Mode"
+              data={['SEQUENTIAL', 'RANDOM', 'FIXED']}
+              value={form.seedMode ?? 'SEQUENTIAL'}
+              onChange={(v) => setForm((f) => ({ ...f, seedMode: (v as VendSeedMode) ?? 'SEQUENTIAL' }))}
+            />
           </SimpleGrid>
           <SimpleGrid cols={3} spacing="xs">
-            <NumberInput size="xs" label="Default TTL (sec)" min={30} max={86400} value={form.defaultTtlSeconds ?? 900} onChange={(v) => setForm((f) => ({ ...f, defaultTtlSeconds: typeof v === 'number' ? v : 900 }))} />
-            <NumberInput size="xs" label="Pool Target Size" min={0} max={200} value={form.poolTargetSize ?? 0} onChange={(v) => setForm((f) => ({ ...f, poolTargetSize: typeof v === 'number' ? v : 0 }))} />
+            <NumberInput
+              size="xs"
+              label="Default TTL (sec)"
+              min={30}
+              max={86400}
+              value={form.defaultTtlSeconds ?? 900}
+              onChange={(v) => setForm((f) => ({ ...f, defaultTtlSeconds: typeof v === 'number' ? v : 900 }))}
+            />
+            <NumberInput
+              size="xs"
+              label="Pool Target Size"
+              min={0}
+              max={200}
+              value={form.poolTargetSize ?? 0}
+              onChange={(v) => setForm((f) => ({ ...f, poolTargetSize: typeof v === 'number' ? v : 0 }))}
+            />
             {form.seedMode === 'FIXED' && (
-              <NumberInput size="xs" label="Fixed Seed" value={form.fixedSeed ?? ''} onChange={(v) => setForm((f) => ({ ...f, fixedSeed: typeof v === 'number' ? v : null }))} />
+              <NumberInput
+                size="xs"
+                label="Fixed Seed"
+                value={form.fixedSeed ?? ''}
+                onChange={(v) => setForm((f) => ({ ...f, fixedSeed: typeof v === 'number' ? v : null }))}
+              />
             )}
           </SimpleGrid>
           <Group gap="md" mt={4}>
-            <Switch size="xs" label="Include child tables" checked={form.includeChildren ?? true} onChange={(e) => setForm((f) => ({ ...f, includeChildren: e.currentTarget.checked }))} />
-            <Switch size="xs" label="Burn after use" checked={Boolean(form.burnAfterUse)} onChange={(e) => setForm((f) => ({ ...f, burnAfterUse: e.currentTarget.checked }))} />
-            <Switch size="xs" label="Auto-replenish" checked={form.autoReplenish ?? true} onChange={(e) => setForm((f) => ({ ...f, autoReplenish: e.currentTarget.checked }))} />
+            <Switch
+              size="xs"
+              label="Include child tables"
+              checked={form.includeChildren ?? true}
+              onChange={(e) => setForm((f) => ({ ...f, includeChildren: e.currentTarget.checked }))}
+            />
+            <Switch
+              size="xs"
+              label="Burn after use"
+              checked={Boolean(form.burnAfterUse)}
+              onChange={(e) => setForm((f) => ({ ...f, burnAfterUse: e.currentTarget.checked }))}
+            />
+            <Switch
+              size="xs"
+              label="Auto-replenish"
+              checked={form.autoReplenish ?? true}
+              onChange={(e) => setForm((f) => ({ ...f, autoReplenish: e.currentTarget.checked }))}
+            />
           </Group>
           <Group justify="flex-end" mt="sm">
-            <Button size="xs" variant="default" onClick={() => setModalOpen(false)}>Cancel</Button>
+            <Button size="xs" variant="default" onClick={() => setModalOpen(false)}>
+              Cancel
+            </Button>
             <Button size="xs" color="indigo" loading={saving} onClick={() => void handleSaveScenario()}>
               {editingSlug ? 'Save Changes' : 'Create Scenario'}
             </Button>
@@ -822,8 +984,12 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
               <Badge size="xs" color={checkoutResult.servedFromPool ? 'teal' : 'indigo'}>
                 {checkoutResult.servedFromPool ? 'Served from pool' : 'Generated on demand'}
               </Badge>
-              <Badge size="xs" variant="outline">seed {checkoutResult.lease.seed}</Badge>
-              <Badge size="xs" variant="light">{summarizeRowCounts(checkoutResult.lease.rowCounts)}</Badge>
+              <Badge size="xs" variant="outline">
+                seed {checkoutResult.lease.seed}
+              </Badge>
+              <Badge size="xs" variant="light">
+                {summarizeRowCounts(checkoutResult.lease.rowCounts)}
+              </Badge>
             </Group>
             <ScrollArea.Autosize mah={360} offsetScrollbars>
               <Code block fz="11px">
@@ -849,9 +1015,9 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
         {releaseTarget && (
           <Stack gap="xs">
             <Text size="xs" c="dimmed">
-              This lease seeded rows under manifest <Code fz="11px">{releaseTarget.manifestRunId}</Code>.
-              Because SDG Studio never stores DB passwords, supply the target DB credentials once to run surgical rollback
-              — or mark it consumed and roll back later from <strong>Generate &amp; Runs</strong>.
+              This lease seeded rows under manifest <Code fz="11px">{releaseTarget.manifestRunId}</Code>. Because SDG
+              Studio never stores DB passwords, supply the target DB credentials once to run surgical rollback — or mark
+              it consumed and roll back later from <strong>Generate &amp; Runs</strong>.
             </Text>
             <Checkbox
               size="xs"
@@ -861,16 +1027,38 @@ String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
             />
             {!relSkipRollback && (
               <>
-                <TextInput size="xs" label="Target JDBC URL" value={relJdbcUrl} onChange={(e) => setRelJdbcUrl(e.currentTarget.value)} />
+                <TextInput
+                  size="xs"
+                  label="Target JDBC URL"
+                  value={relJdbcUrl}
+                  onChange={(e) => setRelJdbcUrl(e.currentTarget.value)}
+                />
                 <Group grow>
-                  <TextInput size="xs" label="Username" value={relUser} onChange={(e) => setRelUser(e.currentTarget.value)} />
-                  <PasswordInput size="xs" label="Password" value={relPass} onChange={(e) => setRelPass(e.currentTarget.value)} />
+                  <TextInput
+                    size="xs"
+                    label="Username"
+                    value={relUser}
+                    onChange={(e) => setRelUser(e.currentTarget.value)}
+                  />
+                  <PasswordInput
+                    size="xs"
+                    label="Password"
+                    value={relPass}
+                    onChange={(e) => setRelPass(e.currentTarget.value)}
+                  />
                 </Group>
               </>
             )}
             <Group justify="flex-end" mt="xs">
-              <Button size="xs" variant="default" onClick={() => setReleaseTarget(null)}>Cancel</Button>
-              <Button size="xs" color="orange" loading={releasing} onClick={() => void executeRelease(releaseTarget.leaseId)}>
+              <Button size="xs" variant="default" onClick={() => setReleaseTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                size="xs"
+                color="orange"
+                loading={releasing}
+                onClick={() => void executeRelease(releaseTarget.leaseId)}
+              >
                 {relSkipRollback ? 'Mark Consumed' : relJdbcUrl.trim() ? 'Rollback & Release' : 'Flag Pending Rollback'}
               </Button>
             </Group>

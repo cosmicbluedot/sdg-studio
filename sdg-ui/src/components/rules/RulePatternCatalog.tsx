@@ -23,11 +23,7 @@ interface RulePatternCatalogProps {
   onOpenDrawer: (tableKey: string, sectionId: BusinessRuleSectionId) => void;
 }
 
-export function RulePatternCatalog({
-  tables,
-  onOpenWizard,
-  onOpenDrawer,
-}: RulePatternCatalogProps) {
+export function RulePatternCatalog({ tables, onOpenWizard, onOpenDrawer }: RulePatternCatalogProps) {
   return (
     <div>
       <Text size="xs" fw={700} c="dimmed" tt="uppercase" mb="xs">

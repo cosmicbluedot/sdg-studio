@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import {
-  credStorageKey,
-  loadSessionCreds,
-  saveSessionCreds,
-} from '../components/copyMask/copyMaskConstants';
+import { credStorageKey, loadSessionCreds, saveSessionCreds } from '../components/copyMask/copyMaskConstants';
 import {
   loadInitialRunTargets,
   persistRunTargetsWithoutPasswords,
@@ -34,9 +30,13 @@ describe('sessionStorage credential hygiene', () => {
     // Simulate a legacy browser session that still held a password
     window.sessionStorage.setItem(
       runTargetSessionKey('demo'),
-      JSON.stringify({ primary: { jdbcUrl: 'jdbc:postgresql://sdg-postgres:5432/app', username: 'sdg', password: 'legacy-pw' } })
+      JSON.stringify({
+        primary: { jdbcUrl: 'jdbc:postgresql://sdg-postgres:5432/app', username: 'sdg', password: 'legacy-pw' },
+      })
     );
-    const loaded = loadInitialRunTargets('demo', [{ id: 'primary', name: 'Primary', dialect: 'POSTGRESQL', ddlFiles: [] }]);
+    const loaded = loadInitialRunTargets('demo', [
+      { id: 'primary', name: 'Primary', dialect: 'POSTGRESQL', ddlFiles: [] },
+    ]);
     expect(loaded.primary.password).toBe('');
     expect(window.sessionStorage.getItem(runTargetSessionKey('demo'))).not.toContain('legacy-pw');
   });
@@ -83,7 +83,9 @@ describe('sessionStorage credential hygiene', () => {
     expect(raw).toContain('vault:secret/sdg/qa#password');
     expect(raw).not.toContain('"password"');
 
-    const loaded = loadInitialRunTargets('demo', [{ id: 'primary', name: 'Primary', dialect: 'POSTGRESQL', ddlFiles: [] }]);
+    const loaded = loadInitialRunTargets('demo', [
+      { id: 'primary', name: 'Primary', dialect: 'POSTGRESQL', ddlFiles: [] },
+    ]);
     expect(loaded.primary.password).toBe('vault:secret/sdg/qa#password');
 
     saveSessionCreds('demo', {

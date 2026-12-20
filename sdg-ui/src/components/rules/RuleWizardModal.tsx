@@ -68,14 +68,7 @@ function pickDefaultTableKey(
   return tables[0] ? formatTableId(tables[0].id) : null;
 }
 
-function RuleWizardForm({
-  wizardKind,
-  tables,
-  tableByKey,
-  config,
-  onConfigChange,
-  onClose,
-}: RuleWizardFormProps) {
+function RuleWizardForm({ wizardKind, tables, tableByKey, config, onConfigChange, onClose }: RuleWizardFormProps) {
   const childTables = useMemo(
     () => tables.filter((t) => t.foreignKeys.some((fk) => formatTableId(fk.targetTable) !== formatTableId(t.id))),
     [tables]
@@ -151,7 +144,7 @@ function RuleWizardForm({
     return list.map((t) => ({ value: formatTableId(t.id), label: formatSqlTableName(t.id) }));
   }, [wizardKind, childTables, multiParentTables, multiDateTables, tables]);
 
-  const activeTableDef = selectedTableKey ? tableByKey.get(selectedTableKey) ?? null : null;
+  const activeTableDef = selectedTableKey ? (tableByKey.get(selectedTableKey) ?? null) : null;
   const externalParentFks = useMemo(
     () =>
       activeTableDef
@@ -194,13 +187,9 @@ function RuleWizardForm({
       .filter((c) => ['INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE'].includes(c.logicalType))
       .map((c) => c.name) ?? [];
   const dateColOptions =
-    activeTableDef?.columns
-      .filter((c) => ['DATE', 'TIMESTAMP'].includes(c.logicalType))
-      .map((c) => c.name) ?? [];
+    activeTableDef?.columns.filter((c) => ['DATE', 'TIMESTAMP'].includes(c.logicalType)).map((c) => c.name) ?? [];
   const parentDateColOptions =
-    drivingParentDef?.columns
-      .filter((c) => ['DATE', 'TIMESTAMP'].includes(c.logicalType))
-      .map((c) => c.name) ?? [];
+    drivingParentDef?.columns.filter((c) => ['DATE', 'TIMESTAMP'].includes(c.logicalType)).map((c) => c.name) ?? [];
   const wizScopedTargetCols = useMemo(() => {
     if (!wizSfkFkCol) return [];
     const fk = externalParentFks.find((f) => f.sourceColumns[0] === wizSfkFkCol);
@@ -306,8 +295,20 @@ function RuleWizardForm({
             label="2. When parent row matches"
           />
           <SimpleGrid cols={2}>
-            <NumberInput size="xs" label="3. Minimum child rows per parent" min={0} value={minCount} onChange={setMinCount} />
-            <NumberInput size="xs" label="Maximum child rows per parent" min={0} value={maxCount} onChange={setMaxCount} />
+            <NumberInput
+              size="xs"
+              label="3. Minimum child rows per parent"
+              min={0}
+              value={minCount}
+              onChange={setMinCount}
+            />
+            <NumberInput
+              size="xs"
+              label="Maximum child rows per parent"
+              min={0}
+              value={maxCount}
+              onChange={setMaxCount}
+            />
           </SimpleGrid>
         </>
       )}
@@ -315,22 +316,71 @@ function RuleWizardForm({
       {wizardKind === 'lifecycle' && (
         <>
           <SimpleGrid cols={2}>
-            <Select size="xs" label="Sequence # Column (opt)" clearable data={tableColOptions} value={seqCol} onChange={setSeqCol} />
-            <Select size="xs" label="Event Date Column (opt)" clearable data={dateColOptions} value={dateCol} onChange={setDateCol} />
-            <Select size="xs" label="Start Anchor Date on Parent (opt)" clearable data={parentDateColOptions} value={anchorCol} onChange={setAnchorCol} />
-            <Select size="xs" label="Event Type / Status Column" clearable data={tableColOptions} value={typeCol} onChange={setTypeCol} />
+            <Select
+              size="xs"
+              label="Sequence # Column (opt)"
+              clearable
+              data={tableColOptions}
+              value={seqCol}
+              onChange={setSeqCol}
+            />
+            <Select
+              size="xs"
+              label="Event Date Column (opt)"
+              clearable
+              data={dateColOptions}
+              value={dateCol}
+              onChange={setDateCol}
+            />
+            <Select
+              size="xs"
+              label="Start Anchor Date on Parent (opt)"
+              clearable
+              data={parentDateColOptions}
+              value={anchorCol}
+              onChange={setAnchorCol}
+            />
+            <Select
+              size="xs"
+              label="Event Type / Status Column"
+              clearable
+              data={tableColOptions}
+              value={typeCol}
+              onChange={setTypeCol}
+            />
           </SimpleGrid>
           <SimpleGrid cols={3}>
-            <TextInput size="xs" label="Step 1 (Always 1st)" value={step1Val} onChange={(e) => setStep1Val(e.currentTarget.value)} />
-            <TextInput size="xs" label="Step 2 (0–3×, opt)" value={step2Val} onChange={(e) => setStep2Val(e.currentTarget.value)} />
-            <TextInput size="xs" label="Step 3 (Final, opt)" value={step3Val} onChange={(e) => setStep3Val(e.currentTarget.value)} />
+            <TextInput
+              size="xs"
+              label="Step 1 (Always 1st)"
+              value={step1Val}
+              onChange={(e) => setStep1Val(e.currentTarget.value)}
+            />
+            <TextInput
+              size="xs"
+              label="Step 2 (0–3×, opt)"
+              value={step2Val}
+              onChange={(e) => setStep2Val(e.currentTarget.value)}
+            />
+            <TextInput
+              size="xs"
+              label="Step 3 (Final, opt)"
+              value={step3Val}
+              onChange={(e) => setStep3Val(e.currentTarget.value)}
+            />
           </SimpleGrid>
         </>
       )}
 
       {wizardKind === 'split' && (
         <SimpleGrid cols={3}>
-          <Select size="xs" label="Number Column to Split" data={numericColOptions} value={splitCol} onChange={setSplitCol} />
+          <Select
+            size="xs"
+            label="Number Column to Split"
+            data={numericColOptions}
+            value={splitCol}
+            onChange={setSplitCol}
+          />
           <Select
             size="xs"
             label="How Should Numbers Add Up?"
@@ -393,15 +443,56 @@ function RuleWizardForm({
         <>
           <SimpleGrid cols={2}>
             <Select size="xs" label="Status Column" data={tableColOptions} value={typeCol} onChange={setTypeCol} />
-            <Select size="xs" label="Sequence # Column (opt)" clearable data={tableColOptions} value={seqCol} onChange={setSeqCol} />
-            <Select size="xs" label="Event Date Column (opt)" clearable data={dateColOptions} value={dateCol} onChange={setDateCol} />
-            <Select size="xs" label="Start Dates From Parent (opt)" clearable data={parentDateColOptions} value={anchorCol} onChange={setAnchorCol} />
+            <Select
+              size="xs"
+              label="Sequence # Column (opt)"
+              clearable
+              data={tableColOptions}
+              value={seqCol}
+              onChange={setSeqCol}
+            />
+            <Select
+              size="xs"
+              label="Event Date Column (opt)"
+              clearable
+              data={dateColOptions}
+              value={dateCol}
+              onChange={setDateCol}
+            />
+            <Select
+              size="xs"
+              label="Start Dates From Parent (opt)"
+              clearable
+              data={parentDateColOptions}
+              value={anchorCol}
+              onChange={setAnchorCol}
+            />
           </SimpleGrid>
           <SimpleGrid cols={4}>
-            <TextInput size="xs" label="Starting Status" value={wizSmInit} onChange={(e) => setWizSmInit(e.currentTarget.value)} />
-            <TextInput size="xs" label="Middle / Review Status" value={wizSmMid} onChange={(e) => setWizSmMid(e.currentTarget.value)} />
-            <TextInput size="xs" label="Outcome A (70%, End)" value={wizSmAccept} onChange={(e) => setWizSmAccept(e.currentTarget.value)} />
-            <TextInput size="xs" label="Outcome B (30%, End)" value={wizSmReject} onChange={(e) => setWizSmReject(e.currentTarget.value)} />
+            <TextInput
+              size="xs"
+              label="Starting Status"
+              value={wizSmInit}
+              onChange={(e) => setWizSmInit(e.currentTarget.value)}
+            />
+            <TextInput
+              size="xs"
+              label="Middle / Review Status"
+              value={wizSmMid}
+              onChange={(e) => setWizSmMid(e.currentTarget.value)}
+            />
+            <TextInput
+              size="xs"
+              label="Outcome A (70%, End)"
+              value={wizSmAccept}
+              onChange={(e) => setWizSmAccept(e.currentTarget.value)}
+            />
+            <TextInput
+              size="xs"
+              label="Outcome B (30%, End)"
+              value={wizSmReject}
+              onChange={(e) => setWizSmReject(e.currentTarget.value)}
+            />
           </SimpleGrid>
           <Text size="11px" c="dimmed">
             Creates a starter 4-status branching flow you can customize with appeal loops, weights, and parent guards
@@ -433,7 +524,13 @@ function RuleWizardForm({
             onChange={setWizSfkMatchCol}
             disabled={!wizSfkFkCol}
           />
-          <Select size="xs" label="Matching Owner Column on This Table" data={tableColOptions} value={wizSfkLocalCol} onChange={setWizSfkLocalCol} />
+          <Select
+            size="xs"
+            label="Matching Owner Column on This Table"
+            data={tableColOptions}
+            value={wizSfkLocalCol}
+            onChange={setWizSfkLocalCol}
+          />
           <Select
             size="xs"
             label="If Owner Has No Matching Record"
@@ -451,15 +548,47 @@ function RuleWizardForm({
       {wizardKind === 'intervals' && (
         <>
           <SimpleGrid cols={2}>
-            <Select size="xs" label="Start Date Column" data={dateColOptions} value={wizNrStartCol} onChange={setWizNrStartCol} />
-            <Select size="xs" label="End Date Column" data={dateColOptions} value={wizNrEndCol} onChange={setWizNrEndCol} />
-            <MultiSelect size="xs" label="No Overlap Per (opt — blank = per parent)" data={tableColOptions} value={multiCols} onChange={setMultiCols} />
-            <Select size="xs" label="Earliest Start Date on Parent (opt)" clearable data={parentDateColOptions} value={anchorCol} onChange={setAnchorCol} />
+            <Select
+              size="xs"
+              label="Start Date Column"
+              data={dateColOptions}
+              value={wizNrStartCol}
+              onChange={setWizNrStartCol}
+            />
+            <Select
+              size="xs"
+              label="End Date Column"
+              data={dateColOptions}
+              value={wizNrEndCol}
+              onChange={setWizNrEndCol}
+            />
+            <MultiSelect
+              size="xs"
+              label="No Overlap Per (opt — blank = per parent)"
+              data={tableColOptions}
+              value={multiCols}
+              onChange={setMultiCols}
+            />
+            <Select
+              size="xs"
+              label="Earliest Start Date on Parent (opt)"
+              clearable
+              data={parentDateColOptions}
+              value={anchorCol}
+              onChange={setAnchorCol}
+            />
           </SimpleGrid>
           <SimpleGrid cols={3}>
             <NumberInput size="xs" label="Min Duration (days)" min={0} value={wizNrDurMin} onChange={setWizNrDurMin} />
             <NumberInput size="xs" label="Max Duration (days)" min={0} value={wizNrDurMax} onChange={setWizNrDurMax} />
-            <NumberInput size="xs" label="Max Allowed at Same Time" min={1} max={100} value={wizNrMaxConc} onChange={setWizNrMaxConc} />
+            <NumberInput
+              size="xs"
+              label="Max Allowed at Same Time"
+              min={1}
+              max={100}
+              value={wizNrMaxConc}
+              onChange={setWizNrMaxConc}
+            />
           </SimpleGrid>
           <Switch
             size="xs"

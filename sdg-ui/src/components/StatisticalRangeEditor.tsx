@@ -30,6 +30,7 @@ import type {
 } from '../types';
 import { CurvePreviewChart } from './CurvePreviewChart';
 import { RuleExamplePopover } from './RuleExamplePopover';
+import { useStableRowIds } from '../utils/listKeys';
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -55,14 +56,10 @@ interface NumericCurveEditorProps {
  * while exposing Mean/StdDev and Empirical percentile breakpoints on demand.
  */
 export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorProps) {
-  const [showAdvanced, setShowAdvanced] = useState(
-    Boolean(rule.mean != null || rule.stdDev != null)
-  );
+  const [showAdvanced, setShowAdvanced] = useState(Boolean(rule.mean != null || rule.stdDev != null));
   const [showFit, setShowFit] = useState(false);
   const [sampleText, setSampleText] = useState('');
-  const [discreteHint, setDiscreteHint] = useState(
-    col.logicalType === 'INTEGER' || col.logicalType === 'BIGINT'
-  );
+  const [discreteHint, setDiscreteHint] = useState(col.logicalType === 'INTEGER' || col.logicalType === 'BIGINT');
   const [fitting, setFitting] = useState(false);
   const [fitNote, setFitNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [showWhatIf, setShowWhatIf] = useState(Boolean(rule.whatIf?.enabled));
@@ -71,6 +68,7 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
   const maxVal = rule.max ?? 1000;
   const isInt = col.logicalType === 'INTEGER' || col.logicalType === 'BIGINT';
   const quantiles = rule.quantiles ?? [];
+  const quantileRowIds = useStableRowIds(quantiles.length, 'quantile');
   const whatIf: WhatIfOverlayConfig = rule.whatIf ?? { enabled: false };
 
   function patchWhatIf(partial: Partial<WhatIfOverlayConfig>) {
@@ -128,7 +126,7 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
             { p: 0.3, value: round(lo + span * 0.18) },
             { p: 0.45, value: round(lo + span * 0.25) },
             { p: 0.55, value: round(lo + span * 0.72) },
-            { p: 0.75, value: round(lo + span * 0.80) },
+            { p: 0.75, value: round(lo + span * 0.8) },
             { p: 0.9, value: round(lo + span * 0.88) },
             { p: 1.0, value: round(lo + span) },
           ]
@@ -313,7 +311,9 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
             />
           </SimpleGrid>
           <Group gap={4} wrap="wrap">
-            <Text size="10px" c="dimmed">Presets:</Text>
+            <Text size="10px" c="dimmed">
+              Presets:
+            </Text>
             <Button size="compact-xs" variant="light" onClick={() => onPatch({ alpha: 5, beta: 1.5 })}>
               Left-Skewed (5 / 1.5)
             </Button>
@@ -364,7 +364,7 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
               </Group>
             </Group>
             {quantiles.map((q, idx) => (
-              <Group key={idx} gap="xs" wrap="nowrap">
+              <Group key={quantileRowIds.ids[idx]} gap="xs" wrap="nowrap">
                 <NumberInput
                   size="xs"
                   label={idx === 0 ? 'Percentile (%)' : undefined}
@@ -383,14 +383,18 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
                   value={q.value}
                   onChange={(v) => updateQuantile(idx, { value: Number(v) || 0 })}
                 />
-                <ActionIcon className="sdg-danger-hover"
+                <ActionIcon
+                  className="sdg-danger-hover"
                   size="sm"
                   variant="subtle"
                   color="gray"
                   mt={idx === 0 ? 18 : 0}
                   aria-label={`Remove percentile row ${idx + 1}`}
                   disabled={quantiles.length <= 2}
-                  onClick={() => onPatch({ quantiles: quantiles.filter((_, i) => i !== idx) })}
+                  onClick={() => {
+                    quantileRowIds.removeAt(idx);
+                    onPatch({ quantiles: quantiles.filter((_, i) => i !== idx) });
+                  }}
                 >
                   <Trash2 size={13} />
                 </ActionIcon>
@@ -403,10 +407,7 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
               leftSection={<Plus size={12} />}
               onClick={() =>
                 onPatch({
-                  quantiles: [
-                    ...quantiles,
-                    { p: 0.5, value: round((minVal + maxVal) / 2) },
-                  ],
+                  quantiles: [...quantiles, { p: 0.5, value: round((minVal + maxVal) / 2) }],
                 })
               }
             >
@@ -456,7 +457,13 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
             variant="subtle"
             color={whatIf.enabled ? 'orange' : 'gray'}
             leftSection={showWhatIf ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-            rightSection={whatIf.enabled ? <Badge size="xs" color="orange" variant="filled">ON</Badge> : null}
+            rightSection={
+              whatIf.enabled ? (
+                <Badge size="xs" color="orange" variant="filled">
+                  ON
+                </Badge>
+              ) : null
+            }
             onClick={() => setShowWhatIf((o) => !o)}
           >
             What-If / Stress Test Overlay
@@ -485,7 +492,12 @@ export function NumericCurveEditor({ col, rule, onPatch }: NumericCurveEditorPro
                 checked={discreteHint}
                 onChange={(e) => setDiscreteHint(e.currentTarget.checked)}
               />
-              <Button size="compact-xs" loading={fitting} leftSection={<Sparkles size={11} />} onClick={handleFitSamples}>
+              <Button
+                size="compact-xs"
+                loading={fitting}
+                leftSection={<Sparkles size={11} />}
+                onClick={handleFitSamples}
+              >
                 Auto-Fit Curve
               </Button>
             </Group>
@@ -590,6 +602,7 @@ export function SeasonalDateEditor({ col, rule, onPatch }: SeasonalDateEditorPro
   const dow = sp.dayOfWeekWeights ?? [1, 1, 1, 1, 1, 1, 1];
   const months = sp.monthOfYearWeights ?? [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
   const windows = sp.anomalyWindows ?? [];
+  const windowRowIds = useStableRowIds(windows.length, 'window');
 
   function patchSeasonal(partial: Partial<SeasonalPatternConfig>) {
     onPatch({
@@ -763,7 +776,7 @@ export function SeasonalDateEditor({ col, rule, onPatch }: SeasonalDateEditorPro
                 </Button>
               </Group>
               {windows.map((w, idx) => (
-                <Group key={idx} gap={4} wrap="nowrap">
+                <Group key={windowRowIds.ids[idx]} gap={4} wrap="nowrap">
                   <TextInput
                     size="xs"
                     placeholder="Label"
@@ -797,12 +810,16 @@ export function SeasonalDateEditor({ col, rule, onPatch }: SeasonalDateEditorPro
                     value={w.multiplier ?? 3}
                     onChange={(v) => updateWindow(idx, { multiplier: Math.max(0, Number(v) || 0) })}
                   />
-                  <ActionIcon className="sdg-danger-hover"
+                  <ActionIcon
+                    className="sdg-danger-hover"
                     size="sm"
                     variant="subtle"
                     color="gray"
                     aria-label={`Remove anomaly window ${idx + 1}`}
-                    onClick={() => patchSeasonal({ anomalyWindows: windows.filter((_, i) => i !== idx) })}
+                    onClick={() => {
+                      windowRowIds.removeAt(idx);
+                      patchSeasonal({ anomalyWindows: windows.filter((_, i) => i !== idx) });
+                    }}
                   >
                     <Trash2 size={12} />
                   </ActionIcon>

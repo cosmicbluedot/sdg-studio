@@ -1,7 +1,8 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Badge, Box, Button, Group, Loader, Paper, Stack, Text } from '@mantine/core';
 import { api } from '../api';
 import type { ColumnRuleConfig } from '../types';
+import { withStableKeys } from '../utils/listKeys';
 
 interface CurvePreviewChartProps {
   rule: ColumnRuleConfig;
@@ -81,6 +82,9 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
     [rule, min, max, logicalType]
   );
 
+  const latestCurveParamsRef = useRef({ rule, min, max, logicalType });
+  latestCurveParamsRef.current = { rule, min, max, logicalType };
+
   useEffect(() => {
     if (hasDynamicDateBounds && !showIllustrative) {
       setData(null);
@@ -88,17 +92,19 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
       setLoading(false);
       return;
     }
+    if (!payloadKey || retryTick < 0) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoading(true);
       setError(null);
       try {
+        const { rule: r, min: mn, max: mx, logicalType: lt } = latestCurveParamsRef.current;
         const res = await api.previewCurve(
           {
-            rule,
-            min,
-            max,
-            logicalType,
+            rule: r,
+            min: mn,
+            max: mx,
+            logicalType: lt,
             buckets: 28,
             sampleCount: 5,
             seed: 42,
@@ -230,111 +236,114 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
             </Button>
           </Group>
         ) : (
-        <Box>
-          <svg
-            viewBox={`0 0 ${width} ${height}`}
-            width="100%"
-            height={height}
-            role="img"
-            aria-label={`Preview of ${data?.distribution ?? 'distribution'} shape from ${firstLabel} to ${lastLabel}`}
-            style={{ display: 'block', overflow: 'visible' }}
-          >
-            <defs>
-              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="var(--mantine-color-indigo-5)" stopOpacity="0.38" />
-                <stop offset="100%" stopColor="var(--mantine-color-indigo-5)" stopOpacity="0.04" />
-              </linearGradient>
-            </defs>
+          <Box>
+            <svg
+              viewBox={`0 0 ${width} ${height}`}
+              width="100%"
+              height={height}
+              role="img"
+              aria-label={`Preview of ${data?.distribution ?? 'distribution'} shape from ${firstLabel} to ${lastLabel}`}
+              style={{ display: 'block', overflow: 'visible' }}
+            >
+              <defs>
+                <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--mantine-color-indigo-5)" stopOpacity="0.38" />
+                  <stop offset="100%" stopColor="var(--mantine-color-indigo-5)" stopOpacity="0.04" />
+                </linearGradient>
+              </defs>
 
-            <line
-              x1={padX}
-              y1={padTop + plotH}
-              x2={padX + plotW}
-              y2={padTop + plotH}
-              stroke="var(--mantine-color-gray-4)"
-              strokeWidth="1"
-            />
-
-            {data?.temporal ? (
-              pts.map((p, i) => {
-                const bw = Math.max(2, plotW / Math.max(1, pts.length) - 2);
-                const x = padX + (i * plotW) / Math.max(1, pts.length) + 1;
-                const bh = Math.max(1, plotH * Math.min(1, Math.max(0, p.density)));
-                return (
-                  <rect
-                    key={i}
-                    x={x}
-                    y={padTop + plotH - bh}
-                    width={bw}
-                    height={bh}
-                    rx={1.5}
-                    fill="var(--mantine-color-indigo-5)"
-                    fillOpacity={0.78}
-                  />
-                );
-              })
-            ) : (
-              <>
-                {areaPath && <path d={areaPath} fill={`url(#${gradId})`} />}
-                {linePath && (
-                  <path
-                    d={linePath}
-                    fill="none"
-                    stroke="var(--mantine-color-indigo-6)"
-                    strokeWidth="2"
-                    strokeLinejoin="round"
-                  />
-                )}
-              </>
-            )}
-
-            {p10X != null && (
               <line
-                x1={p10X}
-                y1={padTop}
-                x2={p10X}
+                x1={padX}
+                y1={padTop + plotH}
+                x2={padX + plotW}
                 y2={padTop + plotH}
-                stroke="var(--mantine-color-gray-5)"
-                strokeDasharray="2 2"
+                stroke="var(--mantine-color-gray-4)"
                 strokeWidth="1"
               />
-            )}
-            {p90X != null && (
-              <line
-                x1={p90X}
-                y1={padTop}
-                x2={p90X}
-                y2={padTop + plotH}
-                stroke="var(--mantine-color-gray-5)"
-                strokeDasharray="2 2"
-                strokeWidth="1"
-              />
-            )}
-            {medX != null && (
-              <line
-                x1={medX}
-                y1={padTop}
-                x2={medX}
-                y2={padTop + plotH}
-                stroke="var(--mantine-color-teal-6)"
-                strokeDasharray="3 2"
-                strokeWidth="1.5"
-              />
-            )}
 
-            <text x={padX} y={height - 2} fontSize="9" fill="var(--mantine-color-dimmed)">
-              {firstLabel}
-            </text>
-            <text x={padX + plotW} y={height - 2} fontSize="9" textAnchor="end" fill="var(--mantine-color-dimmed)">
-              {lastLabel}
-            </text>
-          </svg>
-        </Box>
+              {data?.temporal ? (
+                withStableKeys(pts, (p) => `${p.x}:${p.label}:${p.density}`).map(
+                  ({ item: p, key: ptKey, index: i }) => {
+                    const bw = Math.max(2, plotW / Math.max(1, pts.length) - 2);
+                    const x = padX + (i * plotW) / Math.max(1, pts.length) + 1;
+                    const bh = Math.max(1, plotH * Math.min(1, Math.max(0, p.density)));
+                    return (
+                      <rect
+                        key={ptKey}
+                        x={x}
+                        y={padTop + plotH - bh}
+                        width={bw}
+                        height={bh}
+                        rx={1.5}
+                        fill="var(--mantine-color-indigo-5)"
+                        fillOpacity={0.78}
+                      />
+                    );
+                  }
+                )
+              ) : (
+                <>
+                  {areaPath && <path d={areaPath} fill={`url(#${gradId})`} />}
+                  {linePath && (
+                    <path
+                      d={linePath}
+                      fill="none"
+                      stroke="var(--mantine-color-indigo-6)"
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                </>
+              )}
+
+              {p10X != null && (
+                <line
+                  x1={p10X}
+                  y1={padTop}
+                  x2={p10X}
+                  y2={padTop + plotH}
+                  stroke="var(--mantine-color-gray-5)"
+                  strokeDasharray="2 2"
+                  strokeWidth="1"
+                />
+              )}
+              {p90X != null && (
+                <line
+                  x1={p90X}
+                  y1={padTop}
+                  x2={p90X}
+                  y2={padTop + plotH}
+                  stroke="var(--mantine-color-gray-5)"
+                  strokeDasharray="2 2"
+                  strokeWidth="1"
+                />
+              )}
+              {medX != null && (
+                <line
+                  x1={medX}
+                  y1={padTop}
+                  x2={medX}
+                  y2={padTop + plotH}
+                  stroke="var(--mantine-color-teal-6)"
+                  strokeDasharray="3 2"
+                  strokeWidth="1.5"
+                />
+              )}
+
+              <text x={padX} y={height - 2} fontSize="9" fill="var(--mantine-color-dimmed)">
+                {firstLabel}
+              </text>
+              <text x={padX + plotW} y={height - 2} fontSize="9" textAnchor="end" fill="var(--mantine-color-dimmed)">
+                {lastLabel}
+              </text>
+            </svg>
+          </Box>
         )}
 
         {hasDynamicDateBounds && data && (
           <Text size="10px" c="dimmed">
-            Actual bounds come from each row&apos;s linked parent/FK date — preview shows the shape over an example window.
+            Actual bounds come from each row&apos;s linked parent/FK date — preview shows the shape over an example
+            window.
           </Text>
         )}
 
@@ -342,19 +351,35 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
           <Stack gap={2}>
             <Group gap="sm" wrap="wrap">
               <Text size="11px" c="dimmed" className="sdg-num">
-                P10: <Text span fw={600} c="var(--mantine-color-text)">{fmtShort(summary.p10)}</Text>
+                P10:{' '}
+                <Text span fw={600} c="var(--mantine-color-text)">
+                  {fmtShort(summary.p10)}
+                </Text>
               </Text>
               <Text size="11px" c="teal" className="sdg-num">
-                Median: <Text span fw={600}>{fmtShort(summary.median)}</Text>
+                Median:{' '}
+                <Text span fw={600}>
+                  {fmtShort(summary.median)}
+                </Text>
               </Text>
               <Text size="11px" c="dimmed" className="sdg-num">
-                P90: <Text span fw={600} c="var(--mantine-color-text)">{fmtShort(summary.p90)}</Text>
+                P90:{' '}
+                <Text span fw={600} c="var(--mantine-color-text)">
+                  {fmtShort(summary.p90)}
+                </Text>
               </Text>
             </Group>
             {!data?.temporal && summary.max > summary.min && (
               <Text size="11px" c="dimmed">
-                Half of values fall below <Text span fw={500} c="var(--sdg-ink)">{fmtShort(summary.median)}</Text>; 1 in 10 exceed{' '}
-                <Text span fw={500} c="var(--sdg-ink)">{fmtShort(summary.p90)}</Text>.
+                Half of values fall below{' '}
+                <Text span fw={500} c="var(--sdg-ink)">
+                  {fmtShort(summary.median)}
+                </Text>
+                ; 1 in 10 exceed{' '}
+                <Text span fw={500} c="var(--sdg-ink)">
+                  {fmtShort(summary.p90)}
+                </Text>
+                .
               </Text>
             )}
           </Stack>
@@ -365,8 +390,8 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
             <Text size="10px" c="dimmed" mr={2}>
               Samples:
             </Text>
-            {data.samples.map((s, i) => (
-              <Badge key={i} size="xs" variant="outline" color="gray" ff="monospace">
+            {withStableKeys(data.samples, (s) => s).map(({ item: s, key: sampleKey }) => (
+              <Badge key={sampleKey} size="xs" variant="outline" color="gray" ff="monospace">
                 {s}
               </Badge>
             ))}
@@ -417,12 +442,24 @@ export function ScatterPreviewChart({
     [r, tailDegreesOfFreedom, ruleX, ruleY]
   );
 
+  const latestScatterParamsRef = useRef({ ruleX, ruleY, r, tailDegreesOfFreedom });
+  latestScatterParamsRef.current = { ruleX, ruleY, r, tailDegreesOfFreedom };
+
   useEffect(() => {
+    if (!key) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
+        const params = latestScatterParamsRef.current;
         const res = await api.previewScatter(
-          { ruleX, ruleY, r, tailDegreesOfFreedom, count: 110, seed: 1337 },
+          {
+            ruleX: params.ruleX,
+            ruleY: params.ruleY,
+            r: params.r,
+            tailDegreesOfFreedom: params.tailDegreesOfFreedom,
+            count: 110,
+            seed: 1337,
+          },
           controller.signal
         );
         if (!controller.signal.aborted) {
@@ -496,21 +533,28 @@ export function ScatterPreviewChart({
           Preview unavailable: {error}
         </Text>
       ) : (
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        width="100%"
-        height={height}
-        role="img"
-        aria-label={`Scatter plot of ${labelX} versus ${labelY} at correlation ${r.toFixed(2)}`}
-      >
-        <line x1={pad} y1={height - pad} x2={width - 6} y2={height - pad} stroke="var(--mantine-color-gray-4)" strokeWidth="1" />
-        <line x1={pad} y1={6} x2={pad} y2={height - pad} stroke="var(--mantine-color-gray-4)" strokeWidth="1" />
-        {pts.map((p, i) => {
-          const cx = pad + ((p.x - minX) / (maxX - minX)) * (width - pad - 10);
-          const cy = height - pad - ((p.y - minY) / (maxY - minY)) * (height - pad - 10);
-          return <circle key={i} cx={cx} cy={cy} r={2.2} fill={color} fillOpacity={0.7} />;
-        })}
-      </svg>
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          width="100%"
+          height={height}
+          role="img"
+          aria-label={`Scatter plot of ${labelX} versus ${labelY} at correlation ${r.toFixed(2)}`}
+        >
+          <line
+            x1={pad}
+            y1={height - pad}
+            x2={width - 6}
+            y2={height - pad}
+            stroke="var(--mantine-color-gray-4)"
+            strokeWidth="1"
+          />
+          <line x1={pad} y1={6} x2={pad} y2={height - pad} stroke="var(--mantine-color-gray-4)" strokeWidth="1" />
+          {withStableKeys(pts, (p) => `${p.x}:${p.y}`).map(({ item: p, key: ptKey }) => {
+            const cx = pad + ((p.x - minX) / (maxX - minX)) * (width - pad - 10);
+            const cy = height - pad - ((p.y - minY) / (maxY - minY)) * (height - pad - 10);
+            return <circle key={ptKey} cx={cx} cy={cy} r={2.2} fill={color} fillOpacity={0.7} />;
+          })}
+        </svg>
       )}
     </Paper>
   );
@@ -527,11 +571,7 @@ interface DriftPreviewChartProps {
   shockStdDev?: number;
 }
 
-const DRIFT_COLORS = [
-  'var(--mantine-color-indigo-6)',
-  'var(--mantine-color-gray-6)',
-  'var(--mantine-color-teal-6)',
-];
+const DRIFT_COLORS = ['var(--mantine-color-indigo-6)', 'var(--mantine-color-gray-6)', 'var(--mantine-color-teal-6)'];
 
 /**
  * Compact 3-path AR(1) / Random-Walk sparkline preview backed by {@code /api/stats/preview-drift}.
@@ -564,20 +604,41 @@ export function DriftPreviewChart({
     [min, max, start, autocorrelation, driftPerStep, driftPctPerStep, shockStdDev]
   );
 
+  const latestDriftParamsRef = useRef({
+    min,
+    max,
+    start,
+    autocorrelation,
+    driftPerStep,
+    driftPctPerStep,
+    shockStdDev,
+  });
+  latestDriftParamsRef.current = {
+    min,
+    max,
+    start,
+    autocorrelation,
+    driftPerStep,
+    driftPctPerStep,
+    shockStdDev,
+  };
+
   useEffect(() => {
+    if (!key) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoading(true);
       try {
+        const p = latestDriftParamsRef.current;
         const res = await api.previewDrift(
           {
-            min,
-            max,
-            start,
-            autocorrelation,
-            driftPerStep,
-            driftPctPerStep,
-            shockStdDev,
+            min: p.min,
+            max: p.max,
+            start: p.start,
+            autocorrelation: p.autocorrelation,
+            driftPerStep: p.driftPerStep,
+            driftPctPerStep: p.driftPctPerStep,
+            shockStdDev: p.shockStdDev,
             steps: 24,
             paths: 3,
             seed: 2026,
@@ -647,50 +708,52 @@ export function DriftPreviewChart({
           Preview unavailable: {error}
         </Text>
       ) : (
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        width="100%"
-        height={height}
-        role="img"
-        aria-label={`Simulated 24-step time-series drift preview for ${columnName}`}
-      >
-        {data && (
-          <line
-            x1={padX}
-            y1={mapY(data.start)}
-            x2={padX + plotW}
-            y2={mapY(data.start)}
-            stroke="var(--mantine-color-gray-4)"
-            strokeDasharray="3 2"
-            strokeWidth="1"
-          />
-        )}
-        {(data?.paths ?? []).map((series, pi) => {
-          const d = series
-            .map((v, ti) => {
-              const x = padX + (series.length <= 1 ? 0 : (ti / (series.length - 1)) * plotW);
-              return `${ti === 0 ? 'M' : 'L'}${x.toFixed(1)},${mapY(v).toFixed(1)}`;
-            })
-            .join(' ');
-          return (
-            <path
-              key={pi}
-              d={d}
-              fill="none"
-              stroke={DRIFT_COLORS[pi % DRIFT_COLORS.length]}
-              strokeWidth={pi === 0 ? 1.8 : 1.3}
-              strokeOpacity={pi === 0 ? 0.95 : 0.65}
-              strokeLinejoin="round"
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          width="100%"
+          height={height}
+          role="img"
+          aria-label={`Simulated 24-step time-series drift preview for ${columnName}`}
+        >
+          {data && (
+            <line
+              x1={padX}
+              y1={mapY(data.start)}
+              x2={padX + plotW}
+              y2={mapY(data.start)}
+              stroke="var(--mantine-color-gray-4)"
+              strokeDasharray="3 2"
+              strokeWidth="1"
             />
-          );
-        })}
-        <text x={padX} y={height - 2} fontSize="8.5" fill="var(--mantine-color-dimmed)">
-          range {fmtShort(loY)} – {fmtShort(hiY)}
-        </text>
-        <text x={padX + plotW} y={height - 2} fontSize="8.5" textAnchor="end" fill="var(--mantine-color-dimmed)">
-          step 1 → 24
-        </text>
-      </svg>
+          )}
+          {withStableKeys(data?.paths ?? [], (series) => series.map((v) => v.toFixed(2)).join(',')).map(
+            ({ item: series, key: pathKey, index: pi }) => {
+              const d = series
+                .map((v, ti) => {
+                  const x = padX + (series.length <= 1 ? 0 : (ti / (series.length - 1)) * plotW);
+                  return `${ti === 0 ? 'M' : 'L'}${x.toFixed(1)},${mapY(v).toFixed(1)}`;
+                })
+                .join(' ');
+              return (
+                <path
+                  key={pathKey}
+                  d={d}
+                  fill="none"
+                  stroke={DRIFT_COLORS[pi % DRIFT_COLORS.length]}
+                  strokeWidth={pi === 0 ? 1.8 : 1.3}
+                  strokeOpacity={pi === 0 ? 0.95 : 0.65}
+                  strokeLinejoin="round"
+                />
+              );
+            }
+          )}
+          <text x={padX} y={height - 2} fontSize="8.5" fill="var(--mantine-color-dimmed)">
+            range {fmtShort(loY)} – {fmtShort(hiY)}
+          </text>
+          <text x={padX + plotW} y={height - 2} fontSize="8.5" textAnchor="end" fill="var(--mantine-color-dimmed)">
+            step 1 → 24
+          </text>
+        </svg>
       )}
     </Paper>
   );

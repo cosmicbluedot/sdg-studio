@@ -17,30 +17,15 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
-import {
-  ArrowDown,
-  ArrowUp,
-  Check,
-  Pencil,
-  Plus,
-  Trash2,
-  Workflow,
-  X,
-} from 'lucide-react';
-import type {
-  LifecycleChainConfig,
-  LifecycleStepConfig,
-  TableConfig,
-} from '../../types';
-import { RULE_GUIDE_META, RuleExamplePopover } from '../RuleExamplePopover';
-import {
-  formatSpelToPlainEnglish,
-  VisualConditionBuilder,
-  type ParentColumnSource,
-} from '../VisualConditionBuilder';
+import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2, Workflow, X } from 'lucide-react';
+import type { LifecycleChainConfig, LifecycleStepConfig, TableConfig } from '../../types';
+import { RuleExamplePopover } from '../RuleExamplePopover';
+import { withStableKeys } from '../../utils/listKeys';
+import { formatSpelToPlainEnglish, VisualConditionBuilder, type ParentColumnSource } from '../VisualConditionBuilder';
 import {
   DAY_GAP_CURVE_OPTIONS,
   parseAnchorParentCol,
+  RuleAccordionHeader,
   useEscapeToCancel,
   type UndoDeleteNotifier,
 } from './ruleAccordionShared';
@@ -191,19 +176,17 @@ export function LifecycleRuleAccordion({
 
   return (
     <Accordion.Item value="lifecycle">
-      <Accordion.Control icon={<Workflow size={16} />}>
-        <Group gap="xs">
-          <Text fw={600} size="sm">
-            {RULE_GUIDE_META.lifecycle.title}
-          </Text>
-          <RuleExamplePopover ruleId="lifecycle" />
-          {(lifecycle?.steps?.length ?? 0) > 0 && (
+      <RuleAccordionHeader
+        icon={<Workflow size={16} />}
+        ruleId="lifecycle"
+        badge={
+          (lifecycle?.steps?.length ?? 0) > 0 ? (
             <Badge size="xs" variant="light" color="indigo">
               {lifecycle!.steps.length} steps
             </Badge>
-          )}
-        </Group>
-      </Accordion.Control>
+          ) : undefined
+        }
+      />
       <Accordion.Panel>
         <Stack gap="sm">
           {/* Top: Lifecycle Chain Settings in its own clear bordered card */}
@@ -238,11 +221,7 @@ export function LifecycleRuleAccordion({
                           Remove all {lifecycle.steps.length} lifecycle step{lifecycle.steps.length === 1 ? '' : 's'}?
                         </Text>
                         <Group justify="flex-end" gap={6}>
-                          <Button
-                            size="compact-xs"
-                            variant="default"
-                            onClick={() => setConfirmRemoveLifecycle(false)}
-                          >
+                          <Button size="compact-xs" variant="default" onClick={() => setConfirmRemoveLifecycle(false)}>
                             Cancel
                           </Button>
                           <Button
@@ -341,11 +320,11 @@ export function LifecycleRuleAccordion({
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {lifecycle!.steps.map((s, idx) => (
-                    <Table.Tr
-                      key={idx}
-                      bg={editingStepIdx === idx ? 'var(--mantine-color-indigo-light)' : undefined}
-                    >
+                  {withStableKeys(
+                    lifecycle!.steps,
+                    (s) => `${s.name ?? ''}|${s.when ?? ''}|${s.minCount}-${s.maxCount}`
+                  ).map(({ item: s, key, index: idx }) => (
+                    <Table.Tr key={key} bg={editingStepIdx === idx ? 'var(--mantine-color-indigo-light)' : undefined}>
                       <Table.Td fw={600}>
                         <Badge size="xs" variant="light" color="indigo" mr={6}>
                           {idx + 1}
@@ -393,12 +372,7 @@ export function LifecycleRuleAccordion({
                               </ActionIcon>
                             </Tooltip>
                             <Tooltip label="Edit step">
-                              <ActionIcon
-                                size="xs"
-                                variant="subtle"
-                                color="indigo"
-                                onClick={() => startEditStep(idx)}
-                              >
+                              <ActionIcon size="xs" variant="subtle" color="indigo" onClick={() => startEditStep(idx)}>
                                 <Pencil size={11} />
                               </ActionIcon>
                             </Tooltip>

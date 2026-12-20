@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "ignore": ["dist", "node_modules", "src/components/ruleGuidesData.ts"]
+    "ignore": ["dist", "node_modules", "src/components/ruleGuidesData.ts", "src/generated"]
   },
   "formatter": {
     "enabled": true,
@@ -27,30 +27,30 @@
     "rules": {
       "recommended": true,
       "suspicious": {
-        "noExplicitAny": "warn",
+        "noExplicitAny": "error",
         "noArrayIndexKey": "warn",
         "noAssignInExpressions": "warn",
         "noImplicitAnyLet": "warn",
         "noControlCharactersInRegex": "warn"
       },
       "correctness": {
-        "useExhaustiveDependencies": "warn",
-        "noUnusedVariables": "warn",
-        "noUnusedImports": "warn"
+        "useExhaustiveDependencies": "error",
+        "noUnusedVariables": "error",
+        "noUnusedImports": "error"
       },
       "style": {
         "noNonNullAssertion": "off",
-        "useConst": "warn",
+        "useConst": "error",
         "useTemplate": "off",
         "useNodejsImportProtocol": "off",
         "useNumberNamespace": "off"
       },
       "a11y": {
-        "noSvgWithoutTitle": "warn",
-        "useKeyWithClickEvents": "warn",
-        "useSemanticElements": "warn",
-        "useFocusableInteractive": "warn",
-        "noLabelWithoutControl": "warn"
+        "noSvgWithoutTitle": "error",
+        "useKeyWithClickEvents": "error",
+        "useSemanticElements": "error",
+        "useFocusableInteractive": "error",
+        "noLabelWithoutControl": "error"
       },
       "complexity": {
         "noForEach": "off",

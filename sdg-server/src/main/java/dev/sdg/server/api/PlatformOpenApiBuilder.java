@@ -4,10 +4,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static dev.sdg.server.api.PlatformOpenApiSchemas.*;
+
 /**
  * Generates the unified OpenAPI 3.1.0 specification covering the canonical {@code /api/v1/**}
  * platform surface (projects, configs, runs, copy-mask, data vending, webhooks, attestations,
- * and server-side secret providers) with zero external Springdoc/Swagger dependencies.
+ * profiler, stats/validation, subset/FPE, workspace operations, auth/admin, and secret providers)
+ * with zero external Springdoc/Swagger dependencies.
  */
 public final class PlatformOpenApiBuilder {
 
@@ -18,26 +21,29 @@ public final class PlatformOpenApiBuilder {
         spec.put("openapi", "3.1.0");
         spec.put("info", Map.of(
                 "title", "SDG Studio Platform API",
-                "version", "1.0.0",
-                "summary", "Constraint-aware synthetic data generation, copy-and-mask migration, TTL-leased test data vending, signed webhooks, and server-side secrets.",
+                "version", "1.0.1",
+                "summary", "Constraint-aware synthetic data generation, copy-and-mask migration, zero-PII profiling, TTL-leased data vending, signed webhooks, and server-side secrets.",
                 "license", Map.of("name", "Apache-2.0")
         ));
         spec.put("security", List.of(Map.of("ApiKeyAuth", List.of()), Map.of("BearerAuth", List.of())));
         spec.put("tags", List.of(
-                Map.of("name", "Projects", "description", "Project lifecycle, config revisions, and schema introspection"),
-                Map.of("name", "Runs", "description", "Asynchronous generation and copy-mask runs, SSE progress, cancellation, and rollback"),
-                Map.of("name", "Vending", "description", "Stateless mini-graph vending and atomic TTL-leased checkout pools"),
-                Map.of("name", "Webhooks", "description", "Outbound HMAC-SHA256 signed event notifications"),
-                Map.of("name", "Security", "description", "Server-side named secret reference provider discovery")
+                tag("Projects", "Project lifecycle, config revisions, and schema introspection"),
+                tag("Runs", "Asynchronous generation and copy-mask runs, SSE progress, cancellation, and rollback"),
+                tag("Vending", "Stateless mini-graph vending and atomic TTL-leased checkout pools"),
+                tag("Webhooks", "Outbound HMAC-SHA256 signed event notifications and delivery outbox"),
+                tag("Security", "Server-side named secret reference provider discovery"),
+                tag("Profiler", "Zero-PII JDBC/CSV/profile.json statistical profiling, Auto-PII scanning, and schema drift analysis"),
+                tag("Stats & Validation", "Live distribution previews, bivariate copula scatter, PSD matrix repair, and draft config validation"),
+                tag("Subset & FPE", "Relational subset traversal planning, live row-count estimation, and FPE previews"),
+                tag("Workspace & Schema Operations", "DDL uploads, data sources, logical mappings, YAML authoring, previews, introspection, and metadata"),
+                tag("Auth & Admin", "Authentication session identity, scoped API tokens, project RBAC memberships, and admin portal")
         ));
-
-        Map<String, Object> schemas = buildSchemas();
         spec.put("components", Map.of(
                 "securitySchemes", Map.of(
                         "ApiKeyAuth", Map.of("type", "apiKey", "in", "header", "name", "X-SDG-API-Key"),
                         "BearerAuth", Map.of("type", "http", "scheme", "bearer", "bearerFormat", "JWT or sdg_pat_*")
                 ),
-                "schemas", schemas
+                "schemas", PlatformOpenApiSchemas.buildSchemas()
         ));
 
         Map<String, Object> problemRef = Map.of("content", Map.of(
@@ -48,10 +54,27 @@ public final class PlatformOpenApiBuilder {
                 "description", "Client-supplied key to safely retry mutating requests without duplicate execution.",
                 "schema", Map.of("type", "string", "maxLength", 128)
         );
-        Map<String, Object> cursorParam = Map.of("name", "cursor", "in", "query", "schema", Map.of("type", "string"));
-        Map<String, Object> limitParam = Map.of("name", "limit", "in", "query", "schema", Map.of("type", "integer", "minimum", 1, "maximum", 200));
+        Map<String, Object> cursorParam = queryParam("cursor", str());
+        Map<String, Object> limitParam = Map.of(
+                "name", "limit", "in", "query",
+                "schema", Map.of("type", "integer", "minimum", 1, "maximum", 200)
+        );
 
         Map<String, Object> paths = new LinkedHashMap<>();
+        addProjectAndRunPaths(paths, problemRef, idemParam, cursorParam, limitParam);
+        addVendingAndWebhookPaths(paths, problemRef, idemParam, cursorParam, limitParam);
+        addProfilerStatsAndSubsetPaths(paths);
+        addWorkspaceAndAdminPaths(paths, problemRef, limitParam);
+        spec.put("paths", paths);
+        return spec;
+    }
+
+    private static void addProjectAndRunPaths(
+            Map<String, Object> paths, Map<String, Object> problemRef,
+            Map<String, Object> idemParam, Map<String, Object> cursorParam, Map<String, Object> limitParam
+    ) {
+        List<Map<String, Object>> proj = List.of(pathParam("project"));
+        List<Map<String, Object>> run = List.of(pathParam("runId"));
         paths.put("/api/v1/projects", Map.of(
                 "get", op("Projects", "List projects (cursor paginated)", List.of(cursorParam, limitParam), null,
                         Map.of("200", jsonResp("CursorPage of projects", ref("CursorPage")))),
@@ -60,39 +83,35 @@ public final class PlatformOpenApiBuilder {
                                 "422", merge(problemRef, "Validation error")))
         ));
         paths.put("/api/v1/projects/{project}", Map.of(
-                "get", op("Projects", "Get project summary", List.of(pathParam("project")), null,
-                        Map.of("200", jsonResp("OK", ref("ProjectSummary")),
-                                "404", merge(problemRef, "Not found"))),
-                "patch", op("Projects", "Rename project", List.of(pathParam("project")), jsonBody("RenameProjectRequest"),
-                        Map.of("200", jsonResp("Renamed", ref("ProjectSummary")),
-                                "422", merge(problemRef, "Validation error"))),
-                "delete", op("Projects", "Delete project and associated runs/pools/webhooks", List.of(pathParam("project")), null,
+                "get", op("Projects", "Get project summary", proj, null,
+                        Map.of("200", jsonResp("OK", ref("ProjectSummary")), "404", merge(problemRef, "Not found"))),
+                "patch", op("Projects", "Rename project", proj, jsonBody("RenameProjectRequest"),
+                        Map.of("200", jsonResp("Renamed", ref("ProjectSummary")), "422", merge(problemRef, "Validation error"))),
+                "delete", op("Projects", "Delete project and associated runs/pools/webhooks", proj, null,
                         Map.of("204", Map.of("description", "Deleted")))
         ));
         paths.put("/api/v1/projects/{project}/clone", Map.of(
-                "post", op("Projects", "Clone project to a new name", List.of(pathParam("project")), jsonBody("CloneProjectRequest"),
-                        Map.of("201", jsonResp("Cloned", ref("ProjectSummary")),
-                                "422", merge(problemRef, "Validation error")))
+                "post", op("Projects", "Clone project to a new name", proj, jsonBody("CloneProjectRequest"),
+                        Map.of("201", jsonResp("Cloned", ref("ProjectSummary")), "422", merge(problemRef, "Validation error")))
         ));
         paths.put("/api/v1/projects/{project}/config", Map.of(
-                "get", op("Projects", "Get project config (returns ETag & X-SDG-Version)", List.of(pathParam("project")), null,
-                        Map.of("200", jsonResp("OK", objSchema()))),
-                "put", op("Projects", "Save project config (supports If-Match optimistic locking)", List.of(pathParam("project")), jsonBodySchema(objSchema()),
-                        Map.of("200", jsonResp("Saved", objSchema()),
-                                "409", merge(problemRef, "Version conflict")))
+                "get", op("Projects", "Get project config (returns ETag & X-SDG-Version)", proj, null,
+                        Map.of("200", jsonResp("OK", ref("ProjectConfigDocument")))),
+                "put", op("Projects", "Save project config (supports If-Match optimistic locking)",
+                        List.of(pathParam("project"), queryParam("expectedVersion", integer()), queryParam("summary", str())),
+                        jsonBody("ProjectConfigDocument"),
+                        Map.of("200", jsonResp("Saved", ref("ProjectConfigDocument")), "409", merge(problemRef, "Version conflict")))
         ));
-        paths.put("/api/v1/projects/{project}/schema", Map.of(
-                "get", op("Projects", "Get resolved schema, tables, plan, and validation issues", List.of(pathParam("project")), null,
-                        Map.of("200", jsonResp("OK", objSchema())))
+        get(paths, "/api/v1/projects/{project}/schema", "Projects", "Get resolved schema, tables, plan, and validation issues",
+                proj, jsonResp("OK", ref("ProjectSchemaResponse")));
+        get(paths, "/api/v1/projects/{project}/revisions", "Projects", "List config revision history",
+                List.of(pathParam("project"), cursorParam, limitParam), jsonResp("CursorPage of revisions", ref("CursorPage")));
+        paths.put("/api/v1/projects/{project}/revisions/{revNo}", Map.of(
+                "get", op("Projects", "Get a specific config revision snapshot", List.of(pathParam("project"), pathParam("revNo")), null,
+                        Map.of("200", jsonResp("Revision snapshot", ref("ConfigRevisionView")), "404", merge(problemRef, "Not found")))
         ));
-        paths.put("/api/v1/projects/{project}/revisions", Map.of(
-                "get", op("Projects", "List config revision history", List.of(pathParam("project"), cursorParam, limitParam), null,
-                        Map.of("200", jsonResp("CursorPage of revisions", ref("CursorPage"))))
-        ));
-        paths.put("/api/v1/projects/{project}/revisions/{revNo}/restore", Map.of(
-                "post", op("Projects", "Restore a previous config revision", List.of(pathParam("project"), pathParam("revNo")), null,
-                        Map.of("200", jsonResp("Restored", objSchema())))
-        ));
+        post(paths, "/api/v1/projects/{project}/revisions/{revNo}/restore", "Projects", "Restore a previous config revision",
+                List.of(pathParam("project"), pathParam("revNo")), null, jsonResp("Restored", ref("ProjectConfigDocument")));
         paths.put("/api/v1/projects/{project}/runs", Map.of(
                 "get", op("Runs", "List runs for a project", List.of(pathParam("project"), cursorParam, limitParam), null,
                         Map.of("200", jsonResp("CursorPage of runs", ref("CursorPage")))),
@@ -102,483 +121,247 @@ public final class PlatformOpenApiBuilder {
                                 "429", merge(problemRef, "Concurrency or rate limit exceeded")))
         ));
         paths.put("/api/v1/projects/{project}/copy-mask", Map.of(
-                "post", op("Runs", "Start an asynchronous Copy & Mask migration run", List.of(pathParam("project"), idemParam), jsonBody("CopyMaskStartRequest"),
-                        Map.of("202", jsonResp("Accepted", ref("RunStatus"))))
+                "post", op("Runs", "Start an asynchronous Copy & Mask migration run", List.of(pathParam("project"), idemParam),
+                        jsonBody("CopyMaskStartRequest"), Map.of("202", jsonResp("Accepted", ref("RunStatus"))))
         ));
-        paths.put("/api/v1/runs", Map.of(
-                "get", op("Runs", "List runs across accessible projects", List.of(cursorParam, limitParam), null,
-                        Map.of("200", jsonResp("CursorPage of runs", ref("CursorPage"))))
-        ));
+        get(paths, "/api/v1/runs", "Runs", "List runs across accessible projects",
+                List.of(cursorParam, limitParam), jsonResp("CursorPage of runs", ref("CursorPage")));
         paths.put("/api/v1/runs/{runId}", Map.of(
-                "get", op("Runs", "Get run status and telemetry", List.of(pathParam("runId")), null,
-                        Map.of("200", jsonResp("OK", ref("RunStatus")),
-                                "404", merge(problemRef, "Not found")))
+                "get", op("Runs", "Get run status and telemetry", run, null,
+                        Map.of("200", jsonResp("OK", ref("RunStatus")), "404", merge(problemRef, "Not found")))
         ));
-        paths.put("/api/v1/runs/{runId}/cancel", Map.of(
-                "post", op("Runs", "Request cooperative cancellation of a running job", List.of(pathParam("runId")), null,
-                        Map.of("200", jsonResp("Cancellation recorded", ref("RunStatus"))))
-        ));
-        paths.put("/api/v1/runs/{runId}/rollback", Map.of(
-                "post", op("Runs", "Surgically roll back rows inserted by a JDBC run using its PK manifest", List.of(pathParam("runId")), jsonBody("RollbackRequest"),
-                        Map.of("200", jsonResp("Rollback result", ref("RollbackResult"))))
-        ));
-        paths.put("/api/v1/runs/{runId}/events", Map.of(
-                "get", op("Runs", "Subscribe to Server-Sent Events (SSE) progress updates", List.of(pathParam("runId")), null,
-                        Map.of("200", Map.of("description", "text/event-stream")))
-        ));
-        paths.put("/api/v1/runs/{runId}/download-zip", Map.of(
-                "get", op("Runs", "Stream all generated artifacts for a run as a ZIP archive", List.of(pathParam("runId")), null,
-                        Map.of("200", Map.of("description", "application/zip")))
-        ));
-        paths.put("/api/v1/runs/{runId}/attestation", Map.of(
-                "get", op("Runs", "Download integrity-hashed PII compliance attestation (format=json|markdown|html)", List.of(pathParam("runId")), null,
-                        Map.of("200", jsonResp("Attestation certificate", ref("ComplianceAttestation"))))
-        ));
-        paths.put("/api/v1/projects/{project}/profile/attestation", Map.of(
-                "post", op("Projects", "Generate integrity-hashed attestation certificate for a zero-PII profile.json", List.of(pathParam("project")), jsonBodySchema(objSchema()),
-                        Map.of("200", jsonResp("Attestation certificate", ref("ComplianceAttestation"))))
-        ));
-        paths.put("/api/v1/projects/{project}/vend", Map.of(
-                "post", op("Vending", "Vend a stateless synthetic mini-graph (JSON, SQL, or CSV)", List.of(pathParam("project"), idemParam), jsonBody("VendRequest"),
-                        Map.of("200", jsonResp("Vended payload", ref("VendResponse"))))
-        ));
+        post(paths, "/api/v1/runs/{runId}/cancel", "Runs", "Request cooperative cancellation of a running job",
+                run, null, jsonResp("Cancellation recorded", ref("RunStatus")));
+        post(paths, "/api/v1/runs/{runId}/rollback", "Runs", "Surgically roll back rows inserted by a JDBC run using its PK manifest",
+                run, jsonBody("RollbackRequest"), jsonResp("Rollback result", ref("RollbackResult")));
+        get(paths, "/api/v1/runs/{runId}/events", "Runs", "Subscribe to Server-Sent Events (SSE) progress updates",
+                run, Map.of("description", "text/event-stream"));
+        get(paths, "/api/v1/runs/{runId}/download-zip", "Runs", "Stream all generated artifacts for a run as a ZIP archive",
+                run, Map.of("description", "application/zip"));
+        get(paths, "/api/v1/runs/{runId}/attestation", "Runs", "Download integrity-hashed PII compliance attestation (format=json|markdown|html)",
+                run, jsonResp("Attestation certificate", ref("ComplianceAttestation")));
+        post(paths, "/api/v1/projects/{project}/profile/attestation", "Projects",
+                "Generate integrity-hashed attestation certificate for a zero-PII profile.json",
+                List.of(pathParam("project"), queryParam("format", enumStr("json", "markdown", "html"))),
+                jsonBody("StatisticalProfileDocument"), jsonResp("Attestation certificate", ref("ComplianceAttestation")));
+    }
+
+    private static void addVendingAndWebhookPaths(
+            Map<String, Object> paths, Map<String, Object> problemRef,
+            Map<String, Object> idemParam, Map<String, Object> cursorParam, Map<String, Object> limitParam
+    ) {
+        List<Map<String, Object>> proj = List.of(pathParam("project"));
+        List<Map<String, Object>> projSlug = List.of(pathParam("project"), pathParam("slug"));
+        List<Map<String, Object>> projLease = List.of(pathParam("project"), pathParam("leaseId"));
+        List<Map<String, Object>> projHook = List.of(pathParam("project"), pathParam("webhookId"));
+
+        post(paths, "/api/v1/projects/{project}/vend", "Vending", "Vend a stateless synthetic mini-graph (JSON, SQL, or CSV)",
+                List.of(pathParam("project"), idemParam), jsonBody("VendRequest"), jsonResp("Vended payload", ref("VendResponse")));
         paths.put("/api/v1/projects/{project}/scenarios", Map.of(
-                "get", op("Vending", "List saved vending scenarios and pool depths", List.of(pathParam("project")), null,
+                "get", op("Vending", "List saved vending scenarios and pool depths", proj, null,
                         Map.of("200", jsonResp("OK", arrayOf(ref("VendScenarioSummary"))))),
-                "post", op("Vending", "Create a vending scenario", List.of(pathParam("project")), jsonBody("CreateScenarioRequest"),
-                        Map.of("201", jsonResp("Created", ref("VendScenarioSummary")),
-                                "422", merge(problemRef, "Validation error")))
+                "post", op("Vending", "Create a vending scenario", proj, jsonBody("CreateScenarioRequest"),
+                        Map.of("201", jsonResp("Created", ref("VendScenarioSummary")), "422", merge(problemRef, "Validation error")))
         ));
         paths.put("/api/v1/projects/{project}/scenarios/{slug}", Map.of(
-                "put", op("Vending", "Update a vending scenario", List.of(pathParam("project"), pathParam("slug")), jsonBody("CreateScenarioRequest"),
+                "put", op("Vending", "Update a vending scenario", projSlug, jsonBody("CreateScenarioRequest"),
                         Map.of("200", jsonResp("Updated", ref("VendScenarioSummary")))),
-                "delete", op("Vending", "Delete a vending scenario", List.of(pathParam("project"), pathParam("slug")), null,
-                        Map.of("204", Map.of("description", "Deleted")))
+                "delete", op("Vending", "Delete a vending scenario", projSlug, null, Map.of("204", Map.of("description", "Deleted")))
         ));
-        paths.put("/api/v1/projects/{project}/scenarios/{slug}/refill", Map.of(
-                "post", op("Vending", "Refill pre-warmed pool entries", List.of(pathParam("project"), pathParam("slug")), jsonBodySchema(Map.of("type", "object", "properties", Map.of("count", Map.of("type", "integer")))),
-                        Map.of("200", jsonResp("Refill result", ref("VendRefillResponse"))))
-        ));
+        post(paths, "/api/v1/projects/{project}/scenarios/{slug}/refill", "Vending", "Refill pre-warmed pool entries",
+                projSlug, jsonBodySchema(obj(Map.of("count", integer()))), jsonResp("Refill result", ref("VendRefillResponse")));
         paths.put("/api/v1/projects/{project}/scenarios/{slug}/checkout", Map.of(
-                "post", op("Vending", "Atomically check out an exclusive TTL-leased slice", List.of(pathParam("project"), pathParam("slug"), idemParam), jsonBody("CheckoutRequest"),
-                        Map.of("200", jsonResp("Checked out", ref("CheckoutResponse")),
-                                "409", merge(problemRef, "Pool empty")))
+                "post", op("Vending", "Atomically check out an exclusive TTL-leased slice",
+                        List.of(pathParam("project"), pathParam("slug"), idemParam), jsonBody("CheckoutRequest"),
+                        Map.of("200", jsonResp("Checked out", ref("CheckoutResponse")), "409", merge(problemRef, "Pool empty")))
         ));
-        paths.put("/api/v1/projects/{project}/leases", Map.of(
-                "get", op("Vending", "List pool items and leases (cursor paginated)", List.of(pathParam("project"), cursorParam, limitParam), null,
-                        Map.of("200", jsonResp("CursorPage of leases", ref("CursorPage"))))
-        ));
-        paths.put("/api/v1/projects/{project}/leases/{leaseId}/renew", Map.of(
-                "post", op("Vending", "Extend an active lease TTL", List.of(pathParam("project"), pathParam("leaseId")), jsonBodySchema(Map.of("type", "object", "properties", Map.of("ttlSeconds", Map.of("type", "integer")))),
-                        Map.of("200", jsonResp("Renewed", ref("LeaseView"))))
-        ));
-        paths.put("/api/v1/projects/{project}/leases/{leaseId}/release", Map.of(
-                "post", op("Vending", "Release a lease (with optional surgical DB rollback)", List.of(pathParam("project"), pathParam("leaseId")), jsonBody("ReleaseLeaseRequest"),
-                        Map.of("200", jsonResp("Released", ref("ReleaseResponse"))))
-        ));
+        get(paths, "/api/v1/projects/{project}/leases", "Vending", "List pool items and leases (cursor paginated)",
+                List.of(pathParam("project"), cursorParam, limitParam), jsonResp("CursorPage of leases", ref("CursorPage")));
+        post(paths, "/api/v1/projects/{project}/leases/{leaseId}/renew", "Vending", "Extend an active lease TTL",
+                projLease, jsonBodySchema(obj(Map.of("ttlSeconds", integer()))), jsonResp("Renewed", ref("LeaseView")));
+        post(paths, "/api/v1/projects/{project}/leases/{leaseId}/release", "Vending", "Release a lease (with optional surgical DB rollback)",
+                projLease, jsonBody("ReleaseLeaseRequest"), jsonResp("Released", ref("ReleaseResponse")));
         paths.put("/api/v1/projects/{project}/webhooks", Map.of(
-                "get", op("Webhooks", "List registered webhooks (secrets masked)", List.of(pathParam("project")), null,
+                "get", op("Webhooks", "List registered webhooks (secrets masked)", proj, null,
                         Map.of("200", jsonResp("OK", arrayOf(ref("WebhookView"))))),
-                "post", op("Webhooks", "Register an outbound HMAC-SHA256 webhook (secret returned once)", List.of(pathParam("project")), jsonBody("CreateWebhookRequest"),
-                        Map.of("201", jsonResp("Created", ref("WebhookView")),
-                                "422", merge(problemRef, "Validation error")))
+                "post", op("Webhooks", "Register an outbound HMAC-SHA256 webhook (secret returned once)", proj, jsonBody("CreateWebhookRequest"),
+                        Map.of("201", jsonResp("Created", ref("WebhookView")), "422", merge(problemRef, "Validation error")))
         ));
-        paths.put("/api/v1/projects/{project}/webhooks/{webhookId}", Map.of(
-                "delete", op("Webhooks", "Delete a webhook", List.of(pathParam("project"), pathParam("webhookId")), null,
-                        Map.of("204", Map.of("description", "Deleted")))
-        ));
-        paths.put("/api/v1/projects/{project}/webhooks/{webhookId}/test", Map.of(
-                "post", op("Webhooks", "Send a signed webhook.test ping", List.of(pathParam("project"), pathParam("webhookId")), null,
-                        Map.of("200", jsonResp("Delivery outcome", ref("WebhookTestResult"))))
-        ));
-        paths.put("/api/v1/secrets/providers", Map.of(
-                "get", op("Security", "List enabled server-side secret reference providers (env:, file:, vault:, aws-sm:)", List.of(), null,
-                        Map.of("200", jsonResp("Enabled secret providers (no secret values)", ref("SecretProvidersResponse"))))
-        ));
-
-        spec.put("paths", paths);
-        return spec;
+        delete(paths, "/api/v1/projects/{project}/webhooks/{webhookId}", "Webhooks", "Delete a webhook",
+                projHook, "204", Map.of("description", "Deleted"));
+        post(paths, "/api/v1/projects/{project}/webhooks/{webhookId}/test", "Webhooks", "Send a signed webhook.test ping",
+                projHook, null, jsonResp("Delivery outcome", ref("WebhookTestResult")));
+        get(paths, "/api/v1/projects/{project}/webhooks/{webhookId}/deliveries", "Webhooks",
+                "List recent outbound delivery attempts for a webhook",
+                List.of(pathParam("project"), pathParam("webhookId"), limitParam),
+                jsonResp("Recent webhook deliveries", arrayOf(ref("WebhookDeliveryView"))));
+        get(paths, "/api/v1/secrets/providers", "Security",
+                "List enabled server-side secret reference providers (env:, file:, vault:, aws-sm:)",
+                List.of(), jsonResp("Enabled secret providers (no secret values)", ref("SecretProvidersResponse")));
     }
 
-    private static Map<String, Object> buildSchemas() {
-        Map<String, Object> s = new LinkedHashMap<>();
+    private static void addProfilerStatsAndSubsetPaths(Map<String, Object> paths) {
+        List<Map<String, Object>> byName = List.of(pathParam("name"));
+        String n = "/api/v1/projects/{name}";
+        Map<String, Object> profileResp = jsonResp("Zero-PII profile and draft config", profileResponseSchema());
+        post(paths, n + "/profile/jdbc", "Profiler", "Profile a live JDBC database with Zero-PII privacy controls",
+                byName, jsonBodySchema(jdbcProfileRequestSchema()), profileResp);
+        post(paths, n + "/profile/csv", "Profiler", "Profile uploaded CSV files in streaming mode without storing raw rows",
+                List.of(pathParam("name"), queryParam("table", str())), multipartBody(), profileResp);
+        post(paths, n + "/profile/import", "Profiler", "Import an air-gapped zero-PII profile.json artifact",
+                byName, jsonBodySchema(importProfileRequestSchema()), profileResp);
+        post(paths, n + "/pii/scan", "Profiler", "Classify schema columns for PII sensitivity and masking strategies",
+                byName, null, jsonResp("PII findings", obj(List.of("findings"), Map.of("findings", arrayOf(objSchema())))));
+        post(paths, n + "/pii/apply", "Profiler", "Apply Auto-PII generation and masking rules to a draft config",
+                byName, jsonBodySchema(applyPiiRequestSchema()),
+                jsonResp("Updated draft config and validation issues", autoPiiResponseSchema()));
+        post(paths, n + "/schema/drift-impact", "Profiler", "Analyze configured rules impacted by a schema diff",
+                byName, jsonBodySchema(obj(Map.of("diff", objSchema(), "config", ref("ProjectConfigDocument")))),
+                jsonResp("Impacted rules", arrayOf(objSchema())));
+        post(paths, n + "/schema/drift-heal", "Profiler", "Auto-heal broken draft config references after schema drift",
+                byName, jsonBodySchema(obj(Map.of("config", ref("ProjectConfigDocument")))),
+                jsonResp("Healed draft config result", objSchema()));
 
-        s.put("ProblemDetail", Map.of(
-                "type", "object",
-                "description", "RFC 9457 error payload (application/problem+json)",
-                "properties", Map.of(
-                        "type", Map.of("type", "string", "format", "uri"),
-                        "title", Map.of("type", "string"),
-                        "status", Map.of("type", "integer"),
-                        "detail", Map.of("type", "string"),
-                        "code", Map.of("type", "string"),
-                        "requestId", Map.of("type", "string"),
-                        "fieldErrors", Map.of("type", "array", "items", Map.of(
-                                "type", "object",
-                                "properties", Map.of(
-                                        "field", Map.of("type", "string"),
-                                        "message", Map.of("type", "string")
-                                )
-                        ))
-                )
-        ));
+        String stats = "Stats & Validation";
+        post(paths, "/api/stats/preview-curve", stats, "Preview univariate distribution curve and sample values",
+                List.of(), jsonBodySchema(previewCurveRequestSchema()), jsonResp("Distribution curve and samples", objSchema()));
+        post(paths, "/api/stats/preview-scatter", stats, "Preview bivariate Gaussian/t-copula scatter plot",
+                List.of(), jsonBodySchema(previewScatterRequestSchema()), jsonResp("Bivariate scatter points", objSchema()));
+        post(paths, "/api/stats/fit-samples", stats, "Fit candidate probability distributions to numeric samples", List.of(),
+                jsonBodySchema(obj(List.of("samples"), Map.of("samples", arrayOf(num()), "discrete", bool()))),
+                jsonResp("Best-fit distribution and suggested rule", fitSamplesResponseSchema()));
+        post(paths, "/api/stats/preview-drift", stats, "Simulate AR(1) / mean-reverting time-series drift paths",
+                List.of(), jsonBodySchema(objSchema()), jsonResp("Simulated drift paths", objSchema()));
+        post(paths, "/api/stats/repair-matrix", stats, "Project a correlation matrix to the nearest PSD matrix", List.of(),
+                jsonBodySchema(obj(Map.of("variables", arrayOf(str()), "correlations", arrayOf(objSchema())))),
+                jsonResp("Repaired correlation matrix", repairMatrixResponseSchema()));
+        post(paths, n + "/validate", stats, "Validate saved or draft project config against its schema",
+                byName, jsonBody("ProjectConfigDocument"), jsonResp("Validation diagnostics", arrayOf(ref("ValidationIssue"))));
+        post(paths, n + "/validate/apply-fix", stats, "Apply a deterministic quick-fix remediation to a draft config", byName,
+                jsonBodySchema(obj(List.of("quickFix"), Map.of("config", ref("ProjectConfigDocument"), "quickFix", objSchema()))),
+                jsonResp("Updated draft config and remaining issues", applyFixResponseSchema()));
 
-        s.put("CursorPage", Map.of(
-                "type", "object",
-                "properties", Map.of(
-                        "data", Map.of("type", "array", "items", Map.of("type", "object")),
-                        "nextCursor", Map.of("type", List.of("string", "null")),
-                        "hasMore", Map.of("type", "boolean"),
-                        "total", Map.of("type", "integer")
-                )
-        ));
-
-        s.put("SecretProvidersResponse", Map.of(
-                "type", "object",
-                "description", "Enabled server-side named secret reference backends (zero secret values returned)",
-                "properties", Map.of(
-                        "envEnabled", Map.of("type", "boolean"),
-                        "allowedEnvPrefixes", arrayOf(str()),
-                        "fileEnabled", Map.of("type", "boolean"),
-                        "filesBaseDir", str(),
-                        "vaultEnabled", Map.of("type", "boolean"),
-                        "awsSecretsEnabled", Map.of("type", "boolean"),
-                        "examples", arrayOf(str())
-                )
-        ));
-
-        s.put("ProjectSummary", Map.of(
-                "type", "object",
-                "required", List.of("name", "dialect", "seed", "tableCount"),
-                "properties", Map.of(
-                        "name", str(),
-                        "dialect", str(),
-                        "seed", integer(),
-                        "ddlFileCount", integer(),
-                        "tableCount", integer(),
-                        "dataSourceCount", integer(),
-                        "sample", bool(),
-                        "version", integer(),
-                        "myRole", str(),
-                        "myPermissions", arrayOf(str())
-                )
-        ));
-
-        s.put("CreateProjectRequest", Map.of(
-                "type", "object",
-                "required", List.of("name"),
-                "properties", Map.of(
-                        "name", str(),
-                        "dialect", str(),
-                        "seed", integer(),
-                        "defaultRows", integer()
-                )
-        ));
-
-        s.put("RenameProjectRequest", Map.of(
-                "type", "object",
-                "required", List.of("name"),
-                "properties", Map.of("name", str())
-        ));
-
-        s.put("CloneProjectRequest", Map.of(
-                "type", "object",
-                "required", List.of("targetName"),
-                "properties", Map.of("targetName", str())
-        ));
-
-        s.put("StartRunRequest", Map.of(
-                "type", "object",
-                "properties", Map.of(
-                        "formats", arrayOf(str()),
-                        "seedOverride", integer(),
-                        "jdbcUrl", str(),
-                        "username", str(),
-                        "password", str(),
-                        "loadMode", str(),
-                        "allowProdOverride", bool(),
-                        "subsetTables", arrayOf(str()),
-                        "includeChildTables", bool(),
-                        "bulkLoadMode", str()
-                )
-        ));
-
-        s.put("CopyMaskStartRequest", Map.of(
-                "type", "object",
-                "required", List.of("sourceJdbcUrl"),
-                "properties", Map.of(
-                        "sourceDataSourceId", str(),
-                        "sourceJdbcUrl", str(),
-                        "sourceUsername", str(),
-                        "sourcePassword", str(),
-                        "targetJdbcUrl", str(),
-                        "targetUsername", str(),
-                        "targetPassword", str(),
-                        "formats", arrayOf(str()),
-                        "fkMode", str(),
-                        "seed", integer()
-                )
-        ));
-
-        s.put("RunStatus", Map.of(
-                "type", "object",
-                "required", List.of("runId", "workspace", "status", "startedAt", "rowsEmitted"),
-                "properties", Map.of(
-                        "runId", str(),
-                        "workspace", str(),
-                        "triggeredBy", str(),
-                        "status", str(),
-                        "startedAt", str(),
-                        "finishedAt", nullableStr(),
-                        "formats", arrayOf(str()),
-                        "currentTable", nullableStr(),
-                        "rowsEmitted", integer(),
-                        "error", nullableStr()
-                )
-        ));
-
-        s.put("RollbackRequest", Map.of(
-                "type", "object",
-                "properties", Map.of(
-                        "jdbcUrl", str(),
-                        "username", str(),
-                        "password", str(),
-                        "chunkSize", integer()
-                )
-        ));
-
-        s.put("RollbackResult", Map.of(
-                "type", "object",
-                "required", List.of("runId", "totalDeleted"),
-                "properties", Map.of(
-                        "runId", str(),
-                        "totalDeleted", integer(),
-                        "deletedByTable", objSchema()
-                )
-        ));
-
-        s.put("VendRequest", Map.of(
-                "type", "object",
-                "properties", Map.of(
-                        "rowsPerTable", integer(),
-                        "seed", integer(),
-                        "subsetTables", arrayOf(str()),
-                        "includeChildTables", bool(),
-                        "format", str()
-                )
-        ));
-
-        s.put("VendResponse", Map.of(
-                "type", "object",
-                "required", List.of("vendId", "workspace", "seed", "format", "qualityPassed"),
-                "properties", Map.of(
-                        "vendId", str(),
-                        "workspace", str(),
-                        "seed", integer(),
-                        "durationMs", integer(),
-                        "format", str(),
-                        "qualityPassed", bool(),
-                        "truncated", bool(),
-                        "replayedFromIdempotencyKey", bool(),
-                        "rowCounts", objSchema(),
-                        "formattedText", nullableStr()
-                )
-        ));
-
-        s.put("CreateScenarioRequest", Map.of(
-                "type", "object",
-                "required", List.of("displayName"),
-                "properties", Map.of(
-                        "slug", str(),
-                        "displayName", str(),
-                        "description", nullableStr(),
-                        "subsetTables", arrayOf(str()),
-                        "includeChildren", bool(),
-                        "rowsPerTable", integer(),
-                        "outputFormat", str(),
-                        "defaultTtlSeconds", integer(),
-                        "poolTargetSize", integer(),
-                        "autoReplenish", bool()
-                )
-        ));
-
-        s.put("VendScenarioSummary", Map.of(
-                "type", "object",
-                "required", List.of("scenario", "counts"),
-                "properties", Map.of(
-                        "scenario", objSchema(),
-                        "counts", Map.of(
-                                "type", "object",
-                                "properties", Map.of(
-                                        "available", integer(),
-                                        "checkedOut", integer(),
-                                        "consumed", integer(),
-                                        "expiredPendingRollback", integer()
-                                )
-                        )
-                )
-        ));
-
-        s.put("VendRefillResponse", Map.of(
-                "type", "object",
-                "required", List.of("scenarioSlug", "added"),
-                "properties", Map.of(
-                        "scenarioSlug", str(),
-                        "added", integer(),
-                        "counts", objSchema()
-                )
-        ));
-
-        s.put("CheckoutRequest", Map.of(
-                "type", "object",
-                "properties", Map.of(
-                        "holder", str(),
-                        "ttlSeconds", integer(),
-                        "format", str(),
-                        "targetJdbc", objSchema()
-                )
-        ));
-
-        s.put("LeaseView", Map.of(
-                "type", "object",
-                "required", List.of("leaseId", "scenarioSlug", "projectName", "status", "seed"),
-                "properties", Map.of(
-                        "leaseId", str(),
-                        "scenarioId", str(),
-                        "scenarioSlug", str(),
-                        "projectName", str(),
-                        "status", str(),
-                        "seed", integer(),
-                        "holder", nullableStr(),
-                        "expiresAt", nullableStr()
-                )
-        ));
-
-        s.put("CheckoutResponse", Map.of(
-                "type", "object",
-                "required", List.of("lease", "servedFromPool", "format", "qualityPassed"),
-                "properties", Map.of(
-                        "lease", ref("LeaseView"),
-                        "replayedFromIdempotencyKey", bool(),
-                        "servedFromPool", bool(),
-                        "format", str(),
-                        "qualityPassed", bool(),
-                        "formattedText", nullableStr()
-                )
-        ));
-
-        s.put("ReleaseLeaseRequest", Map.of(
-                "type", "object",
-                "properties", Map.of(
-                        "burn", bool(),
-                        "skipRollback", bool(),
-                        "targetJdbc", objSchema()
-                )
-        ));
-
-        s.put("ReleaseResponse", Map.of(
-                "type", "object",
-                "required", List.of("lease", "rolledBackRows", "message"),
-                "properties", Map.of(
-                        "lease", ref("LeaseView"),
-                        "rolledBackRows", integer(),
-                        "message", str()
-                )
-        ));
-
-        s.put("WebhookView", Map.of(
-                "type", "object",
-                "required", List.of("webhookId", "projectName", "targetUrl", "events", "enabled"),
-                "properties", Map.of(
-                        "webhookId", str(),
-                        "projectName", str(),
-                        "targetUrl", str(),
-                        "signingSecret", str(),
-                        "events", arrayOf(str()),
-                        "enabled", bool(),
-                        "createdBy", str(),
-                        "createdAt", str(),
-                        "updatedAt", str()
-                )
-        ));
-
-        s.put("CreateWebhookRequest", Map.of(
-                "type", "object",
-                "required", List.of("targetUrl", "events"),
-                "properties", Map.of(
-                        "targetUrl", str(),
-                        "events", arrayOf(str()),
-                        "signingSecret", str(),
-                        "enabled", bool()
-                )
-        ));
-
-        s.put("WebhookTestResult", Map.of(
-                "type", "object",
-                "required", List.of("webhookId", "deliveryId", "delivered", "statusCode", "durationMs"),
-                "properties", Map.of(
-                        "webhookId", str(),
-                        "deliveryId", str(),
-                        "delivered", bool(),
-                        "statusCode", integer(),
-                        "durationMs", integer(),
-                        "error", nullableStr()
-                )
-        ));
-
-        s.put("ComplianceAttestation", Map.of(
-                "type", "object",
-                "required", List.of("attestationId", "kind", "projectName", "integrityAlgorithm", "integrityDigest"),
-                "properties", Map.of(
-                        "attestationId", str(),
-                        "kind", str(),
-                        "projectName", str(),
-                        "generatedAt", str(),
-                        "integrityAlgorithm", str(),
-                        "integrityDigest", str(),
-                        "zeroPiiGuaranteed", bool()
-                )
-        ));
-
-        return s;
+        String subset = "Subset & FPE";
+        post(paths, n + "/subset/plan", subset, "Compute static two-phase relational subset traversal plan", byName,
+                jsonBodySchema(obj(List.of("subset"), Map.of("subset", objSchema(),
+                        "dataSourceId", nullableStr(), "configOverride", ref("ProjectConfigDocument")))),
+                jsonResp("Static subset plan", objSchema()));
+        post(paths, n + "/subset/estimate", subset, "Estimate live read-only subset row counts (returns zero raw keys)",
+                byName, jsonBodySchema(subsetEstimateRequestSchema()), jsonResp("Aggregate row-count estimate", objSchema()));
+        post(paths, n + "/mask/fpe-preview", subset, "Preview deterministic FPE round-trip masking in memory",
+                byName, jsonBodySchema(fpePreviewRequestSchema()), jsonResp("FPE round-trip preview rows", objSchema()));
     }
 
-    private static Map<String, Object> str() { return Map.of("type", "string"); }
-    private static Map<String, Object> nullableStr() { return Map.of("type", List.of("string", "null")); }
-    private static Map<String, Object> integer() { return Map.of("type", "integer"); }
-    private static Map<String, Object> bool() { return Map.of("type", "boolean"); }
-    private static Map<String, Object> objSchema() { return Map.of("type", "object"); }
-    private static Map<String, Object> arrayOf(Map<String, Object> item) { return Map.of("type", "array", "items", item); }
-    private static Map<String, Object> ref(String name) { return Map.of("$ref", "#/components/schemas/" + name); }
+    private static void addWorkspaceAndAdminPaths(
+            Map<String, Object> paths, Map<String, Object> problemRef, Map<String, Object> limitParam
+    ) {
+        String ws = "Workspace & Schema Operations";
+        List<Map<String, Object>> proj = List.of(pathParam("project"));
+        Map<String, Object> schemaOk = jsonResp("Updated schema", ref("ProjectSchemaResponse"));
 
-    private static Map<String, Object> jsonResp(String description, Map<String, Object> schema) {
-        return Map.of(
-                "description", description,
-                "content", Map.of("application/json", Map.of("schema", schema))
-        );
+        paths.put("/api/v1/projects/{project}/config/yaml", Map.of(
+                "get", op(ws, "Get project configuration as raw YAML (returns ETag & X-SDG-Version)", proj, null,
+                        Map.of("200", Map.of("description", "text/plain YAML configuration"))),
+                "put", op(ws, "Save raw YAML configuration (supports If-Match optimistic locking)",
+                        List.of(pathParam("project"), queryParam("expectedVersion", integer()), queryParam("summary", str())),
+                        textBody(), Map.of("200", jsonResp("Saved", ref("ProjectConfigDocument")), "409", merge(problemRef, "Version conflict")))
+        ));
+        post(paths, "/api/v1/projects/{project}/datasources", ws, "Add a named data source to a multi-source project",
+                proj, jsonBodySchema(obj(Map.of("id", str(), "name", str(), "dialect", str()))), schemaOk);
+        delete(paths, "/api/v1/projects/{project}/datasources/{dsId}", ws, "Remove a named data source from a project",
+                List.of(pathParam("project"), pathParam("dsId")), "200", schemaOk);
+        post(paths, "/api/v1/projects/{project}/mappings", ws, "Add a logical foreign-key mapping",
+                proj, jsonBodySchema(objSchema()), schemaOk);
+        delete(paths, "/api/v1/projects/{project}/mappings/{mappingName}", ws, "Remove a logical foreign-key mapping",
+                List.of(pathParam("project"), pathParam("mappingName")), "200", schemaOk);
+        post(paths, "/api/v1/projects/{project}/ddls", ws, "Upload a SQL DDL file (multipart/form-data) and re-parse schema",
+                List.of(pathParam("project"), queryParam("dataSourceId", str())), multipartBody(), schemaOk);
+        post(paths, "/api/v1/projects/{project}/ddls/text", ws, "Upload SQL DDL text and re-parse schema",
+                List.of(pathParam("project"), queryParam("filename", str()), queryParam("dataSourceId", str())), textBody(), schemaOk);
+        get(paths, "/api/v1/projects/{project}/ddls/{filename}", ws, "Fetch raw SQL DDL file contents",
+                List.of(pathParam("project"), pathParam("filename")), Map.of("description", "text/plain SQL DDL"));
+        post(paths, "/api/v1/projects/{project}/preview", ws, "Generate an in-memory sample row preview for a single table",
+                proj, jsonBodySchema(obj(Map.of("table", str(), "sampleSize", integer(), "configOverride", ref("ProjectConfigDocument")))),
+                jsonResp("Preview rows", previewResponseSchema()));
+        post(paths, "/api/v1/projects/{project}/preview-graph", ws, "Generate a referentially consistent connected mini-graph preview",
+                proj, jsonBodySchema(obj(Map.of("rowsPerTable", integer(), "subsetTables", arrayOf(str()), "includeChildTables", bool()))),
+                jsonResp("Connected graph preview", obj(List.of("tables"), Map.of("tables", arrayOf(objSchema())))));
+        get(paths, "/api/v1/projects/{project}/detect-pii", ws, "Detect likely PII columns from schema metadata",
+                proj, jsonResp("Detected PII columns", arrayOf(objSchema())));
+        post(paths, "/api/v1/projects/{project}/suggest-rules", ws, "Suggest smart semantic column rules (set apply=true to persist)",
+                List.of(pathParam("project"), queryParam("apply", bool())), null, jsonResp("Suggested rules result", objSchema()));
+        post(paths, "/api/v1/projects/{project}/introspect", ws, "Introspect live JDBC database schema into the project",
+                proj, jsonBodySchema(objSchema()), schemaOk);
+        post(paths, "/api/v1/projects/{project}/profile", ws, "Profile live database statistics and merge inferred rules into project config",
+                proj, jsonBodySchema(objSchema()), jsonResp("Updated config", ref("ProjectConfigDocument")));
+        get(paths, "/api/v1/projects/{project}/export-zip", ws, "Export project DDLs, config YAML, and seed files as a ZIP archive",
+                proj, Map.of("description", "application/zip"));
+        post(paths, "/api/v1/projects/import-zip", ws, "Import a portable project ZIP archive",
+                List.of(queryParam("name", str())), multipartBody(), jsonResp("Imported project summary", ref("ProjectSummary")));
+        get(paths, "/api/v1/projects/{project}/audit", ws, "List recent project compliance audit events",
+                List.of(pathParam("project"), limitParam), jsonResp("Project audit events", arrayOf(objSchema())));
+        get(paths, "/api/metadata", ws, "Get supported dialects, generator types, table modes, storage mode, and presets",
+                List.of(), jsonResp("Server metadata", objSchema()));
+        get(paths, "/api/drivers", ws, "List JDBC driver availability, bulk loader capabilities, and uploaded JARs",
+                List.of(), jsonResp("Driver catalog", driversResponseSchema()));
+
+        String auth = "Auth & Admin";
+        get(paths, "/api/auth/me", auth, "Get current authenticated session identity, permissions, and auth mode",
+                List.of(), jsonResp("Session identity", objSchema()));
+        paths.put("/api/tokens", Map.of(
+                "get", op(auth, "List API tokens (hashes never returned)", List.of(), null,
+                        Map.of("200", jsonResp("API tokens", arrayOf(objSchema())))),
+                "post", op(auth, "Mint a scoped CI/CD API token (secret returned once)", List.of(),
+                        jsonBodySchema(obj(List.of("tokenName"), Map.of("tokenName", str(),
+                                "projectScope", nullableStr(), "role", str(), "expiresInDays", integer()))),
+                        Map.of("200", jsonResp("Created API token", objSchema())))
+        ));
+        delete(paths, "/api/tokens/{tokenId}", auth, "Revoke an API token",
+                List.of(pathParam("tokenId")), "200", Map.of("description", "Token revoked"));
+        paths.put("/api/v1/projects/{name}/memberships", Map.of(
+                "get", op(auth, "List project RBAC user/group memberships and caller role capabilities", List.of(pathParam("name")), null,
+                        Map.of("200", jsonResp("Project memberships", objSchema()))),
+                "post", op(auth, "Grant or update a project RBAC role for a user or group", List.of(pathParam("name")),
+                        jsonBodySchema(obj(List.of("principalType", "principalId", "role"),
+                                Map.of("principalType", str(), "principalId", str(), "role", str()))),
+                        Map.of("200", jsonResp("Saved membership", objSchema())))
+        ));
+        delete(paths, "/api/v1/projects/{name}/memberships/{membershipId}", auth, "Revoke a project RBAC membership",
+                List.of(pathParam("name"), pathParam("membershipId")), "200", Map.of("description", "Membership revoked"));
+        get(paths, "/api/admin/overview", auth, "Get scoped Admin Portal overview (projects, users, teams, audit events, tokens)",
+                List.of(), jsonResp("Admin overview", objSchema()));
+        get(paths, "/api/admin/audit", auth, "Search paginated compliance audit log across administered projects",
+                List.of(queryParam("q", str()), queryParam("category", str()), queryParam("page", integer()), queryParam("size", integer())),
+                jsonResp("Paginated audit events", objSchema()));
     }
 
-    private static Map<String, Object> jsonBody(String schemaName) {
-        return jsonBodySchema(ref(schemaName));
+    private static Map<String, Object> tag(String name, String description) { return Map.of("name", name, "description", description); }
+    private static void get(Map<String, Object> paths, String path, String tag, String summary,
+                            List<Map<String, Object>> params, Map<String, Object> resp200) {
+        paths.put(path, Map.of("get", op(tag, summary, params, null, Map.of("200", resp200))));
     }
-
+    private static void post(Map<String, Object> paths, String path, String tag, String summary,
+                             List<Map<String, Object>> params, Map<String, Object> body, Map<String, Object> resp200) {
+        paths.put(path, Map.of("post", op(tag, summary, params, body, Map.of("200", resp200))));
+    }
+    private static void delete(Map<String, Object> paths, String path, String tag, String summary,
+                               List<Map<String, Object>> params, String code, Map<String, Object> resp) {
+        paths.put(path, Map.of("delete", op(tag, summary, params, null, Map.of(code, resp))));
+    }
+    private static Map<String, Object> jsonResp(String desc, Map<String, Object> schema) {
+        return Map.of("description", desc, "content", Map.of("application/json", Map.of("schema", schema)));
+    }
+    private static Map<String, Object> jsonBody(String schemaName) { return jsonBodySchema(ref(schemaName)); }
     private static Map<String, Object> jsonBodySchema(Map<String, Object> schema) {
-        return Map.of(
-                "required", false,
-                "content", Map.of("application/json", Map.of("schema", schema))
-        );
+        return Map.of("required", false, "content", Map.of("application/json", Map.of("schema", schema)));
     }
-
-    private static Map<String, Object> pathParam(String name) {
-        return Map.of("name", name, "in", "path", "required", true, "schema", Map.of("type", "string"));
-    }
-
+    private static Map<String, Object> textBody() { return Map.of("required", true, "content", Map.of("text/plain", Map.of("schema", str()))); }
+    private static Map<String, Object> multipartBody() { return Map.of("required", true, "content", Map.of("multipart/form-data", Map.of("schema", objSchema()))); }
+    private static Map<String, Object> pathParam(String name) { return Map.of("name", name, "in", "path", "required", true, "schema", str()); }
+    private static Map<String, Object> queryParam(String name, Map<String, Object> schema) { return Map.of("name", name, "in", "query", "schema", schema); }
     private static Map<String, Object> op(
-            String tag,
-            String summary,
-            List<Map<String, Object>> params,
-            Map<String, Object> requestBody,
-            Map<String, Object> responses
+            String tag, String summary, List<Map<String, Object>> params,
+            Map<String, Object> requestBody, Map<String, Object> responses
     ) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("tags", List.of(tag));
@@ -588,7 +371,6 @@ public final class PlatformOpenApiBuilder {
         m.put("responses", responses);
         return m;
     }
-
     private static Map<String, Object> merge(Map<String, Object> base, String description) {
         Map<String, Object> m = new LinkedHashMap<>(base);
         m.put("description", description);

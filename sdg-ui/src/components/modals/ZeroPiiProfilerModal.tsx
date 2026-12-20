@@ -40,6 +40,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { api } from '../../api';
+import { withStableKeys } from '../../utils/listKeys';
 import { RuleExamplePopover } from '../RuleExamplePopover';
 import {
   formatTableId,
@@ -144,6 +145,7 @@ export function ZeroPiiProfilerModal({
   }, [opened]);
 
   useEffect(() => {
+    if (!workspace) return;
     abortRef.current?.abort();
     setResult(null);
     setError(null);
@@ -425,9 +427,7 @@ export function ZeroPiiProfilerModal({
             min={1}
             max={1000}
             value={privacy.kAnonymityThreshold}
-            onChange={(v) =>
-              setPrivacy((p) => ({ ...p, kAnonymityThreshold: Math.max(1, Number(v) || 5) }))
-            }
+            onChange={(v) => setPrivacy((p) => ({ ...p, kAnonymityThreshold: Math.max(1, Number(v) || 5) }))}
           />
           <NumberInput
             size="xs"
@@ -448,9 +448,7 @@ export function ZeroPiiProfilerModal({
             size="xs"
             label="Suppress PII histograms"
             checked={privacy.suppressPiiHistograms}
-            onChange={(e) =>
-              setPrivacy((p) => ({ ...p, suppressPiiHistograms: e.currentTarget.checked }))
-            }
+            onChange={(e) => setPrivacy((p) => ({ ...p, suppressPiiHistograms: e.currentTarget.checked }))}
             style={{ gridColumn: '1 / -1' }}
           />
         </SimpleGrid>
@@ -458,10 +456,8 @@ export function ZeroPiiProfilerModal({
     </Paper>
   );
 
-  const errorCount =
-    result?.applyResult.remainingIssues.filter((i) => i.severity === 'ERROR').length ?? 0;
-  const warnCount =
-    result?.applyResult.remainingIssues.filter((i) => i.severity === 'WARNING').length ?? 0;
+  const errorCount = result?.applyResult.remainingIssues.filter((i) => i.severity === 'ERROR').length ?? 0;
+  const warnCount = result?.applyResult.remainingIssues.filter((i) => i.severity === 'WARNING').length ?? 0;
 
   return (
     <Modal
@@ -491,11 +487,17 @@ export function ZeroPiiProfilerModal({
         {!result ? (
           <>
             <Text size="xs" c="dimmed">
-              Learn realistic curves, weighted categories, correlations, blank-together groups, parent-child counts,
-              and PII columns without storing raw production rows. Everything lands in your draft for review before saving.
+              Learn realistic curves, weighted categories, correlations, blank-together groups, parent-child counts, and
+              PII columns without storing raw production rows. Everything lands in your draft for review before saving.
             </Text>
 
-            <Tabs value={tab} onChange={(v) => { setTab(v ?? 'csv'); setError(null); }}>
+            <Tabs
+              value={tab}
+              onChange={(v) => {
+                setTab(v ?? 'csv');
+                setError(null);
+              }}
+            >
               <Tabs.List mb="sm">
                 <Tabs.Tab value="csv" leftSection={<FileSpreadsheet size={14} />}>
                   Upload CSV(s)
@@ -773,17 +775,72 @@ export function ZeroPiiProfilerModal({
                 />
               </Group>
               <SimpleGrid cols={{ base: 2, sm: 3 }} spacing={6}>
-                <Checkbox size="xs" label="Numeric curves" checked={options.applyCurves} onChange={(e) => updateOption('applyCurves', e.currentTarget.checked)} />
-                <Checkbox size="xs" label="Weighted categories" checked={options.applyCategories} onChange={(e) => updateOption('applyCategories', e.currentTarget.checked)} />
-                <Checkbox size="xs" label="Null rates" checked={options.applyNullRates} onChange={(e) => updateOption('applyNullRates', e.currentTarget.checked)} />
-                <Checkbox size="xs" label="Date seasonality" checked={options.applySeasonality} onChange={(e) => updateOption('applySeasonality', e.currentTarget.checked)} />
-                <Checkbox size="xs" label="Linked correlations" checked={options.applyCorrelations} onChange={(e) => updateOption('applyCorrelations', e.currentTarget.checked)} />
-                <Checkbox size="xs" label="Blank-together groups" checked={options.applyNullGroups} onChange={(e) => updateOption('applyNullGroups', e.currentTarget.checked)} />
-                <Checkbox size="xs" label="Parent-child count curves" checked={options.applyCardinalities} onChange={(e) => updateOption('applyCardinalities', e.currentTarget.checked)} />
-                <Checkbox size="xs" label="Category CPT rules" checked={options.applyCategoricalDeps} onChange={(e) => updateOption('applyCategoricalDeps', e.currentTarget.checked)} />
-                <Checkbox size="xs" label="Time-series drift" checked={options.applyTimeSeries} onChange={(e) => updateOption('applyTimeSeries', e.currentTarget.checked)} />
-                <Checkbox size="xs" label="Auto-PII Faker rules" checked={options.applyAutoPii} onChange={(e) => updateOption('applyAutoPii', e.currentTarget.checked)} />
-                <Checkbox size="xs" label="Copy & Mask policy" checked={options.applyMaskingPolicy} onChange={(e) => updateOption('applyMaskingPolicy', e.currentTarget.checked)} />
+                <Checkbox
+                  size="xs"
+                  label="Numeric curves"
+                  checked={options.applyCurves}
+                  onChange={(e) => updateOption('applyCurves', e.currentTarget.checked)}
+                />
+                <Checkbox
+                  size="xs"
+                  label="Weighted categories"
+                  checked={options.applyCategories}
+                  onChange={(e) => updateOption('applyCategories', e.currentTarget.checked)}
+                />
+                <Checkbox
+                  size="xs"
+                  label="Null rates"
+                  checked={options.applyNullRates}
+                  onChange={(e) => updateOption('applyNullRates', e.currentTarget.checked)}
+                />
+                <Checkbox
+                  size="xs"
+                  label="Date seasonality"
+                  checked={options.applySeasonality}
+                  onChange={(e) => updateOption('applySeasonality', e.currentTarget.checked)}
+                />
+                <Checkbox
+                  size="xs"
+                  label="Linked correlations"
+                  checked={options.applyCorrelations}
+                  onChange={(e) => updateOption('applyCorrelations', e.currentTarget.checked)}
+                />
+                <Checkbox
+                  size="xs"
+                  label="Blank-together groups"
+                  checked={options.applyNullGroups}
+                  onChange={(e) => updateOption('applyNullGroups', e.currentTarget.checked)}
+                />
+                <Checkbox
+                  size="xs"
+                  label="Parent-child count curves"
+                  checked={options.applyCardinalities}
+                  onChange={(e) => updateOption('applyCardinalities', e.currentTarget.checked)}
+                />
+                <Checkbox
+                  size="xs"
+                  label="Category CPT rules"
+                  checked={options.applyCategoricalDeps}
+                  onChange={(e) => updateOption('applyCategoricalDeps', e.currentTarget.checked)}
+                />
+                <Checkbox
+                  size="xs"
+                  label="Time-series drift"
+                  checked={options.applyTimeSeries}
+                  onChange={(e) => updateOption('applyTimeSeries', e.currentTarget.checked)}
+                />
+                <Checkbox
+                  size="xs"
+                  label="Auto-PII Faker rules"
+                  checked={options.applyAutoPii}
+                  onChange={(e) => updateOption('applyAutoPii', e.currentTarget.checked)}
+                />
+                <Checkbox
+                  size="xs"
+                  label="Copy & Mask policy"
+                  checked={options.applyMaskingPolicy}
+                  onChange={(e) => updateOption('applyMaskingPolicy', e.currentTarget.checked)}
+                />
               </SimpleGrid>
               {!optionsDirty && Object.keys(result.applyResult.countsByKind).length > 0 && (
                 <Group gap={6} mt="xs" wrap="wrap">
@@ -911,8 +968,8 @@ export function ZeroPiiProfilerModal({
               <>
                 <Divider />
                 <Stack gap={2}>
-                  {result.profile.notes.map((n, i) => (
-                    <Text key={i} size="11px" c="dimmed">
+                  {withStableKeys(result.profile.notes, (n) => n).map(({ item: n, key }) => (
+                    <Text key={key} size="11px" c="dimmed">
                       • {n}
                     </Text>
                   ))}

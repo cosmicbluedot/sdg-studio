@@ -219,8 +219,16 @@ public final class SecretReferenceResolver {
             if (!f.isEmpty()) field = f;
         }
         while (pathPart.startsWith("/")) pathPart = pathPart.substring(1);
-        if (pathPart.isEmpty() || pathPart.contains("..")) {
+        if (pathPart.isEmpty()
+                || pathPart.contains("..")
+                || pathPart.indexOf('%') >= 0
+                || pathPart.indexOf('?') >= 0
+                || pathPart.indexOf('\\') >= 0
+                || !pathPart.matches("[A-Za-z0-9._/-]+")) {
             throw new IllegalArgumentException("Invalid Vault secret path.");
+        }
+        if (field.chars().anyMatch(ch -> ch <= 0x1F || ch == 0x7F)) {
+            throw new IllegalArgumentException("Invalid Vault secret field name.");
         }
 
         // Support both KV v2 explicit 'mount/data/path' and shorthand 'mount/path'

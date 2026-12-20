@@ -22,8 +22,7 @@ import { buildApiPath, request } from './http';
 export const securityApi = {
   getAuthMe: () => request<AuthMeResponse>('/api/auth/me'),
 
-  getSecretProviders: () =>
-    request<SecretProvidersResponse>(buildApiPath('/api/v1/secrets/providers')),
+  getSecretProviders: () => request<SecretProvidersResponse>(buildApiPath('/api/v1/secrets/providers')),
 
   switchDevPersona: (persona: string) =>
     request<AuthMeResponse>('/api/auth/dev-switch', {
@@ -48,10 +47,9 @@ export const securityApi = {
     }),
 
   revokeMembership: (name: string, membershipId: string) =>
-    request<void>(
-      `/api/v1/projects/${encodeURIComponent(name)}/memberships/${encodeURIComponent(membershipId)}`,
-      { method: 'DELETE' }
-    ),
+    request<void>(`/api/v1/projects/${encodeURIComponent(name)}/memberships/${encodeURIComponent(membershipId)}`, {
+      method: 'DELETE',
+    }),
 
   listApiTokens: () => request<ApiTokenRecord[]>('/api/tokens'),
 
@@ -96,9 +94,7 @@ export const securityApi = {
     if (params.q) qs.set('q', params.q);
     qs.set('page', String(params.page ?? 0));
     qs.set('size', String(params.size ?? 15));
-    return request<TeamDetailPageResponse>(
-      `/api/admin/teams/${encodeURIComponent(teamName)}/members?${qs.toString()}`
-    );
+    return request<TeamDetailPageResponse>(`/api/admin/teams/${encodeURIComponent(teamName)}/members?${qs.toString()}`);
   },
 
   listAdminUsersPage: (params: { q?: string; filter?: string; page?: number; size?: number }) => {
@@ -110,8 +106,7 @@ export const securityApi = {
     return request<PageResponse<AdminUserSummaryRow>>(`/api/admin/users?${qs.toString()}`);
   },
 
-  getAdminUserDetail: (userId: string) =>
-    request<AdminUserRecord>(`/api/admin/users/${encodeURIComponent(userId)}`),
+  getAdminUserDetail: (userId: string) => request<AdminUserRecord>(`/api/admin/users/${encodeURIComponent(userId)}`),
 
   listAdminAuditPage: (params: { q?: string; category?: string; page?: number; size?: number }) => {
     const qs = new URLSearchParams();
@@ -161,8 +156,7 @@ export const securityApi = {
     }),
 
   removeTeamMember: (teamName: string, email: string) =>
-    request<TeamRecord>(
-      `/api/teams/${encodeURIComponent(teamName)}/members?email=${encodeURIComponent(email)}`,
-      { method: 'DELETE' }
-    ),
+    request<TeamRecord>(`/api/teams/${encodeURIComponent(teamName)}/members?email=${encodeURIComponent(email)}`, {
+      method: 'DELETE',
+    }),
 };

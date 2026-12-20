@@ -256,12 +256,7 @@ export function RunLauncherCard({
         )}
 
         {validationIssues.length > 0 && (
-          <ValidationIssuesBanner
-            compact
-            canEdit={canEdit}
-            issues={validationIssues}
-            onApplyFix={onApplyFix}
-          />
+          <ValidationIssuesBanner compact canEdit={canEdit} issues={validationIssues} onApplyFix={onApplyFix} />
         )}
 
         <Group justify="space-between" wrap="wrap" gap="sm">
@@ -339,12 +334,14 @@ export function RunLauncherCard({
                   </Badge>
                   {resolvedSubsetPreview.parents > 0 && (
                     <Badge size="xs" color="teal" variant="light">
-                      +{resolvedSubsetPreview.parents} auto-included parent{resolvedSubsetPreview.parents === 1 ? '' : 's'}
+                      +{resolvedSubsetPreview.parents} auto-included parent
+                      {resolvedSubsetPreview.parents === 1 ? '' : 's'}
                     </Badge>
                   )}
                   {resolvedSubsetPreview.children > 0 && (
                     <Badge size="xs" color="gray" variant="light">
-                      +{resolvedSubsetPreview.children} auto-included child{resolvedSubsetPreview.children === 1 ? '' : 'ren'}
+                      +{resolvedSubsetPreview.children} auto-included child
+                      {resolvedSubsetPreview.children === 1 ? '' : 'ren'}
                     </Badge>
                   )}
                 </Group>
@@ -472,9 +469,7 @@ export function RunLauncherCard({
                             { value: 'JDBC_BATCH', label: 'JDBC Batch (standard)' },
                           ]}
                           value={spec.bulkLoadMode ?? 'AUTO'}
-                          onChange={(v) =>
-                            onUpdateTarget(ds.id, { bulkLoadMode: (v as BulkLoadMode) ?? 'AUTO' })
-                          }
+                          onChange={(v) => onUpdateTarget(ds.id, { bulkLoadMode: (v as BulkLoadMode) ?? 'AUTO' })}
                         />
                       </SimpleGrid>
 

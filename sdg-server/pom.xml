@@ -14,6 +14,10 @@
     <name>SDG Server</name>
     <description>Spring Boot 4 REST API, workspace storage, virtual-thread generation runner, and React Web UI host</description>
 
+    <properties>
+        <jacoco.min.line.ratio>0.73</jacoco.min.line.ratio>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>dev.sdg</groupId>

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   Badge,
   Button,
@@ -18,19 +18,25 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { Check, Copy, Database, Download, ExternalLink, FileCode2, History, RotateCcw, Terminal, Webhook, Zap } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Database,
+  Download,
+  ExternalLink,
+  FileCode2,
+  History,
+  RotateCcw,
+  Terminal,
+  Webhook,
+  Zap,
+} from 'lucide-react';
 import { api } from '../api';
 import type { ProjectRevision, TableDef } from '../types';
 
-const DataVendingTab = lazy(() =>
-  import('./DataVendingTab').then((m) => ({ default: m.DataVendingTab }))
-);
-const WebhooksTab = lazy(() =>
-  import('./WebhooksTab').then((m) => ({ default: m.WebhooksTab }))
-);
-const YamlCodeEditor = lazy(() =>
-  import('./YamlCodeEditor').then((m) => ({ default: m.YamlCodeEditor }))
-);
+const DataVendingTab = lazy(() => import('./DataVendingTab').then((m) => ({ default: m.DataVendingTab })));
+const WebhooksTab = lazy(() => import('./WebhooksTab').then((m) => ({ default: m.WebhooksTab })));
+const YamlCodeEditor = lazy(() => import('./YamlCodeEditor').then((m) => ({ default: m.YamlCodeEditor })));
 
 export type YamlViewTab = 'yaml' | 'cicd' | 'vending' | 'webhooks' | 'history';
 
@@ -81,8 +87,21 @@ export function YamlCiCdView({
     setActiveTab(initialTab);
   }, [initialTab]);
 
+  const loadRevisionYaml = useCallback(async (ws: string, revNo: number) => {
+    setSelectedRevNo(revNo);
+    setLoadingRevYaml(true);
+    try {
+      const full = await api.getRevision(ws, revNo);
+      setSelectedYaml(full.configYaml ?? '');
+    } catch (e) {
+      setSelectedYaml(`# Could not load YAML for v${revNo}: ${String(e)}`);
+    } finally {
+      setLoadingRevYaml(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (activeTab !== 'history') return;
+    if (activeTab !== 'history' || currentVersion === undefined) return;
     setLoadingRevs(true);
     api
       .listRevisions(workspace)
@@ -95,24 +114,9 @@ export function YamlCiCdView({
           setSelectedYaml(null);
         }
       })
-      .catch((e) =>
-        notifications.show({ title: 'Could not load version history', message: String(e), color: 'red' })
-      )
+      .catch((e) => notifications.show({ title: 'Could not load version history', message: String(e), color: 'red' }))
       .finally(() => setLoadingRevs(false));
-  }, [activeTab, workspace, currentVersion]);
-
-  async function loadRevisionYaml(ws: string, revNo: number) {
-    setSelectedRevNo(revNo);
-    setLoadingRevYaml(true);
-    try {
-      const full = await api.getRevision(ws, revNo);
-      setSelectedYaml(full.configYaml ?? '');
-    } catch (e) {
-      setSelectedYaml(`# Could not load YAML for v${revNo}: ${String(e)}`);
-    } finally {
-      setLoadingRevYaml(false);
-    }
-  }
+  }, [activeTab, workspace, currentVersion, loadRevisionYaml]);
 
   async function handleRestore(revNo: number) {
     setRestoring(true);
@@ -199,7 +203,12 @@ export function YamlCiCdView({
             >
               OpenAPI 3.1
             </Button>
-            <Badge size="xs" variant="light" color={storageMode === 'database' ? 'teal' : 'gray'} leftSection={<Database size={10} />}>
+            <Badge
+              size="xs"
+              variant="light"
+              color={storageMode === 'database' ? 'teal' : 'gray'}
+              leftSection={<Database size={10} />}
+            >
               {storageEngine}
             </Badge>
           </Group>
@@ -219,7 +228,8 @@ export function YamlCiCdView({
                   )}
                 </Group>
                 <Text size="xs" c="dimmed">
-                  Version-control this file in Git so your Web UI, CLI, Spring Boot tests, and CI/CD pipelines stay 100% in sync.
+                  Version-control this file in Git so your Web UI, CLI, Spring Boot tests, and CI/CD pipelines stay 100%
+                  in sync.
                 </Text>
               </div>
               <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
@@ -254,7 +264,13 @@ export function YamlCiCdView({
                 </Button>
                 {canEdit && (
                   <>
-                    <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} disabled={!isYamlDirty} onClick={onRevertYaml}>
+                    <Button
+                      size="xs"
+                      variant="default"
+                      leftSection={<RotateCcw size={13} />}
+                      disabled={!isYamlDirty}
+                      onClick={onRevertYaml}
+                    >
                       Revert
                     </Button>
                     <Button size="xs" disabled={!isYamlDirty} onClick={onSaveYaml}>
@@ -287,7 +303,8 @@ export function YamlCiCdView({
         <Tabs.Panel value="cicd">
           <Stack gap="sm">
             <Text size="xs" c="dimmed">
-              Copy-paste ready commands for running deterministic validation and generation in local CLI, CI pipelines, and Spring Boot 4 tests.
+              Copy-paste ready commands for running deterministic validation and generation in local CLI, CI pipelines,
+              and Spring Boot 4 tests.
             </Text>
             <Tabs defaultValue="cli" variant="pills">
               <Tabs.List mb="sm">
@@ -338,8 +355,9 @@ export function YamlCiCdView({
         <Tabs.Panel value="history">
           <Stack gap="sm">
             <Text size="xs" c="dimmed">
-              Every saved change to <strong>sdg-project.yaml</strong> creates an immutable snapshot. Inspect any version or restore it non-destructively.
-              Security &amp; access audit events live in <strong>Settings → Audit Log</strong>.
+              Every saved change to <strong>sdg-project.yaml</strong> creates an immutable snapshot. Inspect any version
+              or restore it non-destructively. Security &amp; access audit events live in{' '}
+              <strong>Settings → Audit Log</strong>.
             </Text>
             {loadingRevs ? (
               <Group justify="center" py="xl">
@@ -374,7 +392,11 @@ export function YamlCiCdView({
                             >
                               <Group justify="space-between" wrap="nowrap" gap={6} mb={2}>
                                 <Group gap={6} wrap="nowrap">
-                                  <Badge size="xs" variant={isCurrent ? 'filled' : 'light'} color={isCurrent ? 'indigo' : 'gray'}>
+                                  <Badge
+                                    size="xs"
+                                    variant={isCurrent ? 'filled' : 'light'}
+                                    color={isCurrent ? 'indigo' : 'gray'}
+                                  >
                                     v{rev.revNo}
                                   </Badge>
                                   {isCurrent && (
@@ -421,10 +443,9 @@ export function YamlCiCdView({
                       </Group>
                       {canEdit && selectedRev && selectedRev.revNo !== currentVersion && (
                         <Button
-             size="compact-xs"
-             
-             variant="default"
-             leftSection={<RotateCcw size={12} />}
+                          size="compact-xs"
+                          variant="default"
+                          leftSection={<RotateCcw size={12} />}
                           loading={restoring}
                           onClick={() => handleRestore(selectedRev.revNo)}
                         >

@@ -18,16 +18,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import {
-  ArrowRight,
-  ExternalLink,
-  Pencil,
-  RotateCcw,
-  Save,
-  ShieldCheck,
-  Sparkles,
-  Trash2,
-} from 'lucide-react';
+import { ArrowRight, ExternalLink, Pencil, RotateCcw, Save, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import {
   formatSqlTableName,
   formatTableId,
@@ -39,11 +30,7 @@ import {
 import { BusinessRulesPanel, type BusinessRuleSectionId } from './BusinessRulesPanel';
 import { RulePatternCatalog } from './rules/RulePatternCatalog';
 import { RuleWizardModal } from './rules/RuleWizardModal';
-import {
-  buildRuleSummaries,
-  resolveTableConfigKey,
-  type WizardRuleKind,
-} from './rules/ruleOverviewSummaries';
+import { buildRuleSummaries, resolveTableConfigKey, type WizardRuleKind } from './rules/ruleOverviewSummaries';
 
 interface BusinessRulesOverviewProps {
   workspace: string;
@@ -147,7 +134,7 @@ export function BusinessRulesOverview({
     }
   }
 
-  const drawerTableDef = drawerTarget ? tableByKey.get(drawerTarget.tableKey) ?? null : null;
+  const drawerTableDef = drawerTarget ? (tableByKey.get(drawerTarget.tableKey) ?? null) : null;
   const drawerLabel = drawerTableDef ? formatSqlTableName(drawerTableDef.id) : '';
   const drawerConfigKey =
     drawerTableDef && drawerTarget
@@ -185,7 +172,13 @@ export function BusinessRulesOverview({
                   Revert
                 </Button>
               )}
-              <Button size="xs" leftSection={<Save size={13} />} loading={saving} disabled={!isDirty} onClick={handleSave}>
+              <Button
+                size="xs"
+                leftSection={<Save size={13} />}
+                loading={saving}
+                disabled={!isDirty}
+                onClick={handleSave}
+              >
                 Save Changes
               </Button>
             </Group>
@@ -217,7 +210,8 @@ export function BusinessRulesOverview({
         {summaries.length === 0 ? (
           <Alert variant="light" color="gray">
             <Text size="xs">
-              No cross-table business rules configured yet. Click any of the 8 pattern cards above to create one in seconds.
+              No cross-table business rules configured yet. Click any of the 8 pattern cards above to create one in
+              seconds.
             </Text>
           </Alert>
         ) : (

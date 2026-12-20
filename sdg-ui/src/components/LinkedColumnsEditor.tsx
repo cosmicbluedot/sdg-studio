@@ -30,6 +30,7 @@ import type {
 import { formatSqlTableName, formatTableId } from '../types';
 import { ScatterPreviewChart } from './CurvePreviewChart';
 import { RuleExamplePopover } from './RuleExamplePopover';
+import { withStableKeys } from '../utils/listKeys';
 
 const ELIGIBLE_TYPES = new Set(['INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE', 'DATE', 'TIMESTAMP']);
 
@@ -76,9 +77,7 @@ export function LinkedColumnsEditor({
     for (const fk of extFks) {
       const targetFq = formatTableId(fk.targetTable);
       const fkCol = fk.sourceColumns[0] ?? fk.targetTable.name;
-      const pDef = allTables.find(
-        (t) => formatTableId(t.id) === targetFq || formatSqlTableName(t.id) === targetFq
-      );
+      const pDef = allTables.find((t) => formatTableId(t.id) === targetFq || formatSqlTableName(t.id) === targetFq);
       if (!pDef) continue;
       const isDriving =
         drivingKey != null &&
@@ -149,7 +148,9 @@ export function LinkedColumnsEditor({
     setSelectedParents([...(g.parentColumns ?? [])]);
     setPairs((g.correlations ?? []).map((p) => ({ ...p })));
     setConsistency(Math.round((g.withinParentConsistency ?? 0) * 100));
-    setTailDf(g.tailDegreesOfFreedom != null && g.tailDegreesOfFreedom > 2 ? String(g.tailDegreesOfFreedom) : 'gaussian');
+    setTailDf(
+      g.tailDegreesOfFreedom != null && g.tailDegreesOfFreedom > 2 ? String(g.tailDegreesOfFreedom) : 'gaussian'
+    );
     setAutoRepair(Boolean(g.autoRepairMatrix));
   }
 
@@ -215,18 +216,17 @@ export function LinkedColumnsEditor({
     return parentOptions.find((o) => o.value === v)?.rule;
   }
 
-  const canSave =
-    selectedCols.length > 0 && (selectedCols.length + selectedParents.length >= 2 || consistency > 0);
+  const canSave = selectedCols.length > 0 && (selectedCols.length + selectedParents.length >= 2 || consistency > 0);
 
   return (
     <Stack gap="sm">
       <Text size="xs" c="dimmed">
-        Keep numeric or date columns moving together realistically — inside this table or influenced by a parent
-        table — while keeping each column&apos;s own curve shape.
+        Keep numeric or date columns moving together realistically — inside this table or influenced by a parent table —
+        while keeping each column&apos;s own curve shape.
       </Text>
 
-      {groups.map((g, idx) => (
-        <Card key={idx} withBorder p="xs" radius="sm">
+      {withStableKeys(groups, (g) => `${g.name ?? ''}|${g.columns.join(',')}`).map(({ item: g, key, index: idx }) => (
+        <Card key={key} withBorder p="xs" radius="sm">
           <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
             <Stack gap={4} style={{ minWidth: 0 }}>
               <Group gap="xs" wrap="wrap">
@@ -245,17 +245,19 @@ export function LinkedColumnsEditor({
                 )}
               </Group>
               <Group gap={4} wrap="wrap">
-                {(g.correlations ?? []).map((p, pi) => (
-                  <Badge
-                    key={pi}
-                    size="xs"
-                    variant="outline"
-                    color={p.r >= 0.2 ? 'teal' : p.r <= -0.2 ? 'orange' : 'gray'}
-                  >
-                    {p.columnA} ↔ {p.columnB}: {p.r >= 0 ? '+' : ''}
-                    {p.r.toFixed(2)}
-                  </Badge>
-                ))}
+                {withStableKeys(g.correlations ?? [], (p) => `${p.columnA}:${p.columnB}`).map(
+                  ({ item: p, key: pKey }) => (
+                    <Badge
+                      key={pKey}
+                      size="xs"
+                      variant="outline"
+                      color={p.r >= 0.2 ? 'teal' : p.r <= -0.2 ? 'orange' : 'gray'}
+                    >
+                      {p.columnA} ↔ {p.columnB}: {p.r >= 0 ? '+' : ''}
+                      {p.r.toFixed(2)}
+                    </Badge>
+                  )
+                )}
                 {(g.correlations ?? []).length === 0 && (
                   <Text size="11px" c="dimmed">
                     Columns: {g.columns.join(', ')}
@@ -268,7 +270,8 @@ export function LinkedColumnsEditor({
                 <ActionIcon size="sm" variant="subtle" aria-label="Edit linked columns" onClick={() => startEdit(idx)}>
                   <Pencil size={13} />
                 </ActionIcon>
-                <ActionIcon className="sdg-danger-hover"
+                <ActionIcon
+                  className="sdg-danger-hover"
                   size="sm"
                   variant="subtle"
                   color="gray"
@@ -372,7 +375,11 @@ export function LinkedColumnsEditor({
                           {p.columnA} ↔ {p.columnB}
                         </Text>
                         <Group gap="xs">
-                          <Badge size="xs" variant="light" color={p.r >= 0.2 ? 'teal' : p.r <= -0.2 ? 'orange' : 'gray'}>
+                          <Badge
+                            size="xs"
+                            variant="light"
+                            color={p.r >= 0.2 ? 'teal' : p.r <= -0.2 ? 'orange' : 'gray'}
+                          >
                             {p.r >= 0.65
                               ? 'Strong Together'
                               : p.r >= 0.2
@@ -385,7 +392,8 @@ export function LinkedColumnsEditor({
                             ({p.r >= 0 ? '+' : ''}
                             {p.r.toFixed(2)})
                           </Badge>
-                          <ActionIcon className="sdg-danger-hover"
+                          <ActionIcon
+                            className="sdg-danger-hover"
                             size="xs"
                             variant="subtle"
                             color="gray"
@@ -472,14 +480,7 @@ export function LinkedColumnsEditor({
                     {consistency}%
                   </Text>
                 </Group>
-                <Slider
-                  size="xs"
-                  min={0}
-                  max={95}
-                  step={5}
-                  value={consistency}
-                  onChange={setConsistency}
-                />
+                <Slider size="xs" min={0} max={95} step={5} value={consistency} onChange={setConsistency} />
               </Stack>
             )}
 

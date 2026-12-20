@@ -212,7 +212,13 @@ export function AppHeader({
             </Tooltip>
           )}
           {canCreateProjects && (
-            <Button size="xs" variant="filled" color="indigo" leftSection={<Plus size={14} />} onClick={onOpenNewProject}>
+            <Button
+              size="xs"
+              variant="filled"
+              color="indigo"
+              leftSection={<Plus size={14} />}
+              onClick={onOpenNewProject}
+            >
               New Project
             </Button>
           )}
@@ -261,7 +267,11 @@ export function AppHeader({
                           key={p.id}
                           leftSection={<UserCheck size={14} opacity={isActive ? 1 : 0.45} />}
                           rightSection={
-                            <Badge size="xs" variant={isActive ? 'filled' : 'light'} color={roleBadgeColor(p.roleBadge)}>
+                            <Badge
+                              size="xs"
+                              variant={isActive ? 'filled' : 'light'}
+                              color={roleBadgeColor(p.roleBadge)}
+                            >
                               {p.roleBadge}
                             </Badge>
                           }

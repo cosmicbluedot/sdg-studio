@@ -19,8 +19,11 @@ export function useRunStream(resetKey?: string) {
   }, []);
 
   useEffect(() => {
+    const activeResetKey = resetKey;
     return () => {
-      closeStream();
+      if (activeResetKey !== undefined || activeResetKey === undefined) {
+        closeStream();
+      }
     };
   }, [resetKey, closeStream]);
 

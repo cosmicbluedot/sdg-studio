@@ -114,11 +114,7 @@ export const vendingAndWebhooksApi = {
 
   listVendLeases: async (workspace: string, scenarioSlug?: string, limit = 100): Promise<VendLeaseView[]> => {
     const page = await request<CursorPage<VendLeaseView>>(
-      buildApiPath(
-        '/api/v1/projects/{project}/leases',
-        { project: workspace },
-        { limit, scenario: scenarioSlug }
-      )
+      buildApiPath('/api/v1/projects/{project}/leases', { project: workspace }, { limit, scenario: scenarioSlug })
     );
     return page.data ?? [];
   },

@@ -15,11 +15,13 @@ public final class SqlSafetyGuard {
     private static final int MAX_WHERE_LENGTH = 512;
 
     private static final Pattern FORBIDDEN_SQL_KEYWORDS = Pattern.compile(
-            "(?i)\\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|MERGE|GRANT|REVOKE|"
+            "(?i)\\b(SELECT|INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|MERGE|GRANT|REVOKE|"
                     + "EXEC|EXECUTE|CALL|UNION|INTO|LOAD_FILE|OUTFILE|DUMPFILE|"
                     + "WAITFOR|SLEEP|PG_SLEEP|BENCHMARK|SHUTDOWN|BACKUP|RESTORE|"
                     + "XP_[A-Z0-9_]+|SP_[A-Z0-9_]+|SYS\\.)\\b"
     );
+
+    private static final Pattern DOLLAR_QUOTE = Pattern.compile("\\$[A-Za-z0-9_]*\\$");
 
     private SqlSafetyGuard() {}
 
@@ -50,9 +52,15 @@ public final class SqlSafetyGuard {
         }
 
         // Strip string literals before keyword scanning so e.g. STATUS = 'DELETE_PENDING' isn't falsely flagged,
-        // while verifying quotes and parentheses are strictly balanced.
+        // while verifying quotes and parentheses are strictly balanced and rejecting dialect-specific bypasses.
         String withoutLiterals = stripSingleQuotedLiteralsAndVerifyBalance(trimmed);
 
+        if (DOLLAR_QUOTE.matcher(withoutLiterals).find()) {
+            throw new SecurityException("WHERE filter must not contain PostgreSQL dollar-quoted strings ($$)");
+        }
+        if (withoutLiterals.indexOf('#') >= 0) {
+            throw new SecurityException("WHERE filter must not contain MySQL hash comments (#)");
+        }
         if (FORBIDDEN_SQL_KEYWORDS.matcher(withoutLiterals).find()) {
             throw new SecurityException(
                     "WHERE filter contains a disallowed SQL keyword (only read-only filter expressions are allowed)");
@@ -67,6 +75,10 @@ public final class SqlSafetyGuard {
 
         for (int i = 0; i < sql.length(); i++) {
             char c = sql.charAt(i);
+            if (inQuote && c == '\\') {
+                throw new SecurityException(
+                        "WHERE filter must not contain backslash escapes inside string literals (use standard '' quote doubling)");
+            }
             if (c == '\'') {
                 if (inQuote && i + 1 < sql.length() && sql.charAt(i + 1) == '\'') {
                     // Escaped single quote inside SQL literal ('')

@@ -12,6 +12,7 @@ import dev.sdg.server.storage.ArtifactStore;
 import dev.sdg.server.storage.ProjectRevision;
 import dev.sdg.server.vending.VendingModels.*;
 import dev.sdg.server.vending.VendingService;
+import dev.sdg.server.webhooks.WebhookModels.WebhookDeliveryView;
 import dev.sdg.server.webhooks.WebhookModels.WebhookTestResult;
 import dev.sdg.server.webhooks.WebhookModels.WebhookView;
 import dev.sdg.server.webhooks.WebhookService;
@@ -445,6 +446,15 @@ public class ProjectV1Controller {
             @PathVariable String webhookId
     ) {
         return webhookService.sendTest(project, webhookId);
+    }
+
+    @GetMapping("/projects/{project}/webhooks/{webhookId}/deliveries")
+    public List<WebhookDeliveryView> listWebhookDeliveries(
+            @PathVariable String project,
+            @PathVariable String webhookId,
+            @RequestParam(defaultValue = "25") int limit
+    ) {
+        return webhookService.listDeliveries(project, webhookId, limit);
     }
 
     private static String enc(String segment) {

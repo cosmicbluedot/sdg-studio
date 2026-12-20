@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActionIcon,
   Autocomplete,
@@ -59,24 +59,27 @@ export function AdminTeamsTab({
   const [newTeamDesc, setNewTeamDesc] = useState('');
   const [creatingTeam, setCreatingTeam] = useState(false);
 
-  async function loadTeamsPage(p = teamPageIdx) {
-    setLoadingTeams(true);
-    try {
-      const res = await api.listAdminTeamsPage({ q: teamQuery, page: p, size: 10 });
-      setTeamPage(res);
-    } catch (e) {
-      notifications.show({ title: 'Failed loading teams', message: String(e), color: 'red' });
-    } finally {
-      setLoadingTeams(false);
-    }
-  }
+  const loadTeamsPage = useCallback(
+    async (p: number) => {
+      setLoadingTeams(true);
+      try {
+        const res = await api.listAdminTeamsPage({ q: teamQuery, page: p, size: 10 });
+        setTeamPage(res);
+      } catch (e) {
+        notifications.show({ title: 'Failed loading teams', message: String(e), color: 'red' });
+      } finally {
+        setLoadingTeams(false);
+      }
+    },
+    [teamQuery]
+  );
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || refreshKey < 0) return;
     void loadTeamsPage(teamPageIdx);
-  }, [active, refreshKey, teamQuery, teamPageIdx]);
+  }, [active, refreshKey, teamPageIdx, loadTeamsPage]);
 
-  async function loadTeamDrawer(teamName: string, q = drawerTeamQuery, p = drawerTeamPageIdx) {
+  const loadTeamDrawer = useCallback(async (teamName: string, q: string, p: number) => {
     setDrawerTeamLoading(true);
     try {
       const res = await api.getAdminTeamMembersPage(teamName, { q, page: p, size: 15 });
@@ -86,7 +89,7 @@ export function AdminTeamsTab({
     } finally {
       setDrawerTeamLoading(false);
     }
-  }
+  }, []);
 
   function openTeamDrawer(teamName: string) {
     setDrawerTeamName(teamName);
@@ -94,14 +97,13 @@ export function AdminTeamsTab({
     setDrawerTeamQuery('');
     setDrawerTeamPageIdx(0);
     setDrawerNewMemberEmail('');
-    void loadTeamDrawer(teamName, '', 0);
   }
 
   useEffect(() => {
     if (drawerTeamName) {
       void loadTeamDrawer(drawerTeamName, drawerTeamQuery, drawerTeamPageIdx);
     }
-  }, [drawerTeamQuery, drawerTeamPageIdx]);
+  }, [drawerTeamName, drawerTeamQuery, drawerTeamPageIdx, loadTeamDrawer]);
 
   async function handleAddMemberToDrawerTeam() {
     if (!drawerTeamName || !drawerNewMemberEmail.trim()) return;
@@ -124,7 +126,11 @@ export function AdminTeamsTab({
     setDrawerTeamBusy(true);
     try {
       await api.removeTeamMember(drawerTeamName, email);
-      notifications.show({ title: 'Member removed', message: `${email} removed from ${drawerTeamName}`, color: 'gray' });
+      notifications.show({
+        title: 'Member removed',
+        message: `${email} removed from ${drawerTeamName}`,
+        color: 'gray',
+      });
       await loadTeamDrawer(drawerTeamName, drawerTeamQuery, drawerTeamPageIdx);
       await loadTeamsPage(teamPageIdx);
     } catch (e) {
@@ -186,12 +192,7 @@ export function AdminTeamsTab({
               Stored in <Code fz="11px">sdg_teams</Code> — works with zero Entra ID group claims
             </Text>
           </Group>
-          <Button
-            size="xs"
-            color="indigo"
-            leftSection={<Plus size={13} />}
-            onClick={() => setCreateTeamOpen(true)}
-          >
+          <Button size="xs" color="indigo" leftSection={<Plus size={13} />} onClick={() => setCreateTeamOpen(true)}>
             New Team
           </Button>
         </Group>
@@ -223,11 +224,7 @@ export function AdminTeamsTab({
                   </Table.Tr>
                 ) : (
                   (teamPage?.items ?? []).map((t) => (
-                    <Table.Tr
-                      key={t.teamName}
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => openTeamDrawer(t.teamName)}
-                    >
+                    <Table.Tr key={t.teamName} style={{ cursor: 'pointer' }} onClick={() => openTeamDrawer(t.teamName)}>
                       <Table.Td fw={700} ff="monospace">
                         {t.teamName}
                       </Table.Td>
@@ -312,17 +309,10 @@ export function AdminTeamsTab({
               </Text>
             )}
 
-            <Tabs
-              value={drawerTeamTab}
-              onChange={(v) => setDrawerTeamTab((v as 'members' | 'projects') ?? 'members')}
-            >
+            <Tabs value={drawerTeamTab} onChange={(v) => setDrawerTeamTab((v as 'members' | 'projects') ?? 'members')}>
               <Tabs.List mb="sm">
-                <Tabs.Tab value="members">
-                  Members ({drawerTeamDetail.members.totalElements.toLocaleString()})
-                </Tabs.Tab>
-                <Tabs.Tab value="projects">
-                  Assigned Projects ({drawerTeamDetail.assignedProjects.length})
-                </Tabs.Tab>
+                <Tabs.Tab value="members">Members ({drawerTeamDetail.members.totalElements.toLocaleString()})</Tabs.Tab>
+                <Tabs.Tab value="projects">Assigned Projects ({drawerTeamDetail.assignedProjects.length})</Tabs.Tab>
               </Tabs.List>
 
               <Tabs.Panel value="members">

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Badge, Box, Button, Group, Modal, ScrollArea, Stack, Text } from '@mantine/core';
 import { GitCompareArrows, Save } from 'lucide-react';
 import { collapseDiffContext, computeLineDiff } from '../../utils/lineDiff';
+import { withStableKeys } from '../../utils/listKeys';
 
 interface ConfigDiffModalProps {
   opened: boolean;
@@ -67,11 +68,15 @@ export function ConfigDiffModal({
                 lineHeight: 1.55,
               }}
             >
-              {collapsed.map((item, idx) => {
+              {withStableKeys(collapsed, (item) =>
+                item.type === 'hunk'
+                  ? `hunk:${item.skipped}`
+                  : `${item.type}:${item.oldLine ?? ''}:${item.newLine ?? ''}:${item.text}`
+              ).map(({ item, key }) => {
                 if (item.type === 'hunk') {
                   return (
                     <Box
-                      key={`h-${idx}`}
+                      key={key}
                       px="sm"
                       py={2}
                       c="dimmed"
@@ -95,7 +100,7 @@ export function ConfigDiffModal({
                 const prefix = item.type === 'add' ? '+' : item.type === 'remove' ? '−' : ' ';
                 return (
                   <Box
-                    key={`l-${idx}`}
+                    key={key}
                     px="xs"
                     style={{
                       display: 'flex',
@@ -132,7 +137,14 @@ export function ConfigDiffModal({
           <Button size="xs" variant="default" onClick={onClose}>
             Close
           </Button>
-          <Button size="xs" color="indigo" leftSection={<Save size={13} />} disabled={!hasChanges} loading={saving} onClick={onSave}>
+          <Button
+            size="xs"
+            color="indigo"
+            leftSection={<Save size={13} />}
+            disabled={!hasChanges}
+            loading={saving}
+            onClick={onSave}
+          >
             Save Changes
           </Button>
         </Group>

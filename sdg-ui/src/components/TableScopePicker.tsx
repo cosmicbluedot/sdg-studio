@@ -40,7 +40,10 @@ function matchesWildcardOrSubstr(tableName: string, query: string): boolean {
   const q = query.trim();
   if (!q) return true;
   if (q.includes('*') || q.includes('?')) {
-    const escaped = q.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+    const escaped = q
+      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      .replace(/\*/g, '.*')
+      .replace(/\?/g, '.');
     try {
       return new RegExp(`^${escaped}$`, 'i').test(tableName) || new RegExp(escaped, 'i').test(tableName);
     } catch {
@@ -248,7 +251,11 @@ export function TableScopePicker({
   const childCount = selectedTables.filter((t) => childSet.has(t.toUpperCase())).length;
 
   return (
-    <Stack gap={8} p="sm" style={{ border: '1px solid var(--sdg-border)', borderRadius: 10, background: 'var(--sdg-surface-subtle)' }}>
+    <Stack
+      gap={8}
+      p="sm"
+      style={{ border: '1px solid var(--sdg-border)', borderRadius: 10, background: 'var(--sdg-surface-subtle)' }}
+    >
       <Group justify="space-between" wrap="wrap" gap="xs">
         <Group gap={6}>
           <Table2 size={15} color="var(--mantine-color-indigo-6)" />
@@ -301,7 +308,8 @@ export function TableScopePicker({
       </Group>
 
       <Text size="xs" c="dimmed">
-        Working with a 1,000+ table schema? Filter with wildcards (e.g. <code>ORD_*</code>), bulk-paste your 30 table names, then auto-pull required FK parents &amp; optional child tables.
+        Working with a 1,000+ table schema? Filter with wildcards (e.g. <code>ORD_*</code>), bulk-paste your 30 table
+        names, then auto-pull required FK parents &amp; optional child tables.
       </Text>
 
       <SegmentedControl
@@ -349,7 +357,8 @@ export function TableScopePicker({
           {allTables.length === 0 ? (
             <Box py="md" ta="center">
               <Text size="xs" c="dimmed">
-                Click <b>Discover Tables</b> to load the catalog, switch to <b>Bulk Paste Table List</b> to paste table names directly, or leave empty to introspect all tables in the selected schema(s).
+                Click <b>Discover Tables</b> to load the catalog, switch to <b>Bulk Paste Table List</b> to paste table
+                names directly, or leave empty to introspect all tables in the selected schema(s).
               </Text>
             </Box>
           ) : filteredTables.length === 0 ? (
@@ -359,7 +368,12 @@ export function TableScopePicker({
               </Text>
             </Box>
           ) : (
-            <ScrollArea h={220} offsetScrollbars type="auto" style={{ border: '1px solid var(--sdg-border)', borderRadius: 8, background: 'var(--sdg-surface-bg)' }}>
+            <ScrollArea
+              h={220}
+              offsetScrollbars
+              type="auto"
+              style={{ border: '1px solid var(--sdg-border)', borderRadius: 8, background: 'var(--sdg-surface-bg)' }}
+            >
               <Stack gap={0} p={4}>
                 {filteredTables.slice(0, visibleLimit).map((tbl) => {
                   const upper = tbl.toUpperCase();
@@ -416,7 +430,8 @@ export function TableScopePicker({
                     mt={4}
                     onClick={() => setVisibleLimit((v) => v + PAGE_SIZE)}
                   >
-                    Show {Math.min(PAGE_SIZE, filteredTables.length - visibleLimit)} more ({filteredTables.length - visibleLimit} remaining)
+                    Show {Math.min(PAGE_SIZE, filteredTables.length - visibleLimit)} more (
+                    {filteredTables.length - visibleLimit} remaining)
                   </Button>
                 )}
               </Stack>
@@ -430,7 +445,9 @@ export function TableScopePicker({
             minRows={5}
             maxRows={8}
             ff="monospace"
-            placeholder={'Paste table names separated by newlines or commas, e.g.:\nCORP.EMPLOYEES\nCORP.PROJECTS\nPROJECT_EXPENSES'}
+            placeholder={
+              'Paste table names separated by newlines or commas, e.g.:\nCORP.EMPLOYEES\nCORP.PROJECTS\nPROJECT_EXPENSES'
+            }
             value={pasteText}
             onChange={(e) => setPasteText(e.currentTarget.value)}
           />
@@ -484,12 +501,11 @@ export function TableScopePicker({
           <Group gap={6} wrap="wrap">
             <Tooltip label="Walks live DB foreign keys upward to pull in every parent table required by your selected tables">
               <Button
-        size="compact-xs"
-        variant="default"
-        
-        loading={resolving}
-        disabled={selectedTables.length === 0 || !jdbcUrl.trim()}
-        leftSection={<Sparkles size={12} />}
+                size="compact-xs"
+                variant="default"
+                loading={resolving}
+                disabled={selectedTables.length === 0 || !jdbcUrl.trim()}
+                leftSection={<Sparkles size={12} />}
                 onClick={() => handleResolveDeps(false, 0)}
               >
                 + Required Parents
@@ -525,8 +541,9 @@ export function TableScopePicker({
         {(parentCount > 0 || childCount > 0) && (
           <Alert color="teal" variant="light" py={6} px="xs">
             <Text size="xs">
-              Scope includes <b>{selectedTables.length}</b> tables ({selectedTables.length - parentCount - childCount} chosen +{' '}
-              <b>{parentCount}</b> required parent{parentCount === 1 ? '' : 's'} + <b>{childCount}</b> child table
+              Scope includes <b>{selectedTables.length}</b> tables ({selectedTables.length - parentCount - childCount}{' '}
+              chosen + <b>{parentCount}</b> required parent{parentCount === 1 ? '' : 's'} + <b>{childCount}</b> child
+              table
               {childCount === 1 ? '' : 's'}). You can uncheck any optional table above before introspecting.
             </Text>
           </Alert>

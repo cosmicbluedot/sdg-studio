@@ -201,7 +201,12 @@ class SyntheticDataGeneratorTest {
         cfg.getTables().put("public.t", tc);
 
         assertThatThrownBy(() -> generator.generate(schema, cfg, new RowSink.InMemory()))
-                .isInstanceOf(SpelEvaluationException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Forbidden SpEL construct");
+        assertThatThrownBy(() -> SpelExpressionEvaluator.SHARED.evaluate(
+                "T(java.lang.Runtime).getRuntime().availableProcessors()", Map.of()))
+                .isInstanceOf(SecurityException.class)
+                .hasMessageContaining("Forbidden SpEL construct");
     }
 
     @Test

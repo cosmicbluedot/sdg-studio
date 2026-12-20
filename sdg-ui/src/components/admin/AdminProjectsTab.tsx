@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActionIcon,
   Autocomplete,
@@ -56,23 +56,29 @@ export function AdminProjectsTab({
   const [renameNewName, setRenameNewName] = useState('');
   const [renaming, setRenaming] = useState(false);
 
-  async function loadProjectsPage(p = projPageIdx) {
-    setLoadingProjects(true);
-    try {
-      const res = await api.listAdminProjectsPage({ q: projQuery, dialect: projDialect, page: p, size: 10 });
-      setProjPage(res);
-      onProjectsLoaded?.(res.items);
-    } catch (e) {
-      notifications.show({ title: 'Failed loading projects', message: String(e), color: 'red' });
-    } finally {
-      setLoadingProjects(false);
-    }
-  }
+  const onProjectsLoadedRef = useRef(onProjectsLoaded);
+  onProjectsLoadedRef.current = onProjectsLoaded;
+
+  const loadProjectsPage = useCallback(
+    async (p: number) => {
+      setLoadingProjects(true);
+      try {
+        const res = await api.listAdminProjectsPage({ q: projQuery, dialect: projDialect, page: p, size: 10 });
+        setProjPage(res);
+        onProjectsLoadedRef.current?.(res.items);
+      } catch (e) {
+        notifications.show({ title: 'Failed loading projects', message: String(e), color: 'red' });
+      } finally {
+        setLoadingProjects(false);
+      }
+    },
+    [projQuery, projDialect]
+  );
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || refreshKey < 0) return;
     void loadProjectsPage(projPageIdx);
-  }, [active, refreshKey, projQuery, projDialect, projPageIdx]);
+  }, [active, refreshKey, projPageIdx, loadProjectsPage]);
 
   async function handleRenameSubmit() {
     if (!renameTarget || !renameNewName.trim()) return;
@@ -181,11 +187,7 @@ export function AdminProjectsTab({
                     const accessText = parts.length > 0 ? parts.join(' · ') : 'Private (APP_ADMIN only)';
 
                     return (
-                      <Table.Tr
-                        key={p.name}
-                        style={{ cursor: 'pointer' }}
-                        onClick={() => onOpenProjectAccess(p.name)}
-                      >
+                      <Table.Tr key={p.name} style={{ cursor: 'pointer' }} onClick={() => onOpenProjectAccess(p.name)}>
                         <Table.Td>
                           <Group gap={6} wrap="nowrap">
                             <Text size="xs" fw={700} ff="monospace">
@@ -333,7 +335,7 @@ export function ProjectAccessDrawer({
   const [grantRole, setGrantRole] = useState<ProjectRole>('EDITOR');
   const [grantSaving, setGrantSaving] = useState(false);
 
-  async function loadMembers(name: string) {
+  const loadMembers = useCallback(async (name: string) => {
     setLoading(true);
     try {
       const res = await api.listMemberships(name);
@@ -343,14 +345,14 @@ export function ProjectAccessDrawer({
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     if (!projectName) return;
     setSearch('');
     setGrantPrincipal('');
     void loadMembers(projectName);
-  }, [projectName]);
+  }, [projectName, loadMembers]);
 
   async function handleGrantProjectMember() {
     if (!projectName || !grantPrincipal.trim()) return;

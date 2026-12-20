@@ -14,6 +14,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { Info, X } from 'lucide-react';
+import { withStableKeys } from '../utils/listKeys';
 import {
   INVARIANT_TYPE_LABELS,
   RULE_GUIDE_META,
@@ -52,7 +53,12 @@ interface RuleExamplePopoverProps {
  * Compact (i) info button that lazily loads the scenario-rich, 1-to-1 field-mapped
  * worked example popover only on first open, keeping 60+ KB of copy out of the main bundle.
  */
-export function RuleExamplePopover({ ruleId, size = 'xs', zIndex = 450, withinPortal = true }: RuleExamplePopoverProps) {
+export function RuleExamplePopover({
+  ruleId,
+  size = 'xs',
+  zIndex = 450,
+  withinPortal = true,
+}: RuleExamplePopoverProps) {
   const [opened, setOpened] = useState(false);
   const [guides, setGuides] = useState<Record<RuleGuideId, BusinessRuleGuide> | null>(cachedGuides);
   const meta = RULE_GUIDE_META[ruleId];
@@ -84,9 +90,7 @@ export function RuleExamplePopover({ ruleId, size = 'xs', zIndex = 450, withinPo
       <Popover.Target>
         <Tooltip label="See scenario & field-by-field example" disabled={opened} withArrow>
           <ActionIcon
-            component="span"
-            role="button"
-            tabIndex={0}
+            type="button"
             size={size}
             radius="xl"
             variant={opened ? 'filled' : 'subtle'}
@@ -103,13 +107,6 @@ export function RuleExamplePopover({ ruleId, size = 'xs', zIndex = 450, withinPo
               e.preventDefault();
               e.stopPropagation();
               setOpened((o) => !o);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                e.stopPropagation();
-                setOpened((o) => !o);
-              }
             }}
             style={{ cursor: 'pointer', flexShrink: 0 }}
           >
@@ -181,8 +178,8 @@ export function RuleExamplePopover({ ruleId, size = 'xs', zIndex = 450, withinPo
                   {guide.tablesLabel ?? 'Tables in this scenario'}
                 </Text>
                 <Stack gap={3}>
-                  {guide.tables.map((t, i) => (
-                    <Group key={i} gap={6} wrap="wrap" align="baseline">
+                  {withStableKeys(guide.tables, (t) => `${t.name}|${t.cols}`).map(({ item: t, key }) => (
+                    <Group key={key} gap={6} wrap="wrap" align="baseline">
                       <Code fz="11px" fw={600}>
                         {t.name}
                       </Code>
@@ -218,8 +215,8 @@ export function RuleExamplePopover({ ruleId, size = 'xs', zIndex = 450, withinPo
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {guide.fields.map((f, i) => (
-                    <Table.Tr key={i}>
+                  {withStableKeys(guide.fields, (f) => `${f.label}|${f.sample}`).map(({ item: f, key }) => (
+                    <Table.Tr key={key}>
                       <Table.Td fw={600} style={{ whiteSpace: 'nowrap' }}>
                         {f.label}
                       </Table.Td>

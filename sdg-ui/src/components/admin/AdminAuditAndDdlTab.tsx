@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Group, Loader, Menu, Select, Stack, Table, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Download, Search } from 'lucide-react';
@@ -62,22 +62,25 @@ export function AdminAuditAndDdlTab({ active, refreshKey }: AdminAuditAndDdlTabP
   const [auditPage, setAuditPage] = useState<PageResponse<AuditEvent> | null>(null);
   const [loadingAudit, setLoadingAudit] = useState(false);
 
-  async function loadAuditPage(p = auditPageIdx) {
-    setLoadingAudit(true);
-    try {
-      const res = await api.listAdminAuditPage({ q: auditQuery, category: auditCat, page: p, size: 15 });
-      setAuditPage(res);
-    } catch (e) {
-      notifications.show({ title: 'Failed loading audit log', message: String(e), color: 'red' });
-    } finally {
-      setLoadingAudit(false);
-    }
-  }
+  const loadAuditPage = useCallback(
+    async (p: number) => {
+      setLoadingAudit(true);
+      try {
+        const res = await api.listAdminAuditPage({ q: auditQuery, category: auditCat, page: p, size: 15 });
+        setAuditPage(res);
+      } catch (e) {
+        notifications.show({ title: 'Failed loading audit log', message: String(e), color: 'red' });
+      } finally {
+        setLoadingAudit(false);
+      }
+    },
+    [auditQuery, auditCat]
+  );
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || refreshKey < 0) return;
     void loadAuditPage(auditPageIdx);
-  }, [active, refreshKey, auditQuery, auditCat, auditPageIdx]);
+  }, [active, refreshKey, auditPageIdx, loadAuditPage]);
 
   return (
     <Stack gap="sm">

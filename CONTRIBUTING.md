@@ -10,7 +10,7 @@ By participating in this project, you agree to abide by our [Code of Conduct](CO
 
 | Path | Description |
 |---|---|
-| `sdg-core/` | Pure Java 25 schema parser, dependency planner, business invariants & rules engine, statistical/copula engine, Zero-PII profiler, FPE & HMAC masking, and security validators (zero Spring/server dependencies). |
+| `sdg-core/` | Pure Java 25 schema parser, dependency planner, business invariants & rules engine, statistical/copula engine, Zero-PII profiler, FPE & HMAC masking, and security validators (zero Spring Boot/IoC/server dependencies — uses standalone `spring-expression` for sandboxed SpEL). |
 | `sdg-exporters/` | Direct JDBC batch & native bulk loaders (PostgreSQL `COPY`, tuned JDBC batch, gated MySQL `LOAD DATA LOCAL INFILE`), SQL, CSV (FastCSV), JSON/NDJSON, and offline bulk scripts. |
 | `sdg-exporter-parquet/` | Pure Java 25 NIO Apache Parquet exporter. |
 | `sdg-cli/` | Picocli CLI (`sdg`) + GraalVM 25 Native Image build profile (`-Pnative`). |
@@ -48,7 +48,7 @@ podman run --rm -v ./sdg-ui:/ui -w /ui node:26-alpine sh -c \
 When you modify REST DTOs or OpenAPI annotations in `sdg-server`, regenerate the OpenAPI spec and synced TypeScript client types before committing:
 
 ```bash
-# 1. Regenerate sdg-ui/openapi/openapi-v1.json via server tests (if updated)
+# 1. Regenerate sdg-ui/openapi/platform-openapi.json via server tests (if updated)
 podman compose --profile dev run --rm maven-dev mvn -B -pl sdg-server test
 
 # 2. Regenerate TypeScript API types
@@ -75,7 +75,7 @@ podman compose up -d --build
 # Run full Playwright E2E + Light/Dark axe-core accessibility & RBAC lockout suite
 podman run --rm --network=host -v ./sdg-e2e:/e2e -w /e2e \
   -e SDG_BASE_URL=http://localhost:8080 \
-  mcr.microsoft.com/playwright:v1.52.0-noble \
+  mcr.microsoft.com/playwright:v1.66.1-noble \
   sh -c "npm ci --no-audit --no-fund && npx playwright test"
 ```
 
@@ -92,7 +92,7 @@ podman run --rm --entrypoint sh -v ./charts/sdg-studio:/chart:ro alpine/helm:3.1
 
 ### Backend (Java 25 + Spring Boot 4)
 - **ArchUnit boundaries are enforced during `mvn test`:**
-  - `sdg-core` must remain independent of Spring and `sdg-server`.
+  - `sdg-core` must remain independent of Spring Boot/Web/IoC and `sdg-server` (standalone `spring-expression` only).
   - No `@RestController` may reference `java.sql.DriverManager` directly.
   - All REST controllers must mount under `/api*`.
 - **Serialization & Errors:** Use Jackson 3 (`tools.jackson.*`), Java `record` DTOs with Jakarta Validation annotations, and RFC 9457 `ProblemDetail` errors.

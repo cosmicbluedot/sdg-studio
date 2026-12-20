@@ -1,2327 +1,4958 @@
 {
-  "components": {
-    "schemas": {
-      "CheckoutRequest": {
-        "properties": {
-          "format": {
-            "type": "string"
+  "components" : {
+    "schemas" : {
+      "CheckoutRequest" : {
+        "properties" : {
+          "format" : {
+            "type" : "string"
           },
-          "holder": {
-            "type": "string"
+          "holder" : {
+            "type" : "string"
           },
-          "targetJdbc": {
-            "type": "object"
+          "targetJdbc" : {
+            "type" : "object"
           },
-          "ttlSeconds": {
-            "type": "integer"
+          "ttlSeconds" : {
+            "type" : "integer"
           }
         },
-        "type": "object"
+        "type" : "object"
       },
-      "CheckoutResponse": {
-        "properties": {
-          "format": {
-            "type": "string"
+      "CheckoutResponse" : {
+        "properties" : {
+          "format" : {
+            "type" : "string"
           },
-          "formattedText": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "formattedText" : {
+            "type" : [ "string", "null" ]
           },
-          "lease": {
-            "$ref": "#/components/schemas/LeaseView"
+          "lease" : {
+            "$ref" : "#/components/schemas/LeaseView"
           },
-          "qualityPassed": {
-            "type": "boolean"
+          "qualityPassed" : {
+            "type" : "boolean"
           },
-          "replayedFromIdempotencyKey": {
-            "type": "boolean"
+          "replayedFromIdempotencyKey" : {
+            "type" : "boolean"
           },
-          "servedFromPool": {
-            "type": "boolean"
+          "servedFromPool" : {
+            "type" : "boolean"
           }
         },
-        "required": [
-          "lease",
-          "servedFromPool",
-          "format",
-          "qualityPassed"
-        ],
-        "type": "object"
+        "required" : [ "lease", "servedFromPool", "format", "qualityPassed" ],
+        "type" : "object"
       },
-      "CloneProjectRequest": {
-        "properties": {
-          "targetName": {
-            "type": "string"
+      "CloneProjectRequest" : {
+        "properties" : {
+          "targetName" : {
+            "type" : "string"
           }
         },
-        "required": [
-          "targetName"
-        ],
-        "type": "object"
+        "required" : [ "targetName" ],
+        "type" : "object"
       },
-      "ComplianceAttestation": {
-        "properties": {
-          "attestationId": {
-            "type": "string"
+      "ColumnRuleSpec" : {
+        "properties" : {
+          "afterColumn" : {
+            "type" : "string"
           },
-          "generatedAt": {
-            "type": "string"
+          "alpha" : {
+            "type" : "number"
           },
-          "integrityAlgorithm": {
-            "type": "string"
+          "asNumber" : {
+            "type" : "boolean"
           },
-          "integrityDigest": {
-            "type": "string"
+          "beta" : {
+            "type" : "number"
           },
-          "kind": {
-            "type": "string"
+          "businessDaysOnly" : {
+            "type" : "boolean"
           },
-          "projectName": {
-            "type": "string"
-          },
-          "zeroPiiGuaranteed": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "attestationId",
-          "kind",
-          "projectName",
-          "integrityAlgorithm",
-          "integrityDigest"
-        ],
-        "type": "object"
-      },
-      "CopyMaskStartRequest": {
-        "properties": {
-          "fkMode": {
-            "type": "string"
-          },
-          "formats": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "seed": {
-            "type": "integer"
-          },
-          "sourceDataSourceId": {
-            "type": "string"
-          },
-          "sourceJdbcUrl": {
-            "type": "string"
-          },
-          "sourcePassword": {
-            "type": "string"
-          },
-          "sourceUsername": {
-            "type": "string"
-          },
-          "targetJdbcUrl": {
-            "type": "string"
-          },
-          "targetPassword": {
-            "type": "string"
-          },
-          "targetUsername": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "sourceJdbcUrl"
-        ],
-        "type": "object"
-      },
-      "CreateProjectRequest": {
-        "properties": {
-          "defaultRows": {
-            "type": "integer"
-          },
-          "dialect": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "seed": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "type": "object"
-      },
-      "CreateScenarioRequest": {
-        "properties": {
-          "autoReplenish": {
-            "type": "boolean"
-          },
-          "defaultTtlSeconds": {
-            "type": "integer"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "displayName": {
-            "type": "string"
-          },
-          "includeChildren": {
-            "type": "boolean"
-          },
-          "outputFormat": {
-            "type": "string"
-          },
-          "poolTargetSize": {
-            "type": "integer"
-          },
-          "rowsPerTable": {
-            "type": "integer"
-          },
-          "slug": {
-            "type": "string"
-          },
-          "subsetTables": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "displayName"
-        ],
-        "type": "object"
-      },
-      "CreateWebhookRequest": {
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "events": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "signingSecret": {
-            "type": "string"
-          },
-          "targetUrl": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "targetUrl",
-          "events"
-        ],
-        "type": "object"
-      },
-      "CursorPage": {
-        "properties": {
-          "data": {
-            "items": {
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "hasMore": {
-            "type": "boolean"
-          },
-          "nextCursor": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "total": {
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
-      "LeaseView": {
-        "properties": {
-          "expiresAt": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "holder": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "leaseId": {
-            "type": "string"
-          },
-          "projectName": {
-            "type": "string"
-          },
-          "scenarioId": {
-            "type": "string"
-          },
-          "scenarioSlug": {
-            "type": "string"
-          },
-          "seed": {
-            "type": "integer"
-          },
-          "status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "leaseId",
-          "scenarioSlug",
-          "projectName",
-          "status",
-          "seed"
-        ],
-        "type": "object"
-      },
-      "ProblemDetail": {
-        "description": "RFC 9457 error payload (application/problem+json)",
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "detail": {
-            "type": "string"
-          },
-          "fieldErrors": {
-            "items": {
-              "properties": {
-                "field": {
-                  "type": "string"
+          "cases" : {
+            "items" : {
+              "properties" : {
+                "thenRule" : {
+                  "$ref" : "#/components/schemas/ColumnRuleSpec"
                 },
-                "message": {
-                  "type": "string"
+                "when" : {
+                  "type" : "string"
                 }
               },
-              "type": "object"
+              "type" : "object"
             },
-            "type": "array"
+            "type" : "array"
           },
-          "requestId": {
-            "type": "string"
+          "charset" : {
+            "type" : "string"
           },
-          "status": {
-            "type": "integer"
+          "constantValue" : {
+            "description" : "Constant literal value"
           },
-          "title": {
-            "type": "string"
+          "dispersion" : {
+            "type" : "number"
           },
-          "type": {
-            "format": "uri",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "ProjectSummary": {
-        "properties": {
-          "dataSourceCount": {
-            "type": "integer"
+          "distribution" : {
+            "type" : "string"
           },
-          "ddlFileCount": {
-            "type": "integer"
+          "edgeCaseRate" : {
+            "type" : "number"
           },
-          "dialect": {
-            "type": "string"
+          "elseRule" : {
+            "$ref" : "#/components/schemas/ColumnRuleSpec"
           },
-          "myPermissions": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+          "endDate" : {
+            "type" : "string"
           },
-          "myRole": {
-            "type": "string"
+          "expression" : {
+            "type" : "string"
           },
-          "name": {
-            "type": "string"
+          "format" : {
+            "type" : "string"
           },
-          "sample": {
-            "type": "boolean"
+          "mask" : {
+            "type" : "string"
           },
-          "seed": {
-            "type": "integer"
+          "max" : {
+            "type" : "number"
           },
-          "tableCount": {
-            "type": "integer"
+          "maxDays" : {
+            "type" : "integer"
           },
-          "version": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "name",
-          "dialect",
-          "seed",
-          "tableCount"
-        ],
-        "type": "object"
-      },
-      "ReleaseLeaseRequest": {
-        "properties": {
-          "burn": {
-            "type": "boolean"
+          "maxLength" : {
+            "type" : "integer"
           },
-          "skipRollback": {
-            "type": "boolean"
+          "mean" : {
+            "type" : "number"
           },
-          "targetJdbc": {
-            "type": "object"
-          }
-        },
-        "type": "object"
-      },
-      "ReleaseResponse": {
-        "properties": {
-          "lease": {
-            "$ref": "#/components/schemas/LeaseView"
+          "median" : {
+            "type" : "number"
           },
-          "message": {
-            "type": "string"
+          "min" : {
+            "type" : "number"
           },
-          "rolledBackRows": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "lease",
-          "rolledBackRows",
-          "message"
-        ],
-        "type": "object"
-      },
-      "RenameProjectRequest": {
-        "properties": {
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "type": "object"
-      },
-      "RollbackRequest": {
-        "properties": {
-          "chunkSize": {
-            "type": "integer"
+          "minDays" : {
+            "type" : "integer"
           },
-          "jdbcUrl": {
-            "type": "string"
+          "minLength" : {
+            "type" : "integer"
           },
-          "password": {
-            "type": "string"
+          "nullRate" : {
+            "type" : "number"
           },
-          "username": {
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "RollbackResult": {
-        "properties": {
-          "deletedByTable": {
-            "type": "object"
+          "p10" : {
+            "type" : "number"
           },
-          "runId": {
-            "type": "string"
+          "p90" : {
+            "type" : "number"
           },
-          "totalDeleted": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "runId",
-          "totalDeleted"
-        ],
-        "type": "object"
-      },
-      "RunStatus": {
-        "properties": {
-          "currentTable": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "payloadFormat" : {
+            "type" : "string"
           },
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "payloadTemplate" : {
+            "type" : "string"
           },
-          "finishedAt": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "provider" : {
+            "type" : "string"
           },
-          "formats": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "rowsEmitted": {
-            "type": "integer"
-          },
-          "runId": {
-            "type": "string"
-          },
-          "startedAt": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "triggeredBy": {
-            "type": "string"
-          },
-          "workspace": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "runId",
-          "workspace",
-          "status",
-          "startedAt",
-          "rowsEmitted"
-        ],
-        "type": "object"
-      },
-      "SecretProvidersResponse": {
-        "description": "Enabled server-side named secret reference backends (zero secret values returned)",
-        "properties": {
-          "allowedEnvPrefixes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "awsSecretsEnabled": {
-            "type": "boolean"
-          },
-          "envEnabled": {
-            "type": "boolean"
-          },
-          "examples": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "fileEnabled": {
-            "type": "boolean"
-          },
-          "filesBaseDir": {
-            "type": "string"
-          },
-          "vaultEnabled": {
-            "type": "boolean"
-          }
-        },
-        "type": "object"
-      },
-      "StartRunRequest": {
-        "properties": {
-          "allowProdOverride": {
-            "type": "boolean"
-          },
-          "bulkLoadMode": {
-            "type": "string"
-          },
-          "formats": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "includeChildTables": {
-            "type": "boolean"
-          },
-          "jdbcUrl": {
-            "type": "string"
-          },
-          "loadMode": {
-            "type": "string"
-          },
-          "password": {
-            "type": "string"
-          },
-          "seedOverride": {
-            "type": "integer"
-          },
-          "subsetTables": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "username": {
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "VendRefillResponse": {
-        "properties": {
-          "added": {
-            "type": "integer"
-          },
-          "counts": {
-            "type": "object"
-          },
-          "scenarioSlug": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "scenarioSlug",
-          "added"
-        ],
-        "type": "object"
-      },
-      "VendRequest": {
-        "properties": {
-          "format": {
-            "type": "string"
-          },
-          "includeChildTables": {
-            "type": "boolean"
-          },
-          "rowsPerTable": {
-            "type": "integer"
-          },
-          "seed": {
-            "type": "integer"
-          },
-          "subsetTables": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "type": "object"
-      },
-      "VendResponse": {
-        "properties": {
-          "durationMs": {
-            "type": "integer"
-          },
-          "format": {
-            "type": "string"
-          },
-          "formattedText": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "qualityPassed": {
-            "type": "boolean"
-          },
-          "replayedFromIdempotencyKey": {
-            "type": "boolean"
-          },
-          "rowCounts": {
-            "type": "object"
-          },
-          "seed": {
-            "type": "integer"
-          },
-          "truncated": {
-            "type": "boolean"
-          },
-          "vendId": {
-            "type": "string"
-          },
-          "workspace": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "vendId",
-          "workspace",
-          "seed",
-          "format",
-          "qualityPassed"
-        ],
-        "type": "object"
-      },
-      "VendScenarioSummary": {
-        "properties": {
-          "counts": {
-            "properties": {
-              "available": {
-                "type": "integer"
+          "quantiles" : {
+            "items" : {
+              "properties" : {
+                "p" : {
+                  "type" : "number"
+                },
+                "value" : {
+                  "type" : "number"
+                }
               },
-              "checkedOut": {
-                "type": "integer"
+              "required" : [ "p", "value" ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "regex" : {
+            "type" : "string"
+          },
+          "scale" : {
+            "type" : "integer"
+          },
+          "seasonalPattern" : {
+            "type" : "object"
+          },
+          "start" : {
+            "type" : "integer"
+          },
+          "startDate" : {
+            "type" : "string"
+          },
+          "stdDev" : {
+            "type" : "number"
+          },
+          "step" : {
+            "type" : "integer"
+          },
+          "template" : {
+            "type" : "string"
+          },
+          "thenRule" : {
+            "$ref" : "#/components/schemas/ColumnRuleSpec"
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "unique" : {
+            "type" : "boolean"
+          },
+          "values" : {
+            "items" : {
+              "properties" : {
+                "value" : {
+                  "type" : "string"
+                },
+                "weight" : {
+                  "type" : "integer"
+                }
               },
-              "consumed": {
-                "type": "integer"
+              "required" : [ "value" ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "variants" : {
+            "items" : {
+              "properties" : {
+                "label" : {
+                  "type" : "string"
+                },
+                "rule" : {
+                  "$ref" : "#/components/schemas/ColumnRuleSpec"
+                },
+                "weight" : {
+                  "type" : "integer"
+                }
               },
-              "expiredPendingRollback": {
-                "type": "integer"
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "whatIf" : {
+            "type" : "object"
+          },
+          "when" : {
+            "type" : "string"
+          },
+          "zeroRate" : {
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "ColumnSchemaView" : {
+        "properties" : {
+          "computed" : {
+            "type" : "boolean"
+          },
+          "defaultExpression" : {
+            "type" : [ "string", "null" ]
+          },
+          "identity" : {
+            "type" : "boolean"
+          },
+          "length" : {
+            "type" : [ "integer", "null" ]
+          },
+          "logicalType" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "nullable" : {
+            "type" : "boolean"
+          },
+          "precision" : {
+            "type" : [ "integer", "null" ]
+          },
+          "rawSqlType" : {
+            "type" : "string"
+          },
+          "scale" : {
+            "type" : [ "integer", "null" ]
+          },
+          "temporal" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "name", "rawSqlType", "logicalType", "nullable", "identity", "computed", "temporal" ],
+        "type" : "object"
+      },
+      "ComplianceAttestation" : {
+        "properties" : {
+          "attestationId" : {
+            "type" : "string"
+          },
+          "generatedAt" : {
+            "type" : "string"
+          },
+          "integrityAlgorithm" : {
+            "type" : "string"
+          },
+          "integrityDigest" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "projectName" : {
+            "type" : "string"
+          },
+          "zeroPiiGuaranteed" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "attestationId", "kind", "projectName", "integrityAlgorithm", "integrityDigest" ],
+        "type" : "object"
+      },
+      "ConfigRevisionView" : {
+        "properties" : {
+          "changeSummary" : {
+            "type" : [ "string", "null" ]
+          },
+          "configYaml" : {
+            "type" : [ "string", "null" ]
+          },
+          "contentHash" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string"
+          },
+          "createdBy" : {
+            "type" : [ "string", "null" ]
+          },
+          "projectName" : {
+            "type" : "string"
+          },
+          "revNo" : {
+            "type" : "integer"
+          },
+          "revisionId" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "revisionId", "projectName", "revNo", "contentHash", "createdAt" ],
+        "type" : "object"
+      },
+      "CopyMaskStartRequest" : {
+        "properties" : {
+          "fkMode" : {
+            "type" : "string"
+          },
+          "formats" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "seed" : {
+            "type" : "integer"
+          },
+          "sourceDataSourceId" : {
+            "type" : "string"
+          },
+          "sourceJdbcUrl" : {
+            "type" : "string"
+          },
+          "sourcePassword" : {
+            "type" : "string"
+          },
+          "sourceUsername" : {
+            "type" : "string"
+          },
+          "targetJdbcUrl" : {
+            "type" : "string"
+          },
+          "targetPassword" : {
+            "type" : "string"
+          },
+          "targetUsername" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "sourceJdbcUrl" ],
+        "type" : "object"
+      },
+      "CreateProjectRequest" : {
+        "properties" : {
+          "defaultRows" : {
+            "type" : "integer"
+          },
+          "dialect" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "seed" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
+      "CreateScenarioRequest" : {
+        "properties" : {
+          "autoReplenish" : {
+            "type" : "boolean"
+          },
+          "defaultTtlSeconds" : {
+            "type" : "integer"
+          },
+          "description" : {
+            "type" : [ "string", "null" ]
+          },
+          "displayName" : {
+            "type" : "string"
+          },
+          "includeChildren" : {
+            "type" : "boolean"
+          },
+          "outputFormat" : {
+            "type" : "string"
+          },
+          "poolTargetSize" : {
+            "type" : "integer"
+          },
+          "rowsPerTable" : {
+            "type" : "integer"
+          },
+          "slug" : {
+            "type" : "string"
+          },
+          "subsetTables" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "displayName" ],
+        "type" : "object"
+      },
+      "CreateWebhookRequest" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "events" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "signingSecret" : {
+            "type" : "string"
+          },
+          "targetUrl" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "targetUrl", "events" ],
+        "type" : "object"
+      },
+      "CursorPage" : {
+        "properties" : {
+          "data" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "hasMore" : {
+            "type" : "boolean"
+          },
+          "nextCursor" : {
+            "type" : [ "string", "null" ]
+          },
+          "total" : {
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ForeignKeyView" : {
+        "properties" : {
+          "logical" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "sourceColumns" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "sourceTable" : {
+            "properties" : {
+              "dataSource" : {
+                "type" : [ "string", "null" ]
+              },
+              "name" : {
+                "type" : "string"
+              },
+              "schema" : {
+                "type" : [ "string", "null" ]
               }
             },
-            "type": "object"
+            "required" : [ "name" ],
+            "type" : "object"
           },
-          "scenario": {
-            "type": "object"
-          }
-        },
-        "required": [
-          "scenario",
-          "counts"
-        ],
-        "type": "object"
-      },
-      "WebhookTestResult": {
-        "properties": {
-          "delivered": {
-            "type": "boolean"
-          },
-          "deliveryId": {
-            "type": "string"
-          },
-          "durationMs": {
-            "type": "integer"
-          },
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "statusCode": {
-            "type": "integer"
-          },
-          "webhookId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "webhookId",
-          "deliveryId",
-          "delivered",
-          "statusCode",
-          "durationMs"
-        ],
-        "type": "object"
-      },
-      "WebhookView": {
-        "properties": {
-          "createdAt": {
-            "type": "string"
-          },
-          "createdBy": {
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "events": {
-            "items": {
-              "type": "string"
+          "targetColumns" : {
+            "items" : {
+              "type" : "string"
             },
-            "type": "array"
+            "type" : "array"
           },
-          "projectName": {
-            "type": "string"
-          },
-          "signingSecret": {
-            "type": "string"
-          },
-          "targetUrl": {
-            "type": "string"
-          },
-          "updatedAt": {
-            "type": "string"
-          },
-          "webhookId": {
-            "type": "string"
+          "targetTable" : {
+            "properties" : {
+              "dataSource" : {
+                "type" : [ "string", "null" ]
+              },
+              "name" : {
+                "type" : "string"
+              },
+              "schema" : {
+                "type" : [ "string", "null" ]
+              }
+            },
+            "required" : [ "name" ],
+            "type" : "object"
           }
         },
-        "required": [
-          "webhookId",
-          "projectName",
-          "targetUrl",
-          "events",
-          "enabled"
-        ],
-        "type": "object"
+        "required" : [ "name", "sourceTable", "sourceColumns", "targetTable", "targetColumns", "logical" ],
+        "type" : "object"
+      },
+      "LeaseView" : {
+        "properties" : {
+          "expiresAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "holder" : {
+            "type" : [ "string", "null" ]
+          },
+          "leaseId" : {
+            "type" : "string"
+          },
+          "projectName" : {
+            "type" : "string"
+          },
+          "scenarioId" : {
+            "type" : "string"
+          },
+          "scenarioSlug" : {
+            "type" : "string"
+          },
+          "seed" : {
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "leaseId", "scenarioSlug", "projectName", "status", "seed" ],
+        "type" : "object"
+      },
+      "ProblemDetail" : {
+        "description" : "RFC 9457 error payload (application/problem+json)",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "detail" : {
+            "type" : "string"
+          },
+          "fieldErrors" : {
+            "items" : {
+              "properties" : {
+                "field" : {
+                  "type" : "string"
+                },
+                "message" : {
+                  "type" : "string"
+                }
+              },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "requestId" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "type" : {
+            "format" : "uri",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProjectConfigDocument" : {
+        "properties" : {
+          "assertions" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "chunkCommitSize" : {
+            "type" : "integer"
+          },
+          "dataSources" : {
+            "items" : {
+              "properties" : {
+                "ddlFiles" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                },
+                "dialect" : {
+                  "type" : "string"
+                },
+                "id" : {
+                  "type" : "string"
+                },
+                "includeTables" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                },
+                "jdbcUrl" : {
+                  "type" : [ "string", "null" ]
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "schemas" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                }
+              },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "ddlFiles" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "defaultRows" : {
+            "type" : "integer"
+          },
+          "dialect" : {
+            "type" : "string"
+          },
+          "edgeCaseRate" : {
+            "type" : "number"
+          },
+          "includeChildTables" : {
+            "type" : "boolean"
+          },
+          "invariants" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "locale" : {
+            "type" : "string"
+          },
+          "logicalForeignKeys" : {
+            "items" : {
+              "properties" : {
+                "name" : {
+                  "type" : "string"
+                },
+                "sourceColumns" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                },
+                "sourceTable" : {
+                  "type" : "string"
+                },
+                "targetColumns" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                },
+                "targetTable" : {
+                  "type" : "string"
+                }
+              },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "masking" : {
+            "type" : "object"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "projectTables" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "protectedHostPatterns" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "referenceDate" : {
+            "type" : [ "string", "null" ]
+          },
+          "seed" : {
+            "type" : "integer"
+          },
+          "subsetTables" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "tables" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/TableConfigSpec"
+            },
+            "type" : "object"
+          },
+          "templateColumnPatterns" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "templates" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/ColumnRuleSpec"
+            },
+            "type" : "object"
+          }
+        },
+        "required" : [ "name", "dialect" ],
+        "type" : "object"
+      },
+      "ProjectSchemaResponse" : {
+        "properties" : {
+          "dataSources" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "detailedValidationIssues" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ValidationIssue"
+            },
+            "type" : "array"
+          },
+          "dialect" : {
+            "type" : "string"
+          },
+          "diff" : {
+            "type" : "object"
+          },
+          "plan" : {
+            "type" : "object"
+          },
+          "tables" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TableSchemaView"
+            },
+            "type" : "array"
+          },
+          "validationIssues" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "workspace" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "workspace", "dialect", "tables" ],
+        "type" : "object"
+      },
+      "ProjectSummary" : {
+        "properties" : {
+          "dataSourceCount" : {
+            "type" : "integer"
+          },
+          "ddlFileCount" : {
+            "type" : "integer"
+          },
+          "dialect" : {
+            "type" : "string"
+          },
+          "myPermissions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "myRole" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "sample" : {
+            "type" : "boolean"
+          },
+          "seed" : {
+            "type" : "integer"
+          },
+          "tableCount" : {
+            "type" : "integer"
+          },
+          "version" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [ "name", "dialect", "seed", "tableCount" ],
+        "type" : "object"
+      },
+      "ReleaseLeaseRequest" : {
+        "properties" : {
+          "burn" : {
+            "type" : "boolean"
+          },
+          "skipRollback" : {
+            "type" : "boolean"
+          },
+          "targetJdbc" : {
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "ReleaseResponse" : {
+        "properties" : {
+          "lease" : {
+            "$ref" : "#/components/schemas/LeaseView"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "rolledBackRows" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [ "lease", "rolledBackRows", "message" ],
+        "type" : "object"
+      },
+      "RenameProjectRequest" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
+      "RollbackRequest" : {
+        "properties" : {
+          "chunkSize" : {
+            "type" : "integer"
+          },
+          "jdbcUrl" : {
+            "type" : "string"
+          },
+          "password" : {
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RollbackResult" : {
+        "properties" : {
+          "deletedByTable" : {
+            "type" : "object"
+          },
+          "runId" : {
+            "type" : "string"
+          },
+          "totalDeleted" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [ "runId", "totalDeleted" ],
+        "type" : "object"
+      },
+      "RunStatus" : {
+        "properties" : {
+          "currentTable" : {
+            "type" : [ "string", "null" ]
+          },
+          "error" : {
+            "type" : [ "string", "null" ]
+          },
+          "finishedAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "formats" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "rowsEmitted" : {
+            "type" : "integer"
+          },
+          "runId" : {
+            "type" : "string"
+          },
+          "startedAt" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "triggeredBy" : {
+            "type" : "string"
+          },
+          "workspace" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "runId", "workspace", "status", "startedAt", "rowsEmitted" ],
+        "type" : "object"
+      },
+      "SecretProvidersResponse" : {
+        "description" : "Enabled server-side named secret reference backends (zero secret values returned)",
+        "properties" : {
+          "allowedEnvPrefixes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "awsSecretsEnabled" : {
+            "type" : "boolean"
+          },
+          "envEnabled" : {
+            "type" : "boolean"
+          },
+          "examples" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "fileEnabled" : {
+            "type" : "boolean"
+          },
+          "filesBaseDir" : {
+            "type" : "string"
+          },
+          "vaultEnabled" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "StartRunRequest" : {
+        "properties" : {
+          "allowProdOverride" : {
+            "type" : "boolean"
+          },
+          "bulkLoadMode" : {
+            "type" : "string"
+          },
+          "formats" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "includeChildTables" : {
+            "type" : "boolean"
+          },
+          "jdbcUrl" : {
+            "type" : "string"
+          },
+          "loadMode" : {
+            "type" : "string"
+          },
+          "password" : {
+            "type" : "string"
+          },
+          "seedOverride" : {
+            "type" : "integer"
+          },
+          "subsetTables" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "StatisticalProfileDocument" : {
+        "properties" : {
+          "dialect" : {
+            "type" : [ "string", "null" ]
+          },
+          "generatedAt" : {
+            "type" : "string"
+          },
+          "notes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "piiFindings" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "privacy" : {
+            "properties" : {
+              "differentialPrivacyEnabled" : {
+                "type" : "boolean"
+              },
+              "epsilon" : {
+                "type" : [ "number", "null" ]
+              },
+              "kAnonymityThreshold" : {
+                "type" : "integer"
+              },
+              "maxEnumCardinality" : {
+                "type" : "integer"
+              },
+              "maxSampleRowsPerTable" : {
+                "type" : "integer"
+              },
+              "seed" : {
+                "type" : "integer"
+              },
+              "suppressPiiHistograms" : {
+                "type" : "boolean"
+              }
+            },
+            "type" : "object"
+          },
+          "schemaVersion" : {
+            "type" : "integer"
+          },
+          "sourceKind" : {
+            "type" : "string"
+          },
+          "tables" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "schemaVersion", "generatedAt", "sourceKind", "tables" ],
+        "type" : "object"
+      },
+      "TableConfigSpec" : {
+        "properties" : {
+          "cardinalityDispersion" : {
+            "type" : [ "number", "null" ]
+          },
+          "cardinalityDistribution" : {
+            "type" : [ "string", "null" ]
+          },
+          "cardinalityMean" : {
+            "type" : [ "number", "null" ]
+          },
+          "categoricalDependencies" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "columns" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/ColumnRuleSpec"
+            },
+            "type" : "object"
+          },
+          "correlatedGroups" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "exclusiveGroups" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "filteredForeignKeys" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "fkDistribution" : {
+            "type" : "string"
+          },
+          "lifecycleChain" : {
+            "type" : "object"
+          },
+          "linkedColumns" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "logicalUniqueKeys" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "lookupGroups" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "maxPerParent" : {
+            "type" : [ "integer", "null" ]
+          },
+          "minPerParent" : {
+            "type" : [ "integer", "null" ]
+          },
+          "mode" : {
+            "enum" : [ "GENERATE", "SKIP", "EXISTING_DB", "SEED_FILE" ],
+            "type" : "string"
+          },
+          "nonOverlappingRanges" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "nullGroups" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "parentCardinalityRules" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "parentTable" : {
+            "type" : [ "string", "null" ]
+          },
+          "polymorphicForeignKeys" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "rollups" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "rowInvariants" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "rows" : {
+            "type" : [ "integer", "null" ]
+          },
+          "scd2" : {
+            "type" : "object"
+          },
+          "scenarios" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "scopedForeignKeys" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "seedFile" : {
+            "type" : [ "string", "null" ]
+          },
+          "selfRefHierarchy" : {
+            "type" : "object"
+          },
+          "siblingSplits" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "stateMachine" : {
+            "type" : "object"
+          },
+          "timeSeriesDrifts" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "TableSchemaView" : {
+        "properties" : {
+          "checkConstraints" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "columns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ColumnSchemaView"
+            },
+            "type" : "array"
+          },
+          "foreignKeys" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ForeignKeyView"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "properties" : {
+              "dataSource" : {
+                "type" : [ "string", "null" ]
+              },
+              "name" : {
+                "type" : "string"
+              },
+              "schema" : {
+                "type" : [ "string", "null" ]
+              }
+            },
+            "required" : [ "name" ],
+            "type" : "object"
+          },
+          "primaryKeyColumns" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "uniqueConstraints" : {
+            "items" : {
+              "properties" : {
+                "columns" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "primaryKey" : {
+                  "type" : "boolean"
+                }
+              },
+              "required" : [ "name", "columns", "primaryKey" ],
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "id", "columns", "primaryKeyColumns", "foreignKeys" ],
+        "type" : "object"
+      },
+      "ValidationIssue" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "column" : {
+            "type" : [ "string", "null" ]
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "precedenceNote" : {
+            "type" : [ "string", "null" ]
+          },
+          "quickFix" : {
+            "properties" : {
+              "action" : {
+                "type" : "string"
+              },
+              "description" : {
+                "type" : [ "string", "null" ]
+              },
+              "label" : {
+                "type" : "string"
+              },
+              "params" : {
+                "type" : "object"
+              }
+            },
+            "type" : "object"
+          },
+          "ruleType" : {
+            "type" : [ "string", "null" ]
+          },
+          "severity" : {
+            "enum" : [ "ERROR", "WARNING" ],
+            "type" : "string"
+          },
+          "table" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "severity", "code", "message" ],
+        "type" : "object"
+      },
+      "VendRefillResponse" : {
+        "properties" : {
+          "added" : {
+            "type" : "integer"
+          },
+          "counts" : {
+            "type" : "object"
+          },
+          "scenarioSlug" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "scenarioSlug", "added" ],
+        "type" : "object"
+      },
+      "VendRequest" : {
+        "properties" : {
+          "format" : {
+            "type" : "string"
+          },
+          "includeChildTables" : {
+            "type" : "boolean"
+          },
+          "rowsPerTable" : {
+            "type" : "integer"
+          },
+          "seed" : {
+            "type" : "integer"
+          },
+          "subsetTables" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "VendResponse" : {
+        "properties" : {
+          "durationMs" : {
+            "type" : "integer"
+          },
+          "format" : {
+            "type" : "string"
+          },
+          "formattedText" : {
+            "type" : [ "string", "null" ]
+          },
+          "qualityPassed" : {
+            "type" : "boolean"
+          },
+          "replayedFromIdempotencyKey" : {
+            "type" : "boolean"
+          },
+          "rowCounts" : {
+            "type" : "object"
+          },
+          "seed" : {
+            "type" : "integer"
+          },
+          "truncated" : {
+            "type" : "boolean"
+          },
+          "vendId" : {
+            "type" : "string"
+          },
+          "workspace" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "vendId", "workspace", "seed", "format", "qualityPassed" ],
+        "type" : "object"
+      },
+      "VendScenarioSummary" : {
+        "properties" : {
+          "counts" : {
+            "properties" : {
+              "available" : {
+                "type" : "integer"
+              },
+              "checkedOut" : {
+                "type" : "integer"
+              },
+              "consumed" : {
+                "type" : "integer"
+              },
+              "expiredPendingRollback" : {
+                "type" : "integer"
+              }
+            },
+            "type" : "object"
+          },
+          "scenario" : {
+            "type" : "object"
+          }
+        },
+        "required" : [ "scenario", "counts" ],
+        "type" : "object"
+      },
+      "WebhookDeliveryView" : {
+        "properties" : {
+          "attempts" : {
+            "type" : "integer"
+          },
+          "createdAt" : {
+            "type" : "string"
+          },
+          "deliveryId" : {
+            "type" : "string"
+          },
+          "eventType" : {
+            "type" : "string"
+          },
+          "lastError" : {
+            "type" : [ "string", "null" ]
+          },
+          "lastStatusCode" : {
+            "type" : [ "integer", "null" ]
+          },
+          "maxAttempts" : {
+            "type" : "integer"
+          },
+          "nextAttemptAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "projectName" : {
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "PENDING", "RETRYING", "DELIVERED", "FAILED" ],
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "type" : "string"
+          },
+          "webhookId" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "deliveryId", "webhookId", "projectName", "eventType", "status", "attempts", "maxAttempts", "createdAt", "updatedAt" ],
+        "type" : "object"
+      },
+      "WebhookTestResult" : {
+        "properties" : {
+          "delivered" : {
+            "type" : "boolean"
+          },
+          "deliveryId" : {
+            "type" : "string"
+          },
+          "durationMs" : {
+            "type" : "integer"
+          },
+          "error" : {
+            "type" : [ "string", "null" ]
+          },
+          "statusCode" : {
+            "type" : "integer"
+          },
+          "webhookId" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "webhookId", "deliveryId", "delivered", "statusCode", "durationMs" ],
+        "type" : "object"
+      },
+      "WebhookView" : {
+        "properties" : {
+          "createdAt" : {
+            "type" : "string"
+          },
+          "createdBy" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "events" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "projectName" : {
+            "type" : "string"
+          },
+          "signingSecret" : {
+            "type" : "string"
+          },
+          "targetUrl" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "type" : "string"
+          },
+          "webhookId" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "webhookId", "projectName", "targetUrl", "events", "enabled" ],
+        "type" : "object"
       }
     },
-    "securitySchemes": {
-      "ApiKeyAuth": {
-        "in": "header",
-        "name": "X-SDG-API-Key",
-        "type": "apiKey"
+    "securitySchemes" : {
+      "ApiKeyAuth" : {
+        "in" : "header",
+        "name" : "X-SDG-API-Key",
+        "type" : "apiKey"
       },
-      "BearerAuth": {
-        "bearerFormat": "JWT or sdg_pat_*",
-        "scheme": "bearer",
-        "type": "http"
+      "BearerAuth" : {
+        "bearerFormat" : "JWT or sdg_pat_*",
+        "scheme" : "bearer",
+        "type" : "http"
       }
     }
   },
-  "info": {
-    "license": {
-      "name": "Apache-2.0"
+  "info" : {
+    "license" : {
+      "name" : "Apache-2.0"
     },
-    "summary": "Constraint-aware synthetic data generation, copy-and-mask migration, TTL-leased test data vending, signed webhooks, and server-side secrets.",
-    "title": "SDG Studio Platform API",
-    "version": "1.0.0"
+    "summary" : "Constraint-aware synthetic data generation, copy-and-mask migration, zero-PII profiling, TTL-leased data vending, signed webhooks, and server-side secrets.",
+    "title" : "SDG Studio Platform API",
+    "version" : "1.0.1"
   },
-  "openapi": "3.1.0",
-  "paths": {
-    "/api/v1/projects": {
-      "get": {
-        "parameters": [
-          {
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/api/admin/audit" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "q",
+          "schema" : {
+            "type" : "string"
           }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CursorPage"
+        }, {
+          "in" : "query",
+          "name" : "category",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "schema" : {
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "schema" : {
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
                 }
               }
             },
-            "description": "CursorPage of projects"
+            "description" : "Paginated audit events"
           }
         },
-        "summary": "List projects (cursor paginated)",
-        "tags": [
-          "Projects"
-        ]
-      },
-      "post": {
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateProjectRequest"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectSummary"
-                }
-              }
-            },
-            "description": "Created (Location header set)"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            },
-            "description": "Validation error"
-          }
-        },
-        "summary": "Create a new project",
-        "tags": [
-          "Projects"
-        ]
+        "summary" : "Search paginated compliance audit log across administered projects",
+        "tags" : [ "Auth & Admin" ]
       }
     },
-    "/api/v1/projects/{project}": {
-      "delete": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Deleted"
-          }
-        },
-        "summary": "Delete project and associated runs/pools/webhooks",
-        "tags": [
-          "Projects"
-        ]
-      },
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectSummary"
+    "/api/admin/overview" : {
+      "get" : {
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
                 }
               }
             },
-            "description": "OK"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            },
-            "description": "Not found"
+            "description" : "Admin overview"
           }
         },
-        "summary": "Get project summary",
-        "tags": [
-          "Projects"
-        ]
-      },
-      "patch": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RenameProjectRequest"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectSummary"
-                }
-              }
-            },
-            "description": "Renamed"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            },
-            "description": "Validation error"
-          }
-        },
-        "summary": "Rename project",
-        "tags": [
-          "Projects"
-        ]
+        "summary" : "Get scoped Admin Portal overview (projects, users, teams, audit events, tokens)",
+        "tags" : [ "Auth & Admin" ]
       }
     },
-    "/api/v1/projects/{project}/clone": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CloneProjectRequest"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectSummary"
+    "/api/auth/me" : {
+      "get" : {
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
                 }
               }
             },
-            "description": "Cloned"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            },
-            "description": "Validation error"
+            "description" : "Session identity"
           }
         },
-        "summary": "Clone project to a new name",
-        "tags": [
-          "Projects"
-        ]
+        "summary" : "Get current authenticated session identity, permissions, and auth mode",
+        "tags" : [ "Auth & Admin" ]
       }
     },
-    "/api/v1/projects/{project}/config": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
+    "/api/drivers" : {
+      "get" : {
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "properties" : {
+                    "dialects" : {
+                      "items" : {
+                        "type" : "object"
+                      },
+                      "type" : "array"
+                    },
+                    "uploadedJars" : {
+                      "items" : {
+                        "type" : "string"
+                      },
+                      "type" : "array"
+                    }
+                  },
+                  "required" : [ "dialects", "uploadedJars" ],
+                  "type" : "object"
                 }
               }
             },
-            "description": "OK"
+            "description" : "Driver catalog"
           }
         },
-        "summary": "Get project config (returns ETag & X-SDG-Version)",
-        "tags": [
-          "Projects"
-        ]
-      },
-      "put": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Saved"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            },
-            "description": "Version conflict"
-          }
-        },
-        "summary": "Save project config (supports If-Match optimistic locking)",
-        "tags": [
-          "Projects"
-        ]
+        "summary" : "List JDBC driver availability, bulk loader capabilities, and uploaded JARs",
+        "tags" : [ "Workspace & Schema Operations" ]
       }
     },
-    "/api/v1/projects/{project}/copy-mask": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Client-supplied key to safely retry mutating requests without duplicate execution.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "maxLength": 128,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CopyMaskStartRequest"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RunStatus"
+    "/api/metadata" : {
+      "get" : {
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
                 }
               }
             },
-            "description": "Accepted"
+            "description" : "Server metadata"
           }
         },
-        "summary": "Start an asynchronous Copy & Mask migration run",
-        "tags": [
-          "Runs"
-        ]
+        "summary" : "Get supported dialects, generator types, table modes, storage mode, and presets",
+        "tags" : [ "Workspace & Schema Operations" ]
       }
     },
-    "/api/v1/projects/{project}/leases": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CursorPage"
-                }
-              }
-            },
-            "description": "CursorPage of leases"
-          }
-        },
-        "summary": "List pool items and leases (cursor paginated)",
-        "tags": [
-          "Vending"
-        ]
-      }
-    },
-    "/api/v1/projects/{project}/leases/{leaseId}/release": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "leaseId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReleaseLeaseRequest"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReleaseResponse"
-                }
-              }
-            },
-            "description": "Released"
-          }
-        },
-        "summary": "Release a lease (with optional surgical DB rollback)",
-        "tags": [
-          "Vending"
-        ]
-      }
-    },
-    "/api/v1/projects/{project}/leases/{leaseId}/renew": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "leaseId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "ttlSeconds": {
-                    "type": "integer"
+    "/api/stats/fit-samples" : {
+      "post" : {
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "discrete" : {
+                    "type" : "boolean"
+                  },
+                  "samples" : {
+                    "items" : {
+                      "type" : "number"
+                    },
+                    "type" : "array"
                   }
                 },
-                "type": "object"
+                "required" : [ "samples" ],
+                "type" : "object"
               }
             }
           },
-          "required": false
+          "required" : false
         },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LeaseView"
-                }
-              }
-            },
-            "description": "Renewed"
-          }
-        },
-        "summary": "Extend an active lease TTL",
-        "tags": [
-          "Vending"
-        ]
-      }
-    },
-    "/api/v1/projects/{project}/profile/attestation": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ComplianceAttestation"
-                }
-              }
-            },
-            "description": "Attestation certificate"
-          }
-        },
-        "summary": "Generate integrity-hashed attestation certificate for a zero-PII profile.json",
-        "tags": [
-          "Projects"
-        ]
-      }
-    },
-    "/api/v1/projects/{project}/revisions": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CursorPage"
-                }
-              }
-            },
-            "description": "CursorPage of revisions"
-          }
-        },
-        "summary": "List config revision history",
-        "tags": [
-          "Projects"
-        ]
-      }
-    },
-    "/api/v1/projects/{project}/revisions/{revNo}/restore": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "revNo",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Restored"
-          }
-        },
-        "summary": "Restore a previous config revision",
-        "tags": [
-          "Projects"
-        ]
-      }
-    },
-    "/api/v1/projects/{project}/runs": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CursorPage"
-                }
-              }
-            },
-            "description": "CursorPage of runs"
-          }
-        },
-        "summary": "List runs for a project",
-        "tags": [
-          "Runs"
-        ]
-      },
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Client-supplied key to safely retry mutating requests without duplicate execution.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "maxLength": 128,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StartRunRequest"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RunStatus"
-                }
-              }
-            },
-            "description": "Accepted (Location & Retry-After headers set)"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            },
-            "description": "Idempotency-Key payload mismatch"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            },
-            "description": "Concurrency or rate limit exceeded"
-          }
-        },
-        "summary": "Start an asynchronous synthetic data generation run",
-        "tags": [
-          "Runs"
-        ]
-      }
-    },
-    "/api/v1/projects/{project}/scenarios": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/VendScenarioSummary"
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "properties" : {
+                    "explanation" : {
+                      "type" : "string"
+                    },
+                    "fitScorePct" : {
+                      "type" : "number"
+                    },
+                    "ksDistance" : {
+                      "type" : "number"
+                    },
+                    "recommendedDistribution" : {
+                      "type" : "string"
+                    },
+                    "suggestedRule" : {
+                      "$ref" : "#/components/schemas/ColumnRuleSpec"
+                    }
                   },
-                  "type": "array"
+                  "required" : [ "recommendedDistribution", "explanation", "fitScorePct", "ksDistance", "suggestedRule" ],
+                  "type" : "object"
                 }
               }
             },
-            "description": "OK"
+            "description" : "Best-fit distribution and suggested rule"
           }
         },
-        "summary": "List saved vending scenarios and pool depths",
-        "tags": [
-          "Vending"
-        ]
-      },
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateScenarioRequest"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VendScenarioSummary"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            },
-            "description": "Validation error"
-          }
-        },
-        "summary": "Create a vending scenario",
-        "tags": [
-          "Vending"
-        ]
+        "summary" : "Fit candidate probability distributions to numeric samples",
+        "tags" : [ "Stats & Validation" ]
       }
     },
-    "/api/v1/projects/{project}/scenarios/{slug}": {
-      "delete": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Deleted"
-          }
-        },
-        "summary": "Delete a vending scenario",
-        "tags": [
-          "Vending"
-        ]
-      },
-      "put": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateScenarioRequest"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VendScenarioSummary"
-                }
-              }
-            },
-            "description": "Updated"
-          }
-        },
-        "summary": "Update a vending scenario",
-        "tags": [
-          "Vending"
-        ]
-      }
-    },
-    "/api/v1/projects/{project}/scenarios/{slug}/checkout": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Client-supplied key to safely retry mutating requests without duplicate execution.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "maxLength": 128,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CheckoutRequest"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CheckoutResponse"
-                }
-              }
-            },
-            "description": "Checked out"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            },
-            "description": "Pool empty"
-          }
-        },
-        "summary": "Atomically check out an exclusive TTL-leased slice",
-        "tags": [
-          "Vending"
-        ]
-      }
-    },
-    "/api/v1/projects/{project}/scenarios/{slug}/refill": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "count": {
-                    "type": "integer"
+    "/api/stats/preview-curve" : {
+      "post" : {
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "buckets" : {
+                    "type" : "integer"
+                  },
+                  "logicalType" : {
+                    "type" : "string"
+                  },
+                  "max" : {
+                    "type" : "number"
+                  },
+                  "min" : {
+                    "type" : "number"
+                  },
+                  "rule" : {
+                    "$ref" : "#/components/schemas/ColumnRuleSpec"
+                  },
+                  "sampleCount" : {
+                    "type" : "integer"
+                  },
+                  "seed" : {
+                    "type" : "integer"
                   }
                 },
-                "type": "object"
+                "type" : "object"
               }
             }
           },
-          "required": false
+          "required" : false
         },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VendRefillResponse"
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
                 }
               }
             },
-            "description": "Refill result"
+            "description" : "Distribution curve and samples"
           }
         },
-        "summary": "Refill pre-warmed pool entries",
-        "tags": [
-          "Vending"
-        ]
+        "summary" : "Preview univariate distribution curve and sample values",
+        "tags" : [ "Stats & Validation" ]
       }
     },
-    "/api/v1/projects/{project}/schema": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "Get resolved schema, tables, plan, and validation issues",
-        "tags": [
-          "Projects"
-        ]
-      }
-    },
-    "/api/v1/projects/{project}/vend": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Client-supplied key to safely retry mutating requests without duplicate execution.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "maxLength": 128,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VendRequest"
+    "/api/stats/preview-drift" : {
+      "post" : {
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object"
               }
             }
           },
-          "required": false
+          "required" : false
         },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VendResponse"
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
                 }
               }
             },
-            "description": "Vended payload"
+            "description" : "Simulated drift paths"
           }
         },
-        "summary": "Vend a stateless synthetic mini-graph (JSON, SQL, or CSV)",
-        "tags": [
-          "Vending"
-        ]
+        "summary" : "Simulate AR(1) / mean-reverting time-series drift paths",
+        "tags" : [ "Stats & Validation" ]
       }
     },
-    "/api/v1/projects/{project}/webhooks": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/WebhookView"
+    "/api/stats/preview-scatter" : {
+      "post" : {
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "count" : {
+                    "type" : "integer"
                   },
-                  "type": "array"
+                  "maxX" : {
+                    "type" : "number"
+                  },
+                  "maxY" : {
+                    "type" : "number"
+                  },
+                  "minX" : {
+                    "type" : "number"
+                  },
+                  "minY" : {
+                    "type" : "number"
+                  },
+                  "r" : {
+                    "type" : "number"
+                  },
+                  "ruleX" : {
+                    "$ref" : "#/components/schemas/ColumnRuleSpec"
+                  },
+                  "ruleY" : {
+                    "$ref" : "#/components/schemas/ColumnRuleSpec"
+                  },
+                  "seed" : {
+                    "type" : "integer"
+                  },
+                  "tailDegreesOfFreedom" : {
+                    "type" : [ "number", "null" ]
+                  }
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
                 }
               }
             },
-            "description": "OK"
+            "description" : "Bivariate scatter points"
           }
         },
-        "summary": "List registered webhooks (secrets masked)",
-        "tags": [
-          "Webhooks"
-        ]
+        "summary" : "Preview bivariate Gaussian/t-copula scatter plot",
+        "tags" : [ "Stats & Validation" ]
+      }
+    },
+    "/api/stats/repair-matrix" : {
+      "post" : {
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "correlations" : {
+                    "items" : {
+                      "type" : "object"
+                    },
+                    "type" : "array"
+                  },
+                  "variables" : {
+                    "items" : {
+                      "type" : "string"
+                    },
+                    "type" : "array"
+                  }
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "properties" : {
+                    "correlations" : {
+                      "items" : {
+                        "type" : "object"
+                      },
+                      "type" : "array"
+                    },
+                    "maxDelta" : {
+                      "type" : "number"
+                    },
+                    "wasModified" : {
+                      "type" : "boolean"
+                    }
+                  },
+                  "required" : [ "wasModified", "maxDelta", "correlations" ],
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Repaired correlation matrix"
+          }
+        },
+        "summary" : "Project a correlation matrix to the nearest PSD matrix",
+        "tags" : [ "Stats & Validation" ]
+      }
+    },
+    "/api/tokens" : {
+      "get" : {
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "API tokens"
+          }
+        },
+        "summary" : "List API tokens (hashes never returned)",
+        "tags" : [ "Auth & Admin" ]
       },
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateWebhookRequest"
+      "post" : {
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "expiresInDays" : {
+                    "type" : "integer"
+                  },
+                  "projectScope" : {
+                    "type" : [ "string", "null" ]
+                  },
+                  "role" : {
+                    "type" : "string"
+                  },
+                  "tokenName" : {
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "tokenName" ],
+                "type" : "object"
               }
             }
           },
-          "required": false
+          "required" : false
         },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WebhookView"
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
                 }
               }
             },
-            "description": "Created"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
+            "description" : "Created API token"
+          }
+        },
+        "summary" : "Mint a scoped CI/CD API token (secret returned once)",
+        "tags" : [ "Auth & Admin" ]
+      }
+    },
+    "/api/tokens/{tokenId}" : {
+      "delete" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tokenId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Token revoked"
+          }
+        },
+        "summary" : "Revoke an API token",
+        "tags" : [ "Auth & Admin" ]
+      }
+    },
+    "/api/v1/projects" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "cursor",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "schema" : {
+            "maximum" : 200,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CursorPage"
                 }
               }
             },
-            "description": "Validation error"
+            "description" : "CursorPage of projects"
           }
         },
-        "summary": "Register an outbound HMAC-SHA256 webhook (secret returned once)",
-        "tags": [
-          "Webhooks"
-        ]
-      }
-    },
-    "/api/v1/projects/{project}/webhooks/{webhookId}": {
-      "delete": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "webhookId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Deleted"
-          }
-        },
-        "summary": "Delete a webhook",
-        "tags": [
-          "Webhooks"
-        ]
-      }
-    },
-    "/api/v1/projects/{project}/webhooks/{webhookId}/test": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "webhookId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WebhookTestResult"
-                }
-              }
-            },
-            "description": "Delivery outcome"
-          }
-        },
-        "summary": "Send a signed webhook.test ping",
-        "tags": [
-          "Webhooks"
-        ]
-      }
-    },
-    "/api/v1/runs": {
-      "get": {
-        "parameters": [
-          {
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CursorPage"
-                }
-              }
-            },
-            "description": "CursorPage of runs"
-          }
-        },
-        "summary": "List runs across accessible projects",
-        "tags": [
-          "Runs"
-        ]
-      }
-    },
-    "/api/v1/runs/{runId}": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "runId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RunStatus"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            },
-            "description": "Not found"
-          }
-        },
-        "summary": "Get run status and telemetry",
-        "tags": [
-          "Runs"
-        ]
-      }
-    },
-    "/api/v1/runs/{runId}/attestation": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "runId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ComplianceAttestation"
-                }
-              }
-            },
-            "description": "Attestation certificate"
-          }
-        },
-        "summary": "Download integrity-hashed PII compliance attestation (format=json|markdown|html)",
-        "tags": [
-          "Runs"
-        ]
-      }
-    },
-    "/api/v1/runs/{runId}/cancel": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "runId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RunStatus"
-                }
-              }
-            },
-            "description": "Cancellation recorded"
-          }
-        },
-        "summary": "Request cooperative cancellation of a running job",
-        "tags": [
-          "Runs"
-        ]
-      }
-    },
-    "/api/v1/runs/{runId}/events": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "runId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "text/event-stream"
-          }
-        },
-        "summary": "Subscribe to Server-Sent Events (SSE) progress updates",
-        "tags": [
-          "Runs"
-        ]
-      }
-    },
-    "/api/v1/runs/{runId}/download-zip": {
-      "get": {
-        "tags": [
-          "Runs"
-        ],
-        "summary": "Stream all generated artifacts for a run as a ZIP archive",
-        "parameters": [
-          {
-            "name": "runId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "application/zip"
-          }
-        }
-      }
-    },
-    "/api/v1/runs/{runId}/rollback": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "runId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RollbackRequest"
+        "summary" : "List projects (cursor paginated)",
+        "tags" : [ "Projects" ]
+      },
+      "post" : {
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreateProjectRequest"
               }
             }
           },
-          "required": false
+          "required" : false
         },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RollbackResult"
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectSummary"
                 }
               }
             },
-            "description": "Rollback result"
+            "description" : "Created (Location header set)"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Validation error"
           }
         },
-        "summary": "Surgically roll back rows inserted by a JDBC run using its PK manifest",
-        "tags": [
-          "Runs"
-        ]
+        "summary" : "Create a new project",
+        "tags" : [ "Projects" ]
       }
     },
-    "/api/v1/secrets/providers": {
-      "get": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecretProvidersResponse"
+    "/api/v1/projects/import-zip" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "name",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "type" : "object"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectSummary"
                 }
               }
             },
-            "description": "Enabled secret providers (no secret values)"
+            "description" : "Imported project summary"
           }
         },
-        "summary": "List enabled server-side secret reference providers (env:, file:, vault:, aws-sm:)",
-        "tags": [
-          "Security"
-        ]
+        "summary" : "Import a portable project ZIP archive",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{name}/mask/fpe-preview" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "fpeConfig" : {
+                    "type" : "object"
+                  },
+                  "maskSecret" : {
+                    "type" : "string"
+                  },
+                  "samples" : {
+                    "items" : {
+                      "type" : "string"
+                    },
+                    "type" : "array"
+                  },
+                  "seed" : {
+                    "type" : "integer"
+                  },
+                  "strategy" : {
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "strategy" ],
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "FPE round-trip preview rows"
+          }
+        },
+        "summary" : "Preview deterministic FPE round-trip masking in memory",
+        "tags" : [ "Subset & FPE" ]
+      }
+    },
+    "/api/v1/projects/{name}/memberships" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Project memberships"
+          }
+        },
+        "summary" : "List project RBAC user/group memberships and caller role capabilities",
+        "tags" : [ "Auth & Admin" ]
+      },
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "principalId" : {
+                    "type" : "string"
+                  },
+                  "principalType" : {
+                    "type" : "string"
+                  },
+                  "role" : {
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "principalType", "principalId", "role" ],
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Saved membership"
+          }
+        },
+        "summary" : "Grant or update a project RBAC role for a user or group",
+        "tags" : [ "Auth & Admin" ]
+      }
+    },
+    "/api/v1/projects/{name}/memberships/{membershipId}" : {
+      "delete" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "membershipId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Membership revoked"
+          }
+        },
+        "summary" : "Revoke a project RBAC membership",
+        "tags" : [ "Auth & Admin" ]
+      }
+    },
+    "/api/v1/projects/{name}/pii/apply" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "applyGenerationRules" : {
+                    "type" : "boolean"
+                  },
+                  "applyMaskingPolicy" : {
+                    "type" : "boolean"
+                  },
+                  "config" : {
+                    "$ref" : "#/components/schemas/ProjectConfigDocument"
+                  },
+                  "findings" : {
+                    "items" : {
+                      "type" : "object"
+                    },
+                    "type" : "array"
+                  },
+                  "overwriteExisting" : {
+                    "type" : "boolean"
+                  }
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "properties" : {
+                    "config" : {
+                      "$ref" : "#/components/schemas/ProjectConfigDocument"
+                    },
+                    "details" : {
+                      "items" : {
+                        "type" : "string"
+                      },
+                      "type" : "array"
+                    },
+                    "generationRulesAdded" : {
+                      "type" : "integer"
+                    },
+                    "issues" : {
+                      "items" : {
+                        "$ref" : "#/components/schemas/ValidationIssue"
+                      },
+                      "type" : "array"
+                    },
+                    "maskingRulesAdded" : {
+                      "type" : "integer"
+                    }
+                  },
+                  "required" : [ "config", "generationRulesAdded", "maskingRulesAdded", "details", "issues" ],
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Updated draft config and validation issues"
+          }
+        },
+        "summary" : "Apply Auto-PII generation and masking rules to a draft config",
+        "tags" : [ "Profiler" ]
+      }
+    },
+    "/api/v1/projects/{name}/pii/scan" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "properties" : {
+                    "findings" : {
+                      "items" : {
+                        "type" : "object"
+                      },
+                      "type" : "array"
+                    }
+                  },
+                  "required" : [ "findings" ],
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "PII findings"
+          }
+        },
+        "summary" : "Classify schema columns for PII sensitivity and masking strategies",
+        "tags" : [ "Profiler" ]
+      }
+    },
+    "/api/v1/projects/{name}/profile/csv" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "table",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "type" : "object"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "properties" : {
+                    "applyResult" : {
+                      "type" : "object"
+                    },
+                    "profile" : {
+                      "$ref" : "#/components/schemas/StatisticalProfileDocument"
+                    },
+                    "saved" : {
+                      "type" : "boolean"
+                    }
+                  },
+                  "required" : [ "profile", "applyResult", "saved" ],
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Zero-PII profile and draft config"
+          }
+        },
+        "summary" : "Profile uploaded CSV files in streaming mode without storing raw rows",
+        "tags" : [ "Profiler" ]
+      }
+    },
+    "/api/v1/projects/{name}/profile/import" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "configOverride" : {
+                    "$ref" : "#/components/schemas/ProjectConfigDocument"
+                  },
+                  "options" : {
+                    "type" : "object"
+                  },
+                  "profile" : {
+                    "$ref" : "#/components/schemas/StatisticalProfileDocument"
+                  }
+                },
+                "required" : [ "profile" ],
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "properties" : {
+                    "applyResult" : {
+                      "type" : "object"
+                    },
+                    "profile" : {
+                      "$ref" : "#/components/schemas/StatisticalProfileDocument"
+                    },
+                    "saved" : {
+                      "type" : "boolean"
+                    }
+                  },
+                  "required" : [ "profile", "applyResult", "saved" ],
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Zero-PII profile and draft config"
+          }
+        },
+        "summary" : "Import an air-gapped zero-PII profile.json artifact",
+        "tags" : [ "Profiler" ]
+      }
+    },
+    "/api/v1/projects/{name}/profile/jdbc" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "configOverride" : {
+                    "$ref" : "#/components/schemas/ProjectConfigDocument"
+                  },
+                  "connection" : {
+                    "type" : "object"
+                  },
+                  "options" : {
+                    "type" : "object"
+                  },
+                  "privacy" : {
+                    "type" : "object"
+                  },
+                  "save" : {
+                    "type" : "boolean"
+                  }
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "properties" : {
+                    "applyResult" : {
+                      "type" : "object"
+                    },
+                    "profile" : {
+                      "$ref" : "#/components/schemas/StatisticalProfileDocument"
+                    },
+                    "saved" : {
+                      "type" : "boolean"
+                    }
+                  },
+                  "required" : [ "profile", "applyResult", "saved" ],
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Zero-PII profile and draft config"
+          }
+        },
+        "summary" : "Profile a live JDBC database with Zero-PII privacy controls",
+        "tags" : [ "Profiler" ]
+      }
+    },
+    "/api/v1/projects/{name}/schema/drift-heal" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "config" : {
+                    "$ref" : "#/components/schemas/ProjectConfigDocument"
+                  }
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Healed draft config result"
+          }
+        },
+        "summary" : "Auto-heal broken draft config references after schema drift",
+        "tags" : [ "Profiler" ]
+      }
+    },
+    "/api/v1/projects/{name}/schema/drift-impact" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "config" : {
+                    "$ref" : "#/components/schemas/ProjectConfigDocument"
+                  },
+                  "diff" : {
+                    "type" : "object"
+                  }
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Impacted rules"
+          }
+        },
+        "summary" : "Analyze configured rules impacted by a schema diff",
+        "tags" : [ "Profiler" ]
+      }
+    },
+    "/api/v1/projects/{name}/subset/estimate" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "configOverride" : {
+                    "$ref" : "#/components/schemas/ProjectConfigDocument"
+                  },
+                  "seed" : {
+                    "type" : "integer"
+                  },
+                  "sourceDataSourceId" : {
+                    "type" : "string"
+                  },
+                  "sourceDialect" : {
+                    "type" : "string"
+                  },
+                  "sourceJdbcUrl" : {
+                    "type" : "string"
+                  },
+                  "sourcePassword" : {
+                    "type" : "string"
+                  },
+                  "sourceUsername" : {
+                    "type" : "string"
+                  },
+                  "subset" : {
+                    "type" : "object"
+                  }
+                },
+                "required" : [ "sourceJdbcUrl", "subset" ],
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Aggregate row-count estimate"
+          }
+        },
+        "summary" : "Estimate live read-only subset row counts (returns zero raw keys)",
+        "tags" : [ "Subset & FPE" ]
+      }
+    },
+    "/api/v1/projects/{name}/subset/plan" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "configOverride" : {
+                    "$ref" : "#/components/schemas/ProjectConfigDocument"
+                  },
+                  "dataSourceId" : {
+                    "type" : [ "string", "null" ]
+                  },
+                  "subset" : {
+                    "type" : "object"
+                  }
+                },
+                "required" : [ "subset" ],
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Static subset plan"
+          }
+        },
+        "summary" : "Compute static two-phase relational subset traversal plan",
+        "tags" : [ "Subset & FPE" ]
+      }
+    },
+    "/api/v1/projects/{name}/validate" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProjectConfigDocument"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ValidationIssue"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Validation diagnostics"
+          }
+        },
+        "summary" : "Validate saved or draft project config against its schema",
+        "tags" : [ "Stats & Validation" ]
+      }
+    },
+    "/api/v1/projects/{name}/validate/apply-fix" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "config" : {
+                    "$ref" : "#/components/schemas/ProjectConfigDocument"
+                  },
+                  "quickFix" : {
+                    "type" : "object"
+                  }
+                },
+                "required" : [ "quickFix" ],
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "properties" : {
+                    "config" : {
+                      "$ref" : "#/components/schemas/ProjectConfigDocument"
+                    },
+                    "issues" : {
+                      "items" : {
+                        "$ref" : "#/components/schemas/ValidationIssue"
+                      },
+                      "type" : "array"
+                    }
+                  },
+                  "required" : [ "config", "issues" ],
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Updated draft config and remaining issues"
+          }
+        },
+        "summary" : "Apply a deterministic quick-fix remediation to a draft config",
+        "tags" : [ "Stats & Validation" ]
+      }
+    },
+    "/api/v1/projects/{project}" : {
+      "delete" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Deleted"
+          }
+        },
+        "summary" : "Delete project and associated runs/pools/webhooks",
+        "tags" : [ "Projects" ]
+      },
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectSummary"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Not found"
+          }
+        },
+        "summary" : "Get project summary",
+        "tags" : [ "Projects" ]
+      },
+      "patch" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RenameProjectRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectSummary"
+                }
+              }
+            },
+            "description" : "Renamed"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Validation error"
+          }
+        },
+        "summary" : "Rename project",
+        "tags" : [ "Projects" ]
+      }
+    },
+    "/api/v1/projects/{project}/audit" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "schema" : {
+            "maximum" : 200,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Project audit events"
+          }
+        },
+        "summary" : "List recent project compliance audit events",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/clone" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CloneProjectRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectSummary"
+                }
+              }
+            },
+            "description" : "Cloned"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Validation error"
+          }
+        },
+        "summary" : "Clone project to a new name",
+        "tags" : [ "Projects" ]
+      }
+    },
+    "/api/v1/projects/{project}/config" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectConfigDocument"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get project config (returns ETag & X-SDG-Version)",
+        "tags" : [ "Projects" ]
+      },
+      "put" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "expectedVersion",
+          "schema" : {
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "summary",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProjectConfigDocument"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectConfigDocument"
+                }
+              }
+            },
+            "description" : "Saved"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Version conflict"
+          }
+        },
+        "summary" : "Save project config (supports If-Match optimistic locking)",
+        "tags" : [ "Projects" ]
+      }
+    },
+    "/api/v1/projects/{project}/config/yaml" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "text/plain YAML configuration"
+          }
+        },
+        "summary" : "Get project configuration as raw YAML (returns ETag & X-SDG-Version)",
+        "tags" : [ "Workspace & Schema Operations" ]
+      },
+      "put" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "expectedVersion",
+          "schema" : {
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "summary",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "text/plain" : {
+              "schema" : {
+                "type" : "string"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectConfigDocument"
+                }
+              }
+            },
+            "description" : "Saved"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Version conflict"
+          }
+        },
+        "summary" : "Save raw YAML configuration (supports If-Match optimistic locking)",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/copy-mask" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Client-supplied key to safely retry mutating requests without duplicate execution.",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 128,
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CopyMaskStartRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunStatus"
+                }
+              }
+            },
+            "description" : "Accepted"
+          }
+        },
+        "summary" : "Start an asynchronous Copy & Mask migration run",
+        "tags" : [ "Runs" ]
+      }
+    },
+    "/api/v1/projects/{project}/datasources" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "dialect" : {
+                    "type" : "string"
+                  },
+                  "id" : {
+                    "type" : "string"
+                  },
+                  "name" : {
+                    "type" : "string"
+                  }
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectSchemaResponse"
+                }
+              }
+            },
+            "description" : "Updated schema"
+          }
+        },
+        "summary" : "Add a named data source to a multi-source project",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/datasources/{dsId}" : {
+      "delete" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "dsId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectSchemaResponse"
+                }
+              }
+            },
+            "description" : "Updated schema"
+          }
+        },
+        "summary" : "Remove a named data source from a project",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/ddls" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "dataSourceId",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "type" : "object"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectSchemaResponse"
+                }
+              }
+            },
+            "description" : "Updated schema"
+          }
+        },
+        "summary" : "Upload a SQL DDL file (multipart/form-data) and re-parse schema",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/ddls/text" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "filename",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "dataSourceId",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "text/plain" : {
+              "schema" : {
+                "type" : "string"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectSchemaResponse"
+                }
+              }
+            },
+            "description" : "Updated schema"
+          }
+        },
+        "summary" : "Upload SQL DDL text and re-parse schema",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/ddls/{filename}" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "filename",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "text/plain SQL DDL"
+          }
+        },
+        "summary" : "Fetch raw SQL DDL file contents",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/detect-pii" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Detected PII columns"
+          }
+        },
+        "summary" : "Detect likely PII columns from schema metadata",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/export-zip" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "application/zip"
+          }
+        },
+        "summary" : "Export project DDLs, config YAML, and seed files as a ZIP archive",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/introspect" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectSchemaResponse"
+                }
+              }
+            },
+            "description" : "Updated schema"
+          }
+        },
+        "summary" : "Introspect live JDBC database schema into the project",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/leases" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "schema" : {
+            "maximum" : 200,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CursorPage"
+                }
+              }
+            },
+            "description" : "CursorPage of leases"
+          }
+        },
+        "summary" : "List pool items and leases (cursor paginated)",
+        "tags" : [ "Vending" ]
+      }
+    },
+    "/api/v1/projects/{project}/leases/{leaseId}/release" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "leaseId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReleaseLeaseRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReleaseResponse"
+                }
+              }
+            },
+            "description" : "Released"
+          }
+        },
+        "summary" : "Release a lease (with optional surgical DB rollback)",
+        "tags" : [ "Vending" ]
+      }
+    },
+    "/api/v1/projects/{project}/leases/{leaseId}/renew" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "leaseId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "ttlSeconds" : {
+                    "type" : "integer"
+                  }
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LeaseView"
+                }
+              }
+            },
+            "description" : "Renewed"
+          }
+        },
+        "summary" : "Extend an active lease TTL",
+        "tags" : [ "Vending" ]
+      }
+    },
+    "/api/v1/projects/{project}/mappings" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectSchemaResponse"
+                }
+              }
+            },
+            "description" : "Updated schema"
+          }
+        },
+        "summary" : "Add a logical foreign-key mapping",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/mappings/{mappingName}" : {
+      "delete" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "mappingName",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectSchemaResponse"
+                }
+              }
+            },
+            "description" : "Updated schema"
+          }
+        },
+        "summary" : "Remove a logical foreign-key mapping",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/preview" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "configOverride" : {
+                    "$ref" : "#/components/schemas/ProjectConfigDocument"
+                  },
+                  "sampleSize" : {
+                    "type" : "integer"
+                  },
+                  "table" : {
+                    "type" : "string"
+                  }
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "properties" : {
+                    "columns" : {
+                      "items" : {
+                        "type" : "string"
+                      },
+                      "type" : "array"
+                    },
+                    "rows" : {
+                      "items" : {
+                        "type" : "object"
+                      },
+                      "type" : "array"
+                    },
+                    "table" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "table", "columns", "rows" ],
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Preview rows"
+          }
+        },
+        "summary" : "Generate an in-memory sample row preview for a single table",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/preview-graph" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "includeChildTables" : {
+                    "type" : "boolean"
+                  },
+                  "rowsPerTable" : {
+                    "type" : "integer"
+                  },
+                  "subsetTables" : {
+                    "items" : {
+                      "type" : "string"
+                    },
+                    "type" : "array"
+                  }
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "properties" : {
+                    "tables" : {
+                      "items" : {
+                        "type" : "object"
+                      },
+                      "type" : "array"
+                    }
+                  },
+                  "required" : [ "tables" ],
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Connected graph preview"
+          }
+        },
+        "summary" : "Generate a referentially consistent connected mini-graph preview",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/profile" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectConfigDocument"
+                }
+              }
+            },
+            "description" : "Updated config"
+          }
+        },
+        "summary" : "Profile live database statistics and merge inferred rules into project config",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/profile/attestation" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "format",
+          "schema" : {
+            "enum" : [ "json", "markdown", "html" ],
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StatisticalProfileDocument"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ComplianceAttestation"
+                }
+              }
+            },
+            "description" : "Attestation certificate"
+          }
+        },
+        "summary" : "Generate integrity-hashed attestation certificate for a zero-PII profile.json",
+        "tags" : [ "Projects" ]
+      }
+    },
+    "/api/v1/projects/{project}/revisions" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "schema" : {
+            "maximum" : 200,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CursorPage"
+                }
+              }
+            },
+            "description" : "CursorPage of revisions"
+          }
+        },
+        "summary" : "List config revision history",
+        "tags" : [ "Projects" ]
+      }
+    },
+    "/api/v1/projects/{project}/revisions/{revNo}" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "revNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConfigRevisionView"
+                }
+              }
+            },
+            "description" : "Revision snapshot"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Not found"
+          }
+        },
+        "summary" : "Get a specific config revision snapshot",
+        "tags" : [ "Projects" ]
+      }
+    },
+    "/api/v1/projects/{project}/revisions/{revNo}/restore" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "revNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectConfigDocument"
+                }
+              }
+            },
+            "description" : "Restored"
+          }
+        },
+        "summary" : "Restore a previous config revision",
+        "tags" : [ "Projects" ]
+      }
+    },
+    "/api/v1/projects/{project}/runs" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "schema" : {
+            "maximum" : 200,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CursorPage"
+                }
+              }
+            },
+            "description" : "CursorPage of runs"
+          }
+        },
+        "summary" : "List runs for a project",
+        "tags" : [ "Runs" ]
+      },
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Client-supplied key to safely retry mutating requests without duplicate execution.",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 128,
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StartRunRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunStatus"
+                }
+              }
+            },
+            "description" : "Accepted (Location & Retry-After headers set)"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Idempotency-Key payload mismatch"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Concurrency or rate limit exceeded"
+          }
+        },
+        "summary" : "Start an asynchronous synthetic data generation run",
+        "tags" : [ "Runs" ]
+      }
+    },
+    "/api/v1/projects/{project}/scenarios" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/VendScenarioSummary"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List saved vending scenarios and pool depths",
+        "tags" : [ "Vending" ]
+      },
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreateScenarioRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VendScenarioSummary"
+                }
+              }
+            },
+            "description" : "Created"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Validation error"
+          }
+        },
+        "summary" : "Create a vending scenario",
+        "tags" : [ "Vending" ]
+      }
+    },
+    "/api/v1/projects/{project}/scenarios/{slug}" : {
+      "delete" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "slug",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Deleted"
+          }
+        },
+        "summary" : "Delete a vending scenario",
+        "tags" : [ "Vending" ]
+      },
+      "put" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "slug",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreateScenarioRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VendScenarioSummary"
+                }
+              }
+            },
+            "description" : "Updated"
+          }
+        },
+        "summary" : "Update a vending scenario",
+        "tags" : [ "Vending" ]
+      }
+    },
+    "/api/v1/projects/{project}/scenarios/{slug}/checkout" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "slug",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Client-supplied key to safely retry mutating requests without duplicate execution.",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 128,
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CheckoutRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CheckoutResponse"
+                }
+              }
+            },
+            "description" : "Checked out"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Pool empty"
+          }
+        },
+        "summary" : "Atomically check out an exclusive TTL-leased slice",
+        "tags" : [ "Vending" ]
+      }
+    },
+    "/api/v1/projects/{project}/scenarios/{slug}/refill" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "slug",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "count" : {
+                    "type" : "integer"
+                  }
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VendRefillResponse"
+                }
+              }
+            },
+            "description" : "Refill result"
+          }
+        },
+        "summary" : "Refill pre-warmed pool entries",
+        "tags" : [ "Vending" ]
+      }
+    },
+    "/api/v1/projects/{project}/schema" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectSchemaResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get resolved schema, tables, plan, and validation issues",
+        "tags" : [ "Projects" ]
+      }
+    },
+    "/api/v1/projects/{project}/suggest-rules" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "apply",
+          "schema" : {
+            "type" : "boolean"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Suggested rules result"
+          }
+        },
+        "summary" : "Suggest smart semantic column rules (set apply=true to persist)",
+        "tags" : [ "Workspace & Schema Operations" ]
+      }
+    },
+    "/api/v1/projects/{project}/vend" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Client-supplied key to safely retry mutating requests without duplicate execution.",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 128,
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/VendRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VendResponse"
+                }
+              }
+            },
+            "description" : "Vended payload"
+          }
+        },
+        "summary" : "Vend a stateless synthetic mini-graph (JSON, SQL, or CSV)",
+        "tags" : [ "Vending" ]
+      }
+    },
+    "/api/v1/projects/{project}/webhooks" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/WebhookView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List registered webhooks (secrets masked)",
+        "tags" : [ "Webhooks" ]
+      },
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreateWebhookRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WebhookView"
+                }
+              }
+            },
+            "description" : "Created"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Validation error"
+          }
+        },
+        "summary" : "Register an outbound HMAC-SHA256 webhook (secret returned once)",
+        "tags" : [ "Webhooks" ]
+      }
+    },
+    "/api/v1/projects/{project}/webhooks/{webhookId}" : {
+      "delete" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "webhookId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Deleted"
+          }
+        },
+        "summary" : "Delete a webhook",
+        "tags" : [ "Webhooks" ]
+      }
+    },
+    "/api/v1/projects/{project}/webhooks/{webhookId}/deliveries" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "webhookId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "schema" : {
+            "maximum" : 200,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/WebhookDeliveryView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Recent webhook deliveries"
+          }
+        },
+        "summary" : "List recent outbound delivery attempts for a webhook",
+        "tags" : [ "Webhooks" ]
+      }
+    },
+    "/api/v1/projects/{project}/webhooks/{webhookId}/test" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "webhookId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WebhookTestResult"
+                }
+              }
+            },
+            "description" : "Delivery outcome"
+          }
+        },
+        "summary" : "Send a signed webhook.test ping",
+        "tags" : [ "Webhooks" ]
+      }
+    },
+    "/api/v1/runs" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "cursor",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "schema" : {
+            "maximum" : 200,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CursorPage"
+                }
+              }
+            },
+            "description" : "CursorPage of runs"
+          }
+        },
+        "summary" : "List runs across accessible projects",
+        "tags" : [ "Runs" ]
+      }
+    },
+    "/api/v1/runs/{runId}" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "runId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunStatus"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Not found"
+          }
+        },
+        "summary" : "Get run status and telemetry",
+        "tags" : [ "Runs" ]
+      }
+    },
+    "/api/v1/runs/{runId}/attestation" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "runId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ComplianceAttestation"
+                }
+              }
+            },
+            "description" : "Attestation certificate"
+          }
+        },
+        "summary" : "Download integrity-hashed PII compliance attestation (format=json|markdown|html)",
+        "tags" : [ "Runs" ]
+      }
+    },
+    "/api/v1/runs/{runId}/cancel" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "runId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunStatus"
+                }
+              }
+            },
+            "description" : "Cancellation recorded"
+          }
+        },
+        "summary" : "Request cooperative cancellation of a running job",
+        "tags" : [ "Runs" ]
+      }
+    },
+    "/api/v1/runs/{runId}/download-zip" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "runId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "application/zip"
+          }
+        },
+        "summary" : "Stream all generated artifacts for a run as a ZIP archive",
+        "tags" : [ "Runs" ]
+      }
+    },
+    "/api/v1/runs/{runId}/events" : {
+      "get" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "runId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "text/event-stream"
+          }
+        },
+        "summary" : "Subscribe to Server-Sent Events (SSE) progress updates",
+        "tags" : [ "Runs" ]
+      }
+    },
+    "/api/v1/runs/{runId}/rollback" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "runId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RollbackRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RollbackResult"
+                }
+              }
+            },
+            "description" : "Rollback result"
+          }
+        },
+        "summary" : "Surgically roll back rows inserted by a JDBC run using its PK manifest",
+        "tags" : [ "Runs" ]
+      }
+    },
+    "/api/v1/secrets/providers" : {
+      "get" : {
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SecretProvidersResponse"
+                }
+              }
+            },
+            "description" : "Enabled secret providers (no secret values)"
+          }
+        },
+        "summary" : "List enabled server-side secret reference providers (env:, file:, vault:, aws-sm:)",
+        "tags" : [ "Security" ]
       }
     }
   },
-  "security": [
-    {
-      "ApiKeyAuth": []
-    },
-    {
-      "BearerAuth": []
-    }
-  ],
-  "tags": [
-    {
-      "description": "Project lifecycle, config revisions, and schema introspection",
-      "name": "Projects"
-    },
-    {
-      "description": "Asynchronous generation and copy-mask runs, SSE progress, cancellation, and rollback",
-      "name": "Runs"
-    },
-    {
-      "description": "Stateless mini-graph vending and atomic TTL-leased checkout pools",
-      "name": "Vending"
-    },
-    {
-      "description": "Outbound HMAC-SHA256 signed event notifications",
-      "name": "Webhooks"
-    },
-    {
-      "description": "Server-side named secret reference provider discovery",
-      "name": "Security"
-    }
-  ]
+  "security" : [ {
+    "ApiKeyAuth" : [ ]
+  }, {
+    "BearerAuth" : [ ]
+  } ],
+  "tags" : [ {
+    "description" : "Project lifecycle, config revisions, and schema introspection",
+    "name" : "Projects"
+  }, {
+    "description" : "Asynchronous generation and copy-mask runs, SSE progress, cancellation, and rollback",
+    "name" : "Runs"
+  }, {
+    "description" : "Stateless mini-graph vending and atomic TTL-leased checkout pools",
+    "name" : "Vending"
+  }, {
+    "description" : "Outbound HMAC-SHA256 signed event notifications and delivery outbox",
+    "name" : "Webhooks"
+  }, {
+    "description" : "Server-side named secret reference provider discovery",
+    "name" : "Security"
+  }, {
+    "description" : "Zero-PII JDBC/CSV/profile.json statistical profiling, Auto-PII scanning, and schema drift analysis",
+    "name" : "Profiler"
+  }, {
+    "description" : "Live distribution previews, bivariate copula scatter, PSD matrix repair, and draft config validation",
+    "name" : "Stats & Validation"
+  }, {
+    "description" : "Relational subset traversal planning, live row-count estimation, and FPE previews",
+    "name" : "Subset & FPE"
+  }, {
+    "description" : "DDL uploads, data sources, logical mappings, YAML authoring, previews, introspection, and metadata",
+    "name" : "Workspace & Schema Operations"
+  }, {
+    "description" : "Authentication session identity, scoped API tokens, project RBAC memberships, and admin portal",
+    "name" : "Auth & Admin"
+  } ]
 }

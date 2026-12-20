@@ -1,17 +1,7 @@
-import {
-  Alert,
-  Badge,
-  Button,
-  Code,
-  Group,
-  Paper,
-  ScrollArea,
-  Stack,
-  Table,
-  Text,
-} from '@mantine/core';
+import { Alert, Badge, Button, Code, Group, Paper, ScrollArea, Stack, Table, Text } from '@mantine/core';
 import { AlertTriangle, ArrowRight, Eye, ShieldCheck } from 'lucide-react';
 import type { CopyMaskDryRunPreview } from '../../types';
+import { withStableKeys } from '../../utils/listKeys';
 
 interface CopyMaskStep3DryRunProps {
   sourceUrl: string;
@@ -38,7 +28,8 @@ export function CopyMaskStep3DryRun({
             Dry-Run Masked Preview &amp; Target Pre-Flight Check
           </Text>
           <Text size="xs" c="dimmed">
-            Reads up to 5 real rows per table in read-only mode, applies your HMAC-SHA256 policy in memory, verifies zero PII leaks, and inspects Target table compatibility without writing a single row.
+            Reads up to 5 real rows per table in read-only mode, applies your HMAC-SHA256 policy in memory, verifies
+            zero PII leaks, and inspects Target table compatibility without writing a single row.
           </Text>
         </div>
         <Button
@@ -65,9 +56,16 @@ export function CopyMaskStep3DryRun({
       {previewData ? (
         <Stack gap="md">
           {previewData.tables.every((t) => t.sourcePreviewed === 0) && (
-            <Alert color="orange" variant="light" icon={<AlertTriangle size={16} />} title="0 rows found in Source database">
+            <Alert
+              color="orange"
+              variant="light"
+              icon={<AlertTriangle size={16} />}
+              title="0 rows found in Source database"
+            >
               <Text size="xs">
-                None of the scoped source table(s) currently have rows matching your filter. Load rows into the source DB first (e.g., via <b>Direct DB (JDBC)</b> in <b>Generate &amp; Runs</b>) or clear your <code>WHERE</code> clause.
+                None of the scoped source table(s) currently have rows matching your filter. Load rows into the source
+                DB first (e.g., via <b>Direct DB (JDBC)</b> in <b>Generate &amp; Runs</b>) or clear your{' '}
+                <code>WHERE</code> clause.
               </Text>
             </Alert>
           )}
@@ -126,8 +124,8 @@ export function CopyMaskStep3DryRun({
 
                     {tbl.targetWarnings.length > 0 && (
                       <Alert color="orange" variant="light" py={6} mb="xs">
-                        {tbl.targetWarnings.map((w, i) => (
-                          <Text key={i} size="xs">
+                        {withStableKeys(tbl.targetWarnings, (w) => w).map(({ item: w, key }) => (
+                          <Text key={key} size="xs">
                             • {w}
                           </Text>
                         ))}
@@ -156,8 +154,10 @@ export function CopyMaskStep3DryRun({
                           </Table.Tr>
                         </Table.Thead>
                         <Table.Tbody>
-                          {tbl.maskedRows.map((row, rIdx) => (
-                            <Table.Tr key={rIdx}>
+                          {withStableKeys(tbl.maskedRows, (row) =>
+                            tbl.columns.map((c) => String(row[c] ?? '')).join('\x1f')
+                          ).map(({ item: row, key }) => (
+                            <Table.Tr key={key}>
                               {tbl.columns.map((c) => {
                                 const isMasked = maskedSet.has(c.toUpperCase());
                                 const val = row[c];
@@ -195,7 +195,8 @@ export function CopyMaskStep3DryRun({
       ) : (
         <Paper withBorder p="xl" radius="md" ta="center">
           <Text size="sm" c="dimmed">
-            Click <b>Run Dry-Run Preview</b> above to inspect masked output and verify Target compatibility before migrating.
+            Click <b>Run Dry-Run Preview</b> above to inspect masked output and verify Target compatibility before
+            migrating.
           </Text>
         </Paper>
       )}

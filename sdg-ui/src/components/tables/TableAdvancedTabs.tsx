@@ -27,6 +27,7 @@ import {
   type TableDef,
 } from '../../types';
 import { EmptyState } from '../ui/EmptyState';
+import { withStableKeys } from '../../utils/listKeys';
 
 interface BaseTabProps {
   tableCfg: TableConfig;
@@ -128,30 +129,44 @@ export function PresetsTab({
           Built-in smart tuple generators: matching person names + emails (<code>PERSON_EMAIL</code>) or state-accurate
           US cities &amp; ZIP codes (<code>US_ADDRESS</code>). Need your own custom domain columns?
         </Text>
-        <Button size="compact-xs" variant="subtle" color="gray" leftSection={<FileSpreadsheet size={12} />} onClick={onSwitchToLookups}>
+        <Button
+          size="compact-xs"
+          variant="subtle"
+          color="gray"
+          leftSection={<FileSpreadsheet size={12} />}
+          onClick={onSwitchToLookups}
+        >
           Use Custom Lookup CSVs →
         </Button>
       </Group>
 
-      {groups.map((g, idx) => (
-        <RuleListRow
-          key={idx}
-          canEdit={canEdit}
-          removeLabel="Remove preset"
-          onRemove={() => onUpdateTableConfig({ correlatedGroups: groups.filter((_, i) => i !== idx) })}
-        >
-          <Group gap="xs">
-            <Badge size="xs" color="indigo" variant="light">{g.type}</Badge>
-            <Text size="xs" ff="monospace">
-              {Object.entries(g.columns ?? {}).map(([k, v]) => `${k} → ${v}`).join(' · ')}
-            </Text>
-          </Group>
-        </RuleListRow>
-      ))}
+      {withStableKeys(groups, (g) => `${g.type}|${JSON.stringify(g.columns ?? {})}`).map(
+        ({ item: g, key, index: idx }) => (
+          <RuleListRow
+            key={key}
+            canEdit={canEdit}
+            removeLabel="Remove preset"
+            onRemove={() => onUpdateTableConfig({ correlatedGroups: groups.filter((_, i) => i !== idx) })}
+          >
+            <Group gap="xs">
+              <Badge size="xs" color="indigo" variant="light">
+                {g.type}
+              </Badge>
+              <Text size="xs" ff="monospace">
+                {Object.entries(g.columns ?? {})
+                  .map(([k, v]) => `${k} → ${v}`)
+                  .join(' · ')}
+              </Text>
+            </Group>
+          </RuleListRow>
+        )
+      )}
 
       {!canEdit ? (
         groups.length === 0 && (
-          <Text size="xs" c="dimmed" fs="italic">No built-in presets configured on this table.</Text>
+          <Text size="xs" c="dimmed" fs="italic">
+            No built-in presets configured on this table.
+          </Text>
         )
       ) : groups.length > 0 && !showAddGroupForm ? (
         <Group justify="flex-start">
@@ -159,7 +174,12 @@ export function PresetsTab({
             label="Add another preset if this table has multiple addresses (e.g. billing + shipping) or multiple contacts"
             withArrow
           >
-            <Button size="xs" variant="light" leftSection={<Plus size={13} />} onClick={() => setShowAddGroupForm(true)}>
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<Plus size={13} />}
+              onClick={() => setShowAddGroupForm(true)}
+            >
               Add Another Built-in Preset
             </Button>
           </Tooltip>
@@ -185,15 +205,63 @@ export function PresetsTab({
           />
           {newGroupType === 'PERSON_EMAIL' ? (
             <>
-              <Select size="xs" label="First Name" w={140} clearable data={allColNames} value={grpFirst} onChange={setGrpFirst} />
-              <Select size="xs" label="Last Name" w={140} clearable data={allColNames} value={grpLast} onChange={setGrpLast} />
-              <Select size="xs" label="Email" w={140} clearable data={allColNames} value={grpEmail} onChange={setGrpEmail} />
+              <Select
+                size="xs"
+                label="First Name"
+                w={140}
+                clearable
+                data={allColNames}
+                value={grpFirst}
+                onChange={setGrpFirst}
+              />
+              <Select
+                size="xs"
+                label="Last Name"
+                w={140}
+                clearable
+                data={allColNames}
+                value={grpLast}
+                onChange={setGrpLast}
+              />
+              <Select
+                size="xs"
+                label="Email"
+                w={140}
+                clearable
+                data={allColNames}
+                value={grpEmail}
+                onChange={setGrpEmail}
+              />
             </>
           ) : (
             <>
-              <Select size="xs" label="Street (opt)" w={130} clearable data={allColNames} value={grpStreet} onChange={setGrpStreet} />
-              <Select size="xs" label="City" w={130} clearable data={allColNames} value={grpCity} onChange={setGrpCity} />
-              <Select size="xs" label="State" w={130} clearable data={allColNames} value={grpState} onChange={setGrpState} />
+              <Select
+                size="xs"
+                label="Street (opt)"
+                w={130}
+                clearable
+                data={allColNames}
+                value={grpStreet}
+                onChange={setGrpStreet}
+              />
+              <Select
+                size="xs"
+                label="City"
+                w={130}
+                clearable
+                data={allColNames}
+                value={grpCity}
+                onChange={setGrpCity}
+              />
+              <Select
+                size="xs"
+                label="State"
+                w={130}
+                clearable
+                data={allColNames}
+                value={grpState}
+                onChange={setGrpState}
+              />
               <Select size="xs" label="ZIP" w={130} clearable data={allColNames} value={grpZip} onChange={setGrpZip} />
             </>
           )}
@@ -253,31 +321,50 @@ export function LookupsTab({ workspace, tableCfg, allColNames, canEdit, onUpdate
         to correlate your own columns. CSV headers <strong>do not</strong> need to match your DB column names — pick
         each DB column and the CSV header it should read from below.
       </Text>
-      {lookupGroups.map((lg, idx) => (
-        <RuleListRow
-          key={idx}
-          canEdit={canEdit}
-          removeLabel="Remove lookup CSV group"
-          onRemove={() => onUpdateTableConfig({ lookupGroups: lookupGroups.filter((_, i) => i !== idx) })}
-        >
-          <Group gap="xs" wrap="wrap">
-            <Badge size="xs" color="gray" variant="filled">{lg.csvFile}</Badge>
-            <Text size="xs" ff="monospace">
-              {Object.entries(lg.columnMapping ?? {}).map(([tcCol, csvHdr]) => `${tcCol} ← ${csvHdr}`).join(' · ')}
-            </Text>
-            {lg.weightColumn && <Badge size="xs" color="gray" variant="outline">weight: {lg.weightColumn}</Badge>}
-          </Group>
-        </RuleListRow>
-      ))}
+      {withStableKeys(lookupGroups, (lg) => `${lg.csvFile}|${JSON.stringify(lg.columnMapping ?? {})}`).map(
+        ({ item: lg, key, index: idx }) => (
+          <RuleListRow
+            key={key}
+            canEdit={canEdit}
+            removeLabel="Remove lookup CSV group"
+            onRemove={() => onUpdateTableConfig({ lookupGroups: lookupGroups.filter((_, i) => i !== idx) })}
+          >
+            <Group gap="xs" wrap="wrap">
+              <Badge size="xs" color="gray" variant="filled">
+                {lg.csvFile}
+              </Badge>
+              <Text size="xs" ff="monospace">
+                {Object.entries(lg.columnMapping ?? {})
+                  .map(([tcCol, csvHdr]) => `${tcCol} ← ${csvHdr}`)
+                  .join(' · ')}
+              </Text>
+              {lg.weightColumn && (
+                <Badge size="xs" color="gray" variant="outline">
+                  weight: {lg.weightColumn}
+                </Badge>
+              )}
+            </Group>
+          </RuleListRow>
+        )
+      )}
 
       {!canEdit ? (
         lookupGroups.length === 0 && (
-          <Text size="xs" c="dimmed" fs="italic">No custom lookup CSVs configured on this table.</Text>
+          <Text size="xs" c="dimmed" fs="italic">
+            No custom lookup CSVs configured on this table.
+          </Text>
         )
       ) : (
         <>
           <Group align="flex-end" gap="xs" wrap="wrap">
-            <TextInput size="xs" label="Lookup CSV File" placeholder="offices.csv" w={180} value={lookupFile} onChange={(e) => setLookupFile(e.currentTarget.value)} />
+            <TextInput
+              size="xs"
+              label="Lookup CSV File"
+              placeholder="offices.csv"
+              w={180}
+              value={lookupFile}
+              onChange={(e) => setLookupFile(e.currentTarget.value)}
+            />
             <FileButton accept=".csv,text/csv" onChange={handleUploadLookupCsv}>
               {(props) => (
                 <Button {...props} size="xs" variant="light" leftSection={<Upload size={13} />}>
@@ -286,18 +373,49 @@ export function LookupsTab({ workspace, tableCfg, allColNames, canEdit, onUpdate
               )}
             </FileButton>
             {lookupHeaders.length > 0 && (
-              <Select size="xs" label="Weight Column (opt)" w={160} clearable data={lookupHeaders} value={lookupWeightCol} onChange={setLookupWeightCol} />
+              <Select
+                size="xs"
+                label="Weight Column (opt)"
+                w={160}
+                clearable
+                data={lookupHeaders}
+                value={lookupWeightCol}
+                onChange={setLookupWeightCol}
+              />
             )}
           </Group>
 
           {lookupFile && (
             <Stack gap={6} p="xs" style={{ border: '1px solid var(--sdg-border)', borderRadius: 8 }}>
               <Group align="flex-end" gap="xs" wrap="wrap">
-                <Select size="xs" label="DB Table Column" placeholder="Pick DB column" w={170} data={allColNames} value={lookupMapTableCol} onChange={setLookupMapTableCol} />
+                <Select
+                  size="xs"
+                  label="DB Table Column"
+                  placeholder="Pick DB column"
+                  w={170}
+                  data={allColNames}
+                  value={lookupMapTableCol}
+                  onChange={setLookupMapTableCol}
+                />
                 {lookupHeaders.length > 0 ? (
-                  <Select size="xs" label="CSV Header (from file)" placeholder="Pick CSV header" w={170} data={lookupHeaders} value={lookupMapCsvCol} onChange={setLookupMapCsvCol} />
+                  <Select
+                    size="xs"
+                    label="CSV Header (from file)"
+                    placeholder="Pick CSV header"
+                    w={170}
+                    data={lookupHeaders}
+                    value={lookupMapCsvCol}
+                    onChange={setLookupMapCsvCol}
+                  />
                 ) : (
-                  <TextInput size="xs" label="CSV Header (from file)" w={170} placeholder="e.g. OfficeCity" value={lookupMapCsvCol ?? ''} onChange={(e) => setLookupMapCsvCol(e.currentTarget.value)} />
+                  <TextInput
+                    size="xs"
+                    label="CSV Header (from file)"
+                    w={170}
+                    placeholder="e.g. OfficeCity"
+                    value={lookupMapCsvCol ?? ''}
+                    onChange={(e) => setLookupMapCsvCol(e.currentTarget.value)}
+                  />
                 )}
                 <Button
                   size="xs"
@@ -422,17 +540,79 @@ export function Scd2Tab({ table, tableCfg, allColNames, canEdit, onUpdateTableCo
 
         {scd2 && (
           <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="xs">
-            <Select size="xs" label="Entity Key Column (shared across versions)" clearable data={allColNames} value={scd2.entityKeyColumn ?? null} onChange={(v) => patchScd2({ entityKeyColumn: v ?? undefined })} />
-            <Select size="xs" label="Effective Date Column" data={dateCols} value={scd2.effectiveDateColumn || null} onChange={(v) => patchScd2({ effectiveDateColumn: v ?? '' })} />
-            <Select size="xs" label="Expiration Date Column" data={dateCols} value={scd2.expirationDateColumn || null} onChange={(v) => patchScd2({ expirationDateColumn: v ?? '' })} />
-            <Select size="xs" label="Current Flag Column (optional)" clearable data={allColNames} value={scd2.currentFlagColumn ?? null} onChange={(v) => patchScd2({ currentFlagColumn: v ?? undefined })} />
-            <TextInput size="xs" label="Open End Date" ff="monospace" value={scd2.openEndDate ?? '9999-12-31'} onChange={(e) => patchScd2({ openEndDate: e.currentTarget.value })} />
-            <TextInput size="xs" label="History Start Date" ff="monospace" value={scd2.startDate ?? 'TODAY-2y'} onChange={(e) => patchScd2({ startDate: e.currentTarget.value })} />
-            <NumberInput size="xs" label="Min Versions / Entity" min={1} max={20} value={scd2.minVersions ?? 2} onChange={(v) => patchScd2({ minVersions: Number(v) || 1 })} />
-            <NumberInput size="xs" label="Max Versions / Entity" min={1} max={20} value={scd2.maxVersions ?? 4} onChange={(v) => patchScd2({ maxVersions: Number(v) || 2 })} />
+            <Select
+              size="xs"
+              label="Entity Key Column (shared across versions)"
+              clearable
+              data={allColNames}
+              value={scd2.entityKeyColumn ?? null}
+              onChange={(v) => patchScd2({ entityKeyColumn: v ?? undefined })}
+            />
+            <Select
+              size="xs"
+              label="Effective Date Column"
+              data={dateCols}
+              value={scd2.effectiveDateColumn || null}
+              onChange={(v) => patchScd2({ effectiveDateColumn: v ?? '' })}
+            />
+            <Select
+              size="xs"
+              label="Expiration Date Column"
+              data={dateCols}
+              value={scd2.expirationDateColumn || null}
+              onChange={(v) => patchScd2({ expirationDateColumn: v ?? '' })}
+            />
+            <Select
+              size="xs"
+              label="Current Flag Column (optional)"
+              clearable
+              data={allColNames}
+              value={scd2.currentFlagColumn ?? null}
+              onChange={(v) => patchScd2({ currentFlagColumn: v ?? undefined })}
+            />
+            <TextInput
+              size="xs"
+              label="Open End Date"
+              ff="monospace"
+              value={scd2.openEndDate ?? '9999-12-31'}
+              onChange={(e) => patchScd2({ openEndDate: e.currentTarget.value })}
+            />
+            <TextInput
+              size="xs"
+              label="History Start Date"
+              ff="monospace"
+              value={scd2.startDate ?? 'TODAY-2y'}
+              onChange={(e) => patchScd2({ startDate: e.currentTarget.value })}
+            />
+            <NumberInput
+              size="xs"
+              label="Min Versions / Entity"
+              min={1}
+              max={20}
+              value={scd2.minVersions ?? 2}
+              onChange={(v) => patchScd2({ minVersions: Number(v) || 1 })}
+            />
+            <NumberInput
+              size="xs"
+              label="Max Versions / Entity"
+              min={1}
+              max={20}
+              value={scd2.maxVersions ?? 4}
+              onChange={(v) => patchScd2({ maxVersions: Number(v) || 2 })}
+            />
             <Group grow>
-              <TextInput size="xs" label="Current = True" value={scd2.currentFlagTrue ?? 'Y'} onChange={(e) => patchScd2({ currentFlagTrue: e.currentTarget.value })} />
-              <TextInput size="xs" label="Current = False" value={scd2.currentFlagFalse ?? 'N'} onChange={(e) => patchScd2({ currentFlagFalse: e.currentTarget.value })} />
+              <TextInput
+                size="xs"
+                label="Current = True"
+                value={scd2.currentFlagTrue ?? 'Y'}
+                onChange={(e) => patchScd2({ currentFlagTrue: e.currentTarget.value })}
+              />
+              <TextInput
+                size="xs"
+                label="Current = False"
+                value={scd2.currentFlagFalse ?? 'N'}
+                onChange={(e) => patchScd2({ currentFlagFalse: e.currentTarget.value })}
+              />
             </Group>
           </SimpleGrid>
         )}
@@ -465,7 +645,7 @@ export function RollupsTab({
   const [newRollupOrderBy, setNewRollupOrderBy] = useState<string | null>(null);
 
   useEffect(() => {
-    setShowAddRollupForm(false);
+    if (tableKey) setShowAddRollupForm(false);
   }, [tableKey]);
 
   const numericTypes = ['DECIMAL', 'DOUBLE', 'INTEGER', 'BIGINT'];
@@ -508,26 +688,31 @@ export function RollupsTab({
         <code>MAX</code>, <code>AVG</code>, <code>FIRST</code>, or <code>LAST</code> of its child rows (with optional{' '}
         <code>WHERE</code> filter, <code>ORDER BY</code> column, and 3-level bottom-up cascading).
       </Text>
-      {rollups.map((r, idx) => (
-        <RuleListRow
-          key={idx}
-          canEdit={canEdit}
-          onRemove={() => onUpdateTableConfig({ rollups: rollups.filter((_, i) => i !== idx) })}
-        >
-          <Group gap="xs" wrap="wrap">
-            <Badge size="xs" color="indigo" variant="filled">{r.function}</Badge>
-            <Text size="xs" ff="monospace" fw={600}>
-              {r.targetColumn} = {r.function}({r.childTable}
-              {r.childColumn ? `.${r.childColumn}` : '.*'})
-              {r.where ? ` WHERE ${r.where}` : ''}
-              {r.orderByColumn ? ` ORDER BY ${r.orderByColumn}` : ''}
-            </Text>
-          </Group>
-        </RuleListRow>
-      ))}
+      {withStableKeys(rollups, (r) => `${r.targetColumn}|${r.function}|${r.childTable}|${r.childColumn ?? ''}`).map(
+        ({ item: r, key, index: idx }) => (
+          <RuleListRow
+            key={key}
+            canEdit={canEdit}
+            onRemove={() => onUpdateTableConfig({ rollups: rollups.filter((_, i) => i !== idx) })}
+          >
+            <Group gap="xs" wrap="wrap">
+              <Badge size="xs" color="indigo" variant="filled">
+                {r.function}
+              </Badge>
+              <Text size="xs" ff="monospace" fw={600}>
+                {r.targetColumn} = {r.function}({r.childTable}
+                {r.childColumn ? `.${r.childColumn}` : '.*'}){r.where ? ` WHERE ${r.where}` : ''}
+                {r.orderByColumn ? ` ORDER BY ${r.orderByColumn}` : ''}
+              </Text>
+            </Group>
+          </RuleListRow>
+        )
+      )}
       {!canEdit ? (
         rollups.length === 0 && (
-          <Text size="xs" c="dimmed" fs="italic">No parent rollups configured on this table.</Text>
+          <Text size="xs" c="dimmed" fs="italic">
+            No parent rollups configured on this table.
+          </Text>
         )
       ) : childTables.length === 0 ? (
         <EmptyState
@@ -543,14 +728,27 @@ export function RollupsTab({
           title="No parent rollups configured"
           description="Automatically balance totals, counts, or FIRST/LAST child dates across up to 3 cascading tiers."
           action={
-            <Button size="xs" variant="light" leftSection={<Plus size={13} />} onClick={() => setShowAddRollupForm(true)}>
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<Plus size={13} />}
+              onClick={() => setShowAddRollupForm(true)}
+            >
               Add Parent Rollup
             </Button>
           }
         />
       ) : (
         <Group align="flex-end" gap="xs" wrap="wrap">
-          <Select size="xs" label="Parent Column" placeholder="total_amount" w={160} data={allowAnyCol ? allColNames : numericTargetCols} value={newRollupTarget} onChange={setNewRollupTarget} />
+          <Select
+            size="xs"
+            label="Parent Column"
+            placeholder="total_amount"
+            w={160}
+            data={allowAnyCol ? allColNames : numericTargetCols}
+            value={newRollupTarget}
+            onChange={setNewRollupTarget}
+          />
           <Select
             size="xs"
             label="Aggregate"
@@ -584,9 +782,25 @@ export function RollupsTab({
               disabled={!selectedChildDef}
             />
           )}
-          <TextInput size="xs" label="Optional WHERE (SpEL)" placeholder="#row['event_type'] == 'CLOSED'" w={210} value={newRollupWhere} onChange={(e) => setNewRollupWhere(e.currentTarget.value)} />
+          <TextInput
+            size="xs"
+            label="Optional WHERE (SpEL)"
+            placeholder="#row['event_type'] == 'CLOSED'"
+            w={210}
+            value={newRollupWhere}
+            onChange={(e) => setNewRollupWhere(e.currentTarget.value)}
+          />
           {(newRollupFn === 'FIRST' || newRollupFn === 'LAST') && (
-            <Select size="xs" label="Order By Column" clearable w={140} data={selectedChildDef?.columns.map((c) => c.name) ?? []} value={newRollupOrderBy} onChange={setNewRollupOrderBy} disabled={!selectedChildDef} />
+            <Select
+              size="xs"
+              label="Order By Column"
+              clearable
+              w={140}
+              data={selectedChildDef?.columns.map((c) => c.name) ?? []}
+              value={newRollupOrderBy}
+              onChange={setNewRollupOrderBy}
+              disabled={!selectedChildDef}
+            />
           )}
           <Button
             size="xs"
@@ -615,7 +829,7 @@ export function ScenariosTab({ tableKey, tableCfg, allColNames, canEdit, onUpdat
   const [scenVal, setScenVal] = useState('');
 
   useEffect(() => {
-    setShowAddScenarioForm(false);
+    if (tableKey) setShowAddScenarioForm(false);
   }, [tableKey]);
 
   function handleAddScenario() {
@@ -642,21 +856,29 @@ export function ScenariosTab({ tableKey, tableCfg, allColNames, canEdit, onUpdat
       <Text size="xs" c="dimmed">
         Guarantee a specific number of rows matching targeted QA test personas (e.g., 20 VIP or overdue records).
       </Text>
-      {scenarios.map((sc, idx) => (
-        <RuleListRow
-          key={idx}
-          canEdit={canEdit}
-          onRemove={() => onUpdateTableConfig({ scenarios: scenarios.filter((_, i) => i !== idx) })}
-        >
-          <Group gap="xs">
-            <Badge size="xs" color="gray" variant="light">{sc.name}</Badge>
-            <Badge size="xs" color="gray" variant="outline">{sc.count} rows</Badge>
-            <Text size="xs" ff="monospace" c="dimmed">
-              {Object.entries(sc.columnOverrides ?? {}).map(([k, v]) => `${k}=${v.constantValue ?? v.type ?? ''}`).join(', ')}
-            </Text>
-          </Group>
-        </RuleListRow>
-      ))}
+      {withStableKeys(scenarios, (sc) => `${sc.name}|${sc.count}|${JSON.stringify(sc.columnOverrides ?? {})}`).map(
+        ({ item: sc, key, index: idx }) => (
+          <RuleListRow
+            key={key}
+            canEdit={canEdit}
+            onRemove={() => onUpdateTableConfig({ scenarios: scenarios.filter((_, i) => i !== idx) })}
+          >
+            <Group gap="xs">
+              <Badge size="xs" color="gray" variant="light">
+                {sc.name}
+              </Badge>
+              <Badge size="xs" color="gray" variant="outline">
+                {sc.count} rows
+              </Badge>
+              <Text size="xs" ff="monospace" c="dimmed">
+                {Object.entries(sc.columnOverrides ?? {})
+                  .map(([k, v]) => `${k}=${v.constantValue ?? v.type ?? ''}`)
+                  .join(', ')}
+              </Text>
+            </Group>
+          </RuleListRow>
+        )
+      )}
 
       {!canEdit ? (
         scenarios.length === 0 && (
@@ -674,18 +896,50 @@ export function ScenariosTab({ tableKey, tableCfg, allColNames, canEdit, onUpdat
           title="No QA scenarios yet"
           description="Guarantee an exact count of targeted records (e.g., 25 delinquent VIPs or overdue invoices) on every run."
           action={
-            <Button size="xs" variant="light" leftSection={<Plus size={13} />} onClick={() => setShowAddScenarioForm(true)}>
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<Plus size={13} />}
+              onClick={() => setShowAddScenarioForm(true)}
+            >
               Add QA Scenario
             </Button>
           }
         />
       ) : (
         <Group align="flex-end" gap="xs" wrap="wrap">
-          <TextInput size="xs" label="Scenario Name" placeholder="vip_gold_customers" w={170} value={scenName} onChange={(e) => setScenName(e.currentTarget.value)} />
-          <NumberInput size="xs" label="Row Count" w={90} min={1} value={scenCount} onChange={(v) => setScenCount(Number(v) || 1)} />
+          <TextInput
+            size="xs"
+            label="Scenario Name"
+            placeholder="vip_gold_customers"
+            w={170}
+            value={scenName}
+            onChange={(e) => setScenName(e.currentTarget.value)}
+          />
+          <NumberInput
+            size="xs"
+            label="Row Count"
+            w={90}
+            min={1}
+            value={scenCount}
+            onChange={(v) => setScenCount(Number(v) || 1)}
+          />
           <Select size="xs" label="Override Column" w={150} data={allColNames} value={scenCol} onChange={setScenCol} />
-          <TextInput size="xs" label="Fixed Value" placeholder="PLATINUM" w={140} value={scenVal} onChange={(e) => setScenVal(e.currentTarget.value)} />
-          <Button size="xs" variant="light" leftSection={<Plus size={13} />} disabled={!scenName.trim() || !scenCol} onClick={handleAddScenario}>
+          <TextInput
+            size="xs"
+            label="Fixed Value"
+            placeholder="PLATINUM"
+            w={140}
+            value={scenVal}
+            onChange={(e) => setScenVal(e.currentTarget.value)}
+          />
+          <Button
+            size="xs"
+            variant="light"
+            leftSection={<Plus size={13} />}
+            disabled={!scenName.trim() || !scenCol}
+            onClick={handleAddScenario}
+          >
             Add Scenario
           </Button>
         </Group>
@@ -697,11 +951,21 @@ export function ScenariosTab({ tableKey, tableCfg, allColNames, canEdit, onUpdat
 export function TableAdvancedTabTriggers({ tableCfg }: { tableCfg: TableConfig }) {
   return (
     <>
-      <Tabs.Tab value="groups" leftSection={<Users size={14} />}>Presets ({(tableCfg.correlatedGroups ?? []).length})</Tabs.Tab>
-      <Tabs.Tab value="lookups" leftSection={<FileSpreadsheet size={14} />}>Lookups ({(tableCfg.lookupGroups ?? []).length})</Tabs.Tab>
-      <Tabs.Tab value="scd2" leftSection={<History size={14} />}>SCD Type 2{tableCfg.scd2 ? ' · On' : ''}</Tabs.Tab>
-      <Tabs.Tab value="rollups" leftSection={<Calculator size={14} />}>Rollups ({(tableCfg.rollups ?? []).length})</Tabs.Tab>
-      <Tabs.Tab value="scenarios" leftSection={<FlaskConical size={14} />}>Scenarios ({(tableCfg.scenarios ?? []).length})</Tabs.Tab>
+      <Tabs.Tab value="groups" leftSection={<Users size={14} />}>
+        Presets ({(tableCfg.correlatedGroups ?? []).length})
+      </Tabs.Tab>
+      <Tabs.Tab value="lookups" leftSection={<FileSpreadsheet size={14} />}>
+        Lookups ({(tableCfg.lookupGroups ?? []).length})
+      </Tabs.Tab>
+      <Tabs.Tab value="scd2" leftSection={<History size={14} />}>
+        SCD Type 2{tableCfg.scd2 ? ' · On' : ''}
+      </Tabs.Tab>
+      <Tabs.Tab value="rollups" leftSection={<Calculator size={14} />}>
+        Rollups ({(tableCfg.rollups ?? []).length})
+      </Tabs.Tab>
+      <Tabs.Tab value="scenarios" leftSection={<FlaskConical size={14} />}>
+        Scenarios ({(tableCfg.scenarios ?? []).length})
+      </Tabs.Tab>
     </>
   );
 }
@@ -728,11 +992,21 @@ export function TableAdvancedTabPanels({
   const shared = { tableCfg, allColNames, canEdit, onUpdateTableConfig };
   return (
     <>
-      <Tabs.Panel value="groups"><PresetsTab {...shared} onSwitchToLookups={onSwitchToLookups} /></Tabs.Panel>
-      <Tabs.Panel value="lookups"><LookupsTab {...shared} workspace={workspace} /></Tabs.Panel>
-      <Tabs.Panel value="scd2"><Scd2Tab {...shared} table={table} /></Tabs.Panel>
-      <Tabs.Panel value="rollups"><RollupsTab {...shared} table={table} tableKey={tableKey} childTables={childTables} /></Tabs.Panel>
-      <Tabs.Panel value="scenarios"><ScenariosTab {...shared} tableKey={tableKey} /></Tabs.Panel>
+      <Tabs.Panel value="groups">
+        <PresetsTab {...shared} onSwitchToLookups={onSwitchToLookups} />
+      </Tabs.Panel>
+      <Tabs.Panel value="lookups">
+        <LookupsTab {...shared} workspace={workspace} />
+      </Tabs.Panel>
+      <Tabs.Panel value="scd2">
+        <Scd2Tab {...shared} table={table} />
+      </Tabs.Panel>
+      <Tabs.Panel value="rollups">
+        <RollupsTab {...shared} table={table} tableKey={tableKey} childTables={childTables} />
+      </Tabs.Panel>
+      <Tabs.Panel value="scenarios">
+        <ScenariosTab {...shared} tableKey={tableKey} />
+      </Tabs.Panel>
     </>
   );
 }

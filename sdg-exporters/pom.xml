@@ -14,6 +14,10 @@
     <name>SDG Exporters</name>
     <description>Streaming writers for Direct JDBC batching (with rollback manifests), SQL scripts, CSV, and JSON/NDJSON</description>
 
+    <properties>
+        <jacoco.min.line.ratio>0.75</jacoco.min.line.ratio>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>dev.sdg</groupId>
