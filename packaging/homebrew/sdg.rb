@@ -5,7 +5,7 @@ class Sdg < Formula
   license "Apache-2.0"
 
   url "https://github.com/cosmicbluedot/sdg-studio/releases/download/v#{version}/sdg-cli.jar"
-  sha256 "REPLACE_WITH_RELEASE_SHA256"
+  sha256 "0f668a60550e0d7cd4ac87718411880ac40884a1330c8b665d07ca24bc4d065a"
 
   depends_on "openjdk@25"
 
