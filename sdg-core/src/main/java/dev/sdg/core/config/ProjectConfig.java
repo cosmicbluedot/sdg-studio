@@ -149,8 +149,28 @@ public class ProjectConfig {
     }
 
     private static boolean wildcardMatches(String pattern, String value) {
-        String regex = "(?i)^" + pattern.replace(".", "\\.").replace("*", ".*").replace("?", ".") + "$";
-        return value.matches(regex);
+        if (pattern == null || value == null) return false;
+        int p = 0, v = 0, starIdx = -1, matchIdx = 0;
+        int pLen = pattern.length(), vLen = value.length();
+        while (v < vLen) {
+            if (p < pLen && (pattern.charAt(p) == '?'
+                    || Character.toLowerCase(pattern.charAt(p)) == Character.toLowerCase(value.charAt(v)))) {
+                p++;
+                v++;
+            } else if (p < pLen && pattern.charAt(p) == '*') {
+                starIdx = p++;
+                matchIdx = v;
+            } else if (starIdx != -1) {
+                p = starIdx + 1;
+                v = ++matchIdx;
+            } else {
+                return false;
+            }
+        }
+        while (p < pLen && pattern.charAt(p) == '*') {
+            p++;
+        }
+        return p == pLen;
     }
 
     public String getName() { return name; }

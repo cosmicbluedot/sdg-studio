@@ -222,7 +222,9 @@ export function buildCopyMaskCliSnippet(params: {
           ...(masking.subset.mode === 'ROW_COUNT'
             ? [`  --subset-rows ${masking.subset.rowCount ?? 500} \\`]
             : []),
-          ...(masking.subset.whereClause ? [`  --subset-where "${masking.subset.whereClause.replace(/"/g, '\\"')}" \\`] : []),
+          ...(masking.subset.whereClause
+            ? [`  --subset-where "${masking.subset.whereClause.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}" \\`]
+            : []),
           ...(masking.subset.fullCopyTables?.length
             ? [`  --full-copy-tables "${masking.subset.fullCopyTables.join(',')}" \\`]
             : []),

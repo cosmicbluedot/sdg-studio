@@ -62,8 +62,13 @@ public final class DialectRegistry {
         private static final Pattern PERIOD_CLAUSE = Pattern.compile(
                 "(?i),\\s*PERIOD\\s+SYSTEM_TIME\\s*\\([^)]*\\)");
         private static final Pattern TIMESTAMP_PRECISION = Pattern.compile("(?i)\\bTIMESTAMP\\s*\\(\\s*\\d+\\s*\\)");
+        private static final String DB2_TABLE_OPTION =
+                "(?:IN\\s++[\\w.\"]++|CCSID\\s++\\w++|AUDIT\\s++\\w++|DATA\\s++CAPTURE\\s++\\w++"
+                        + "|COMPRESS\\s++\\w++|APPEND\\s++\\w++|NOT\\s++VOLATILE|VOLATILE"
+                        + "|ORGANIZE\\s++BY\\s++\\w++|DISTRIBUTE\\s++BY\\s*+\\([^)]*+\\)"
+                        + "|EDITPROC\\s++\\w++|VALIDPROC\\s++\\w++|OBID\\s++\\d++)";
         private static final Pattern TABLE_TRAILING_OPTIONS = Pattern.compile(
-                "(?is)\\)\\s*(?:IN\\s+[\\w.\"]+|CCSID\\s+\\w+|AUDIT\\s+\\w+|DATA\\s+CAPTURE\\s+\\w+|COMPRESS\\s+\\w+|APPEND\\s+\\w+|VOLATILE|NOT\\s+VOLATILE|ORGANIZE\\s+BY\\s+\\w+|DISTRIBUTE\\s+BY\\s*\\([^)]*\\)|EDITPROC\\s+\\w+|VALIDPROC\\s+\\w+|OBID\\s+\\d+|\\s)+(?=;)");
+                "(?is)\\)\\s*+" + DB2_TABLE_OPTION + "(?:\\s++" + DB2_TABLE_OPTION + ")*+\\s*+(?=;)");
 
         @Override
         public String preprocessDdl(String rawDdl) {
@@ -334,7 +339,10 @@ public final class DialectRegistry {
         private static final Pattern GENERATED_IDENTITY = Pattern.compile(
                 "(?i)\\bGENERATED\\s+(ALWAYS|BY\\s+DEFAULT(?:\\s+ON\\s+NULL)?)\\s+AS\\s+IDENTITY\\b");
         private static final Pattern ENABLE_NOVALIDATE = Pattern.compile("(?i)\\b(ENABLE|DISABLE)(\\s+(NO)?VALIDATE)?\\b");
-        private static final Pattern TABLESPACE_OPT = Pattern.compile("(?is)\\)\\s*(?:TABLESPACE\\s+\\w+|PCTFREE\\s+\\d+|LOGGING|NOLOGGING|\\s)+(?=;)");
+        private static final String ORACLE_TABLE_OPTION =
+                "(?:TABLESPACE\\s++\\w++|PCTFREE\\s++\\d++|LOGGING|NOLOGGING)";
+        private static final Pattern TABLESPACE_OPT = Pattern.compile(
+                "(?is)\\)\\s*+" + ORACLE_TABLE_OPTION + "(?:\\s++" + ORACLE_TABLE_OPTION + ")*+\\s*+(?=;)");
         private static final Pattern BYTE_CHAR_SEMANTICS = Pattern.compile("(?i)(\\(\\s*\\d+)\\s+(BYTE|CHAR)\\s*\\)");
 
         @Override

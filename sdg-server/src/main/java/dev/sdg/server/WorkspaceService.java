@@ -681,8 +681,9 @@ public class WorkspaceService {
     }
 
     public List<String> readCsvHeaders(String name, String filename) throws IOException {
-        Path p = resolveWorkspaceDir(sanitizeWorkspaceName(name)).resolve(sanitizeFileName(filename, "seed.csv"));
-        if (!Files.isRegularFile(p)) return List.of();
+        Path wsDir = resolveWorkspaceDir(sanitizeWorkspaceName(name)).toAbsolutePath().normalize();
+        Path p = wsDir.resolve(sanitizeFileName(filename, "seed.csv")).normalize();
+        if (!p.startsWith(wsDir) || !Files.isRegularFile(p)) return List.of();
         List<Map<String, String>> rows = SeedFileLoader.loadRawCsv(p);
         if (!rows.isEmpty()) return List.copyOf(rows.getFirst().keySet());
         List<String> lines = Files.readAllLines(p);
@@ -845,10 +846,12 @@ public class WorkspaceService {
     }
 
     private static List<Path> resolveExistingPaths(Path dir, List<String> relativeFiles) {
+        Path base = dir.toAbsolutePath().normalize();
         List<Path> paths = new ArrayList<>();
         for (String rel : relativeFiles) {
-            Path p = dir.resolve(rel).normalize();
-            if (Files.exists(p)) paths.add(p);
+            if (rel == null || rel.isBlank()) continue;
+            Path p = base.resolve(rel).normalize();
+            if (p.startsWith(base) && Files.exists(p)) paths.add(p);
         }
         return paths;
     }

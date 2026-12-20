@@ -929,9 +929,25 @@ public class VendingService {
         if (raw == null || raw.isBlank()) {
             throw new IllegalArgumentException("Scenario slug or name is required");
         }
-        String cleaned = raw.trim().toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9_-]+", "-")
-                .replaceAll("^-+|-+$", "");
+        String lower = raw.trim().toLowerCase(Locale.ROOT);
+        StringBuilder sb = new StringBuilder(Math.min(lower.length(), 64));
+        boolean prevDash = true;
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
+            boolean allowed = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+            if (allowed) {
+                if (c == '-' && prevDash) continue;
+                sb.append(c);
+                prevDash = (c == '-');
+            } else if (!prevDash) {
+                sb.append('-');
+                prevDash = true;
+            }
+        }
+        while (!sb.isEmpty() && sb.charAt(sb.length() - 1) == '-') {
+            sb.setLength(sb.length() - 1);
+        }
+        String cleaned = sb.toString();
         if (cleaned.isEmpty()) {
             throw new IllegalArgumentException("Scenario slug must contain letters or digits");
         }

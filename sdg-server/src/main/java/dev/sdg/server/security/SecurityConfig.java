@@ -37,6 +37,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
@@ -57,6 +58,7 @@ import java.util.Map;
 public class SecurityConfig {
 
     private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
     public static final String OIDC_REGISTRATION_ID = "sdg";
 
     @Bean
@@ -204,12 +206,12 @@ public class SecurityConfig {
                                     (String) req.getAttribute("SDG_LOGOUT_ID_TOKEN"),
                                     resolveBaseUrl(req)
                             );
+                            Map<String, Object> body = new LinkedHashMap<>();
+                            body.put("loggedOut", true);
                             if (endUrl != null) {
-                                res.getWriter().write("{\"loggedOut\":true,\"endSessionUrl\":\""
-                                        + endUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}");
-                            } else {
-                                res.getWriter().write("{\"loggedOut\":true}");
+                                body.put("endSessionUrl", endUrl);
                             }
+                            JSON_MAPPER.writeValue(res.getOutputStream(), body);
                         })
                 );
 
@@ -253,14 +255,19 @@ public class SecurityConfig {
     private static String resolveBaseUrl(HttpServletRequest req) {
         String proto = req.getHeader("X-Forwarded-Proto");
         String host = req.getHeader("X-Forwarded-Host");
-        if (proto != null && !proto.isBlank() && host != null && !host.isBlank()) {
-            return proto + "://" + host;
+        if (proto != null && host != null) {
+            String safeProto = proto.trim().toLowerCase(java.util.Locale.ROOT);
+            String safeHost = host.trim();
+            if (("http".equals(safeProto) || "https".equals(safeProto))
+                    && safeHost.matches("[A-Za-z0-9._:\\[\\]-]{1,253}")) {
+                return safeProto + "://" + safeHost;
+            }
         }
-        String scheme = req.getScheme();
+        String scheme = "https".equalsIgnoreCase(req.getScheme()) ? "https" : "http";
         String server = req.getServerName();
         int port = req.getServerPort();
-        boolean defaultPort = ("http".equalsIgnoreCase(scheme) && port == 80)
-                || ("https".equalsIgnoreCase(scheme) && port == 443);
+        boolean defaultPort = ("http".equals(scheme) && port == 80)
+                || ("https".equals(scheme) && port == 443);
         return defaultPort ? scheme + "://" + server : scheme + "://" + server + ":" + port;
     }
 

@@ -1,9 +1,18 @@
 import type { DataSourceConfig, JdbcTargetSpec } from '../../types';
 
-const SECRET_REF_PATTERN = /^(env|file|vault|aws-sm):.+$/i;
+const SECRET_REF_PATTERN = /^(env|file|vault|aws-sm):([^\r\n]+)$/i;
 
 export function isSecretReference(value: string | null | undefined): boolean {
   return Boolean(value && SECRET_REF_PATTERN.test(value.trim()));
+}
+
+function extractSafeSecretPointer(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const match = SECRET_REF_PATTERN.exec(value.trim());
+  if (!match) return undefined;
+  const scheme = match[1].toLowerCase();
+  const keyName = match[2];
+  return `${scheme}:${keyName}`;
 }
 
 export function runTargetSessionKey(workspace: string): string {
@@ -22,10 +31,19 @@ export function persistRunTargetsWithoutPasswords(
   try {
     const sanitized: Record<string, StoredRunTarget> = {};
     for (const [k, v] of Object.entries(map)) {
-      const { password, ...rest } = v;
-      sanitized[k] = isSecretReference(password)
-        ? { ...rest, passwordRef: password.trim() }
-        : rest;
+      const pointer = extractSafeSecretPointer(v.password);
+      const entry: StoredRunTarget = {
+        jdbcUrl: v.jdbcUrl,
+        username: v.username,
+        loadMode: v.loadMode,
+        allowProdOverride: v.allowProdOverride,
+        bulkLoadMode: v.bulkLoadMode,
+        allowLocalInfile: v.allowLocalInfile,
+      };
+      if (pointer) {
+        entry.passwordRef = pointer;
+      }
+      sanitized[k] = entry;
     }
     window.sessionStorage.setItem(runTargetSessionKey(workspace), JSON.stringify(sanitized));
   } catch {

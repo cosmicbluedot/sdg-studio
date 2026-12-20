@@ -7,6 +7,7 @@ import dev.sdg.server.storage.AuditStore;
 import dev.sdg.server.storage.MetaSchemaDdlExporter;
 import dev.sdg.server.storage.PageResponse;
 import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -219,7 +220,11 @@ public class SecurityController {
     }
 
     @PostMapping("/auth/dev-switch")
-    public AuthMeResponse switchDevPersona(@RequestBody DevSwitchRequest req, HttpServletResponse response) {
+    public AuthMeResponse switchDevPersona(
+            @RequestBody DevSwitchRequest req,
+            HttpServletRequest httpRequest,
+            HttpServletResponse response
+    ) {
         if (!props.auth().isDev()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Dev role switcher is only available when SDG_AUTH_MODE=dev.");
@@ -230,6 +235,7 @@ public class SecurityController {
         Cookie cookie = new Cookie(DevPersonaFilter.COOKIE_NAME, persona.email());
         cookie.setPath("/");
         cookie.setHttpOnly(true);
+        cookie.setSecure(httpRequest.isSecure());
         cookie.setMaxAge(60 * 60 * 24 * 7);
         response.addCookie(cookie);
 

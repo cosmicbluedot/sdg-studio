@@ -395,7 +395,8 @@ final class ColumnRuleConflictValidator {
         // RELATIVE_DATE curved day-gap validation
         if (rule.getType() == GeneratorType.RELATIVE_DATE && rule.getDistribution() != null && !rule.getDistribution().isBlank()) {
             int minDays = rule.getMinDays() != null ? rule.getMinDays() : 1;
-            int maxDays = rule.getMaxDays() != null ? Math.max(minDays, rule.getMaxDays()) : minDays + 30;
+            int defaultMax = (int) Math.min((long) minDays + 30L, Integer.MAX_VALUE);
+            int maxDays = rule.getMaxDays() != null ? Math.max(minDays, rule.getMaxDays()) : defaultMax;
             StatisticalConflictValidator.validateDayGapCurve(tableLabel, colName, "RELATIVE_DATE " + colName,
                     minDays, maxDays, rule.getDistribution(),
                     rule.getMedian() != null ? rule.getMedian().doubleValue() : null,

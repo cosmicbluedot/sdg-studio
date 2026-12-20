@@ -38,7 +38,8 @@ RUN mvn -B -o -DskipTests -Dcyclonedx.skip=true -pl sdg-server package
 # Stage 3: Standalone CLI Runtime Image (Local & CI/CD)
 FROM eclipse-temurin:25-jre-alpine AS cli
 WORKDIR /app
-RUN addgroup -S -g 10001 sdg \
+RUN apk upgrade --no-cache \
+    && addgroup -S -g 10001 sdg \
     && adduser -S -u 10001 -G sdg sdg \
     && mkdir -p /app/workspaces /app/drivers /app/output /app/runs \
     && chown -R sdg:sdg /app
@@ -76,7 +77,8 @@ ENTRYPOINT ["/usr/local/bin/sdg"]
 # Stage 4: Full Web UI + Spring Boot 4 REST Server Runtime Image (Default target)
 FROM eclipse-temurin:25-jre-alpine AS server
 WORKDIR /app
-RUN addgroup -S -g 10001 sdg \
+RUN apk upgrade --no-cache \
+    && addgroup -S -g 10001 sdg \
     && adduser -S -u 10001 -G sdg sdg \
     && mkdir -p /app/workspaces /app/drivers /app/ext-drivers /app/output /app/runs \
     && chown -R sdg:sdg /app

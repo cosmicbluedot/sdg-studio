@@ -248,7 +248,8 @@ public class JdbcRunStore implements RunStore {
                     .param("runId", runId)
                     .update();
         } catch (Exception e) {
-            log.debug("Could not mark run {} cancelling: {}", runId, e.getMessage());
+            String safeRunId = runId == null ? "" : runId.replace('\r', '_').replace('\n', '_');
+            log.debug("Could not mark run {} cancelling: {}", safeRunId, e.getMessage());
         }
     }
 

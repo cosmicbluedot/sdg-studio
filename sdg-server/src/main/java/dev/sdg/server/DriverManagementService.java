@@ -64,9 +64,14 @@ public class DriverManagementService {
                 || jarBytes[0] != 0x50 || jarBytes[1] != 0x4B || jarBytes[2] != 0x03 || jarBytes[3] != 0x04) {
             throw new SecurityException("Uploaded file does not have a valid JAR/ZIP archive header");
         }
-        Files.createDirectories(driversRoot);
-        Files.write(driversRoot.resolve(safeFile), jarBytes);
-        DriverLoader.loadDriversFromDirectory(driversRoot);
+        Path root = driversRoot.toAbsolutePath().normalize();
+        Files.createDirectories(root);
+        Path target = root.resolve(safeFile).normalize();
+        if (!target.startsWith(root)) {
+            throw new SecurityException("Driver filename escapes configured drivers directory");
+        }
+        Files.write(target, jarBytes);
+        DriverLoader.loadDriversFromDirectory(root);
         return listDrivers();
     }
 

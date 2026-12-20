@@ -25,7 +25,7 @@ public final class DynamicDateParser {
             "(?i)^\\s*(TODAY|CURRENT_DATE|NOW|CURRENT_TIMESTAMP|START_OF_MONTH|END_OF_MONTH|START_OF_YEAR|END_OF_YEAR)(.*)$");
 
     private static final Pattern OFFSET_TERM = Pattern.compile(
-            "(?i)\\s*([+-])\\s*(\\d+)\\s*(years?|yrs?|y|months?|mons?|mo|m|weeks?|wks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|min)?\\s*");
+            "(?i)\\s*+([+-])\\s*+(\\d++)\\s*+(years?|yrs?|y|months?|mons?|mo|m|weeks?|wks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|min)?\\s*+");
 
     private DynamicDateParser() {}
 
@@ -130,8 +130,9 @@ public final class DynamicDateParser {
         Matcher om = OFFSET_TERM.matcher(remainder);
         int pos = 0;
         LocalDate cur = base;
-        while (om.find(pos)) {
-            if (om.start() != pos) {
+        while (pos < remainder.length()) {
+            om.region(pos, remainder.length());
+            if (!om.lookingAt()) {
                 throw new IllegalArgumentException("Invalid date expression: '" + original + "'");
             }
             long sign = "-".equals(om.group(1)) ? -1L : 1L;
@@ -148,9 +149,6 @@ public final class DynamicDateParser {
             };
             pos = om.end();
         }
-        if (pos != remainder.length()) {
-            throw new IllegalArgumentException("Invalid date expression: '" + original + "'");
-        }
         return cur;
     }
 
@@ -158,8 +156,9 @@ public final class DynamicDateParser {
         Matcher om = OFFSET_TERM.matcher(remainder);
         int pos = 0;
         LocalDateTime cur = base;
-        while (om.find(pos)) {
-            if (om.start() != pos) {
+        while (pos < remainder.length()) {
+            om.region(pos, remainder.length());
+            if (!om.lookingAt()) {
                 throw new IllegalArgumentException("Invalid timestamp expression: '" + original + "'");
             }
             long sign = "-".equals(om.group(1)) ? -1L : 1L;
@@ -175,9 +174,6 @@ public final class DynamicDateParser {
                 default -> throw new IllegalArgumentException("Unsupported timestamp unit '" + unit + "' in '" + original + "'");
             };
             pos = om.end();
-        }
-        if (pos != remainder.length()) {
-            throw new IllegalArgumentException("Invalid timestamp expression: '" + original + "'");
         }
         return cur;
     }

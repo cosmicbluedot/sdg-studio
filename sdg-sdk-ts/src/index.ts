@@ -191,7 +191,11 @@ export class SdgClient {
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: SdgClientOptions) {
-    this.baseUrl = options.baseUrl.replace(/\/+$/, '');
+    let base = options.baseUrl;
+    while (base.endsWith('/')) {
+      base = base.slice(0, -1);
+    }
+    this.baseUrl = base;
     this.apiKey = options.apiKey;
     this.bearerToken = options.bearerToken;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);

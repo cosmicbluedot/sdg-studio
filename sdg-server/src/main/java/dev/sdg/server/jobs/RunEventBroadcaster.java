@@ -90,8 +90,7 @@ public class RunEventBroadcaster {
             this.pgDataSource = null;
             this.listenerThread = null;
             this.redisRelay = new RedisRunEventRelay(resolvedRedisUrl, PG_CHANNEL, this::handlePgNotification);
-            log.info("Enabled Redis Pub/Sub cross-replica SSE fan-out on {} (channel '{}')",
-                    redisRelay.describeEndpoint(), PG_CHANNEL);
+            log.info("Enabled Redis Pub/Sub cross-replica SSE fan-out on channel '{}'", PG_CHANNEL);
         } else if (backend != null && backend.managedDataSource() != null && label.contains("postgresql")) {
             this.pgDataSource = backend.managedDataSource();
             this.redisRelay = null;

@@ -443,7 +443,12 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
         String file = (dsId == null || dsId.isBlank())
                 ? "default.json"
                 : WorkspaceService.sanitizeWorkspaceName(dsId) + ".json";
-        return resolveLocalWorkspaceDir(safeName).resolve(SNAPSHOT_DIR).resolve(file);
+        Path snapDir = resolveLocalWorkspaceDir(safeName).resolve(SNAPSHOT_DIR).toAbsolutePath().normalize();
+        Path resolved = snapDir.resolve(file).normalize();
+        if (!resolved.startsWith(snapDir)) {
+            throw new SecurityException("Snapshot path escapes workspace snapshot directory");
+        }
+        return resolved;
     }
 
     private static void copyDirectory(Path src, Path dst) throws IOException {

@@ -96,11 +96,11 @@ function buildCondition(colKey: string, op: string, val: string, rhsIsColumn = f
   if (!trimmed) return '';
   let rhs: string;
   if (rhsIsColumn) {
-    rhs = `#row['${trimmed.replace(/'/g, "\\'")}']`;
+    rhs = `#row['${trimmed.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}']`;
   } else {
     const isNumericOrLiteral =
       trimmed === 'null' || trimmed === 'true' || trimmed === 'false' || /^-?\d+(\.\d+)?$/.test(trimmed);
-    rhs = isNumericOrLiteral ? trimmed : `'${trimmed.replace(/'/g, "\\'")}'`;
+    rhs = isNumericOrLiteral ? trimmed : `'${trimmed.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
   }
 
   if (colKey.startsWith('fk::')) {
