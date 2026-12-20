@@ -4,6 +4,25 @@ All notable changes to **SDG Studio** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-19
+
+Security hardening, zero-CVE container images, Spring Boot 4.2.0 maintenance updates, and release pipeline polish.
+
+### Security
+- **Zero Container OS CVEs (Trivy):** Added `apk upgrade --no-cache` to both Alpine runtime stages (`cli` and `server`) in `Containerfile`, upgrading `openssl`, `libssl3`, `libcrypto3`, `busybox`, `ssl_client`, `libexpat`, and `zlib`.
+- **Zero Java Dependency CVEs (Trivy):** Pinned `org.xerial.snappy:snappy-java` to `1.1.10.12`.
+- **Kubernetes Pod Security Standards (Restricted):** Enabled `readOnlyRootFilesystem: true` with `emptyDir` scratch mounts (`/tmp`, `/app/workspaces`, `/app/drivers`, `/app/output`, `/app/runs`) in the `charts/sdg-studio` Helm chart.
+- **CodeQL SAST Remediation (31 alerts resolved):**
+  - Eliminated ReDoS and regex injection across `DialectRegistry`, `ProjectConfig` (iterative linear glob matcher), `DynamicDateParser`, `VendingService`, and `@sdg-studio/sdk`.
+  - Enforced canonical `normalize().startsWith(base)` path confinement across `WorkspaceService`, `DriverManagementService`, and `FilesystemWorkspaceStore`.
+  - Replaced logout JSON string building with Jackson `JsonMapper` and strict `X-Forwarded-Proto`/`Host` validation in `SecurityConfig`; added `Secure` flag to dev-switcher cookies in `SecurityController`.
+  - Clamped integer arithmetic in `ColumnRuleConflictValidator`, sanitized CR/LF in JDBC log statements, removed secret-derived endpoint logging in `RunEventBroadcaster`, and escaped backslashes before quotes in UI expression builders.
+
+### Changed
+- Upgraded Spring Boot to `4.2.0`, FastCSV `4.4.1`, Apache Avro `1.12.2`, Hadoop Client API `3.5.0`, ArchUnit `1.5.1`, JaCoCo `0.8.16`, CycloneDX `2.9.3`, Maven Shade `3.6.2`, GraalVM `native-maven-plugin` `0.11.5`, `@axe-core/playwright` `4.14.1`, and UI patch dependencies.
+- Fixed `.github/workflows/release.yml` `publish` job to download explicit release artifacts (skipping Buildx `.dockerbuild` metadata zips) and generate full `SHA256SUMS.txt` across JARs, GraalVM native binaries, and the packaged Helm chart.
+- Upgraded all GitHub Actions workflows to Node 24-native major tags (zero deprecation annotations) and tuned `.github/dependabot.yml` to group minor/patch updates while staying on Java 25 LTS & Node 26 LTS.
+
 ## [1.0.0] - 2026-12-19
 
 Initial production release of **SDG Studio** (Apache License 2.0) — a container-first, constraint-aware synthetic data generator, Copy & Mask engine, and test-data vending platform for enterprise relational databases.

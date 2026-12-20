@@ -542,7 +542,7 @@ mvn -B test package
 
 # 3a. Run in local Filesystem + Open mode (zero DB needed)
 SDG_STORAGE_MODE=filesystem SDG_AUTH_MODE=none \
-  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-1.0.0.jar
+  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-1.0.1.jar
 
 # 3b. Run against PostgreSQL 19 / DB2 / SQL Server with external boot drivers
 SDG_STORAGE_MODE=database \
@@ -550,7 +550,7 @@ SDG_META_DB_URL="jdbc:postgresql://localhost:5432/sdg_meta" \
 SDG_META_DB_USER="sdg" SDG_META_DB_PASSWORD="sdg_dev_password" \
 SDG_AUTH_MODE=dev \
   java -XX:+UseCompactObjectHeaders -Dloader.path=./ext-drivers \
-  -jar sdg-server/target/sdg-server-1.0.0.jar
+  -jar sdg-server/target/sdg-server-1.0.1.jar
 
 # Optional frontend hot-reload dev server (:5173 proxies /api & /oauth2 to :8080)
 cd sdg-ui && npm run dev
@@ -584,7 +584,7 @@ SDG Studio ships a hardened, production-ready Helm 3 chart ([`charts/sdg-studio/
 ```bash
 # Install from GHCR OCI registry (after publishing a v* release tag)
 helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
-  --version 1.0.0 \
+  --version 1.0.1 \
   --namespace sdg-studio --create-namespace \
   -f values-prod.yaml
 
@@ -600,7 +600,7 @@ Example hardened `values-prod.yaml` (Entra ID OIDC + DBA `validate` mode + S3 ar
 replicaCount: 2
 image:
   repository: ghcr.io/cosmicbluedot/sdg-server
-  tag: "v1.0.0"
+  tag: "v1.0.1"
 
 config:
   logFormat: "ecs"
@@ -706,7 +706,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sdg-server
-          image: ghcr.io/cosmicbluedot/sdg-server:v1.0.0
+          image: ghcr.io/cosmicbluedot/sdg-server:v1.0.1
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
