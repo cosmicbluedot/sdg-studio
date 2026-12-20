@@ -29,6 +29,8 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -316,6 +318,74 @@ class WebhookDeliveryOutboxTest {
             if (service1 != null) service1.shutdown();
             if (service2 != null) service2.shutdown();
             receiver.stop(0);
+        }
+    }
+
+    @Test
+    void multiReplicaPollDoesNotDoubleDeliverInFlightInitialDispatchAndRecoversOnShutdown(
+            @TempDir Path tempDir
+    ) throws Exception {
+        CountDownLatch requestArrived = new CountDownLatch(1);
+        CountDownLatch releaseResponse = new CountDownLatch(1);
+        AtomicInteger totalCalls = new AtomicInteger();
+
+        HttpServer slowReceiver = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        slowReceiver.createContext("/hook", ex -> {
+            ex.getRequestBody().readAllBytes();
+            int callNo = totalCalls.incrementAndGet();
+            if (callNo == 1) {
+                requestArrived.countDown();
+                try {
+                    releaseResponse.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            ex.sendResponseHeaders(200, -1);
+            ex.close();
+        });
+        slowReceiver.start();
+
+        SdgProperties props = testProps(tempDir);
+        FilesystemArtifactStore artifactStore = new FilesystemArtifactStore(props);
+        LoggingAuditStore auditStore = new LoggingAuditStore();
+        AuthorizationService authz = new AuthorizationService(props, new InMemorySecurityRepository(), auditStore);
+        FilesystemWebhookStore sharedStore = new FilesystemWebhookStore(artifactStore);
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-20T05:00:00Z"));
+
+        WebhookService replicaA = new WebhookService(
+                sharedStore, authz, auditStore, props, clock, new long[]{1_000L});
+        WebhookService replicaB = new WebhookService(
+                sharedStore, authz, auditStore, props, clock, new long[]{1_000L});
+        try {
+            WebhookView hook = replicaA.create(
+                    "multi-replica",
+                    "http://127.0.0.1:" + slowReceiver.getAddress().getPort() + "/hook",
+                    List.of(WebhookModels.EVENT_RUN_COMPLETED),
+                    "multi-replica-secret-1234567890",
+                    true
+            );
+
+            // 1. Replica A dispatches immediately with a 30s visibility lease; Replica B polling at 'now' claims 0 rows
+            replicaA.onDomainEvent(new SdgDomainEvent(WebhookModels.EVENT_RUN_COMPLETED, "multi-replica", Map.of("runId", "r-1")));
+            assertThat(requestArrived.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(replicaB.processPendingDeliveries()).isZero();
+
+            releaseResponse.countDown();
+            WebhookDeliveryView delivered = awaitDeliveryStatus(replicaA, "multi-replica", hook.webhookId(), DeliveryStatus.DELIVERED);
+            assertThat(delivered.attempts()).isEqualTo(1);
+            assertThat(totalCalls.get()).isEqualTo(1);
+
+            // 2. When Replica A's executor is shut down (RejectedExecutionException), lease resets to 'now' so Replica B recovers immediately
+            replicaA.shutdown();
+            replicaA.onDomainEvent(new SdgDomainEvent(WebhookModels.EVENT_RUN_COMPLETED, "multi-replica", Map.of("runId", "r-2")));
+            assertThat(replicaB.processPendingDeliveries()).isEqualTo(1);
+            assertThat(totalCalls.get()).isEqualTo(2);
+        } finally {
+            releaseResponse.countDown();
+            replicaA.shutdown();
+            replicaB.shutdown();
+            slowReceiver.stop(0);
         }
     }
 

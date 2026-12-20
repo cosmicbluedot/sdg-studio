@@ -62,6 +62,8 @@ public class WebhookService {
     private static final int MAX_WEBHOOKS_PER_PROJECT = 25;
     private static final int CLAIM_BATCH_SIZE = 50;
     private static final int MAX_ERROR_LENGTH = 512;
+    /** Matches store CAS claim lease so a sibling replica cannot double-deliver an in-flight initial dispatch. */
+    static final long INITIAL_DISPATCH_LEASE_MS = 30_000L;
 
     private final WebhookStore store;
     private final AuthorizationService authz;
@@ -237,7 +239,7 @@ public class WebhookService {
                     DeliveryStatus.PENDING,
                     0,
                     retryDelaysMs.length + 1,
-                    now,
+                    now.plusMillis(INITIAL_DISPATCH_LEASE_MS),
                     null,
                     null,
                     now,
@@ -268,6 +270,25 @@ public class WebhookService {
             } catch (RejectedExecutionException rex) {
                 synchronized (deliveryStateLock) {
                     inFlightDeliveries.remove(deliveryId, attemptToken);
+                    try {
+                        store.updateDelivery(new WebhookDeliveryRecord(
+                                record.deliveryId(),
+                                record.webhookId(),
+                                record.projectName(),
+                                record.eventType(),
+                                record.payloadJson(),
+                                DeliveryStatus.PENDING,
+                                record.attempts(),
+                                record.maxAttempts(),
+                                now,
+                                record.lastStatusCode(),
+                                record.lastError(),
+                                record.createdAt(),
+                                clock.instant()
+                        ));
+                    } catch (Exception updateErr) {
+                        log.debug("Could not release initial lease for {}: {}", deliveryId, updateErr.getMessage());
+                    }
                 }
                 log.debug("Webhook executor shutting down; delivery {} durably persisted for recovery", deliveryId);
             }

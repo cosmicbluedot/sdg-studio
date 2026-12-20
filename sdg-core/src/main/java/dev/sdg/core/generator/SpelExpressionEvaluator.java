@@ -16,10 +16,13 @@ import java.util.regex.Pattern;
  * Sandboxed, compiled Spring Expression Language (SpEL) evaluator restricted to read-only
  * data binding over {@code #row}, {@code #parent}, {@code #fk}, and {@code #step}.
  * <p>
- * Expressions are parsed once and cached in a bounded, lock-free-read cache (default 1,024 entries);
- * defense-in-depth guards enforce length caps and reject type/constructor/reflection syntax at both
- * validation and compilation time alongside Spring's
- * {@link SimpleEvaluationContext#forReadOnlyDataBinding()}.
+ * <strong>Security boundary:</strong> Spring's {@link SimpleEvaluationContext#forReadOnlyDataBinding()}
+ * is the sole runtime security boundary (it omits {@code TypeLocator}, {@code ConstructorResolver},
+ * and {@code MethodResolver}, preventing type lookups, constructor calls, and arbitrary method
+ * invocation regardless of syntax). {@code FORBIDDEN_SPEL} is an early-validation ergonomic check
+ * that produces clearer error messages for obvious unsafe constructs and is not relied upon as a
+ * standalone sandbox. Expressions are cached in a bounded, lock-free-read cache (default 1,024
+ * entries) with a 4,096-character expression cap.
  */
 public final class SpelExpressionEvaluator {
 

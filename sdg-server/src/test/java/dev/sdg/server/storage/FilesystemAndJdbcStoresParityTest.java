@@ -42,7 +42,7 @@ import java.util.zip.ZipOutputStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class StoresMaxCoverageTest {
+class FilesystemAndJdbcStoresParityTest {
 
     @TempDir
     Path tempDir;
@@ -50,15 +50,10 @@ class StoresMaxCoverageTest {
     private final ProjectConfigLoader configLoader = new ProjectConfigLoader();
     private final DdlSchemaParser ddlParser = new DdlSchemaParser();
 
-    // -------------------------------------------------------------------------
-    // FilesystemWorkspaceStore: CRUD, rename, clone, files, revisions, locks, snapshots, ZIP, seeding
-    // -------------------------------------------------------------------------
-
     @Test
-    void filesystemWorkspaceStoreFullLifecycleRevisionsSnapshotsZipAndSeeding() throws Exception {
-        Path fsRoot = tempDir.resolve("fs-ws-test");
-        SdgProperties props = createFsProps(fsRoot);
-        FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(props);
+    void filesystemWorkspaceCrudOptimisticLockingAndRevisionRestore() throws Exception {
+        Path fsRoot = tempDir.resolve("fs-ws-crud");
+        FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(createFsProps(fsRoot));
 
         assertThat(store.storageMode()).isEqualTo("filesystem");
         assertThat(store.storageEngineLabel()).isEqualTo("Local Filesystem");
@@ -70,7 +65,6 @@ class StoresMaxCoverageTest {
         assertThatThrownBy(() -> store.exportWorkspaceZip("proj-a", new ByteArrayOutputStream()))
                 .isInstanceOf(NoSuchElementException.class);
 
-        // Hidden directory is ignored by listWorkspaceNames
         Files.createDirectories(fsRoot.resolve("workspaces").resolve(".hidden-meta"));
 
         String v1Yaml = sampleYaml("proj-a", DialectType.POSTGRESQL, 10L);
@@ -80,11 +74,9 @@ class StoresMaxCoverageTest {
         assertThat(store.listWorkspaceNames()).containsExactly("proj-a");
         assertThat(store.readConfigYaml("proj-a")).contains("seed: 10");
 
-        // Duplicate create rejected
         assertThatThrownBy(() -> store.createWorkspace("proj-a", v1Yaml))
                 .isInstanceOf(IllegalArgumentException.class);
 
-        // Optimistic lock mismatch vs valid update & default writeConfigYaml overload
         String v2Yaml = sampleYaml("proj-a", DialectType.POSTGRESQL, 20L);
         assertThatThrownBy(() -> store.writeConfigYaml("proj-a", v2Yaml, 99, "bad ver", "alice"))
                 .isInstanceOf(OptimisticLockException.class)
@@ -95,12 +87,10 @@ class StoresMaxCoverageTest {
                     assertThat(ole.currentVersion()).isEqualTo(1);
                 });
 
-        int v2 = store.writeConfigYaml("proj-a", v2Yaml, 1, "", "");
-        assertThat(v2).isEqualTo(2);
+        assertThat(store.writeConfigYaml("proj-a", v2Yaml, 1, "", "")).isEqualTo(2);
         store.writeConfigYaml("proj-a", sampleYaml("proj-a", DialectType.POSTGRESQL, 30L));
         assertThat(store.getVersion("proj-a")).isEqualTo(3);
 
-        // Revisions list, get, cursor pagination, restore, and missing revision
         List<ProjectRevision> revs = store.listRevisions("proj-a");
         assertThat(revs).extracting(ProjectRevision::revNo).containsExactly(3, 2, 1);
         assertThat(revs.getFirst().configYaml()).isNull();
@@ -110,13 +100,11 @@ class StoresMaxCoverageTest {
         assertThat(store.getRevision("proj-a", 1)).isPresent()
                 .get().extracting(ProjectRevision::configYaml).asString().contains("seed: 10");
 
-        int v4 = store.restoreRevision("proj-a", 1, "bob");
-        assertThat(v4).isEqualTo(4);
+        assertThat(store.restoreRevision("proj-a", 1, "bob")).isEqualTo(4);
         assertThat(store.readConfigYaml("proj-a")).contains("seed: 10");
         assertThatThrownBy(() -> store.restoreRevision("proj-a", 999, "bob"))
                 .isInstanceOf(NoSuchElementException.class);
 
-        // Legacy workspace directory without .sdg-revisions auto-creates baseline v1 on first write
         Path legacyDir = fsRoot.resolve("workspaces").resolve("legacy-proj");
         Files.createDirectories(legacyDir);
         Files.writeString(legacyDir.resolve("sdg-project.yaml"),
@@ -126,8 +114,15 @@ class StoresMaxCoverageTest {
                 1, "upgrade", "admin");
         assertThat(legacyV2).isEqualTo(2);
         assertThat(store.listRevisions("legacy-proj")).hasSize(2);
+    }
 
-        // File read/write/exists & path traversal rejection
+    @Test
+    void filesystemWorkspaceFilesSnapshotsCloneRenameAndDelete() throws Exception {
+        Path fsRoot = tempDir.resolve("fs-ws-files");
+        FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(createFsProps(fsRoot));
+        String v1Yaml = sampleYaml("proj-a", DialectType.POSTGRESQL, 10L);
+        store.createWorkspace("proj-a", v1Yaml);
+
         assertThat(store.fileExists("proj-a", "schema.sql")).isFalse();
         assertThat(store.readFile("proj-a", "schema.sql")).isEmpty();
         store.writeFile("proj-a", "schema.sql", "CREATE TABLE users (id INT PRIMARY KEY);");
@@ -139,7 +134,6 @@ class StoresMaxCoverageTest {
         assertThatThrownBy(() -> store.resolveLocalWorkspaceDir("../escape"))
                 .isInstanceOf(IllegalArgumentException.class);
 
-        // Schema snapshots: write, read, migrate default -> primary, corrupt JSON ignored, delete single & all
         SchemaModel sampleSchema = ddlParser.parse("CREATE TABLE users (id INT PRIMARY KEY, email VARCHAR(80));",
                 DialectType.POSTGRESQL);
         store.writeSchemaSnapshot("proj-a", null, sampleSchema);
@@ -157,7 +151,6 @@ class StoresMaxCoverageTest {
         store.deleteAllSchemaSnapshots("proj-a");
         assertThat(store.readSchemaSnapshot("proj-a", "primary")).isEmpty();
 
-        // Clone & rename (success + error cases)
         store.cloneWorkspace("proj-a", "proj-clone", sampleYaml("proj-clone", DialectType.POSTGRESQL, 10L), "alice");
         assertThat(store.fileExists("proj-clone", "schema.sql")).isTrue();
         assertThat(store.listRevisions("proj-clone")).hasSize(1);
@@ -175,21 +168,31 @@ class StoresMaxCoverageTest {
         assertThatThrownBy(() -> store.renameWorkspace("proj-renamed", "proj-a", v1Yaml, "a"))
                 .isInstanceOf(IllegalArgumentException.class);
 
-        // Export & import ZIP (valid, without YAML, Zip Slip, disallowed extension)
+        store.deleteWorkspace("proj-renamed");
+        assertThat(store.exists("proj-renamed")).isFalse();
+        store.deleteWorkspace("never-existed");
+    }
+
+    @Test
+    void filesystemWorkspaceZipExportImportSecurityAndExampleSeeding() throws Exception {
+        Path fsRoot = tempDir.resolve("fs-ws-zip");
+        FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(createFsProps(fsRoot));
+        store.createWorkspace("proj-a", sampleYaml("proj-a", DialectType.POSTGRESQL, 10L));
+        store.writeConfigYaml("proj-a", sampleYaml("proj-a", DialectType.POSTGRESQL, 20L));
+        store.writeFile("proj-a", "schema.sql", "CREATE TABLE users (id INT PRIMARY KEY);");
+        store.writeFile("proj-a", "seeds/data.csv", "id,name\n1,Alice\n");
+
         ByteArrayOutputStream zipBuf = new ByteArrayOutputStream();
         store.exportWorkspaceZip("proj-a", zipBuf);
         List<String> zipNames = listZipEntries(zipBuf.toByteArray());
         assertThat(zipNames).contains("sdg-project.yaml", "schema.sql", "seeds/data.csv");
         assertThat(zipNames).noneMatch(n -> n.startsWith(".sdg-revisions/"));
 
-        boolean foundYaml = store.importWorkspaceZip("proj-imported", new ByteArrayInputStream(zipBuf.toByteArray()));
-        assertThat(foundYaml).isTrue();
+        assertThat(store.importWorkspaceZip("proj-imported", new ByteArrayInputStream(zipBuf.toByteArray()))).isTrue();
         assertThat(store.fileExists("proj-imported", "schema.sql")).isTrue();
 
-        boolean noYaml = store.importWorkspaceZip("proj-noyaml",
-                new ByteArrayInputStream(buildZip(Map.of("only.sql", "CREATE TABLE t (id INT);"))));
-        assertThat(noYaml).isFalse();
-
+        assertThat(store.importWorkspaceZip("proj-noyaml",
+                new ByteArrayInputStream(buildZip(Map.of("only.sql", "CREATE TABLE t (id INT);"))))).isFalse();
         assertThatThrownBy(() -> store.importWorkspaceZip("proj-slip",
                 new ByteArrayInputStream(buildZip(Map.of("../evil.sql", "DROP TABLE x;")))))
                 .isInstanceOf(SecurityException.class);
@@ -197,7 +200,6 @@ class StoresMaxCoverageTest {
                 new ByteArrayInputStream(buildZip(Map.of("malware.exe", "MZ")))))
                 .isInstanceOf(SecurityException.class);
 
-        // Example seeding (dir with YAML, dir without YAML + sqlserver name + schema.sql, existing skipped)
         Path examplesDir = fsRoot.resolve("examples-seed");
         Path ex1 = examplesDir.resolve("orders-sqlserver");
         Files.createDirectories(ex1);
@@ -206,40 +208,27 @@ class StoresMaxCoverageTest {
         Files.createDirectories(ex2);
         Files.writeString(ex2.resolve("sdg-project.yaml"),
                 sampleYaml("custom-sample", DialectType.POSTGRESQL, 5L), StandardCharsets.UTF_8);
+
         store.seedExamplesIfEmpty(examplesDir, configLoader);
         assertThat(store.exists("orders-sqlserver")).isTrue();
         assertThat(store.exists("custom-sample")).isTrue();
-        // Idempotent second call skips existing
         store.seedExamplesIfEmpty(examplesDir, configLoader);
-
-        // Delete existing & non-existing workspace
-        store.deleteWorkspace("proj-renamed");
-        assertThat(store.exists("proj-renamed")).isFalse();
-        store.deleteWorkspace("never-existed");
     }
 
-    // -------------------------------------------------------------------------
-    // JdbcWorkspaceStore, JdbcRunStore, JdbcAuditStore, JdbcIdempotencyStore,
-    // JdbcDistributedLockStore & StorageConfiguration (Liquibase-migrated H2!)
-    // -------------------------------------------------------------------------
-
     @Test
-    void jdbcWorkspaceAndRunStoresAndStorageConfigurationFullBehavioralParityOnLiquibaseH2() throws Exception {
-        Path dbRoot = tempDir.resolve("jdbc-stores");
-        String h2Url = "jdbc:h2:mem:sdg_stores_" + UUID.randomUUID().toString().replace("-", "")
-                + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+    void storageConfigurationRejectsInvalidJdbcSettingsAndSupportsAllMigrationModes() throws Exception {
+        Path dbRoot = tempDir.resolve("jdbc-config");
+        String h2Url = freshH2PostgresUrl("sdg_cfg");
+        String emptyH2Url = freshH2PostgresUrl("sdg_empty");
         StorageConfiguration config = new StorageConfiguration();
         DefaultResourceLoader resourceLoader = new DefaultResourceLoader();
 
-        // StorageConfiguration error paths: missing URL, invalid migration mode, validate on empty DB
         SdgProperties missingUrlProps = createDbProps(dbRoot, "", "auto");
         FilesystemArtifactStore artifactStore = new FilesystemArtifactStore(missingUrlProps);
         ServerSecretService secrets = new ServerSecretService(missingUrlProps);
         assertThatThrownBy(() -> config.storageBackend(missingUrlProps, artifactStore, artifactStore, secrets, resourceLoader))
                 .isInstanceOf(IllegalStateException.class);
 
-        String emptyH2Url = "jdbc:h2:mem:sdg_empty_" + UUID.randomUUID().toString().replace("-", "")
-                + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
         SdgProperties badModeProps = createDbProps(dbRoot, emptyH2Url, "bogus");
         assertThatThrownBy(() -> config.storageBackend(badModeProps, artifactStore, artifactStore, secrets, resourceLoader))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -249,20 +238,10 @@ class StoresMaxCoverageTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Missing or unreadable tables");
 
-        // Boot real Liquibase-migrated H2 StorageBackend
-        SdgProperties autoProps = createDbProps(dbRoot, h2Url, "auto");
         try (StorageConfiguration.StorageBackend backend = config.storageBackend(
-                autoProps, artifactStore, artifactStore, secrets, resourceLoader)) {
-
+                createDbProps(dbRoot, h2Url, "auto"), artifactStore, artifactStore, secrets, resourceLoader)) {
             assertThat(backend.engineLabel()).containsIgnoringCase("H2");
-            JdbcWorkspaceStore wsStore = (JdbcWorkspaceStore) backend.workspaceStore();
-            JdbcRunStore runStore = (JdbcRunStore) backend.runStore();
-            JdbcAuditStore auditStore = (JdbcAuditStore) backend.auditStore();
-            JdbcIdempotencyStore idemStore = (JdbcIdempotencyStore) backend.idempotencyStore();
-            JdbcDistributedLockStore lockStore = (JdbcDistributedLockStore) backend.distributedLockStore();
-            JdbcClient jdbc = JdbcClient.create(backend.managedDataSource());
 
-            // Verify migration-mode=validate and migration-mode=none succeed against migrated DB
             try (StorageConfiguration.StorageBackend validated = config.storageBackend(
                     createDbProps(dbRoot, h2Url, "validate"), artifactStore, artifactStore, secrets, resourceLoader)) {
                 assertThat(validated.workspaceStore().storageMode()).isEqualTo("database");
@@ -271,8 +250,15 @@ class StoresMaxCoverageTest {
                     createDbProps(dbRoot, h2Url, "none"), artifactStore, artifactStore, secrets, resourceLoader)) {
                 assertThat(noneMode.workspaceStore().storageMode()).isEqualTo("database");
             }
+        }
+    }
 
-            // --- JdbcWorkspaceStore ---
+    @Test
+    void jdbcWorkspaceCrudUpsertOptimisticLockingRevisionsAndFiles() throws Exception {
+        Path dbRoot = tempDir.resolve("jdbc-ws-crud");
+        try (StorageConfiguration.StorageBackend backend = openLiquibaseBackend(dbRoot, "sdg_ws_crud")) {
+            JdbcWorkspaceStore wsStore = (JdbcWorkspaceStore) backend.workspaceStore();
+
             assertThat(wsStore.storageMode()).isEqualTo("database");
             assertThat(wsStore.storageEngineLabel()).containsIgnoringCase("H2");
             assertThat(wsStore.exists("db-alpha")).isFalse();
@@ -287,9 +273,7 @@ class StoresMaxCoverageTest {
             assertThatThrownBy(() -> wsStore.createWorkspace("db-alpha", alphaV1))
                     .isInstanceOf(IllegalArgumentException.class);
 
-            // writeConfigYaml upsert-insert on brand-new project + optimistic lock conflict + update
-            int upsertV1 = wsStore.writeConfigYaml("db-upsert", ":::not-valid-yaml:::[", null, null, null);
-            assertThat(upsertV1).isEqualTo(1);
+            assertThat(wsStore.writeConfigYaml("db-upsert", ":::not-valid-yaml:::[", null, null, null)).isEqualTo(1);
             assertThat(wsStore.exists("db-upsert")).isTrue();
 
             String alphaV2 = sampleYaml("db-alpha", DialectType.POSTGRESQL, 200L);
@@ -306,7 +290,6 @@ class StoresMaxCoverageTest {
             assertThatThrownBy(() -> wsStore.restoreRevision("db-alpha", 99, "bob"))
                     .isInstanceOf(NoSuchElementException.class);
 
-            // Files: SQL, CSV, OTHER, overwrite UPDATE path, normalizeRelPath edge cases
             assertThat(wsStore.fileExists("db-alpha", "schema.sql")).isFalse();
             wsStore.writeFile("db-alpha", "/schema.sql", "CREATE TABLE accounts (id INT PRIMARY KEY);");
             wsStore.writeFile("db-alpha", "schema.sql", "CREATE TABLE accounts (id INT PRIMARY KEY, code VARCHAR(10));");
@@ -317,14 +300,24 @@ class StoresMaxCoverageTest {
             assertThatThrownBy(() -> wsStore.readFile("db-alpha", "")).isInstanceOf(IllegalArgumentException.class);
             assertThatThrownBy(() -> wsStore.readFile("db-alpha", "../bad.sql")).isInstanceOf(IllegalArgumentException.class);
 
-            // Mirror sync & traversal check
             Path mirrorDir = wsStore.resolveLocalWorkspaceDir("db-alpha");
             assertThat(Files.isRegularFile(mirrorDir.resolve("sdg-project.yaml"))).isTrue();
             assertThat(Files.isRegularFile(mirrorDir.resolve("schema.sql"))).isTrue();
             assertThatThrownBy(() -> wsStore.resolveLocalWorkspaceDir("../escape"))
                     .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
 
-            // Schema snapshots: write, read, corrupt, migrate default -> primary, delete single & all
+    @Test
+    void jdbcWorkspaceSnapshotsCloneRenameZipSecurityAndExampleMigration() throws Exception {
+        Path dbRoot = tempDir.resolve("jdbc-ws-extra");
+        try (StorageConfiguration.StorageBackend backend = openLiquibaseBackend(dbRoot, "sdg_ws_extra")) {
+            JdbcWorkspaceStore wsStore = (JdbcWorkspaceStore) backend.workspaceStore();
+            String alphaV1 = sampleYaml("db-alpha", DialectType.POSTGRESQL, 100L);
+            wsStore.createWorkspace("db-alpha", alphaV1);
+            wsStore.writeFile("db-alpha", "schema.sql", "CREATE TABLE accounts (id INT PRIMARY KEY, code VARCHAR(10));");
+            wsStore.writeFile("db-alpha", "lookup.csv", "code\nUSD\n");
+
             SchemaModel snapModel = ddlParser.parse("CREATE TABLE accounts (id INT PRIMARY KEY);", DialectType.POSTGRESQL);
             wsStore.writeSchemaSnapshot("db-alpha", null, snapModel);
             assertThat(wsStore.readSchemaSnapshot("db-alpha", null)).isPresent();
@@ -339,7 +332,6 @@ class StoresMaxCoverageTest {
             wsStore.deleteAllSchemaSnapshots("db-alpha");
             assertThat(wsStore.readSchemaSnapshot("db-alpha", "primary")).isEmpty();
 
-            // Clone & Rename (including no-op same-name and errors)
             wsStore.writeSchemaSnapshot("db-alpha", "primary", snapModel);
             wsStore.cloneWorkspace("db-alpha", "db-clone", sampleYaml("db-clone", DialectType.POSTGRESQL, 100L), "alice");
             assertThat(wsStore.fileExists("db-clone", "schema.sql")).isTrue();
@@ -347,7 +339,7 @@ class StoresMaxCoverageTest {
             assertThatThrownBy(() -> wsStore.cloneWorkspace("missing", "x", alphaV1, "a"))
                     .isInstanceOf(NoSuchElementException.class);
 
-            wsStore.renameWorkspace("db-clone", "db-clone", alphaV1, "alice"); // no-op
+            wsStore.renameWorkspace("db-clone", "db-clone", alphaV1, "alice");
             wsStore.renameWorkspace("db-clone", "db-renamed", sampleYaml("db-renamed", DialectType.POSTGRESQL, 100L), "alice");
             assertThat(wsStore.exists("db-clone")).isFalse();
             assertThat(wsStore.exists("db-renamed")).isTrue();
@@ -356,7 +348,6 @@ class StoresMaxCoverageTest {
             assertThatThrownBy(() -> wsStore.renameWorkspace("db-renamed", "db-alpha", alphaV1, "a"))
                     .isInstanceOf(IllegalArgumentException.class);
 
-            // Export & Import ZIP (with YAML, without YAML, Zip Slip, disallowed extension)
             ByteArrayOutputStream dbZip = new ByteArrayOutputStream();
             wsStore.exportWorkspaceZip("db-alpha", dbZip);
             assertThat(listZipEntries(dbZip.toByteArray())).contains("sdg-project.yaml", "schema.sql", "lookup.csv");
@@ -372,7 +363,6 @@ class StoresMaxCoverageTest {
                     new ByteArrayInputStream(buildZip(Map.of("bad.exe", "x")))))
                     .isInstanceOf(SecurityException.class);
 
-            // Seed examples + migrate legacy filesystem workspace dir into DB
             Path dbExamples = dbRoot.resolve("examples");
             Path exDir = dbExamples.resolve("sample-sqlserver");
             Files.createDirectories(exDir);
@@ -390,7 +380,26 @@ class StoresMaxCoverageTest {
             assertThat(wsStore.exists("migrated-local")).isTrue();
             assertThat(wsStore.fileExists("migrated-local", "schema.sql")).isTrue();
 
-            // --- JdbcRunStore ---
+            wsStore.deleteWorkspace("db-renamed");
+            assertThat(wsStore.exists("db-renamed")).isFalse();
+        }
+    }
+
+    @Test
+    void jdbcRunStoreLifecycleReloadArtifactsCancellationStaleReclamationAndStartupRecovery() throws Exception {
+        Path dbRoot = tempDir.resolve("jdbc-runs");
+        SdgProperties props = createDbProps(dbRoot, freshH2PostgresUrl("sdg_runs"), "auto");
+        FilesystemArtifactStore artifactStore = new FilesystemArtifactStore(props);
+        ServerSecretService secrets = new ServerSecretService(props);
+
+        try (StorageConfiguration.StorageBackend backend = new StorageConfiguration().storageBackend(
+                props, artifactStore, artifactStore, secrets, new DefaultResourceLoader())) {
+
+            backend.workspaceStore().createWorkspace("db-alpha", sampleYaml("db-alpha", DialectType.POSTGRESQL, 1L));
+            backend.workspaceStore().createWorkspace("db-renamed", sampleYaml("db-renamed", DialectType.POSTGRESQL, 2L));
+            JdbcRunStore runStore = (JdbcRunStore) backend.runStore();
+            JdbcClient jdbc = JdbcClient.create(backend.managedDataSource());
+
             assertThat(runStore.resolveRunsDir("db-alpha")).isNotNull();
 
             Path outDir1 = runStore.allocateOutputDir("db-alpha", "run-db-1");
@@ -412,14 +421,12 @@ class StoresMaxCoverageTest {
             ));
             runStore.register(rec1);
 
-            // Heartbeat, external cancellation check, markCancelling
             runStore.touchHeartbeat("run-db-1", 55L);
             assertThat(runStore.isCancelledExternally("run-db-1")).isFalse();
             assertThat(runStore.isCancelledExternally("run-nonexistent")).isFalse();
             runStore.markCancelling("run-db-1");
             assertThat(runStore.isCancelledExternally("run-db-1")).isTrue();
 
-            // Pending run markCancelling -> CANCELLED
             Path outDir2 = runStore.allocateOutputDir("db-alpha", "mask-db-2");
             RunRecord rec2 = new RunRecord("mask-db-2", "db-alpha", List.of(ExportFormat.SQL), outDir2);
             rec2.setCopyMaskAudit(new ApiDtos.CopyMaskAudit(
@@ -430,7 +437,6 @@ class StoresMaxCoverageTest {
             runStore.markCancelling("mask-db-2");
             assertThat(runStore.isCancelledExternally("mask-db-2")).isTrue();
 
-            // Persist terminal rec1 -> evicts from activeRuns, so next findById exercises full mapRow() from H2!
             rec1.setStatus("COMPLETED");
             rec1.setFinishedAt(Instant.now());
             runStore.persist(rec1);
@@ -443,18 +449,15 @@ class StoresMaxCoverageTest {
             assertThat(reloaded1.manifestsByDataSource()).containsOnlyKeys("default");
             assertThat(reloaded1.fileDetails()).isNotEmpty();
 
-            // Persist terminal vending run
             Path outDir3 = runStore.allocateOutputDir("db-renamed", "vend-db-3");
             RunRecord rec3 = new RunRecord("vend-db-3", "db-renamed", List.of(ExportFormat.JSON), outDir3);
             rec3.setStatus("COMPLETED");
             rec3.setFinishedAt(Instant.now());
             runStore.persist(rec3);
 
-            // findAll filtered & unfiltered
             assertThat(runStore.findAll("db-alpha")).hasSize(2);
             assertThat(runStore.findAll(null)).hasSizeGreaterThanOrEqualTo(3);
 
-            // Artifact resolution, streaming, publish, ZIP, and missing-run errors
             assertThat(runStore.resolveArtifact("run-db-1", "users.sql")).isRegularFile();
             try (ArtifactStore.ArtifactStream as = runStore.openArtifact("run-db-1", "users.sql")) {
                 assertThat(as.filename()).isEqualTo("users.sql");
@@ -474,7 +477,6 @@ class StoresMaxCoverageTest {
             assertThatThrownBy(() -> runStore.streamRunZip("missing-run", new ByteArrayOutputStream()))
                     .isInstanceOf(NoSuchElementException.class);
 
-            // Stale run reclamation
             Path outDirStale = runStore.allocateOutputDir("db-alpha", "run-stale-1");
             RunRecord staleRec = new RunRecord("run-stale-1", "db-alpha", List.of(ExportFormat.SQL), outDirStale);
             staleRec.setStatus("RUNNING");
@@ -482,10 +484,8 @@ class StoresMaxCoverageTest {
             jdbc.sql("UPDATE sdg_runs SET heartbeat_at = :old WHERE run_id = 'run-stale-1'")
                     .param("old", Instant.now().minusSeconds(600).toEpochMilli())
                     .update();
-            int reclaimed = runStore.reclaimStaleRuns(Instant.now().minusSeconds(60));
-            assertThat(reclaimed).isGreaterThanOrEqualTo(1);
+            assertThat(runStore.reclaimStaleRuns(Instant.now().minusSeconds(60))).isGreaterThanOrEqualTo(1);
 
-            // Startup reconciliation via 2-arg JdbcRunStore constructor marks active in-flight run INTERRUPTED
             Path outDirCrash = runStore.allocateOutputDir("db-alpha", "run-crash-1");
             RunRecord crashRec = new RunRecord("run-crash-1", "db-alpha", List.of(ExportFormat.SQL), outDirCrash);
             crashRec.setStatus("RUNNING");
@@ -494,14 +494,21 @@ class StoresMaxCoverageTest {
             assertThat(restartedRunStore.findById("run-crash-1")).isPresent()
                     .get().extracting(RunRecord::status).isEqualTo("INTERRUPTED");
 
-            // Delete runs for workspace & null no-op
             runStore.deleteForWorkspace(null);
             runStore.deleteForWorkspace("db-renamed");
             assertThat(runStore.findAll("db-renamed")).isEmpty();
+        }
+    }
 
-            // --- JdbcAuditStore (1-arg + 2-arg ANSI fetch, categories, query, empty/subset/all) ---
+    @Test
+    void jdbcAuditStoreRecordsListsCountsAndSearchesAcrossCategoriesAndAnsiDialect() throws Exception {
+        Path dbRoot = tempDir.resolve("jdbc-audit");
+        try (StorageConfiguration.StorageBackend backend = openLiquibaseBackend(dbRoot, "sdg_audit")) {
+            JdbcAuditStore auditStore = (JdbcAuditStore) backend.auditStore();
+            JdbcClient jdbc = JdbcClient.create(backend.managedDataSource());
             JdbcAuditStore defaultAudit = new JdbcAuditStore(jdbc);
             JdbcAuditStore ansiAudit = new JdbcAuditStore(jdbc, true);
+
             defaultAudit.record("PROJECT_CREATE", "db-alpha", Map.of("v", 1));
             auditStore.record("u1", "alice@corp.io", "ACCESS_DENIED", "db-alpha", "prod", Map.of("perm", "DELETE"));
             auditStore.record("u2", "bob@corp.io", "MEMBER_ADDED", "db-renamed", null, null);
@@ -518,42 +525,38 @@ class StoresMaxCoverageTest {
             assertThat(auditStore.searchPage(null, "bob", "RBAC", 0, 10).items()).hasSize(1);
             assertThat(ansiAudit.searchPage(Set.of("db-alpha"), null, "PROJECT", 0, 10).items()).hasSize(2);
             assertThat(auditStore.searchPage(null, "nomatch-xyz", "ALL", 0, 10).totalElements()).isZero();
+        }
+    }
 
-            // --- JdbcIdempotencyStore ---
+    @Test
+    void jdbcIdempotencyAndDistributedLockStoresEnforceExclusivityAndPurge() throws Exception {
+        Path dbRoot = tempDir.resolve("jdbc-idem-lock");
+        try (StorageConfiguration.StorageBackend backend = openLiquibaseBackend(dbRoot, "sdg_idem_lock")) {
+            JdbcIdempotencyStore idemStore = (JdbcIdempotencyStore) backend.idempotencyStore();
+            JdbcDistributedLockStore lockStore = (JdbcDistributedLockStore) backend.distributedLockStore();
+
             idemStore.save("gen:db-alpha", "key-1", "hash-a", 200, "{\"ok\":true}", Duration.ofMinutes(5));
-            idemStore.save("gen:db-alpha", "key-1", "hash-a", 200, "{\"ok\":true}", Duration.ofMinutes(5)); // duplicate ignored
-            idemStore.save("gen:db-alpha", "  ", "hash-x", 200, "{}", Duration.ofMinutes(5)); // blank ignored
+            idemStore.save("gen:db-alpha", "key-1", "hash-a", 200, "{\"ok\":true}", Duration.ofMinutes(5));
+            idemStore.save("gen:db-alpha", "  ", "hash-x", 200, "{}", Duration.ofMinutes(5));
             assertThat(idemStore.find("gen:db-alpha", "key-1")).isPresent();
             assertThat(idemStore.find("gen:db-alpha", null)).isEmpty();
             assertThat(idemStore.purgeExpired(Instant.now().plus(Duration.ofHours(1)))).isGreaterThanOrEqualTo(1);
 
-            // --- JdbcDistributedLockStore ---
             String longKey = "lock-" + "x".repeat(150);
             assertThat(lockStore.tryAcquire(longKey, "owner-1", Duration.ofSeconds(30))).isTrue();
             assertThat(lockStore.tryAcquire(longKey, "owner-2", Duration.ofSeconds(30))).isFalse();
-            lockStore.release(longKey, "owner-2"); // wrong owner cannot release
+            lockStore.release(longKey, "owner-2");
             assertThat(lockStore.tryAcquire(longKey, "owner-2", Duration.ofSeconds(30))).isFalse();
             lockStore.release(longKey, "owner-1");
             assertThat(lockStore.tryAcquire(longKey, "owner-2", Duration.ofSeconds(30))).isTrue();
             lockStore.release(longKey, "owner-2");
-
-            // Delete workspace cleanly
-            wsStore.deleteWorkspace("db-renamed");
-            assertThat(wsStore.exists("db-renamed")).isFalse();
         }
     }
 
-    // -------------------------------------------------------------------------
-    // FilesystemRunStore (incl. restart recovery), FilesystemIdempotencyStore,
-    // LoggingAuditStore, InMemoryDistributedLockStore, ArtifactStore, PageResponse, RunRecord
-    // -------------------------------------------------------------------------
-
     @Test
-    void filesystemRunIdempotencyAuditLocksAndArtifactUtilitiesCoverAllEdgeCases() throws Exception {
-        Path fsRoot = tempDir.resolve("fs-aux");
-        SdgProperties props = createFsProps(fsRoot);
-        FilesystemArtifactStore artifacts = new FilesystemArtifactStore(props);
-        FilesystemRunStore runStore = new FilesystemRunStore(artifacts);
+    void filesystemArtifactStoreValidatesPathsAndCategorizesAllExtensions() throws Exception {
+        Path fsRoot = tempDir.resolve("fs-artifacts");
+        FilesystemArtifactStore artifacts = new FilesystemArtifactStore(createFsProps(fsRoot));
 
         assertThat(artifacts.isHealthy()).isTrue();
         assertThat(artifacts.backendLabel()).contains("Local Filesystem");
@@ -566,7 +569,6 @@ class StoresMaxCoverageTest {
         assertThat(artifacts.collectFileDetails(null)).isEmpty();
         assertThat(artifacts.collectFileDetails(fsRoot.resolve("missing"))).isEmpty();
 
-        // ArtifactStore.categorize all branches
         assertThat(ArtifactStore.categorize("quality-report.json")).isEqualTo("REPORT");
         assertThat(ArtifactStore.categorize("bulk-loaders/load.sh")).isEqualTo("BULK_SCRIPT");
         assertThat(ArtifactStore.categorize("loader.ctl")).isEqualTo("BULK_SCRIPT");
@@ -577,8 +579,14 @@ class StoresMaxCoverageTest {
         assertThat(ArtifactStore.categorize("users.parquet")).isEqualTo("PARQUET");
         assertThat(ArtifactStore.categorize("readme.txt")).isEqualTo("OTHER");
         assertThat(ArtifactStore.categorize(null)).isEqualTo("OTHER");
+    }
 
-        // Persist completed + running runs and reload via fresh FilesystemRunStore to cover loadPersistedRuns()
+    @Test
+    void filesystemRunStorePersistsReloadsRecoversInFlightAndSupportsInterfaceDefaults() throws Exception {
+        Path fsRoot = tempDir.resolve("fs-runs");
+        FilesystemArtifactStore artifacts = new FilesystemArtifactStore(createFsProps(fsRoot));
+        FilesystemRunStore runStore = new FilesystemRunStore(artifacts);
+
         Path dirDone = runStore.allocateOutputDir("ws-1", "run-done");
         Files.writeString(dirDone.resolve("out.sql"), "SELECT 1;", StandardCharsets.UTF_8);
         Path manifest = dirDone.resolve("m.json");
@@ -604,7 +612,6 @@ class StoresMaxCoverageTest {
         assertThat(inFlight.isTerminal()).isFalse();
         runStore.persist(inFlight);
 
-        // Corrupt metadata file in another run dir is skipped safely on load
         Path dirCorrupt = runStore.allocateOutputDir("ws-1", "run-corrupt");
         Files.writeString(dirCorrupt.resolve(".sdg-run-meta.json"), "{corrupt-json", StandardCharsets.UTF_8);
 
@@ -634,13 +641,11 @@ class StoresMaxCoverageTest {
         assertThatThrownBy(() -> reloadedStore.streamRunZip("missing", new ByteArrayOutputStream()))
                 .isInstanceOf(NoSuchElementException.class);
 
-        // Exercise RunStore interface default methods
         reloadedStore.touchHeartbeat("run-done", 15L);
         reloadedStore.markCancelling("run-done");
         assertThat(reloadedStore.isCancelledExternally("run-done")).isFalse();
         assertThat(reloadedStore.reclaimStaleRuns(Instant.now())).isZero();
 
-        // Exercise RunStore default openArtifact/publishRunArtifacts via minimal RunStore implementation
         RunStore minimalRunStore = new RunStore() {
             @Override public void register(RunRecord record) {}
             @Override public void persist(RunRecord record) {}
@@ -661,24 +666,30 @@ class StoresMaxCoverageTest {
         reloadedStore.deleteForWorkspace(null);
         reloadedStore.deleteForWorkspace("ws-1");
         assertThat(reloadedStore.findAll("ws-1")).isEmpty();
+    }
 
-        // FilesystemIdempotencyStore: save, duplicate, find, reload from disk, purge
+    @Test
+    void filesystemIdempotencyStorePersistsReloadsAndPurgesExpiredEntries() throws Exception {
+        Path fsRoot = tempDir.resolve("fs-idem");
+        FilesystemArtifactStore artifacts = new FilesystemArtifactStore(createFsProps(fsRoot));
         FilesystemIdempotencyStore fsIdem = new FilesystemIdempotencyStore(artifacts);
+
         fsIdem.save("scope-a", "k1", "h1", 200, "{\"a\":1}", Duration.ofMinutes(10));
-        fsIdem.save("scope-a", "k1", "h2", 200, "{\"a\":2}", Duration.ofMinutes(10)); // active duplicate ignored
-        fsIdem.save("scope-a", "   ", "h3", 200, "{}", Duration.ofMinutes(10)); // blank ignored
+        fsIdem.save("scope-a", "k1", "h2", 200, "{\"a\":2}", Duration.ofMinutes(10));
+        fsIdem.save("scope-a", "   ", "h3", 200, "{}", Duration.ofMinutes(10));
         assertThat(fsIdem.find("scope-a", "k1")).isPresent()
                 .get().extracting(IdempotencyStore.StoredResponse::requestHash).isEqualTo("h1");
         assertThat(fsIdem.find("scope-a", null)).isEmpty();
         assertThat(fsIdem.find("scope-a", "missing")).isEmpty();
 
-        // Reload from persisted JSON file
         FilesystemIdempotencyStore reloadedIdem = new FilesystemIdempotencyStore(artifacts);
         assertThat(reloadedIdem.find("scope-a", "k1")).isPresent();
         assertThat(reloadedIdem.purgeExpired(Instant.now().plus(Duration.ofHours(1)))).isEqualTo(1);
         assertThat(reloadedIdem.purgeExpired(Instant.now())).isZero();
+    }
 
-        // LoggingAuditStore: record, listRecent, searchPage (all categories & queries), countEvents
+    @Test
+    void loggingAuditInMemoryLocksPageResponseAndContentHashingCoverEdgeCases() {
         LoggingAuditStore logAudit = new LoggingAuditStore();
         logAudit.record("PROJECT_CREATE", "p1", Map.of("k", "v"));
         logAudit.record("u1", "alice@corp.io", "ACCESS_DENIED", "p1", "prod", null);
@@ -697,17 +708,15 @@ class StoresMaxCoverageTest {
         assertThat(logAudit.searchPage(null, "p2", "CUSTOM_CAT", 0, 10).items()).hasSize(2);
         assertThat(logAudit.searchPage(null, "no-match", "ALL", 0, 10).items()).isEmpty();
 
-        // InMemoryDistributedLockStore
         InMemoryDistributedLockStore memLock = new InMemoryDistributedLockStore();
         assertThat(memLock.tryAcquire("k", "owner1", Duration.ofSeconds(30))).isTrue();
-        assertThat(memLock.tryAcquire("k", "owner1", Duration.ofSeconds(30))).isTrue(); // reentrant for same owner
+        assertThat(memLock.tryAcquire("k", "owner1", Duration.ofSeconds(30))).isTrue();
         assertThat(memLock.tryAcquire("k", "owner2", Duration.ofSeconds(30))).isFalse();
-        memLock.release("k", "owner2"); // wrong owner no-op
+        memLock.release("k", "owner2");
         assertThat(memLock.tryAcquire("k", "owner2", Duration.ofSeconds(30))).isFalse();
         memLock.release("k", "owner1");
         assertThat(memLock.tryAcquire("k", "owner2", Duration.ofSeconds(30))).isTrue();
 
-        // PageResponse & ContentHashing edge cases
         assertThat(PageResponse.sqlLimitOffsetClause(true)).contains("FETCH NEXT");
         assertThat(PageResponse.sqlLimitOffsetClause(false)).contains("LIMIT :limit");
         assertThat(PageResponse.sliceList(List.of(), 0, 10).totalPages()).isEqualTo(1);
@@ -716,9 +725,18 @@ class StoresMaxCoverageTest {
         assertThat(ContentHashing.sha256Hex("hello")).hasSize(64);
     }
 
-    // -------------------------------------------------------------------------
-    // Helpers
-    // -------------------------------------------------------------------------
+    private StorageConfiguration.StorageBackend openLiquibaseBackend(Path dbRoot, String prefix) throws Exception {
+        SdgProperties props = createDbProps(dbRoot, freshH2PostgresUrl(prefix), "auto");
+        FilesystemArtifactStore artifacts = new FilesystemArtifactStore(props);
+        ServerSecretService secrets = new ServerSecretService(props);
+        return new StorageConfiguration().storageBackend(
+                props, artifacts, artifacts, secrets, new DefaultResourceLoader());
+    }
+
+    private static String freshH2PostgresUrl(String prefix) {
+        return "jdbc:h2:mem:" + prefix + "_" + UUID.randomUUID().toString().replace("-", "")
+                + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+    }
 
     private String sampleYaml(String name, DialectType dialect, long seed) {
         ProjectConfig cfg = new ProjectConfig();

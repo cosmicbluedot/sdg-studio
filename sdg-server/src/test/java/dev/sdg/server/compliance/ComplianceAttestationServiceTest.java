@@ -47,7 +47,7 @@ import java.util.NoSuchElementException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class ComplianceAttestationMaxCoverageTest {
+class ComplianceAttestationServiceTest {
 
     @TempDir
     Path tempDir;
@@ -123,7 +123,7 @@ class ComplianceAttestationMaxCoverageTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void syntheticGenerationRunAttestationVerifiesIntegrityAndRendersMarkdownAndHtml() throws Exception {
+    void buildsAndRendersSyntheticGenerationRunAttestation() throws Exception {
         Instant started = Instant.parse("2026-06-01T10:00:00Z");
         Instant finished = Instant.parse("2026-06-01T10:00:05Z");
         Path runDir = runStore.allocateOutputDir("compliance-proj", "run-synth-01");
@@ -173,7 +173,6 @@ class ComplianceAttestationMaxCoverageTest {
         assertThat(cert.get("piiLeakChecksFailed")).isEqualTo(0L);
         assertThat((List<?>) cert.get("maskedColumns")).isEmpty();
         assertThat((List<?>) cert.get("configuredMaskingPolicies")).isEmpty();
-
         verifyCanonicalSha256(cert);
 
         String md = attestationService.toMarkdown(cert);
@@ -202,7 +201,7 @@ class ComplianceAttestationMaxCoverageTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void copyMaskRunAttestationIncludesMaskingFpePoliciesAndSubsettingZeroSecrets() throws Exception {
+    void buildsAndRendersCopyMaskRunAttestationWithFpePoliciesAndZeroSecrets() throws Exception {
         ProjectConfig cfg = workspaceService.getConfig("compliance-proj");
         MaskingConfig masking = new MaskingConfig();
         masking.setFkMode(MaskingConfig.FkHandlingMode.FK_COHERENT);
@@ -242,17 +241,11 @@ class ComplianceAttestationMaxCoverageTest {
         record.setFinishedAt(finished);
         record.rowsEmitted().set(400L);
         record.setCopyMaskAudit(new ApiDtos.CopyMaskAudit(
-                400L,
-                1200L,
-                0L,
-                90_000L,
-                4.44,
-                4,
+                400L, 1200L, 0L, 90_000L, 4.44, 4,
                 MaskingConfig.FkHandlingMode.FK_COHERENT,
                 Map.of("customers", 150L, "payments", 250L),
                 List.of("customers.email", "customers.ssn", "payments.card_number"),
-                List.of(),
-                null
+                List.of(), null
         ));
         runStore.register(record);
 
@@ -286,7 +279,6 @@ class ComplianceAttestationMaxCoverageTest {
         assertThat(ssnPolicy)
                 .containsEntry("strategy", "FPE_SSN")
                 .doesNotContainKeys("fpeTweak", "preservePrefix", "preserveSuffix");
-
         verifyCanonicalSha256(cert);
 
         String md = attestationService.toMarkdown(cert);
@@ -305,7 +297,7 @@ class ComplianceAttestationMaxCoverageTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void zeroPiiStatisticalProfileAttestationCoversDpEpsilonKAnonymityPiiFindingsAndDefaults() throws Exception {
+    void buildsAndRendersZeroPiiStatisticalProfileAttestation() throws Exception {
         StatisticalProfile.PrivacySettings privacy = new StatisticalProfile.PrivacySettings(
                 true, 1.25, 12, 20, 4000, true, 99L
         );
@@ -355,7 +347,6 @@ class ComplianceAttestationMaxCoverageTest {
                 .containsEntry("category", "CONTACT")
                 .containsEntry("confidence", 0.98)
                 .containsEntry("suggestedMaskStrategy", "EMAIL");
-
         verifyCanonicalSha256(cert);
 
         String md = attestationService.toMarkdown(cert);
@@ -377,9 +368,13 @@ class ComplianceAttestationMaxCoverageTest {
                 .contains("12")
                 .contains("Raw Rows Retained")
                 .doesNotContain("alice@example.com");
+    }
 
-        // Null profile falls back cleanly to PrivacySettings.defaults() with epsilon == null
+    @Test
+    @SuppressWarnings("unchecked")
+    void fallsBackToDefaultPrivacySettingsWhenStatisticalProfileIsNull() throws Exception {
         Map<String, Object> nullProfileCert = attestationService.buildProfileAttestation("compliance-proj", null);
+
         assertThat(nullProfileCert.get("sourceKind")).isEqualTo("UNKNOWN");
         assertThat(nullProfileCert.get("dialect")).isEqualTo("UNKNOWN");
         assertThat(nullProfileCert.get("tablesProfiled")).isEqualTo(0);
@@ -395,16 +390,17 @@ class ComplianceAttestationMaxCoverageTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void missingRunIncompleteRunAndDeletedWorkspaceFallbackPaths() throws Exception {
+    void throwsNoSuchElementWhenRunOrProjectIsMissing() {
         assertThatThrownBy(() -> attestationService.buildRunAttestation("run-missing-999"))
                 .isInstanceOf(NoSuchElementException.class)
                 .hasMessageContaining("run-missing-999");
 
         assertThatThrownBy(() -> attestationService.buildProfileAttestation("missing-project", null))
                 .isInstanceOf(NoSuchElementException.class);
+    }
 
-        // Incomplete RUNNING job whose workspace was subsequently deleted
+    @Test
+    void buildsAttestationForInProgressRunAfterWorkspaceDeletion() throws Exception {
         workspaceService.createWorkspace(new ApiDtos.CreateWorkspaceRequest("ephemeral-ws", DialectType.GENERIC, 7L, 5));
         Path runDir = runStore.allocateOutputDir("ephemeral-ws", "run-in-progress");
         RunRecord active = new RunRecord("run-in-progress", "ephemeral-ws", List.of(ExportFormat.JSON), runDir);
@@ -432,26 +428,13 @@ class ComplianceAttestationMaxCoverageTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void defensiveNullFieldsInRunDtoAndMaskingConfigAreHandledGracefully() throws Exception {
+    void handlesNullFieldsInRunStatusDtoAndMaskingConfigGracefully() throws Exception {
         ApiDtos.RunStatusResponse sparseRun = new ApiDtos.RunStatusResponse(
-                "run-sparse",
-                "sparse-proj",
-                null,
-                "COMPLETED",
-                null,
-                null,
-                null,
-                null,
-                0L,
-                false,
-                List.of(),
-                List.of(),
-                List.of(),
-                null,
-                Map.of(),
+                "run-sparse", "sparse-proj", null, "COMPLETED",
+                null, null, null, null, 0L, false,
+                List.of(), List.of(), List.of(), null, Map.of(),
                 new ApiDtos.CopyMaskAudit(10L, 2L, 0L, 50L, 200.0, 1, null, null, null, List.of(), null),
-                null,
-                null
+                null, null
         );
 
         ProjectConfig dirtyMaskCfg = new ProjectConfig();
@@ -499,7 +482,6 @@ class ComplianceAttestationMaxCoverageTest {
         assertThat(policies).hasSize(1);
         assertThat(policies.get(0)).containsEntry("table", "orders").containsEntry("column", "kept_col");
 
-        // Null ProjectConfig returned by workspaceService -> empty policies
         WorkspaceService nullCfgWs = new WorkspaceService(
                 props, wsStore, auditStore, secRepo, authz, liveDb, driverMgmt, eventPublisher
         ) {
@@ -514,7 +496,7 @@ class ComplianceAttestationMaxCoverageTest {
     }
 
     @Test
-    void htmlEscapingSanitizesUntrustedInputsAndRendersHmacAndMissingIntegritySafely() {
+    void escapesUntrustedHtmlAndRendersHmacSignature() {
         Map<String, Object> untrusted = new LinkedHashMap<>();
         untrusted.put("attestationId", "att_<script>alert('id')</script>");
         untrusted.put("kind", "RUN_EXECUTION");
@@ -551,8 +533,10 @@ class ComplianceAttestationMaxCoverageTest {
                 .contains("Signature Mode:** `HMAC-SHA256`")
                 .contains("HMAC-SHA256:** `hmac_<tag>&val`")
                 .doesNotContain("## Configured Masking / FPE Policies");
+    }
 
-        // Certificate without integrity block or runId/privacy
+    @Test
+    void rendersBareCertificateWithoutIntegrityOrRunMetadata() {
         Map<String, Object> bareCert = new LinkedHashMap<>();
         bareCert.put("attestationId", "att_bare");
         bareCert.put("kind", "CUSTOM");

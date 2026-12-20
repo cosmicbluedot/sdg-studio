@@ -13,17 +13,26 @@ import java.time.LocalTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class AllDialectsMaxCoverageTest {
+class DatabaseDialectsTest {
+
+    // ---------------------------------------------------------------------
+    // DialectRegistry
+    // ---------------------------------------------------------------------
 
     @Test
-    void dialectRegistryResolvesAllTypesDetectsJdbcUrlsAndRejectsNullRegistration() {
+    void dialectRegistryResolvesAllTypesAndRejectsNullRegistration() {
         for (DialectType type : DialectType.values()) {
             DatabaseDialect dialect = DialectRegistry.get(type);
             assertThat(dialect).isNotNull();
             assertThat(dialect.type()).isEqualTo(type);
         }
         assertThat(DialectRegistry.get(null).type()).isEqualTo(DialectType.GENERIC);
+        assertThatThrownBy(() -> DialectRegistry.register(null))
+                .isInstanceOf(NullPointerException.class);
+    }
 
+    @Test
+    void dialectRegistryDetectsDialectFromJdbcUrls() {
         assertThat(DialectRegistry.detectFromJdbcUrl(null)).isEqualTo(DialectType.GENERIC);
         assertThat(DialectRegistry.detectFromJdbcUrl("jdbc:db2://host:50000/SAMPLE")).isEqualTo(DialectType.DB2_LUW);
         assertThat(DialectRegistry.detectFromJdbcUrl("jdbc:sqlserver://host:1433;databaseName=app")).isEqualTo(DialectType.SQL_SERVER);
@@ -32,19 +41,18 @@ class AllDialectsMaxCoverageTest {
         assertThat(DialectRegistry.detectFromJdbcUrl("jdbc:mariadb://host:3306/app")).isEqualTo(DialectType.MYSQL);
         assertThat(DialectRegistry.detectFromJdbcUrl("jdbc:oracle:thin:@host:1521/ORCL")).isEqualTo(DialectType.ORACLE);
         assertThat(DialectRegistry.detectFromJdbcUrl("jdbc:h2:mem:test")).isEqualTo(DialectType.GENERIC);
-
-        assertThatThrownBy(() -> DialectRegistry.register(null))
-                .isInstanceOf(NullPointerException.class);
     }
 
+    // ---------------------------------------------------------------------
+    // Generic / Default DatabaseDialect Behavior
+    // ---------------------------------------------------------------------
+
     @Test
-    void databaseDialectMapsAllSqlTypesAndPrefixFallbacks() {
+    void genericDialectMapsTextNumericAndBooleanSqlTypes() {
         DatabaseDialect generic = DialectRegistry.get(DialectType.GENERIC);
 
-        // Null fallback
         assertThat(generic.mapSqlType(null)).isEqualTo(LogicalType.STRING);
 
-        // Exact switch arms across every LogicalType
         assertThat(generic.mapSqlType("CHAR")).isEqualTo(LogicalType.CHAR);
         assertThat(generic.mapSqlType("CHARACTER")).isEqualTo(LogicalType.CHAR);
         assertThat(generic.mapSqlType("BPCHAR")).isEqualTo(LogicalType.CHAR);
@@ -84,6 +92,11 @@ class AllDialectsMaxCoverageTest {
         assertThat(generic.mapSqlType("BOOL")).isEqualTo(LogicalType.BOOLEAN);
         assertThat(generic.mapSqlType("BOOLEAN")).isEqualTo(LogicalType.BOOLEAN);
         assertThat(generic.mapSqlType("BIT")).isEqualTo(LogicalType.BOOLEAN);
+    }
+
+    @Test
+    void genericDialectMapsTemporalStructuredBinaryAndPrefixFallbackSqlTypes() {
+        DatabaseDialect generic = DialectRegistry.get(DialectType.GENERIC);
 
         assertThat(generic.mapSqlType("DATE")).isEqualTo(LogicalType.DATE);
         assertThat(generic.mapSqlType("TIME")).isEqualTo(LogicalType.TIME);
@@ -109,7 +122,6 @@ class AllDialectsMaxCoverageTest {
         assertThat(generic.mapSqlType("BYTEA")).isEqualTo(LogicalType.BINARY);
         assertThat(generic.mapSqlType("RAW")).isEqualTo(LogicalType.BINARY);
 
-        // Default prefix fallback branches
         assertThat(generic.mapSqlType("TIMESTAMP(6) WITH LOCAL TIME ZONE")).isEqualTo(LogicalType.TIMESTAMP);
         assertThat(generic.mapSqlType("TIME(3)")).isEqualTo(LogicalType.TIME);
         assertThat(generic.mapSqlType("VARCHAR(100)")).isEqualTo(LogicalType.STRING);
@@ -123,7 +135,7 @@ class AllDialectsMaxCoverageTest {
     }
 
     @Test
-    void databaseDialectFormatsAllSqlLiteralsAndTableNamesAcrossDialects() {
+    void genericDialectFormatsSqlLiteralsQuotesTableNamesAndReturnsEmptyCatalogQueries() {
         ColumnDef col = ColumnDef.builder("val", LogicalType.STRING).build();
         DatabaseDialect generic = DialectRegistry.get(DialectType.GENERIC);
 
@@ -140,11 +152,8 @@ class AllDialectsMaxCoverageTest {
                 .isEqualTo("'2026-06-15 09:05:30'");
         assertThat(generic.formatSqlLiteral("O'Reilly", col)).isEqualTo("'O''Reilly'");
 
-        // Table name quoting with and without schema
-        TableId unqualified = TableId.of("orders");
-        TableId qualified = TableId.of("sales", "orders");
-        assertThat(generic.formatTableName(unqualified)).isEqualTo("\"orders\"");
-        assertThat(generic.formatTableName(qualified)).isEqualTo("\"sales\".\"orders\"");
+        assertThat(generic.formatTableName(TableId.of("orders"))).isEqualTo("\"orders\"");
+        assertThat(generic.formatTableName(TableId.of("sales", "orders"))).isEqualTo("\"sales\".\"orders\"");
         assertThat(generic.defaultSchema()).isNull();
         assertThat(generic.preprocessDdl(null)).isEmpty();
         assertThat(generic.preprocessDdl("CREATE TABLE t (id INT);")).isEqualTo("CREATE TABLE t (id INT);");
@@ -154,14 +163,19 @@ class AllDialectsMaxCoverageTest {
         assertThat(generic.catalogHistoryTablesQuery()).isEmpty();
     }
 
+    // ---------------------------------------------------------------------
+    // Vendor Dialects
+    // ---------------------------------------------------------------------
+
     @Test
-    void allSevenDialectsPreprocessDdlQuoteIdentifiersFormatBooleansAndExposeCatalogQueries() {
-        // 1. DB2 z/OS
+    void db2ZosDialectPreprocessesDdlFormatsBooleansAndExposesCatalogQueries() {
         DatabaseDialect db2Zos = DialectRegistry.get(DialectType.DB2_ZOS);
+
         assertThat(db2Zos.defaultSchema()).isNull();
         assertThat(db2Zos.formatBooleanLiteral(true)).isEqualTo("1");
         assertThat(db2Zos.formatBooleanLiteral(false)).isEqualTo("0");
         assertThat(db2Zos.preprocessDdl(null)).isEmpty();
+
         String zosDdl = """
                 CREATE TABLE CORE.MEMBER (
                     ID BIGINT GENERATED ALWAYS AS IDENTITY (START WITH 1, INCREMENT BY 1),
@@ -182,24 +196,32 @@ class AllDialectsMaxCoverageTest {
                 .doesNotContain("CCSID EBCDIC")
                 .contains("DEFAULT CURRENT_TIMESTAMP")
                 .contains("DEFAULT 'A'");
+
         assertThat(db2Zos.catalogCheckConstraintQuery()).hasValueSatisfying(s -> assertThat(s).contains("SYSIBM.SYSCHECKS"));
         assertThat(db2Zos.catalogSystemMaintainedColumnsQuery()).hasValueSatisfying(s -> assertThat(s).contains("SYSIBM.SYSCOLUMNS"));
         assertThat(db2Zos.catalogEnumQuery()).isEmpty();
         assertThat(db2Zos.catalogHistoryTablesQuery()).isEmpty();
+    }
 
-        // 2. DB2 LUW
+    @Test
+    void db2LuwDialectPreprocessesDdlFormatsBooleansAndExposesCatalogQueries() {
         DatabaseDialect db2Luw = DialectRegistry.get(DialectType.DB2_LUW);
+
         assertThat(db2Luw.formatBooleanLiteral(true)).isEqualTo("TRUE");
         assertThat(db2Luw.formatBooleanLiteral(false)).isEqualTo("FALSE");
         assertThat(db2Luw.preprocessDdl(null)).isEmpty();
         assertThat(db2Luw.preprocessDdl("CREATE TABLE T (ID INT) ORGANIZE BY ROW COMPRESS YES;"))
                 .doesNotContain("ORGANIZE BY ROW");
+
         assertThat(db2Luw.catalogCheckConstraintQuery()).hasValueSatisfying(s -> assertThat(s).contains("SYSCAT.CHECKS"));
         assertThat(db2Luw.catalogSystemMaintainedColumnsQuery()).hasValueSatisfying(s -> assertThat(s).contains("SYSCAT.COLUMNS"));
         assertThat(db2Luw.catalogHistoryTablesQuery()).hasValueSatisfying(s -> assertThat(s).contains("SYSCAT.TABLES"));
+    }
 
-        // 3. SQL Server
+    @Test
+    void sqlServerDialectQuotesIdentifiersPreprocessesDdlAndExposesCatalogQueries() {
         DatabaseDialect mssql = DialectRegistry.get(DialectType.SQL_SERVER);
+
         assertThat(mssql.defaultSchema()).isEqualTo("dbo");
         assertThat(mssql.quoteIdentifier("Order")).isEqualTo("[Order]");
         assertThat(mssql.formatTableName(TableId.of("dbo", "Orders"))).isEqualTo("[dbo].[Orders]");
@@ -207,6 +229,7 @@ class AllDialectsMaxCoverageTest {
         assertThat(mssql.formatBooleanLiteral(true)).isEqualTo("1");
         assertThat(mssql.formatBooleanLiteral(false)).isEqualTo("0");
         assertThat(mssql.preprocessDdl(null)).isEmpty();
+
         String mssqlDdl = """
                 CREATE TABLE [dbo].[Orders] (
                     [Id] INT IDENTITY(1,1) NOT NULL,
@@ -226,16 +249,21 @@ class AllDialectsMaxCoverageTest {
                 .doesNotContain("CLUSTERED")
                 .doesNotContain("ON [PRIMARY]")
                 .contains(";");
+
         assertThat(mssql.catalogCheckConstraintQuery()).hasValueSatisfying(s -> assertThat(s).contains("sys.check_constraints"));
         assertThat(mssql.catalogSystemMaintainedColumnsQuery()).hasValueSatisfying(s -> assertThat(s).contains("generated_always_type"));
         assertThat(mssql.catalogHistoryTablesQuery()).hasValueSatisfying(s -> assertThat(s).contains("temporal_type = 1"));
+    }
 
-        // 4. PostgreSQL
+    @Test
+    void postgresDialectQuotesIdentifiersPreprocessesDdlAndExposesCatalogQueries() {
         DatabaseDialect pg = DialectRegistry.get(DialectType.POSTGRESQL);
+
         assertThat(pg.defaultSchema()).isEqualTo("public");
         assertThat(pg.quoteIdentifier("users")).isEqualTo("\"users\"");
         assertThat(pg.formatBooleanLiteral(true)).isEqualTo("TRUE");
         assertThat(pg.preprocessDdl(null)).isEmpty();
+
         String pgClean = pg.preprocessDdl("""
                 CREATE TABLE public.items (
                     id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
@@ -245,25 +273,37 @@ class AllDialectsMaxCoverageTest {
         assertThat(pgClean)
                 .doesNotContain("GENERATED BY DEFAULT AS IDENTITY")
                 .doesNotContain("GENERATED ALWAYS AS");
+
         assertThat(pg.catalogCheckConstraintQuery()).hasValueSatisfying(s -> assertThat(s).contains("information_schema.check_constraints"));
         assertThat(pg.catalogEnumQuery()).hasValueSatisfying(s -> assertThat(s).contains("pg_enum"));
+    }
 
-        // 5. MySQL
+    @Test
+    void mysqlDialectQuotesIdentifiersPreprocessesDdlAndExposesCatalogQueries() {
         DatabaseDialect mysql = DialectRegistry.get(DialectType.MYSQL);
+
         assertThat(mysql.quoteIdentifier("orders")).isEqualTo("`orders`");
         assertThat(mysql.formatTableName(TableId.of("shop", "orders"))).isEqualTo("`shop`.`orders`");
         assertThat(mysql.preprocessDdl(null)).isEmpty();
+
         String mysqlClean = mysql.preprocessDdl(
                 "CREATE TABLE orders (id INT, total INT GENERATED ALWAYS AS (qty * price) VIRTUAL);");
-        assertThat(mysqlClean).doesNotContain("GENERATED ALWAYS AS").doesNotContain("VIRTUAL");
+        assertThat(mysqlClean)
+                .doesNotContain("GENERATED ALWAYS AS")
+                .doesNotContain("VIRTUAL");
+
         assertThat(mysql.catalogCheckConstraintQuery()).hasValueSatisfying(s -> assertThat(s).contains("information_schema.check_constraints"));
         assertThat(mysql.catalogEnumQuery()).hasValueSatisfying(s -> assertThat(s).contains("DATA_TYPE = 'enum'"));
+    }
 
-        // 6. Oracle
+    @Test
+    void oracleDialectFormatsBooleansPreprocessesDdlAndExposesCatalogQueries() {
         DatabaseDialect oracle = DialectRegistry.get(DialectType.ORACLE);
+
         assertThat(oracle.formatBooleanLiteral(true)).isEqualTo("1");
         assertThat(oracle.formatBooleanLiteral(false)).isEqualTo("0");
         assertThat(oracle.preprocessDdl(null)).isEmpty();
+
         String oracleDdl = """
                 CREATE TABLE HR.EMP (
                     ID NUMBER GENERATED BY DEFAULT ON NULL AS IDENTITY PRIMARY KEY,
@@ -278,6 +318,7 @@ class AllDialectsMaxCoverageTest {
                 .doesNotContain("GENERATED BY DEFAULT ON NULL AS IDENTITY")
                 .doesNotContain("ENABLE NOVALIDATE")
                 .doesNotContain("TABLESPACE USERS");
+
         assertThat(oracle.catalogCheckConstraintQuery()).hasValueSatisfying(s -> assertThat(s).contains("ALL_CONSTRAINTS"));
     }
 }
