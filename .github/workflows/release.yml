@@ -57,22 +57,11 @@ jobs:
           name: release-dist
           path: release-dist/*
 
-  native-cli:
+  native-cli-linux:
     needs: [artifacts-and-sbom]
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            artifact: sdg-linux-amd64
-            required: true
-          - os: macos-14
-            artifact: sdg-darwin-arm64
-            required: false
-    runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ !matrix.required }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1
@@ -82,18 +71,24 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Build GraalVM native image & run native smoke check
         run: |
-          mvn -B -Pnative -DskipTests -Dspotbugs.skip=true -pl sdg-cli -am package
-          cp sdg-cli/target/sdg ${{ matrix.artifact }}
-          chmod +x ${{ matrix.artifact }}
-          ./${{ matrix.artifact }} --version
-          ./${{ matrix.artifact }} validate -p examples/enterprise-invariants/sdg-project.yaml --json
-          ./${{ matrix.artifact }} generate -p examples/ecommerce-postgres/sdg-project.yaml -f SQL,CSV,PARQUET -o /tmp/native-smoke --seed 2026
+          for attempt in 1 2 3; do
+            mvn -B -Daether.connector.basic.threads=2 dependency:go-offline -pl sdg-cli -am && break
+            [ "$attempt" -eq 3 ] && exit 1
+            find "$HOME/.m2/repository" -name '*.lastUpdated' -delete 2>/dev/null || true
+            sleep $((attempt * 15))
+          done
+          mvn -B -Daether.connector.basic.threads=2 -Pnative -DskipTests -Dspotbugs.skip=true -pl sdg-cli -am package
+          cp sdg-cli/target/sdg sdg-linux-amd64
+          chmod +x sdg-linux-amd64
+          ./sdg-linux-amd64 --version
+          ./sdg-linux-amd64 validate -p examples/enterprise-invariants/sdg-project.yaml --json
+          ./sdg-linux-amd64 generate -p examples/ecommerce-postgres/sdg-project.yaml -f SQL,CSV,PARQUET -o /tmp/native-smoke --seed 2026
           test -s /tmp/native-smoke/sql/seed.sql
-          ./${{ matrix.artifact }} benchmark --rows 5000 --formats IN_MEMORY,CSV --warmup 0 --iterations 1 --fpe-ops 5000 --json
+          ./sdg-linux-amd64 benchmark --rows 5000 --formats IN_MEMORY,CSV --warmup 0 --iterations 1 --fpe-ops 5000 --json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}
+          name: sdg-linux-amd64
+          path: sdg-linux-amd64
 
   containers-and-helm:
     runs-on: ubuntu-latest
@@ -287,7 +282,7 @@ jobs:
 
   publish:
     runs-on: ubuntu-latest
-    needs: [artifacts-and-sbom, native-cli, containers-and-helm]
+    needs: [artifacts-and-sbom, native-cli-linux, containers-and-helm]
     permissions:
       contents: write
       id-token: write
@@ -300,12 +295,6 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: sdg-linux-amd64
-          path: all-artifacts
-      - name: Download optional macOS arm64 native CLI artifact
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: sdg-darwin-arm64
           path: all-artifacts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
