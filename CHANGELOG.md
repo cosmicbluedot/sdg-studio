@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-21
+
+### Fixed
+- **Release Pipeline Reliability:** Decoupled Linux GraalVM native CLI (`native-cli-linux`) from optional macOS runner capacity outages in `release.yml` so GitHub Release publishing with Cosign `.sigstore.json` signatures and SLSA `.intoto.jsonl` provenance never stalls when macOS ARM64 runners are unavailable.
+
 ## [0.2.1] - 2026-12-21
 
 ### Fixed
@@ -152,7 +157,8 @@ Initial production release of **SDG Studio** (Apache License 2.0) — a containe
 - **Reusable GitHub Action (`action.yml`)**: Composite CI gate for DDL schema drift (`diff --fail-on-breaking`), rule validation (`validate`), deterministic generation with quality assertions (`generate`), and rich `$GITHUB_STEP_SUMMARY` reports.
 - **Multi-Arch Release Pipeline**: Automated `linux/amd64` + `linux/arm64` `ghcr.io` container images (`sdg-server`, `sdg-cli`), OCI Helm chart publishing, CycloneDX SBOM, Trivy scans, and CodeQL SAST.
 
-[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/cosmicbluedot/sdg-studio/releases/tag/v0.1.0

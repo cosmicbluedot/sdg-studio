@@ -4,8 +4,8 @@ description: >-
   Constraint-aware synthetic data generator, Copy & Mask engine, and test-data
   vending platform for enterprise relational databases.
 type: application
-version: 0.2.1
-appVersion: "0.2.1"
+version: 0.2.2
+appVersion: "0.2.2"
 home: https://github.com/cosmicbluedot/sdg-studio
 sources:
   - https://github.com/cosmicbluedot/sdg-studio
