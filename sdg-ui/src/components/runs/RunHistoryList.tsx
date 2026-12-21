@@ -61,7 +61,7 @@ export function RunHistoryList({ workspace, runs, selectedRunId, onSelectRun }: 
             </Text>
           </Paper>
         ) : (
-          <ScrollArea mah={460} offsetScrollbars="y" type="auto">
+          <ScrollArea mah={460} offsetScrollbars="y" type="auto" viewportProps={{ tabIndex: 0 }}>
             <Stack gap="xs" py={2}>
               {runs.map((run, idx) => {
                 const active = selectedRunId === run.runId;

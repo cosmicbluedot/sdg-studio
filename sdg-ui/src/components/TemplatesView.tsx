@@ -278,9 +278,10 @@ export function TemplatesView({
                       <Table.Td>
                         <ActionIcon
                           className="sdg-danger-hover"
-                          size="sm"
+                          size={24}
                           variant="subtle"
                           color="gray"
+                          aria-label={`Delete template ${name}`}
                           onClick={() => handleDeleteTemplate(name)}
                         >
                           <Trash2 size={14} />
@@ -428,9 +429,10 @@ export function TemplatesView({
                             color="indigo"
                             rightSection={
                               <ActionIcon
-                                size="xs"
+                                size={24}
                                 variant="transparent"
                                 color="indigo"
+                                aria-label={`Remove wildcard pattern ${pat}`}
                                 onClick={() => {
                                   const next = { ...patterns };
                                   delete next[pat];
@@ -528,9 +530,10 @@ export function TemplatesView({
                         <Table.Td>
                           <ActionIcon
                             className="sdg-danger-hover"
-                            size="sm"
+                            size={24}
                             variant="subtle"
                             color="gray"
+                            aria-label={`Delete assertion for ${a.table}`}
                             onClick={() =>
                               onConfigChange({ ...config, assertions: assertions.filter((_, i) => i !== idx) })
                             }
@@ -723,9 +726,10 @@ export function TemplatesView({
                       <Table.Td>
                         <ActionIcon
                           className="sdg-danger-hover"
-                          size="sm"
+                          size={24}
                           variant="subtle"
                           color="gray"
+                          aria-label={`Delete invariant ${inv.name || inv.type}`}
                           onClick={() =>
                             onConfigChange({ ...config, invariants: invariants.filter((_, i) => i !== idx) })
                           }

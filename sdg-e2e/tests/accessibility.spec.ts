@@ -1,91 +1,183 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
+import {
+  attachErrorCollectors,
+  authenticateIfNeeded,
+  collectBlockingWcag22Violations,
+  commandPaletteShortcut,
+  navigateSection,
+  selectProject,
+  setColorScheme,
+} from './helpers';
 
-const OIDC_USER = process.env.SDG_E2E_USER ?? 'admin@sdg.local';
-const OIDC_PASS = process.env.SDG_E2E_PASSWORD ?? 'sdg123';
+async function auditAllMajorRoutes(page: Page, themeLabel: 'Light' | 'Dark'): Promise<string[]> {
+  const failures: string[] = [];
 
-async function authenticateIfNeeded(page: Page) {
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  const signInBtn = page.getByRole('link', { name: /Sign in with/i });
-  const projectSelect = page.getByRole('textbox', { name: 'Active project' });
+  // 1. Schema
+  await navigateSection(page, 'Schema');
+  await expect(page.getByText(/Data Sources & Tables/i)).toBeVisible();
+  await page.waitForTimeout(200);
+  failures.push(...(await collectBlockingWcag22Violations(page, `Schema (${themeLabel})`)));
 
-  await Promise.race([
-    signInBtn.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {}),
-    projectSelect.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {}),
-  ]);
+  // 2. Graph (ER Map)
+  await navigateSection(page, 'Graph');
+  await expect(page.locator('.react-flow__node').first()).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(300);
+  failures.push(...(await collectBlockingWcag22Violations(page, `Graph (${themeLabel})`)));
 
-  if (await signInBtn.isVisible()) {
-    await signInBtn.click();
-    await page.locator('#username').waitFor({ state: 'visible', timeout: 15_000 });
-    await page.locator('#username').fill(OIDC_USER);
-    await page.locator('#password').fill(OIDC_PASS);
-    await page.locator('#kc-login').click();
-    await projectSelect.waitFor({ state: 'visible', timeout: 25_000 });
-  } else {
-    await expect(projectSelect).toBeVisible({ timeout: 15_000 });
+  // 3. Rules
+  await navigateSection(page, 'Rules');
+  await expect(page.getByText(/Business Rules & Lifecycles/i)).toBeVisible();
+  await page.waitForTimeout(200);
+  failures.push(...(await collectBlockingWcag22Violations(page, `Rules (${themeLabel})`)));
+
+  // 4. Templates
+  await navigateSection(page, 'Templates');
+  await expect(page.getByRole('heading', { name: /Reusable Column Templates/i })).toBeVisible();
+  await page.waitForTimeout(200);
+  failures.push(...(await collectBlockingWcag22Violations(page, `Templates (${themeLabel})`)));
+
+  // 5. Integrate (YAML / CI-CD / Vending / Webhooks)
+  await navigateSection(page, 'Integrate');
+  await expect(page.getByRole('tab', { name: /sdg-project\.yaml/i })).toBeVisible();
+  await page.waitForTimeout(250);
+  failures.push(...(await collectBlockingWcag22Violations(page, `Integrate (${themeLabel})`)));
+
+  // 6. Runs
+  await navigateSection(page, 'Runs');
+  await expect(page.getByRole('button', { name: /Run Generator/i })).toBeVisible();
+  await page.waitForTimeout(200);
+  failures.push(...(await collectBlockingWcag22Violations(page, `Runs (${themeLabel})`)));
+
+  // 7. Migrate (Copy & Mask)
+  await navigateSection(page, 'Migrate');
+  await expect(page.getByText(/Copy & Mask/i).first()).toBeVisible();
+  await page.waitForTimeout(200);
+  failures.push(...(await collectBlockingWcag22Violations(page, `Migrate (${themeLabel})`)));
+
+  // 8. Settings
+  await navigateSection(page, 'Settings');
+  await expect(page.getByRole('heading', { name: /Settings & Access/i })).toBeVisible();
+  await page.waitForTimeout(200);
+  failures.push(...(await collectBlockingWcag22Violations(page, `Settings (${themeLabel})`)));
+
+  // 9. Admin Portal (when authenticated in dev/oidc admin mode)
+  const userMenuBtn = page.getByRole('button', { name: /Alex Admin/i });
+  if (await userMenuBtn.isVisible().catch(() => false)) {
+    await userMenuBtn.click();
+    const adminItem = page.getByRole('menuitem', { name: /Admin Portal/i });
+    if (await adminItem.isVisible().catch(() => false)) {
+      await adminItem.click();
+      await expect(page.getByRole('heading', { name: /Platform Admin Portal|Project Admin Portal/i })).toBeVisible({
+        timeout: 15_000,
+      });
+      await page.waitForTimeout(250);
+      failures.push(...(await collectBlockingWcag22Violations(page, `Admin Portal (${themeLabel})`)));
+      await page.getByRole('button', { name: /Back to Project/i }).click();
+    } else {
+      await page.keyboard.press('Escape');
+    }
   }
+
+  return failures;
 }
 
-async function collectBlockingWcagViolations(page: Page, surfaceName: string): Promise<string[]> {
-  const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-    // React Flow internal SVG canvas handles/edges are third-party graph primitives
-    .exclude('.react-flow__renderer')
-    .analyze();
+test.describe('WCAG 2.2 AA Accessibility Audit & Keyboard Navigation', () => {
+  test('has zero critical/serious WCAG 2.2 AA violations across all 9 major routes in Light theme', async ({ page }) => {
+    const errors = attachErrorCollectors(page);
+    await authenticateIfNeeded(page);
+    await setColorScheme(page, 'light');
+    await selectProject(page, 'enterprise-invariants');
 
-  const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
-  return blocking.map((v) => {
-    const sampleNodes = v.nodes
-      .slice(0, 4)
-      .map((n) => `${n.target.join(' ')} :: ${n.failureSummary?.replace(/\s+/g, ' ').slice(0, 140) ?? ''}`)
-      .join('\n    ');
-    return `${surfaceName} -> [${v.impact}] ${v.id} (${v.nodes.length} node(s)): ${v.help}\n    ${sampleNodes}`;
+    const failures = await auditAllMajorRoutes(page, 'Light');
+    expect(failures, `Blocking WCAG 2.2 AA violations (Light):\n\n${failures.join('\n\n')}`).toEqual([]);
+    errors.assertZeroErrors();
   });
-}
 
-test.describe('WCAG 2.1 AA Automated Accessibility Audit (Light & Dark)', () => {
-  test('has zero critical/serious axe-core violations across core views in Light and Dark themes', async ({
+  test('has zero critical/serious WCAG 2.2 AA violations across all 9 major routes in Dark theme', async ({ page }) => {
+    const errors = attachErrorCollectors(page);
+    await authenticateIfNeeded(page);
+    await selectProject(page, 'enterprise-invariants');
+
+    try {
+      await setColorScheme(page, 'dark');
+      const failures = await auditAllMajorRoutes(page, 'Dark');
+      expect(failures, `Blocking WCAG 2.2 AA violations (Dark):\n\n${failures.join('\n\n')}`).toEqual([]);
+      errors.assertZeroErrors();
+    } finally {
+      await setColorScheme(page, 'light').catch(() => {});
+    }
+  });
+
+  test('supports keyboard-only navigation, Command Palette search & jump, Escape dismissal, Tab focus, and ER Graph aria labels', async ({
     page,
   }) => {
+    const errors = attachErrorCollectors(page);
     await authenticateIfNeeded(page);
-    const failures: string[] = [];
+    await selectProject(page, 'banking-db2-zos');
 
-    // Light theme audit across all core workspace surfaces
-    failures.push(...(await collectBlockingWcagViolations(page, 'Schema (Light)')));
+    // 1. Open Command Palette with Cmd/Ctrl+K, filter via keyboard, and dismiss with Escape
+    await page.keyboard.press(commandPaletteShortcut());
+    const cmdDialog = page.getByRole('dialog');
+    await expect(cmdDialog).toBeVisible();
+    const cmdInput = cmdDialog.getByPlaceholder(/Jump to table, project, or action/i);
+    await expect(cmdInput).toBeFocused();
+    await page.keyboard.type('Runs');
+    await expect(cmdDialog.getByText(/Runs \(Generate & History\)/i)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(cmdDialog).toBeHidden();
 
-    await page.locator('nav').getByText('Rules', { exact: true }).click();
-    await expect(page.getByText(/Add a New Business Rule/i)).toBeVisible();
-    failures.push(...(await collectBlockingWcagViolations(page, 'Rules (Light)')));
+    // 2. Re-open Command Palette, search Templates, and jump to destination
+    await page.keyboard.press(commandPaletteShortcut());
+    await expect(cmdDialog).toBeVisible();
+    await page.keyboard.type('Templates');
+    const templatesLink = cmdDialog.getByText(/Templates & Quality Gates/i).first();
+    await expect(templatesLink).toBeVisible();
+    await templatesLink.click();
+    await expect(cmdDialog).toBeHidden();
+    await expect(page.getByRole('heading', { name: /Reusable Column Templates/i })).toBeVisible();
 
-    await page.locator('nav').getByText('Runs', { exact: true }).click();
-    await expect(page.getByRole('button', { name: /Run Generator/i })).toBeVisible();
-    failures.push(...(await collectBlockingWcagViolations(page, 'Runs (Light)')));
+    // 3. Modal Tab focus management & Escape dismissal (New Project modal)
+    await page.getByRole('button', { name: /^New Project$/i }).click();
+    const newProjDialog = page.getByRole('dialog');
+    await expect(newProjDialog).toBeVisible();
+    await page.keyboard.press('Tab');
+    const focusInsideDialog = await page.evaluate(() =>
+      Boolean(document.activeElement?.closest('[role="dialog"]'))
+    );
+    expect(focusInsideDialog).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(newProjDialog).toBeHidden();
 
-    await page.locator('nav').getByText('Migrate', { exact: true }).click();
-    await expect(page.getByText(/Copy & Mask/i).first()).toBeVisible();
-    failures.push(...(await collectBlockingWcagViolations(page, 'Migrate (Light)')));
+    // 4. ER Graph accessible controls (aria-labels on React Flow controls, interactive column buttons, Escape closes drawer)
+    await navigateSection(page, 'Graph');
+    await expect(page.locator('.react-flow__node').first()).toBeVisible({ timeout: 15_000 });
+    const controlButtons = page.locator('.react-flow__controls button');
+    const controlCount = await controlButtons.count();
+    expect(controlCount).toBeGreaterThanOrEqual(3);
+    for (let i = 0; i < controlCount; i++) {
+      const ariaLabel = await controlButtons.nth(i).getAttribute('aria-label');
+      const title = await controlButtons.nth(i).getAttribute('title');
+      expect(Boolean(ariaLabel || title), `ER Graph control button #${i} missing accessible name`).toBe(true);
+    }
 
-    // Dark theme audit across all core workspace surfaces
-    await page.getByRole('button', { name: 'Toggle theme' }).click();
-    await page.locator('nav').getByText('Schema', { exact: true }).click();
-    await page.waitForTimeout(250);
-    failures.push(...(await collectBlockingWcagViolations(page, 'Schema (Dark)')));
+    // Clicking a node opens Table Inspector Drawer, Escape closes it cleanly
+    await page.locator('.react-flow__node .sdg-er-node-header').first().click();
+    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 10_000 });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
 
-    await page.locator('nav').getByText('Rules', { exact: true }).click();
-    await page.waitForTimeout(250);
-    failures.push(...(await collectBlockingWcagViolations(page, 'Rules (Dark)')));
+    // 5. Table Studio keyboard column navigation (ArrowDown / Enter opens labeled inspector, Escape closes)
+    await navigateSection(page, 'Schema');
+    await page.getByText('MEMBER', { exact: true }).first().click();
+    await expect(page.getByText('STATUS_CODE', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+    await page.getByText('STATUS_CODE', { exact: true }).first().click();
+    const inspector = page.locator('aside.sdg-studio-inspector');
+    await expect(inspector).toBeVisible();
+    const inspectorAriaLabel = await inspector.getAttribute('aria-label');
+    expect(inspectorAriaLabel).toContain('Column inspector for');
+    await page.keyboard.press('Escape');
+    await expect(inspector).toBeHidden();
 
-    await page.locator('nav').getByText('Runs', { exact: true }).click();
-    await page.waitForTimeout(250);
-    failures.push(...(await collectBlockingWcagViolations(page, 'Runs (Dark)')));
-
-    await page.locator('nav').getByText('Migrate', { exact: true }).click();
-    await page.waitForTimeout(250);
-    failures.push(...(await collectBlockingWcagViolations(page, 'Migrate (Dark)')));
-
-    // Return to Light theme
-    await page.getByRole('button', { name: 'Toggle theme' }).click();
-
-    expect(failures, `Blocking WCAG 2.1 AA violations found:\n\n${failures.join('\n\n')}`).toEqual([]);
+    errors.assertZeroErrors();
   });
 });

@@ -290,7 +290,7 @@ export function BusinessRulesOverview({
                       </Button>
                       <Tooltip label="Open full table editor">
                         <ActionIcon
-                          size="xs"
+                          size={24}
                           variant="subtle"
                           color="gray"
                           onClick={() => onJumpToTable(s.tableKey, s.sectionId)}
@@ -312,9 +312,10 @@ export function BusinessRulesOverview({
                               <Tooltip label="Delete this rule">
                                 <ActionIcon
                                   className="sdg-danger-hover"
-                                  size="xs"
+                                  size={24}
                                   variant="subtle"
                                   color="gray"
+                                  aria-label="Delete this rule"
                                   onClick={() => setConfirmDeleteId(s.id)}
                                 >
                                   <Trash2 size={13} />
@@ -348,9 +349,10 @@ export function BusinessRulesOverview({
                           <Tooltip label="Delete this rule">
                             <ActionIcon
                               className="sdg-danger-hover"
-                              size="xs"
+                              size={24}
                               variant="subtle"
                               color="gray"
+                              aria-label="Delete this rule"
                               onClick={s.onDelete}
                             >
                               <Trash2 size={13} />

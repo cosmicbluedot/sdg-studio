@@ -172,7 +172,7 @@ export function previewDynamicDate(raw?: string, allowSpel = true): { text: stri
 
   if (rem) {
     const termRe =
-      /\s*([+-])\s*(\d+)\s*(years?|yrs?|y|months?|mons?|mo|m|weeks?|wks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|min)?\s*/gi;
+      /\s*([+-])\s*(\d+)\s*(years?|yrs?|y|months?|mons?|mo|minutes?|mins?|min|m|weeks?|wks?|w|days?|d|hours?|hrs?|h)?\s*/gi;
     let pos = 0;
     let m = termRe.exec(rem);
     while (m !== null) {

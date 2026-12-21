@@ -993,6 +993,7 @@ describe('useWorkspaceSession', () => {
 
     // Logout (local clear & error) — server reports unauthenticated after logout
     vi.spyOn(api, 'getAuthMe').mockResolvedValue({ ...devAuth, authenticated: false, user: null });
+    listWsSpy.mockResolvedValue([]);
     vi.spyOn(api, 'logout')
       .mockResolvedValueOnce({ loggedOut: true })
       .mockRejectedValueOnce(new Error('logout failed'));

@@ -133,6 +133,7 @@ export function AdminProjectsTab({
             <Select
               size="xs"
               w={150}
+              aria-label="Filter projects by dialect"
               value={projDialect}
               onChange={(v) => {
                 setProjDialect(v ?? 'ALL');
@@ -251,9 +252,10 @@ export function AdminProjectsTab({
                             <Tooltip label="Delete project">
                               <ActionIcon
                                 className="sdg-danger-hover"
-                                size="sm"
+                                size={24}
                                 variant="subtle"
                                 color="gray"
+                                aria-label={`Delete project ${p.name}`}
                                 onClick={() => void handleDeleteProject(p.name)}
                               >
                                 <Trash2 size={13} />

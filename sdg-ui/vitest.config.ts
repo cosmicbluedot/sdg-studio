@@ -17,10 +17,10 @@ export default defineConfig({
       reporter: ['text', 'json-summary'],
       thresholds: {
         // Honest full-UI regression floor across all of src/ (components + logic)
-        lines: 42,
-        branches: 30,
-        functions: 33,
-        statements: 40,
+        lines: 82,
+        branches: 70,
+        functions: 70,
+        statements: 80,
         // Strict per-glob coverage gates for logic layers
         'src/api/**/*.ts': {
           lines: 90,

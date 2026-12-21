@@ -44,7 +44,7 @@ function loadGuides(): Promise<Record<RuleGuideId, BusinessRuleGuide>> {
 
 interface RuleExamplePopoverProps {
   ruleId: RuleGuideId;
-  size?: 'xs' | 'sm';
+  size?: 'xs' | 'sm' | number;
   zIndex?: number;
   withinPortal?: boolean;
 }
@@ -53,12 +53,7 @@ interface RuleExamplePopoverProps {
  * Compact (i) info button that lazily loads the scenario-rich, 1-to-1 field-mapped
  * worked example popover only on first open, keeping 60+ KB of copy out of the main bundle.
  */
-export function RuleExamplePopover({
-  ruleId,
-  size = 'xs',
-  zIndex = 450,
-  withinPortal = true,
-}: RuleExamplePopoverProps) {
+export function RuleExamplePopover({ ruleId, size = 24, zIndex = 450, withinPortal = true }: RuleExamplePopoverProps) {
   const [opened, setOpened] = useState(false);
   const [guides, setGuides] = useState<Record<RuleGuideId, BusinessRuleGuide> | null>(cachedGuides);
   const meta = RULE_GUIDE_META[ruleId];
