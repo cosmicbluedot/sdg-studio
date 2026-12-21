@@ -206,21 +206,25 @@ class LiquibaseMultiDbAndResumeIT {
     }
 
     private static long runLiquibaseAndVerifyTables(HikariDataSource ds) throws Exception {
+        String changeLogTable;
         try (Connection conn = ds.getConnection()) {
             Database database = DatabaseFactory.getInstance()
                     .findCorrectDatabaseImplementation(new JdbcConnection(conn));
+            changeLogTable = database.getDatabaseChangeLogTableName();
             ClassLoaderResourceAccessor accessor = new ClassLoaderResourceAccessor(
                     LiquibaseMultiDbAndResumeIT.class.getClassLoader());
             try (Liquibase liquibase = new Liquibase(MetaSchemaDdlExporter.MASTER_CHANGELOG, accessor, database)) {
                 liquibase.update(new Contexts(), new LabelExpression());
             }
+        }
 
+        try (Connection verifyConn = ds.getConnection()) {
             for (String table : MetaSchemaDdlExporter.REQUIRED_TABLES) {
-                try (Statement st = conn.createStatement()) {
+                try (Statement st = verifyConn.createStatement()) {
                     st.execute("SELECT 1 FROM " + table + " WHERE 1 = 0");
                 }
             }
-            return queryLong(conn, "SELECT COUNT(*) FROM " + database.getDatabaseChangeLogTableName());
+            return queryLong(verifyConn, "SELECT COUNT(*) FROM " + changeLogTable);
         }
     }
 

@@ -107,7 +107,7 @@ SDG Studio decouples **Storage Mode**, **DB Migration Mode**, and **Authenticati
 
 ## 3. Complete Environment Variables & Configuration Reference
 
-Every property in [application.yml](../sdg-server/src/main/resources/application.yml) can be overridden via environment variables or Spring Boot `--property=value` flags.
+Every property in [application.yml](https://github.com/cosmicbluedot/sdg-studio/blob/main/sdg-server/src/main/resources/application.yml) can be overridden via environment variables or Spring Boot `--property=value` flags.
 
 ### 3.1 Server, Observability, Concurrency, Rate Limiting & Secrets
 
@@ -271,7 +271,7 @@ If a DBA has not yet applied a release's DDL (for example, new tables from chang
 
 ## 5. Enterprise Metadata Schema & Index Reference (15 Tables · 17 Changesets · 19 Indexes)
 
-Defined in [db.changelog-master.yaml](../sdg-server/src/main/resources/db/changelog/db.changelog-master.yaml) across **6 versioned Liquibase changelogs** (`001`–`006`), totaling **17 changesets**, **15 tables**, **15 primary keys**, **5 unique constraints**, **7 cascading foreign keys** (`ON DELETE CASCADE`), and **19 secondary indexes**:
+Defined in [db.changelog-master.yaml](https://github.com/cosmicbluedot/sdg-studio/blob/main/sdg-server/src/main/resources/db/changelog/db.changelog-master.yaml) across **6 versioned Liquibase changelogs** (`001`–`006`), totaling **17 changesets**, **15 tables**, **15 primary keys**, **5 unique constraints**, **7 cascading foreign keys** (`ON DELETE CASCADE`), and **19 secondary indexes**:
 
 | # | Table | Changelog (Changeset) | Purpose | PK / UK / FK | Secondary Indexes | Notable Columns |
 |---|---|---|---|---|---|---|
@@ -350,7 +350,7 @@ Many corporate Entra ID app registrations return only `oid`, `preferred_username
 ![Platform Admin Portal showing all projects, DB teams, users, audit log, and CI/CD API tokens](images/17-admin-portal-projects.png)
 
 ### 6.2 Local & Production Keycloak 26.8.2 (`--profile auth`)
-`compose.yaml` bundles Keycloak `26.8.2` pre-loaded with [docker/keycloak/sdg-dev-realm.json](../docker/keycloak/sdg-dev-realm.json) (`sdg-dev` realm, client `sdg-studio` / `sdg-dev-secret`, admin console http://localhost:8180 `admin`/`admin`):
+`compose.yaml` bundles Keycloak `26.8.2` pre-loaded with [docker/keycloak/sdg-dev-realm.json](https://github.com/cosmicbluedot/sdg-studio/blob/main/docker/keycloak/sdg-dev-realm.json) (`sdg-dev` realm, client `sdg-studio` / `sdg-dev-secret`, admin console http://localhost:8180 `admin`/`admin`):
 
 ```bash
 # macOS / Linux
@@ -437,7 +437,7 @@ curl -fsS -X POST "https://sdg.company.com/api/v1/projects/ecommerce-postgres/ru
 * **TypeScript SDK (`sdg-sdk-ts/`, `@sdg-studio/sdk`):** Zero-dependency typed client (`SdgClient`: `projects`, `runs`, `vending`, `webhooks`, `SdgApiError`).
 * **Python SDK (`sdg-sdk-python/`, `sdg-studio-client`):** Zero-dependency Python 3.10+ client (`SdgClient` with `with client.lease(...):` context manager and `wait_for_run`).
 * **Spring Boot 4 Starter (`sdg-spring-boot-starter`):** Auto-configured `SdgSeedingService`, JUnit 5 `@SdgSeed(project=..., bulkLoadMode=BulkLoadMode.AUTO, rollbackAfter=true)`, and `@SdgVend(project=..., scenario=...)` injecting `VendingLease`.
-* **IDE Schema:** [sdg-project.schema.json](../sdg-project.schema.json) (JSON Schema draft 2020-12).
+* **IDE Schema:** [sdg-project.schema.json](https://github.com/cosmicbluedot/sdg-studio/blob/main/sdg-project.schema.json) (JSON Schema draft 2020-12).
 
 ---
 
@@ -567,7 +567,7 @@ cd sdg-ui && npm run dev
 ```
 
 ### 10.3 Reusable GitHub Action, CI/CD Quality Gates & Release Pipelines
-* **Reusable GitHub Action ([`action.yml`](../action.yml)):** Drop SDG Studio's rule validation, breaking DDL schema-drift detection, and synthetic generation quality gates directly into any repository workflow (posts Markdown findings & Quality Reports to `$GITHUB_STEP_SUMMARY`):
+* **Reusable GitHub Action ([`action.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/action.yml)):** Drop SDG Studio's rule validation, breaking DDL schema-drift detection, and synthetic generation quality gates directly into any repository workflow (posts Markdown findings & Quality Reports to `$GITHUB_STEP_SUMMARY`):
   ```yaml
   - name: SDG Schema Drift & Quality Gate
     uses: cosmicbluedot/sdg-studio@v0.1.0
@@ -580,8 +580,8 @@ cd sdg-ui && npm run dev
       formats: SQL,PARQUET
       seed: "2026"
   ```
-* **[`.github/workflows/ci.yml`](../.github/workflows/ci.yml):** Runs on every push/PR to `main` — Node 26 `npm ci`, OpenAPI typegen sync (`npm run check:api-types`), Biome lint, Vitest unit/component tests, Vite build, bundle budget gate (`<= 40 kB` entry gzip, `<= 260 kB` eager gzip, deferred heavy chunks), TypeScript SDK build & `node --test`, Python SDK `py_compile` & `unittest`, JSON Schema validation, Java 25 `mvn -B test package` (including ArchUnit architectural rules & OpenAPI spec sync), JaCoCo coverage XML + CycloneDX SBOM (`target/classes/META-INF/sbom/application.cdx.json`) artifact upload, `cli` + `server` container builds, and a container-backed **Playwright E2E + WCAG 2.1 AA axe-core smoke suite** (`sdg-e2e/`).
-* **[`.github/workflows/release.yml`](../.github/workflows/release.yml) & [`packaging/homebrew/sdg.rb`](../packaging/homebrew/sdg.rb):** Triggered on `v*` Git tags — packages `sdg-cli.jar`, `sdg-server.jar`, `sdg-sbom.cdx.json`, `sdg-project.schema.json`, and `SHA256SUMS.txt`; runs a Trivy container vulnerability scan (`CRITICAL,HIGH`); compiles GraalVM 25 native CLI binaries (`sdg-linux-amd64`, `sdg-darwin-arm64`); builds & pushes multi-arch (`linux/amd64,linux/arm64`) `ghcr.io/cosmicbluedot/sdg-server` and `sdg-cli` images; lints (`--strict`), packages, and pushes the **OCI Helm chart** (`oci://ghcr.io/cosmicbluedot/charts/sdg-studio`); and publishes the GitHub Release.
+* **[`.github/workflows/ci.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/.github/workflows/ci.yml):** Runs on every push/PR to `main` — Node 26 `npm ci`, OpenAPI typegen sync (`npm run check:api-types`), Biome lint, Vitest unit/component tests, Vite build, bundle budget gate (`<= 40 kB` entry gzip, `<= 260 kB` eager gzip, deferred heavy chunks), TypeScript SDK build & `node --test`, Python SDK `py_compile` & `unittest`, JSON Schema validation, Java 25 `mvn -B test package` (including ArchUnit architectural rules & OpenAPI spec sync), JaCoCo coverage XML + CycloneDX SBOM (`target/classes/META-INF/sbom/application.cdx.json`) artifact upload, `cli` + `server` container builds, and a container-backed **Playwright E2E + WCAG 2.1 AA axe-core smoke suite** (`sdg-e2e/`).
+* **[`.github/workflows/release.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/.github/workflows/release.yml) & [`packaging/homebrew/sdg.rb`](https://github.com/cosmicbluedot/sdg-studio/blob/main/packaging/homebrew/sdg.rb):** Triggered on `v*` Git tags — packages `sdg-cli.jar`, `sdg-server.jar`, `sdg-sbom.cdx.json`, `sdg-project.schema.json`, and `SHA256SUMS.txt`; runs a Trivy container vulnerability scan (`CRITICAL,HIGH`); compiles GraalVM 25 native CLI binaries (`sdg-linux-amd64`, `sdg-darwin-arm64`); builds & pushes multi-arch (`linux/amd64,linux/arm64`) `ghcr.io/cosmicbluedot/sdg-server` and `sdg-cli` images; lints (`--strict`), packages, and pushes the **OCI Helm chart** (`oci://ghcr.io/cosmicbluedot/charts/sdg-studio`); and publishes the GitHub Release.
 
 ---
 
@@ -589,7 +589,7 @@ cd sdg-ui && npm run dev
 
 ### 11.1 Production Helm Chart (`charts/sdg-studio/` — Recommended)
 
-SDG Studio ships a hardened, production-ready Helm 3 chart ([`charts/sdg-studio/`](../charts/sdg-studio/)) supporting non-root `USER 10001`, DBA-governed `validate` mode, OIDC SSO, stateless S3 artifacts, HashiCorp Vault Kubernetes JWT auth, AES-256-GCM webhook encryption, Redis SSE relay, read-only external JDBC driver PVCs, `HorizontalPodAutoscaler`, `PodDisruptionBudget`, `Ingress`, and Prometheus Operator `ServiceMonitor`.
+SDG Studio ships a hardened, production-ready Helm 3 chart ([`charts/sdg-studio/`](https://github.com/cosmicbluedot/sdg-studio/tree/main/charts/sdg-studio)) supporting non-root `USER 10001`, DBA-governed `validate` mode, OIDC SSO, stateless S3 artifacts, HashiCorp Vault Kubernetes JWT auth, AES-256-GCM webhook encryption, Redis SSE relay, read-only external JDBC driver PVCs, `HorizontalPodAutoscaler`, `PodDisruptionBudget`, `Ingress`, and Prometheus Operator `ServiceMonitor`.
 
 ```bash
 # Install from GHCR OCI registry (after publishing a v* release tag)
@@ -806,7 +806,7 @@ spec:
 
 ## 12. Security Architecture, Hardening Checklist & Troubleshooting
 
-### Built-In Security Controls Summary (See also [SECURITY.md](../SECURITY.md))
+### Built-In Security Controls Summary (See also [SECURITY.md](https://github.com/cosmicbluedot/sdg-studio/blob/main/SECURITY.md))
 * **HTTP Security Headers (`SecurityHeadersFilter`):** Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()`, strict `Content-Security-Policy` (`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`), `Strict-Transport-Security: max-age=31536000; includeSubDomains` when `request.isSecure()`, and `Cache-Control: no-store, no-cache, must-revalidate` + `Pragma: no-cache` on all `/api/**` routes.
 * **JDBC & Outbound SSRF Hardening (`JdbcSecurityValidator`):** Allowlists 5 JDBC schemes (`postgresql`, `mysql`, `sqlserver`, `db2`, `oracle`), enforces 2,048-char max URL & rejects control characters, scans **35 dangerous driver/JNDI/RCE tokens** across the raw URL and up to **3 percent-decoded passes** (preserving `+`), unconditionally blocks **7 cloud metadata hosts + AWS IPv6 metadata** (`169.254.169.254`, `169.254.170.2`, `169.254.169.253`, `fd00:ec2::254`, `metadata.google.internal`, `metadata.goog`, `metadata.azure.internal` including hex/decimal IPv4, IPv4-mapped IPv6, multi-host strings, and Oracle TNS descriptors), blocks private/loopback networks when `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false`, and enforces `ProductionGuard` + distinct Source/Target checks. ArchUnit enforces that zero `@RestController` classes call `DriverManager` directly.
 * **SQL, SpEL & Upload Sandboxing:** `SqlSafetyGuard` sanitizes `WHERE` subset predicates; SpEL formulas run strictly inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; project ZIP imports enforce Zip-Slip canonicalization, max **500 entries / 50 MB**, and extension allowlists; runtime driver JARs verify PKZip magic bytes and default off in `oidc` mode.

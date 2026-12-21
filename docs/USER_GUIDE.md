@@ -587,7 +587,7 @@ The **Integrate** hub bridges visual design with GitOps, automated testing, and 
 
 ![Integrate YAML & CI/CD tab showing CodeMirror 6 YAML editor, live validation, and CI/CD CLI commands](images/09-yaml-cicd.png)
 
-- **CodeMirror 6 YAML Editor**: Full syntax highlighting, line numbers, search, undo/redo, and IDE autocomplete backed by [sdg-project.schema.json](../sdg-project.schema.json) (JSON Schema draft 2020-12).
+- **CodeMirror 6 YAML Editor**: Full syntax highlighting, line numbers, search, undo/redo, and IDE autocomplete backed by [sdg-project.schema.json](https://github.com/cosmicbluedot/sdg-studio/blob/main/sdg-project.schema.json) (JSON Schema draft 2020-12).
 - **Pre-Save Diff & Optimistic Locking**: Saves use `PUT /api/v1/projects/{project}/config/yaml` with `If-Match` version protection and automatic Revision snapshots.
 - **Ready-to-Copy CI/CD Snippets**: Copy `sdg validate`, `sdg diff --fail-on-breaking`, and `sdg generate` commands pre-populated with your active project name.
 
@@ -700,7 +700,7 @@ Available as a standard JVM container (`sdg-cli`) or an instant-start **GraalVM 
 
 ### 14.2 Reusable GitHub Action (`action.yml`)
 
-Drop SDG Studio's root [action.yml](../action.yml) directly into any repository's pull-request workflow to gate breaking schema drift and business-rule invariants with an automatic GitHub Step Summary:
+Drop SDG Studio's root [action.yml](https://github.com/cosmicbluedot/sdg-studio/blob/main/action.yml) directly into any repository's pull-request workflow to gate breaking schema drift and business-rule invariants with an automatic GitHub Step Summary:
 
 ```yaml
 name: Synthetic Data Quality & Schema Drift Gate
