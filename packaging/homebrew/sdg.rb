@@ -1,11 +1,11 @@
 class Sdg < Formula
   desc "Constraint-aware synthetic data generator CLI for enterprise relational databases"
   homepage "https://github.com/cosmicbluedot/sdg-studio"
-  version "0.1.0"
+  version "0.2.2"
   license "Apache-2.0"
 
   url "https://github.com/cosmicbluedot/sdg-studio/releases/download/v#{version}/sdg-cli.jar"
-  sha256 "18c29a8a123f6769d813ffd45d84405ff2c7158fbfacac4296569b996ab3cbe1"
+  sha256 "b68efe42265a3eb02c22164efa5aa8646ae163f468135205c50990334e6ee6fe"
 
   depends_on "openjdk@25"
 
