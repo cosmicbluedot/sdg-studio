@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-21
+
+### Fixed
+- **GraalVM Native CLI Parquet Reflection:** Registered Apache Parquet `BitPacking` classes (`LemireBitPacking*`, `ByteBitPacking*`, `ByteBitPackingForLong*`), `DefaultV1ValuesWriterFactory`/`DefaultV2ValuesWriterFactory`, and `FpeAlgorithm` in `sdg-cli`'s GraalVM `reflect-config.json` so native `sdg generate` exports Parquet cleanly.
+- **OpenSSF Scorecard Fuzzing Detection & CI Maven Resilience:** Moved `SecurityGuardsFuzzer` to `sdg-core/src/fuzz/java` (compiled into test sources via `build-helper-maven-plugin`) and added Maven Central HTTP 429 retry/backoff loops to `ci.yml` and `security.yml`.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
@@ -146,6 +152,7 @@ Initial production release of **SDG Studio** (Apache License 2.0) — a containe
 - **Reusable GitHub Action (`action.yml`)**: Composite CI gate for DDL schema drift (`diff --fail-on-breaking`), rule validation (`validate`), deterministic generation with quality assertions (`generate`), and rich `$GITHUB_STEP_SUMMARY` reports.
 - **Multi-Arch Release Pipeline**: Automated `linux/amd64` + `linux/arm64` `ghcr.io` container images (`sdg-server`, `sdg-cli`), OCI Helm chart publishing, CycloneDX SBOM, Trivy scans, and CodeQL SAST.
 
-[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/cosmicbluedot/sdg-studio/releases/tag/v0.1.0
