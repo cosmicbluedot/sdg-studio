@@ -361,7 +361,7 @@ public class JdbcSecurityRepository implements SecurityRepository {
         if (type == PrincipalType.GROUP && trimmed.startsWith("/")) {
             trimmed = trimmed.substring(1);
         }
-        return type == PrincipalType.USER ? trimmed.toLowerCase(Locale.ROOT) : trimmed.toLowerCase(Locale.ROOT);
+        return trimmed.toLowerCase(Locale.ROOT);
     }
 
     static String normalizeTeamName(String raw) {

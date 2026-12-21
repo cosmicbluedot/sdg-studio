@@ -78,7 +78,10 @@ class PlatformObservabilityAndScaleIntegrationTest {
                 .andExpect(result -> assertThat(result.getResponse().getContentAsString())
                         .contains("sdg_runs_started_total")
                         .contains("sdg_runs_active")
-                        .contains("sdg_vend_requests_total"));
+                        .contains("sdg_vend_requests_total")
+                        .contains("sdg_webhooks_outbox_depth")
+                        .contains("sdg_webhooks_outbox_dead_letters")
+                        .contains("sdg_webhooks_deliveries_total"));
     }
 
     @Test

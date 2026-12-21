@@ -22,6 +22,11 @@ data:
   SDG_RATE_LIMIT_VEND_RPM: {{ .Values.config.rateLimitVendRpm | toString | quote }}
   SDG_SESSION_TIMEOUT: {{ .Values.config.sessionTimeout | quote }}
   SERVER_SERVLET_SESSION_COOKIE_SECURE: {{ .Values.config.sessionCookieSecure | toString | quote }}
+  {{- if .Values.tracing.enabled }}
+  SDG_OTEL_ENABLED: "true"
+  SDG_OTEL_ENDPOINT: {{ .Values.tracing.otlpEndpoint | quote }}
+  SDG_OTEL_SAMPLE_RATE: {{ .Values.tracing.sampleRate | toString | quote }}
+  {{- end }}
 
   # Authentication & OIDC SSO
   SDG_AUTH_MODE: {{ .Values.auth.mode | quote }}

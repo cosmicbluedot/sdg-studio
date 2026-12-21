@@ -26,4 +26,10 @@ public interface WebhookStore {
     void updateDelivery(WebhookDeliveryRecord delivery);
 
     List<WebhookDeliveryRecord> listDeliveries(String projectName, String webhookId, int limit);
+
+    record OutboxCounts(long pendingOrRetrying, long deadLetters) {}
+
+    default OutboxCounts outboxCounts() {
+        return new OutboxCounts(0L, 0L);
+    }
 }

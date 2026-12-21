@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "SDG CLI generate --json output contract",
+  "type": "object",
+  "required": ["rowsGenerated", "durationMs", "rowsPerSecond", "seed", "allAssertionsPassed"],
+  "additionalProperties": false,
+  "properties": {
+    "rowsGenerated": { "type": "integer", "minimum": 0 },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "rowsPerSecond": { "type": "integer", "minimum": 0 },
+    "seed": { "type": "integer" },
+    "allAssertionsPassed": { "type": "boolean" },
+    "manifestPath": { "type": "string" },
+    "bulkLoadReport": { "type": "object" }
+  }
+}

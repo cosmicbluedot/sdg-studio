@@ -517,8 +517,6 @@ public final class JdbcCopyAndMaskRunner {
                 boolean hasSelfRef = table.foreignKeys().stream().anyMatch(ForeignKeyDef::isSelfReference);
                 Map<CompositeKey, Map<String, Object>> orderedBuf = hasSelfRef ? new HashMap<>(subsetKeys.size()) : null;
                 long[] countRef = {0L};
-                Map<String, ColumnDef> colByUpper = new HashMap<>(cols.size());
-                for (ColumnDef c : cols) colByUpper.put(c.name().toUpperCase(Locale.ROOT), c);
 
                 RelationalSubsetResolver.forEachKeyBatch(
                         sourceConnection, dialect, table, pkDefs, subsetKeys, selectPrefix, null, rs -> {

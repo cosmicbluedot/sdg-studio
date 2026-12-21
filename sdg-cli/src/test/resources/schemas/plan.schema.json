@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "SDG CLI plan --json output contract",
+  "type": "object",
+  "required": ["insertOrder", "deleteOrder"],
+  "additionalProperties": false,
+  "properties": {
+    "insertOrder": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["table", "mode", "targetRows", "activeFks", "selfFks", "deferredFks"],
+        "additionalProperties": false,
+        "properties": {
+          "table": { "type": "string" },
+          "mode": { "type": "string" },
+          "targetRows": { "type": "integer", "minimum": 0 },
+          "activeFks": { "type": "integer", "minimum": 0 },
+          "selfFks": { "type": "integer", "minimum": 0 },
+          "deferredFks": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "deleteOrder": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

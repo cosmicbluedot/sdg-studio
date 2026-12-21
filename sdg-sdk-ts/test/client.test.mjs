@@ -1,7 +1,21 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { SdgApiError, SdgClient, verifyWebhookSignature } from '../dist/index.js';
+import {
+  SDK_ENDPOINT_CONTRACTS,
+  SdgApiError,
+  SdgAuthenticationError,
+  SdgClient,
+  SdgError,
+  SdgNotFoundError,
+  SdgRateLimitError,
+  SdgServerError,
+  SdgTimeoutError,
+  SdgValidationError,
+  parseRetryAfterSeconds,
+  verifyWebhookSignature,
+} from '../dist/index.js';
 
 function jsonRes(body, status = 200, statusText = 'OK', extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -91,50 +105,73 @@ describe('@sdg-studio/sdk', () => {
       }
     });
 
-    it('throws SdgApiError with RFC 9457 ProblemDetail fields including version conflict metadata', async () => {
-      const client = new SdgClient({
-        baseUrl: 'https://sdg.example.test',
-        fetchImpl: async () =>
-          jsonRes(
-            {
-              type: 'urn:sdg:error:validation',
-              title: 'Validation Failed',
-              status: 422,
-              detail: 'Invalid project name',
-              code: 'validation_error',
-              requestId: 'req-99',
-              fieldErrors: [{ field: 'name', message: 'must match slug pattern', rejectedValue: 'bad name!' }],
-              currentVersion: 5,
-              expectedVersion: 4,
-            },
-            422,
-            'Unprocessable Entity',
-            { 'Content-Type': 'application/problem+json' }
-          ),
-      });
+    it('maps HTTP statuses to the full typed SdgError hierarchy including RFC 9457 ProblemDetail fields', async () => {
+      const scenarios = [
+        { status: 401, expectedClass: SdgAuthenticationError, name: 'SdgAuthenticationError' },
+        { status: 403, expectedClass: SdgAuthenticationError, name: 'SdgAuthenticationError' },
+        { status: 404, expectedClass: SdgNotFoundError, name: 'SdgNotFoundError' },
+        { status: 400, expectedClass: SdgValidationError, name: 'SdgValidationError' },
+        { status: 422, expectedClass: SdgValidationError, name: 'SdgValidationError' },
+        { status: 429, expectedClass: SdgRateLimitError, name: 'SdgRateLimitError', headers: { 'Retry-After': '7' } },
+        { status: 500, expectedClass: SdgServerError, name: 'SdgServerError' },
+        { status: 503, expectedClass: SdgServerError, name: 'SdgServerError' },
+        { status: 409, expectedClass: SdgApiError, name: 'SdgApiError' },
+      ];
 
-      await assert.rejects(
-        () => client.projects.create({ name: 'bad name!' }),
-        (err) => {
-          assert.ok(err instanceof SdgApiError);
-          assert.ok(err instanceof Error);
-          assert.equal(err.name, 'SdgApiError');
-          assert.equal(err.status, 422);
-          assert.equal(err.message, 'Invalid project name');
-          assert.equal(err.code, 'validation_error');
-          assert.equal(err.requestId, 'req-99');
-          assert.equal(err.fieldErrors.length, 1);
-          assert.equal(err.fieldErrors[0].field, 'name');
-          assert.equal(err.problem?.currentVersion, 5);
-          assert.equal(err.problem?.expectedVersion, 4);
-          return true;
-        }
-      );
+      for (const sc of scenarios) {
+        const client = new SdgClient({
+          baseUrl: 'https://sdg.example.test',
+          maxRetries: 0,
+          fetchImpl: async () =>
+            jsonRes(
+              {
+                type: `urn:sdg:error:status_${sc.status}`,
+                title: `Status ${sc.status}`,
+                status: sc.status,
+                detail: `Error detail ${sc.status}`,
+                code: `code_${sc.status}`,
+                requestId: `req-${sc.status}`,
+                fieldErrors: sc.status === 422 ? [{ field: 'name', message: 'must match slug pattern', rejectedValue: 'bad!' }] : [],
+                currentVersion: 5,
+                expectedVersion: 4,
+              },
+              sc.status,
+              'Error',
+              { 'Content-Type': 'application/problem+json', ...(sc.headers ?? {}) }
+            ),
+        });
+
+        await assert.rejects(
+          () => client.projects.create({ name: 'test' }),
+          (err) => {
+            assert.ok(err instanceof sc.expectedClass, `expected ${sc.name} for HTTP ${sc.status}`);
+            assert.ok(err instanceof SdgApiError);
+            assert.ok(err instanceof SdgError);
+            assert.ok(err instanceof Error);
+            assert.equal(err.name, sc.name);
+            assert.equal(err.status, sc.status);
+            assert.equal(err.message, `Error detail ${sc.status}`);
+            assert.equal(err.code, `code_${sc.status}`);
+            assert.equal(err.requestId, `req-${sc.status}`);
+            if (sc.status === 429) {
+              assert.equal(err.retryAfter, 7);
+            }
+            if (sc.status === 422) {
+              assert.equal(err.fieldErrors.length, 1);
+              assert.equal(err.fieldErrors[0].field, 'name');
+              assert.equal(err.problem?.currentVersion, 5);
+              assert.equal(err.problem?.expectedVersion, 4);
+            }
+            return true;
+          }
+        );
+      }
     });
 
     it('falls back cleanly on non-JSON error responses and JSON responses missing detail/code', async () => {
       const client = new SdgClient({
         baseUrl: 'https://sdg.example.test',
+        maxRetries: 0,
         fetchImpl: async (url) => {
           if (String(url).endsWith('/html')) {
             return new Response('<html>502 Bad Gateway</html>', {
@@ -150,6 +187,7 @@ describe('@sdg-studio/sdk', () => {
       await assert.rejects(
         () => client.projects.get('html'),
         (err) => {
+          assert.ok(err instanceof SdgServerError);
           assert.ok(err instanceof SdgApiError);
           assert.equal(err.status, 502);
           assert.equal(err.code, 'http_502');
@@ -164,7 +202,7 @@ describe('@sdg-studio/sdk', () => {
       await assert.rejects(
         () => client.projects.get('json-minimal'),
         (err) => {
-          assert.ok(err instanceof SdgApiError);
+          assert.ok(err instanceof SdgServerError);
           assert.equal(err.status, 500);
           assert.equal(err.code, 'http_500');
           assert.equal(err.message, '500 Internal Server Error');
@@ -174,10 +212,11 @@ describe('@sdg-studio/sdk', () => {
       );
     });
 
-    it('propagates network failures and AbortSignal cancellations', async () => {
+    it('propagates network failures, caller AbortSignal cancellations, and raises SdgTimeoutError on timeoutMs', async () => {
       const controller = new AbortController();
       const client = new SdgClient({
         baseUrl: 'https://sdg.example.test',
+        timeoutMs: 0,
         fetchImpl: async (_url, init) => {
           if (init?.signal?.aborted) {
             throw new DOMException('Request aborted', 'AbortError');
@@ -193,6 +232,185 @@ describe('@sdg-studio/sdk', () => {
         () => client.runs.start('demo', { formats: ['JSON'] }, { signal: controller.signal }),
         (err) => err.name === 'AbortError'
       );
+
+      // Configurable timeoutMs aborts slow fetch and raises SdgTimeoutError
+      const timeoutClient = new SdgClient({
+        baseUrl: 'https://sdg.example.test',
+        timeoutMs: 25,
+        fetchImpl: async (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal.reason ?? new DOMException('Aborted', 'AbortError')));
+          }),
+      });
+
+      await assert.rejects(
+        () => timeoutClient.projects.list(),
+        (err) => {
+          assert.ok(err instanceof SdgTimeoutError);
+          assert.ok(err instanceof SdgError);
+          assert.equal(err.name, 'SdgTimeoutError');
+          assert.equal(err.timeoutMs, 25);
+          assert.match(err.message, /timed out after 25ms/i);
+          return true;
+        }
+      );
+    });
+  });
+
+  describe('exponential backoff retries & Retry-After handling', () => {
+    it('retries idempotent GET on 429/502/503/504 with Retry-After and exponential backoff', async () => {
+      const sleeps = [];
+      let attempts = 0;
+      const responses = [
+        () => jsonRes({ detail: 'Rate limited' }, 429, 'Too Many Requests', { 'Retry-After': '1.5' }),
+        () => new Response('Bad Gateway', { status: 502, statusText: 'Bad Gateway' }),
+        () => jsonRes({ detail: 'Unavailable' }, 503, 'Service Unavailable'),
+        () => jsonRes({ data: [], nextCursor: null, hasMore: false, total: 0 }, 200),
+      ];
+      const client = new SdgClient({
+        baseUrl: 'https://sdg.example.test',
+        maxRetries: 3,
+        retryBaseDelayMs: 100,
+        retryMaxDelayMs: 5_000,
+        sleepImpl: async (ms) => {
+          sleeps.push(ms);
+        },
+        fetchImpl: async () => responses[attempts++](),
+      });
+
+      const page = await client.projects.list();
+      assert.equal(page.total, 0);
+      assert.equal(attempts, 4);
+      // Attempt 0: Retry-After 1.5s -> 1500ms; Attempt 1: 100 * 2^1 = 200ms; Attempt 2: 100 * 2^2 = 400ms
+      assert.deepEqual(sleeps, [1500, 200, 400]);
+    });
+
+    it('retries POST only when Idempotency-Key is supplied and refuses to retry unsafe POST', async () => {
+      const sleeps = [];
+      let unsafeAttempts = 0;
+      const unsafeClient = new SdgClient({
+        baseUrl: 'https://sdg.example.test',
+        maxRetries: 3,
+        retryBaseDelayMs: 50,
+        sleepImpl: async (ms) => {
+          sleeps.push(ms);
+        },
+        fetchImpl: async () => {
+          unsafeAttempts++;
+          return jsonRes({ detail: 'Gateway timeout' }, 504, 'Gateway Timeout');
+        },
+      });
+
+      await assert.rejects(
+        () => unsafeClient.runs.start('demo', { formats: ['SQL'] }),
+        (err) => err instanceof SdgServerError && err.status === 504
+      );
+      assert.equal(unsafeAttempts, 1);
+      assert.deepEqual(sleeps, []);
+
+      let idemAttempts = 0;
+      const idemClient = new SdgClient({
+        baseUrl: 'https://sdg.example.test',
+        maxRetries: 2,
+        retryBaseDelayMs: 50,
+        sleepImpl: async (ms) => {
+          sleeps.push(ms);
+        },
+        fetchImpl: async () => {
+          idemAttempts++;
+          if (idemAttempts < 3) {
+            return jsonRes({ detail: 'Transient 503' }, 503, 'Service Unavailable');
+          }
+          return jsonRes({
+            runId: 'run-retried',
+            workspace: 'demo',
+            status: 'PENDING',
+            startedAt: '2026-01-01T00:00:00Z',
+            rowsEmitted: 0,
+            exportedFiles: [],
+          }, 202);
+        },
+      });
+
+      const run = await idemClient.runs.start('demo', { formats: ['SQL'] }, { idempotencyKey: 'safe-retry-key' });
+      assert.equal(run.runId, 'run-retried');
+      assert.equal(idemAttempts, 3);
+      assert.deepEqual(sleeps, [50, 100]);
+    });
+
+    it('parses Retry-After delta-seconds and HTTP-date values cleanly', () => {
+      const now = Date.UTC(2026, 0, 1, 12, 0, 0);
+      assert.equal(parseRetryAfterSeconds('3', now), 3);
+      assert.equal(parseRetryAfterSeconds('0', now), 0);
+      assert.equal(parseRetryAfterSeconds('Thu, 01 Jan 2026 12:00:05 GMT', now), 5);
+      assert.equal(parseRetryAfterSeconds('Thu, 01 Jan 2026 11:59:00 GMT', now), 0);
+      assert.equal(parseRetryAfterSeconds('not-a-date', now), undefined);
+      assert.equal(parseRetryAfterSeconds(null, now), undefined);
+    });
+  });
+
+  describe('OpenAPI path parity contract', () => {
+    it('matches every SDK endpoint template and live client call against sdg-ui/openapi/platform-openapi.json', async () => {
+      const openApiUrl = new URL('../../sdg-ui/openapi/platform-openapi.json', import.meta.url);
+      const spec = JSON.parse(readFileSync(openApiUrl, 'utf8'));
+      const paths = spec.paths;
+      assert.ok(paths && typeof paths === 'object');
+
+      // 1. Every declared contract entry exists in OpenAPI with the exact HTTP method
+      for (const endpoint of SDK_ENDPOINT_CONTRACTS) {
+        const pathItem = paths[endpoint.path];
+        assert.ok(pathItem, `Missing OpenAPI path template: ${endpoint.path}`);
+        assert.ok(
+          pathItem[endpoint.method.toLowerCase()],
+          `Missing HTTP method ${endpoint.method} on OpenAPI path ${endpoint.path}`
+        );
+      }
+
+      // 2. Exercise every client resource method and verify each emitted (method, path) matches an OpenAPI template
+      const recorded = [];
+      const client = new SdgClient({
+        baseUrl: 'https://sdg.example.test',
+        fetchImpl: async (url, init) => {
+          const parsed = new URL(String(url));
+          recorded.push({ method: init.method.toUpperCase(), pathname: parsed.pathname });
+          if (init.method === 'DELETE') return new Response(null, { status: 204 });
+          return jsonRes({ data: [], nextCursor: null, hasMore: false, total: 0 });
+        },
+      });
+
+      await client.projects.list();
+      await client.projects.get('demo');
+      await client.projects.create({ name: 'demo' });
+      await client.projects.rename('demo', 'demo2');
+      await client.projects.clone('demo', 'demo-copy');
+      await client.projects.delete('demo-copy');
+      await client.runs.start('demo');
+      await client.runs.list('demo');
+      await client.runs.get('run-1');
+      await client.runs.cancel('run-1');
+      await client.runs.rollback('run-1', {});
+      await client.vending.vend('demo');
+      await client.vending.checkout('demo', 'vip');
+      await client.vending.renew('demo', 'lease-1', 60);
+      await client.vending.release('demo', 'lease-1');
+      await client.vending.listLeases('demo');
+      await client.webhooks.list('demo');
+      await client.webhooks.create('demo', { targetUrl: 'https://hooks.example.test', events: ['run.completed'] });
+      await client.webhooks.delete('demo', 'wh-1');
+      await client.webhooks.test('demo', 'wh-1');
+      await client.security.listSecretProviders();
+
+      assert.equal(recorded.length, SDK_ENDPOINT_CONTRACTS.length);
+      const specTemplates = Object.entries(paths).map(([tpl, item]) => ({
+        tpl,
+        regex: new RegExp('^' + tpl.replace(/\{[^}]+\}/g, '[^/]+') + '$'),
+        methods: new Set(Object.keys(item).map((m) => m.toUpperCase())),
+      }));
+
+      for (const call of recorded) {
+        const matched = specTemplates.some((t) => t.regex.test(call.pathname) && t.methods.has(call.method));
+        assert.ok(matched, `SDK emitted unmapped endpoint: ${call.method} ${call.pathname}`);
+      }
     });
   });
 
@@ -335,7 +553,7 @@ describe('@sdg-studio/sdk', () => {
       assert.equal(idx, 4);
     });
 
-    it('waitForCompletion throws timeout error when deadline expires', async () => {
+    it('waitForCompletion throws SdgTimeoutError when deadline expires', async () => {
       const client = new SdgClient({
         baseUrl: 'https://sdg.example.test',
         fetchImpl: async () =>
@@ -351,7 +569,7 @@ describe('@sdg-studio/sdk', () => {
 
       await assert.rejects(
         () => client.runs.waitForCompletion('run-stuck', 10, 15),
-        /Timed out waiting for run run-stuck/
+        (err) => err instanceof SdgTimeoutError && /Timed out waiting for run run-stuck/.test(err.message)
       );
     });
   });

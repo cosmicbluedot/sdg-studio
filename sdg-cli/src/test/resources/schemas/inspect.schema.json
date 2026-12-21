@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "SDG CLI inspect --json output contract",
+  "type": "object",
+  "required": ["dialect", "tableCount", "tables"],
+  "additionalProperties": false,
+  "properties": {
+    "dialect": { "type": "string" },
+    "tableCount": { "type": "integer", "minimum": 0 },
+    "tables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["table", "columns", "primaryKey", "foreignKeys", "checks"],
+        "additionalProperties": false,
+        "properties": {
+          "table": { "type": "string" },
+          "columns": { "type": "integer", "minimum": 0 },
+          "primaryKey": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "foreignKeys": { "type": "integer", "minimum": 0 },
+          "checks": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

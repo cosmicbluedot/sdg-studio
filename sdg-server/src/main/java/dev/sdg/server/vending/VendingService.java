@@ -31,6 +31,8 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -137,7 +139,9 @@ public class VendingService {
             Optional<IdempotencyStore.StoredResponse> found = idempotencyStore.find(idemScope, cleanKey);
             if (found.isPresent()) {
                 IdempotencyStore.StoredResponse stored = found.get();
-                if (!stored.requestHash().equals(reqHash)) {
+                if (!MessageDigest.isEqual(
+                        stored.requestHash().getBytes(StandardCharsets.UTF_8),
+                        reqHash.getBytes(StandardCharsets.UTF_8))) {
                     throw new ResponseStatusException(HttpStatus.CONFLICT,
                             "Idempotency-Key '" + cleanKey + "' was already used with a different request payload.");
                 }

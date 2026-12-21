@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "SDG CLI diff --json output contract",
+  "type": "object",
+  "required": ["hasChanges", "hasBreakingChanges", "diff", "impactedRules"],
+  "additionalProperties": false,
+  "properties": {
+    "hasChanges": { "type": "boolean" },
+    "hasBreakingChanges": { "type": "boolean" },
+    "diff": {
+      "type": "object",
+      "required": ["addedTables", "removedTables", "columnChanges", "warnings", "constraintChanges"],
+      "properties": {
+        "addedTables": { "type": "array" },
+        "removedTables": { "type": "array" },
+        "columnChanges": { "type": "array" },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "constraintChanges": { "type": "array" },
+        "hasChanges": { "type": "boolean" },
+        "hasBreakingChanges": { "type": "boolean" }
+      }
+    },
+    "impactedRules": { "type": "array" }
+  }
+}

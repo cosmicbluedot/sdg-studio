@@ -108,7 +108,6 @@ public class SdgSeedingService {
 
         Path workspaceDir = tryResolveWorkspaceDir(yamlRes);
         Path manifestDir = Files.createTempDirectory("sdg-spring-runs-");
-        String runId = "spring-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 6);
 
         try (Connection conn = dataSource.getConnection()) {
             String jdbcUrl = conn.getMetaData().getURL();

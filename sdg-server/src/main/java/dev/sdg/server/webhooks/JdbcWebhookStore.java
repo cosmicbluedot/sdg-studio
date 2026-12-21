@@ -252,6 +252,19 @@ public class JdbcWebhookStore implements WebhookStore {
                 .query(deliveryListExtractor(cap));
     }
 
+    @Override
+    public OutboxCounts outboxCounts() {
+        long pending = jdbc.sql("""
+                SELECT COUNT(*) FROM sdg_webhook_deliveries
+                WHERE status IN ('PENDING', 'RETRYING')
+                """).query(Long.class).single();
+        long dead = jdbc.sql("""
+                SELECT COUNT(*) FROM sdg_webhook_deliveries
+                WHERE status = 'FAILED'
+                """).query(Long.class).single();
+        return new OutboxCounts(pending, dead);
+    }
+
     private ResultSetExtractor<List<WebhookDeliveryRecord>> deliveryListExtractor(int cap) {
         return rs -> {
             List<WebhookDeliveryRecord> out = new ArrayList<>(Math.min(cap, 32));

@@ -13,6 +13,7 @@ import dev.sdg.server.webhooks.WebhookModels.DeliveryStatus;
 import dev.sdg.server.webhooks.WebhookModels.WebhookDeliveryRecord;
 import dev.sdg.server.webhooks.WebhookModels.WebhookDeliveryView;
 import dev.sdg.server.webhooks.WebhookModels.WebhookView;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import liquibase.integration.spring.SpringLiquibase;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -154,7 +155,8 @@ class WebhookDeliveryOutboxTest {
         HttpServer receiver = startReceiver(responseStatus, received);
 
         FilesystemWebhookStore store = new FilesystemWebhookStore(artifactStore);
-        WebhookService service = new WebhookService(store, authz, auditStore, props, clock, WebhookService.RETRY_DELAYS_MS);
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        WebhookService service = new WebhookService(store, authz, auditStore, props, clock, WebhookService.RETRY_DELAYS_MS, meters);
         try {
             String url = "http://127.0.0.1:" + receiver.getAddress().getPort() + "/hook";
             WebhookView hook = service.create("billing", url, List.of(WebhookModels.EVENT_RUN_FAILED), null, true);
@@ -165,6 +167,8 @@ class WebhookDeliveryOutboxTest {
             WebhookDeliveryView after1 = awaitDeliveryStatus(service, "billing", hook.webhookId(), DeliveryStatus.RETRYING);
             assertThat(after1.attempts()).isEqualTo(1);
             assertThat(after1.nextAttemptAt()).isEqualTo(t0.plusMillis(1_000L));
+            assertThat(meters.get("sdg.webhooks.outbox.depth").gauge().value()).isEqualTo(1.0);
+            assertThat(meters.get("sdg.webhooks.outbox.dead_letters").gauge().value()).isEqualTo(0.0);
 
             // Attempt 2 (+1s) -> backoff 4s
             clock.advanceMillis(1_000L);
@@ -195,6 +199,10 @@ class WebhookDeliveryOutboxTest {
             clock.advanceMillis(60_000L);
             assertThat(service.processPendingDeliveries()).isZero();
             assertThat(received).hasSize(4);
+            assertThat(meters.get("sdg.webhooks.outbox.depth").gauge().value()).isEqualTo(0.0);
+            assertThat(meters.get("sdg.webhooks.outbox.dead_letters").gauge().value()).isEqualTo(1.0);
+            assertThat(meters.get("sdg.webhooks.deliveries").tag("outcome", "retried").counter().count()).isEqualTo(3.0);
+            assertThat(meters.get("sdg.webhooks.deliveries").tag("outcome", "dead_letter").counter().count()).isEqualTo(1.0);
         } finally {
             service.shutdown();
             receiver.stop(0);
@@ -269,6 +277,8 @@ class WebhookDeliveryOutboxTest {
                     .query(String.class)
                     .single();
             assertThat(dbStatus).isEqualTo("RETRYING");
+            assertThat(store1.outboxCounts().pendingOrRetrying()).isEqualTo(1L);
+            assertThat(store1.outboxCounts().deadLetters()).isZero();
 
             // Simulate pod restart with a brand new JdbcWebhookStore + WebhookService over the same DB
             service1.shutdown();

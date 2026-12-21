@@ -13,9 +13,13 @@ import dev.sdg.server.webhooks.WebhookModels.WebhookDeliveryRecord;
 import dev.sdg.server.webhooks.WebhookModels.WebhookDeliveryView;
 import dev.sdg.server.webhooks.WebhookModels.WebhookTestResult;
 import dev.sdg.server.webhooks.WebhookModels.WebhookView;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -80,15 +84,29 @@ public class WebhookService {
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<String, Object> inFlightDeliveries = new ConcurrentHashMap<>();
     private final Object deliveryStateLock = new Object();
+    private final Counter deliveriesDelivered;
+    private final Counter deliveriesRetried;
+    private final Counter deliveriesDeadLettered;
 
     @Autowired
     public WebhookService(
             WebhookStore store,
             AuthorizationService authz,
             AuditStore auditStore,
+            SdgProperties props,
+            ObjectProvider<MeterRegistry> metersProvider
+    ) {
+        this(store, authz, auditStore, props, Clock.systemUTC(), RETRY_DELAYS_MS,
+                metersProvider != null ? metersProvider.getIfAvailable() : null);
+    }
+
+    public WebhookService(
+            WebhookStore store,
+            AuthorizationService authz,
+            AuditStore auditStore,
             SdgProperties props
     ) {
-        this(store, authz, auditStore, props, Clock.systemUTC(), RETRY_DELAYS_MS);
+        this(store, authz, auditStore, props, Clock.systemUTC(), RETRY_DELAYS_MS, null);
     }
 
     WebhookService(
@@ -99,6 +117,18 @@ public class WebhookService {
             Clock clock,
             long[] retryDelaysMs
     ) {
+        this(store, authz, auditStore, props, clock, retryDelaysMs, null);
+    }
+
+    WebhookService(
+            WebhookStore store,
+            AuthorizationService authz,
+            AuditStore auditStore,
+            SdgProperties props,
+            Clock clock,
+            long[] retryDelaysMs,
+            MeterRegistry meters
+    ) {
         this.store = store;
         this.authz = authz;
         this.auditStore = auditStore;
@@ -107,6 +137,49 @@ public class WebhookService {
         this.retryDelaysMs = (retryDelaysMs != null && retryDelaysMs.length > 0)
                 ? retryDelaysMs.clone()
                 : RETRY_DELAYS_MS;
+        if (meters != null) {
+            this.deliveriesDelivered = Counter.builder("sdg.webhooks.deliveries")
+                    .tag("outcome", "delivered")
+                    .description("Total webhook deliveries by outcome")
+                    .register(meters);
+            this.deliveriesRetried = Counter.builder("sdg.webhooks.deliveries")
+                    .tag("outcome", "retried")
+                    .description("Total webhook deliveries by outcome")
+                    .register(meters);
+            this.deliveriesDeadLettered = Counter.builder("sdg.webhooks.deliveries")
+                    .tag("outcome", "dead_letter")
+                    .description("Total webhook deliveries by outcome")
+                    .register(meters);
+            Gauge.builder("sdg.webhooks.outbox.depth", this, WebhookService::safeOutboxDepth)
+                    .description("Pending or retrying webhook deliveries in the durable outbox")
+                    .register(meters);
+            Gauge.builder("sdg.webhooks.outbox.dead_letters", this, WebhookService::safeOutboxDeadLetters)
+                    .description("Terminal failed (dead-lettered) webhook deliveries in the outbox")
+                    .register(meters);
+            Gauge.builder("sdg.webhooks.inflight", inFlightDeliveries, Map::size)
+                    .description("Webhook deliveries currently in flight on this replica")
+                    .register(meters);
+        } else {
+            this.deliveriesDelivered = null;
+            this.deliveriesRetried = null;
+            this.deliveriesDeadLettered = null;
+        }
+    }
+
+    private double safeOutboxDepth() {
+        try {
+            return store.outboxCounts().pendingOrRetrying();
+        } catch (Exception e) {
+            return 0.0;
+        }
+    }
+
+    private double safeOutboxDeadLetters() {
+        try {
+            return store.outboxCounts().deadLetters();
+        } catch (Exception e) {
+            return 0.0;
+        }
     }
 
     public List<WebhookView> list(String projectName) {
@@ -391,6 +464,7 @@ public class WebhookService {
         Integer statusCode = res.statusCode() > 0 ? res.statusCode() : null;
 
         if (res.success()) {
+            if (deliveriesDelivered != null) deliveriesDelivered.increment();
             safeUpdateDelivery(new WebhookDeliveryRecord(
                     delivery.deliveryId(),
                     delivery.webhookId(),
@@ -411,6 +485,7 @@ public class WebhookService {
 
         String error = truncateError(res.error());
         if (newAttempts < delivery.maxAttempts()) {
+            if (deliveriesRetried != null) deliveriesRetried.increment();
             long delayMs = retryDelayForAttempt(newAttempts - 1);
             Instant nextAttempt = finishedAt.plusMillis(delayMs);
             safeUpdateDelivery(new WebhookDeliveryRecord(
@@ -429,6 +504,7 @@ public class WebhookService {
                     finishedAt
             ), attemptToken);
         } else {
+            if (deliveriesDeadLettered != null) deliveriesDeadLettered.increment();
             safeUpdateDelivery(new WebhookDeliveryRecord(
                     delivery.deliveryId(),
                     delivery.webhookId(),

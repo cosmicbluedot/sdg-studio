@@ -1,0 +1,27 @@
+{{- if .Values.metrics.grafanaDashboard.enabled -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "sdg-studio.fullname" . }}-grafana-dashboard
+  {{- if .Values.metrics.grafanaDashboard.namespace }}
+  namespace: {{ .Values.metrics.grafanaDashboard.namespace | quote }}
+  {{- end }}
+  labels:
+    {{- include "sdg-studio.labels" . | nindent 4 }}
+    {{ .Values.metrics.grafanaDashboard.label | default "grafana_dashboard" }}: {{ .Values.metrics.grafanaDashboard.labelValue | default "1" | quote }}
+    {{- with .Values.metrics.grafanaDashboard.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- if or .Values.metrics.grafanaDashboard.folder .Values.metrics.grafanaDashboard.annotations }}
+  annotations:
+    {{- if .Values.metrics.grafanaDashboard.folder }}
+    k8s-sidecar-target-directory: {{ .Values.metrics.grafanaDashboard.folder | quote }}
+    {{- end }}
+    {{- with .Values.metrics.grafanaDashboard.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+data:
+  sdg-studio-overview.json: |-
+{{ .Files.Get "dashboards/sdg-studio-overview.json" | indent 4 }}
+{{- end }}

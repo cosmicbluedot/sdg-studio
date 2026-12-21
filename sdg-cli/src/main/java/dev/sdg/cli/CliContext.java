@@ -104,8 +104,8 @@ public final class CliContext {
         private final long total;
         private final AtomicLong emitted = new AtomicLong();
         private final long startNanos = System.nanoTime();
-        private long lastDrawNanos;
-        private String currentTable = "";
+        private final AtomicLong lastDrawNanos = new AtomicLong();
+        private volatile String currentTable = "";
 
         ProgressBarSink(long total) {
             this.total = Math.max(1L, total);
@@ -122,7 +122,7 @@ public final class CliContext {
             long count = emitted.incrementAndGet();
             if ((count & 255) == 0) {
                 long now = System.nanoTime();
-                if (now - lastDrawNanos > 80_000_000L) {
+                if (now - lastDrawNanos.get() > 80_000_000L) {
                     draw(false);
                 }
             }
@@ -134,13 +134,14 @@ public final class CliContext {
         }
 
         private void draw(boolean done) {
-            lastDrawNanos = System.nanoTime();
+            long now = System.nanoTime();
+            lastDrawNanos.set(now);
             long count = emitted.get();
             double pct = Math.min(1.0, (double) count / total);
             int width = 24;
             int filled = (int) Math.round(pct * width);
             String bar = "█".repeat(filled) + "░".repeat(Math.max(0, width - filled));
-            double secs = Math.max(0.001, (lastDrawNanos - startNanos) / 1_000_000_000.0);
+            double secs = Math.max(0.001, (now - startNanos) / 1_000_000_000.0);
             long rps = Math.round(count / secs);
             System.err.printf("\r  [%s] %3d%%  %,d / %,d rows  (%,d/s)  %-28s%s",
                     bar, Math.round(pct * 100), count, total, rps,

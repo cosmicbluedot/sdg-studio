@@ -115,6 +115,23 @@ serviceMonitor:
   #   key: token
   bearerTokenSecret: {}
 
+# Opt-in Grafana sidecar dashboard ConfigMap (dashboards/sdg-studio-overview.json).
+metrics:
+  grafanaDashboard:
+    enabled: false
+    namespace: ""
+    label: grafana_dashboard
+    labelValue: "1"
+    folder: ""
+    annotations: {}
+    additionalLabels: {}
+
+# Opt-in OpenTelemetry OTLP trace export (SDG_OTEL_ENABLED, SDG_OTEL_ENDPOINT, SDG_OTEL_SAMPLE_RATE).
+tracing:
+  enabled: false
+  otlpEndpoint: "http://otel-collector:4318/v1/traces"
+  sampleRate: 1.0
+
 # ==============================================================================
 # Application Guardrails, Logging, Concurrency & Session Settings
 # ==============================================================================

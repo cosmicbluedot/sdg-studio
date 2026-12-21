@@ -500,7 +500,7 @@ public final class BenchmarkCommand implements Callable<Integer> {
         sb.append("| Export Sink | Rows Generated | Median Duration | Median Throughput | Peak Throughput | Output Size |\n");
         sb.append("|---|---:|---:|---:|---:|---:|\n");
         for (Map<String, Object> r : generation) {
-            sb.append(String.format("| `%s` | %,d | %,d ms | **%,d rows/s** | %,d rows/s | %.2f MB |\n",
+            sb.append(String.format("| `%s` | %,d | %,d ms | **%,d rows/s** | %,d rows/s | %.2f MB |%n",
                     r.get("sink"), ((Number) r.get("actualRows")).longValue(),
                     ((Number) r.get("medianDurationMs")).longValue(),
                     ((Number) r.get("medianRowsPerSec")).longValue(),
@@ -512,7 +512,7 @@ public final class BenchmarkCommand implements Callable<Integer> {
             sb.append("\n## 2. Format-Preserving Encryption (Bijective HMAC-SHA256 Feistel Cipher)\n\n");
             sb.append("| Cipher Mode | Operations | Duration | Throughput |\n|---|---:|---:|---:|\n");
             for (Map<String, Object> f : fpe) {
-                sb.append(String.format("| %s | %,d | %,d ms | **%,d ops/s** |\n",
+                sb.append(String.format("| %s | %,d | %,d ms | **%,d ops/s** |%n",
                         f.get("cipher"), ((Number) f.get("operations")).longValue(),
                         ((Number) f.get("durationMs")).longValue(),
                         ((Number) f.get("opsPerSec")).longValue()));
@@ -524,7 +524,7 @@ public final class BenchmarkCommand implements Callable<Integer> {
             sb.append("| Mode | Dialect | Active Loader | Rows Loaded | Duration | Throughput |\n");
             sb.append("|---|---|---|---:|---:|---:|\n");
             for (Map<String, Object> j : jdbc) {
-                sb.append(String.format("| `%s` | `%s` | `%s` | %,d | %,d ms | **%,d rows/s** |\n",
+                sb.append(String.format("| `%s` | `%s` | `%s` | %,d | %,d ms | **%,d rows/s** |%n",
                         j.get("mode"), j.get("dialect"), j.get("loader"),
                         ((Number) j.get("rowsLoaded")).longValue(),
                         ((Number) j.get("durationMs")).longValue(),

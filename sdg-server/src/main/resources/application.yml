@@ -122,13 +122,29 @@ management:
   metrics:
     tags:
       application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        sdg.run: true
+  tracing:
+    export:
+      enabled: ${SDG_OTEL_ENABLED:false}
+      otlp:
+        enabled: ${SDG_OTEL_ENABLED:false}
+    sampling:
+      probability: ${SDG_OTEL_SAMPLE_RATE:1.0}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${SDG_OTEL_ENDPOINT:http://127.0.0.1:4318/v1/traces}
 
 logging:
   structured:
     format:
       console: ${SDG_LOG_FORMAT:}
   pattern:
-    level: "%5p [%X{requestId:-}]"
+    level: "%5p [%X{requestId:-},%X{traceId:-},%X{spanId:-}]"
   level:
     dev.sdg: INFO
     liquibase: INFO

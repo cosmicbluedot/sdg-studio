@@ -1,5 +1,6 @@
 package dev.sdg.server.security;
 
+import java.io.Serializable;
 import java.util.Locale;
 import java.util.Set;
 
@@ -19,7 +20,7 @@ public record SdgPrincipal(
         AuthMethod authMethod,
         String tokenProjectScope,
         ProjectRole tokenRole
-) {
+) implements Serializable {
     public enum AuthMethod {
         OPEN,
         DEV_SWITCHER,

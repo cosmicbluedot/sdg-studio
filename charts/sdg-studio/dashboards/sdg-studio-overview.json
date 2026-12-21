@@ -1,0 +1,560 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "SDG Studio platform observability: HTTP RED metrics, synthetic data generation runs & throughput, webhook outbox queue & dead-letters, and JVM/virtual-thread health.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "id": 100,
+      "title": "HTTP API — RED Metrics (Rate, Errors, Duration)",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 1 },
+      "id": 101,
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "sum by (method, uri) (rate(http_server_requests_seconds_count{namespace=~\"$namespace\", application=\"$application\", uri!~\"/actuator.*\"}[$__rate_interval]))",
+          "legendFormat": "{{method}} {{uri}}",
+          "refId": "A"
+        }
+      ],
+      "title": "HTTP Request Rate (RPS)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "decimals": 2,
+          "min": 0,
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 1 },
+      "id": 102,
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "100 * sum(rate(http_server_requests_seconds_count{namespace=~\"$namespace\", application=\"$application\", status=~\"5..\"}[$__rate_interval])) / clamp_min(sum(rate(http_server_requests_seconds_count{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval])), 1e-9)",
+          "legendFormat": "5xx Server Error %",
+          "refId": "A"
+        },
+        {
+          "expr": "100 * sum(rate(http_server_requests_seconds_count{namespace=~\"$namespace\", application=\"$application\", status=~\"4..\"}[$__rate_interval])) / clamp_min(sum(rate(http_server_requests_seconds_count{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval])), 1e-9)",
+          "legendFormat": "4xx Client Error %",
+          "refId": "B"
+        }
+      ],
+      "title": "HTTP Error Rate (4xx / 5xx %)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 1 },
+      "id": 103,
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{namespace=~\"$namespace\", application=\"$application\", uri!~\"/actuator.*\"}[$__rate_interval])))",
+          "legendFormat": "p95",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{namespace=~\"$namespace\", application=\"$application\", uri!~\"/actuator.*\"}[$__rate_interval])))",
+          "legendFormat": "p99",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(http_server_requests_seconds_bucket{namespace=~\"$namespace\", application=\"$application\", uri!~\"/actuator.*\"}[$__rate_interval])))",
+          "legendFormat": "p50",
+          "refId": "C"
+        }
+      ],
+      "title": "HTTP Latency (p50 / p95 / p99)",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 9 },
+      "id": 200,
+      "title": "Generation Runs, Throughput, Failures & Vending",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 4 },
+              { "color": "red", "value": 8 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 10 },
+      "id": 201,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": { "calcs": ["lastNotNull"] }
+      },
+      "targets": [
+        {
+          "expr": "sum(sdg_runs_active{namespace=~\"$namespace\", application=\"$application\"})",
+          "legendFormat": "Active Runs",
+          "refId": "A"
+        }
+      ],
+      "title": "Active Generation Runs",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 14 },
+      "id": 202,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": { "calcs": ["lastNotNull"] }
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(sdg_runs_failed_total{namespace=~\"$namespace\", application=\"$application\"}[1h]))",
+          "legendFormat": "Failed Runs (1h)",
+          "refId": "A"
+        }
+      ],
+      "title": "Failed Runs (Last 1h)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 8, "x": 4, "y": 10 },
+      "id": 203,
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(sdg_runs_started_total{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval]))",
+          "legendFormat": "Started",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(sdg_runs_completed_total{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval]))",
+          "legendFormat": "Completed",
+          "refId": "B"
+        },
+        {
+          "expr": "sum(rate(sdg_runs_failed_total{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval]))",
+          "legendFormat": "Failed",
+          "refId": "C"
+        },
+        {
+          "expr": "sum(rate(sdg_runs_cancelled_total{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval]))",
+          "legendFormat": "Cancelled",
+          "refId": "D"
+        }
+      ],
+      "title": "Generation Runs by Outcome",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 10 },
+      "id": 204,
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(sdg_runs_rows_total{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval]))",
+          "legendFormat": "Rows Generated / sec",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(sdg_vend_requests_total{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval]))",
+          "legendFormat": "Vend Requests / sec",
+          "refId": "B"
+        },
+        {
+          "expr": "sum(rate(sdg_vend_checkouts_total{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval]))",
+          "legendFormat": "Pool Checkouts / sec",
+          "refId": "C"
+        }
+      ],
+      "title": "Row Throughput & Data Vending Rate",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 10 },
+      "id": 205,
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, dialect) (rate(sdg_run_seconds_bucket{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval])))",
+          "legendFormat": "p95 Run ({{dialect}})",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (dialect) (rate(sdg_table_seconds_sum{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval])) / clamp_min(sum by (dialect) (rate(sdg_table_seconds_count{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval])), 1e-9)",
+          "legendFormat": "Avg Table ({{dialect}})",
+          "refId": "B"
+        }
+      ],
+      "title": "Run & Table Span Duration (OTel / Observation)",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 18 },
+      "id": 300,
+      "title": "Webhook Outbox Queue Depth & Dead-Letters",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 25 },
+              { "color": "red", "value": 100 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 7, "w": 6, "x": 0, "y": 19 },
+      "id": 301,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": { "calcs": ["lastNotNull"] }
+      },
+      "targets": [
+        {
+          "expr": "max(sdg_webhooks_outbox_depth{namespace=~\"$namespace\", application=\"$application\"})",
+          "legendFormat": "Pending / Retrying",
+          "refId": "A"
+        }
+      ],
+      "title": "Webhook Outbox Queue Depth",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 7, "w": 6, "x": 6, "y": 19 },
+      "id": 302,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": { "calcs": ["lastNotNull"] }
+      },
+      "targets": [
+        {
+          "expr": "max(sdg_webhooks_outbox_dead_letters{namespace=~\"$namespace\", application=\"$application\"})",
+          "legendFormat": "Dead-Letters (FAILED)",
+          "refId": "A"
+        }
+      ],
+      "title": "Webhook Dead-Letters (Terminal FAILED)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 19 },
+      "id": 303,
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (rate(sdg_webhooks_deliveries_total{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval]))",
+          "legendFormat": "{{outcome}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(sdg_webhooks_inflight{namespace=~\"$namespace\", application=\"$application\"})",
+          "legendFormat": "In-Flight Dispatches",
+          "refId": "B"
+        }
+      ],
+      "title": "Webhook Delivery Rate & In-Flight Dispatches",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 26 },
+      "id": 400,
+      "title": "JVM Heap, Garbage Collection, Virtual Threads & DB Pool",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 27 },
+      "id": 401,
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "sum by (pod) (jvm_memory_used_bytes{namespace=~\"$namespace\", application=\"$application\", area=\"heap\"})",
+          "legendFormat": "Heap Used ({{pod}})",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (pod) (jvm_memory_max_bytes{namespace=~\"$namespace\", application=\"$application\", area=\"heap\"})",
+          "legendFormat": "Heap Max ({{pod}})",
+          "refId": "B"
+        }
+      ],
+      "title": "JVM Heap Memory",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 27 },
+      "id": 402,
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "sum by (action, cause) (rate(jvm_gc_pause_seconds_sum{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval]))",
+          "legendFormat": "GC Pause ({{action}} / {{cause}})",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (pod) (rate(jvm_gc_pause_seconds_max{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval]))",
+          "legendFormat": "GC Max Pause ({{pod}})",
+          "refId": "B"
+        }
+      ],
+      "title": "JVM GC Pause Overhead",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 27 },
+      "id": 403,
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "sum by (pod) (jvm_threads_live_threads{namespace=~\"$namespace\", application=\"$application\"})",
+          "legendFormat": "Live Platform Threads ({{pod}})",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (pod) (jvm_threads_virtual_live_threads{namespace=~\"$namespace\", application=\"$application\"})",
+          "legendFormat": "Live Virtual Threads ({{pod}})",
+          "refId": "B"
+        },
+        {
+          "expr": "sum by (pod) (rate(jvm_threads_virtual_pinned_seconds_count{namespace=~\"$namespace\", application=\"$application\"}[$__rate_interval]))",
+          "legendFormat": "Virtual Thread Pinning Events/s ({{pod}})",
+          "refId": "C"
+        },
+        {
+          "expr": "sum by (pod) (hikaricp_connections_active{namespace=~\"$namespace\", application=\"$application\"})",
+          "legendFormat": "HikariCP Active Connections ({{pod}})",
+          "refId": "D"
+        }
+      ],
+      "title": "JVM Platform/Virtual Threads & Metadata DB Pool",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["sdg-studio", "spring-boot", "opentelemetry", "observability"],
+  "templating": {
+    "list": [
+      {
+        "current": {},
+        "hide": 0,
+        "includeAll": false,
+        "label": "Prometheus",
+        "name": "datasource",
+        "query": "prometheus",
+        "refresh": 1,
+        "type": "datasource"
+      },
+      {
+        "current": { "text": "All", "value": "$__all" },
+        "datasource": { "type": "prometheus", "uid": "${datasource}" },
+        "definition": "label_values(sdg_runs_active, namespace)",
+        "includeAll": true,
+        "label": "Namespace",
+        "name": "namespace",
+        "query": "label_values(sdg_runs_active, namespace)",
+        "refresh": 2,
+        "type": "query"
+      },
+      {
+        "current": { "text": "synthetic-data-generator", "value": "synthetic-data-generator" },
+        "datasource": { "type": "prometheus", "uid": "${datasource}" },
+        "definition": "label_values(http_server_requests_seconds_count, application)",
+        "includeAll": false,
+        "label": "Application",
+        "name": "application",
+        "query": "label_values(http_server_requests_seconds_count, application)",
+        "refresh": 2,
+        "type": "query"
+      }
+    ]
+  },
+  "time": { "from": "now-1h", "to": "now" },
+  "timepicker": {},
+  "timezone": "utc",
+  "title": "SDG Studio — Platform Overview",
+  "uid": "sdg-studio-overview",
+  "version": 1
+}

@@ -16,11 +16,13 @@ import dev.sdg.exporters.parquet.ParquetExporter;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
+import dev.sdg.server.observability.RunTelemetry;
 import dev.sdg.server.security.ServerSecretService;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.nio.file.Files;
@@ -46,6 +48,7 @@ public class GenerationOrchestrator {
     private final RunEventBroadcaster broadcaster;
     private final SdgProperties props;
     private final ServerSecretService secrets;
+    private final RunTelemetry telemetry;
 
     public GenerationOrchestrator(
             WorkspaceService workspaceService,
@@ -54,11 +57,24 @@ public class GenerationOrchestrator {
             SdgProperties props,
             ServerSecretService secrets
     ) {
+        this(workspaceService, runStore, broadcaster, props, secrets, RunTelemetry.noop());
+    }
+
+    @Autowired
+    public GenerationOrchestrator(
+            WorkspaceService workspaceService,
+            RunStore runStore,
+            RunEventBroadcaster broadcaster,
+            SdgProperties props,
+            ServerSecretService secrets,
+            RunTelemetry telemetry
+    ) {
         this.workspaceService = workspaceService;
         this.runStore = runStore;
         this.broadcaster = broadcaster;
         this.props = props;
         this.secrets = secrets;
+        this.telemetry = telemetry != null ? telemetry : RunTelemetry.noop();
     }
 
     public void validateRequest(ApiDtos.GenerateRequest req) {
@@ -81,6 +97,16 @@ public class GenerationOrchestrator {
     }
 
     public void execute(RunRecord record, ProjectConfig cfg, ApiDtos.GenerateRequest req) {
+        DialectType runDialect = cfg != null ? cfg.getDialect() : null;
+        telemetry.observeRun(record, runDialect, record.formats(), () -> executeObserved(record, cfg, req, runDialect));
+    }
+
+    private void executeObserved(
+            RunRecord record,
+            ProjectConfig cfg,
+            ApiDtos.GenerateRequest req,
+            DialectType runDialect
+    ) {
         record.setStatus("RUNNING");
         broadcaster.broadcast(record);
 
@@ -120,6 +146,7 @@ public class GenerationOrchestrator {
             };
 
             addFileExporters(record, cfg, schema, sinks);
+            sinks.add(telemetry.tableObservationSink(record, runDialect, record.formats()));
             sinks.add(progressSink(record));
 
             QualityReport report;
@@ -128,40 +155,44 @@ public class GenerationOrchestrator {
                         schema, cfg, composite, wsDir, keyProvider, record::isCancelRequested);
             }
 
-            Files.writeString(record.outputDir().resolve("quality-report.json"), report.toJson());
-            Files.writeString(record.outputDir().resolve("quality-report.md"), report.toMarkdown());
+            final MultiDataSourceJdbcExporter finalMultiJdbc = multiJdbcExporter;
+            final JdbcBatchExporter finalSingleJdbc = singleJdbcExporter;
+            telemetry.observeExport(record, runDialect, record.formats(), () -> {
+                Files.writeString(record.outputDir().resolve("quality-report.json"), report.toJson());
+                Files.writeString(record.outputDir().resolve("quality-report.md"), report.toMarkdown());
 
-            if (Boolean.TRUE.equals(req.generateBulkScripts()) && record.formats().contains(ExportFormat.CSV)) {
-                BulkLoadScriptGenerator.writeScripts(
-                        record.outputDir().resolve("bulk-loaders"),
-                        record.outputDir().resolve("csv"),
-                        plan,
-                        cfg.getDialect(),
-                        schema.dataSourceDialects(),
-                        null
-                );
-            }
-
-            BulkLoadMode requestedBulkMode = req.bulkLoadMode() != null ? req.bulkLoadMode() : BulkLoadMode.AUTO;
-            if (multiJdbcExporter != null) {
-                record.setBulkLoadReport(multiJdbcExporter.combinedBulkLoadReport(requestedBulkMode));
-                record.setManifestsByDataSource(new LinkedHashMap<>(multiJdbcExporter.manifestsByDataSource()));
-            } else if (singleJdbcExporter != null) {
-                record.setBulkLoadReport(singleJdbcExporter.bulkLoadReport());
-                if (singleJdbcExporter.manifestPath() != null) {
-                    record.setManifestsByDataSource(Map.of("default", singleJdbcExporter.manifestPath()));
+                if (Boolean.TRUE.equals(req.generateBulkScripts()) && record.formats().contains(ExportFormat.CSV)) {
+                    BulkLoadScriptGenerator.writeScripts(
+                            record.outputDir().resolve("bulk-loaders"),
+                            record.outputDir().resolve("csv"),
+                            plan,
+                            cfg.getDialect(),
+                            schema.dataSourceDialects(),
+                            null
+                    );
                 }
-            }
 
-            record.setQualityReport(report);
-            if (!connectionsByDs.isEmpty()) {
-                record.setPostLoadCounts(collectPostLoadRowCounts(plan, connectionsByDs, dialectsByDs));
-            }
+                BulkLoadMode requestedBulkMode = req.bulkLoadMode() != null ? req.bulkLoadMode() : BulkLoadMode.AUTO;
+                if (finalMultiJdbc != null) {
+                    record.setBulkLoadReport(finalMultiJdbc.combinedBulkLoadReport(requestedBulkMode));
+                    record.setManifestsByDataSource(new LinkedHashMap<>(finalMultiJdbc.manifestsByDataSource()));
+                } else if (finalSingleJdbc != null) {
+                    record.setBulkLoadReport(finalSingleJdbc.bulkLoadReport());
+                    if (finalSingleJdbc.manifestPath() != null) {
+                        record.setManifestsByDataSource(Map.of("default", finalSingleJdbc.manifestPath()));
+                    }
+                }
 
-            List<ApiDtos.ExportedFileInfo> details = runStore.collectFileDetails(record.outputDir());
-            record.setFileDetails(details);
-            record.setExportedFiles(details.stream().map(ApiDtos.ExportedFileInfo::path).toList());
-            runStore.publishRunArtifacts(record);
+                record.setQualityReport(report);
+                if (!connectionsByDs.isEmpty()) {
+                    record.setPostLoadCounts(collectPostLoadRowCounts(plan, connectionsByDs, dialectsByDs));
+                }
+
+                List<ApiDtos.ExportedFileInfo> details = runStore.collectFileDetails(record.outputDir());
+                record.setFileDetails(details);
+                record.setExportedFiles(details.stream().map(ApiDtos.ExportedFileInfo::path).toList());
+                runStore.publishRunArtifacts(record);
+            });
             record.setStatus("COMPLETED");
             record.setFinishedAt(Instant.now());
             runStore.persist(record);

@@ -230,6 +230,25 @@ public class FilesystemWebhookStore implements WebhookStore {
         }
     }
 
+    @Override
+    public OutboxCounts outboxCounts() {
+        lock.lock();
+        try {
+            long pending = 0L;
+            long dead = 0L;
+            for (WebhookDeliveryRecord d : deliveriesById.values()) {
+                if (d.status() == DeliveryStatus.PENDING || d.status() == DeliveryStatus.RETRYING) {
+                    pending++;
+                } else if (d.status() == DeliveryStatus.FAILED) {
+                    dead++;
+                }
+            }
+            return new OutboxCounts(pending, dead);
+        } finally {
+            lock.unlock();
+        }
+    }
+
     private void load() {
         if (!Files.exists(file)) return;
         try {

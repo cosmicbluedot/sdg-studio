@@ -144,8 +144,8 @@ public record SdgProperties(
     ) {
         public RateLimitProperties {
             enabled = enabled == null ? Boolean.TRUE : enabled;
-            requestsPerMinute = (requestsPerMinute == null || requestsPerMinute < 1) ? 600 : requestsPerMinute;
-            vendRequestsPerMinute = (vendRequestsPerMinute == null || vendRequestsPerMinute < 1) ? 1200 : vendRequestsPerMinute;
+            requestsPerMinute = (requestsPerMinute == null || requestsPerMinute < 1) ? Integer.valueOf(600) : requestsPerMinute;
+            vendRequestsPerMinute = (vendRequestsPerMinute == null || vendRequestsPerMinute < 1) ? Integer.valueOf(1200) : vendRequestsPerMinute;
         }
 
         public boolean isEnabled() {
@@ -169,7 +169,7 @@ public record SdgProperties(
             schema = schema == null ? "" : schema.trim();
             migrationMode = (migrationMode == null || migrationMode.isBlank())
                     ? "auto" : migrationMode.trim().toLowerCase();
-            maxPoolSize = (maxPoolSize == null || maxPoolSize < 1) ? 10 : maxPoolSize;
+            maxPoolSize = (maxPoolSize == null || maxPoolSize < 1) ? Integer.valueOf(10) : maxPoolSize;
         }
 
         public boolean hasUrl() {
@@ -245,7 +245,7 @@ public record SdgProperties(
                 ? List.of("http://localhost:*", "http://127.0.0.1:*")
                 : corsAllowedOrigins.stream().map(String::trim).filter(s -> !s.isEmpty()).toList();
         maxConcurrentRuns = (maxConcurrentRuns == null || maxConcurrentRuns < 1) ? 4 : Math.min(maxConcurrentRuns, 128);
-        runStaleTimeoutSeconds = (runStaleTimeoutSeconds == null || runStaleTimeoutSeconds < 15) ? 120 : runStaleTimeoutSeconds;
+        runStaleTimeoutSeconds = (runStaleTimeoutSeconds == null || runStaleTimeoutSeconds < 15) ? Integer.valueOf(120) : runStaleTimeoutSeconds;
         storageMode = (storageMode == null || storageMode.isBlank()) ? "auto" : storageMode.trim().toLowerCase();
         metaDb = metaDb == null ? new MetaDbProperties("", "", "", "", "", "auto", 10) : metaDb;
         auth = auth == null ? new AuthProperties("none", null) : auth;
