@@ -516,6 +516,49 @@ class SecurityConfigOidcModeTest {
         assertThat(plainEndUrl)
                 .contains("post_logout_redirect_uri=https%3A%2F%2Finternal.local%3A8443%2F")
                 .doesNotContain("id_token_hint=");
+
+        // 7. Logout omits default ports (443 for https, 80 for http) and includes non-default http port
+        String defaultHttpsLogout = mvc.perform(post("/api/auth/logout")
+                        .cookie(new Cookie("XSRF-TOKEN", plainCsrf))
+                        .header("X-XSRF-TOKEN", plainCsrf)
+                        .with(req -> {
+                            req.setScheme("https");
+                            req.setServerName("studio.internal");
+                            req.setServerPort(443);
+                            return req;
+                        }))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(MAPPER.readTree(defaultHttpsLogout).get("endSessionUrl").asString())
+                .contains("post_logout_redirect_uri=https%3A%2F%2Fstudio.internal%2F");
+
+        String defaultHttpLogout = mvc.perform(post("/api/auth/logout")
+                        .cookie(new Cookie("XSRF-TOKEN", plainCsrf))
+                        .header("X-XSRF-TOKEN", plainCsrf)
+                        .with(req -> {
+                            req.setScheme("http");
+                            req.setServerName("localhost");
+                            req.setServerPort(80);
+                            return req;
+                        }))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(MAPPER.readTree(defaultHttpLogout).get("endSessionUrl").asString())
+                .contains("post_logout_redirect_uri=http%3A%2F%2Flocalhost%2F");
+
+        String nonDefaultHttpLogout = mvc.perform(post("/api/auth/logout")
+                        .cookie(new Cookie("XSRF-TOKEN", plainCsrf))
+                        .header("X-XSRF-TOKEN", plainCsrf)
+                        .with(req -> {
+                            req.setScheme("http");
+                            req.setServerName("localhost");
+                            req.setServerPort(8080);
+                            return req;
+                        }))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(MAPPER.readTree(nonDefaultHttpLogout).get("endSessionUrl").asString())
+                .contains("post_logout_redirect_uri=http%3A%2F%2Flocalhost%3A8080%2F");
     }
 
     @Test
@@ -612,6 +655,16 @@ class SecurityConfigOidcModeTest {
         assertThatThrownBy(() -> cfg.securityFilterChain(null, missingOidc, repo, mapper))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("SDG_OIDC_ISSUER_URI");
+
+        SdgProperties missingClientId = new SdgProperties(
+                "SDG Studio", null, null, null, null, null,
+                true, null, false, true, List.of(), 4, 120, "filesystem",
+                null, new SdgProperties.AuthProperties("oidc", new SdgProperties.OidcProperties(
+                        "Test", ISSUER_URI, "", "", "", "groups", "roles", List.of(), List.of(), List.of())), null
+        );
+        assertThatThrownBy(() -> cfg.securityFilterChain(null, missingClientId, repo, mapper))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("SDG_OIDC_CLIENT_ID");
     }
 
     private static String signRs256Jwt(Map<String, Object> claims) {

@@ -135,7 +135,10 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
             } else {
                 closeNonPooledWriter();
                 Path targetFile = resolvePerTableFile(table.id());
-                Files.createDirectories(targetFile.getParent());
+                Path targetParent = targetFile.getParent();
+                if (targetParent != null) {
+                    Files.createDirectories(targetParent);
+                }
                 activeWriterState = new WriterState(
                         Files.newBufferedWriter(targetFile, StandardCharsets.UTF_8), dt);
             }

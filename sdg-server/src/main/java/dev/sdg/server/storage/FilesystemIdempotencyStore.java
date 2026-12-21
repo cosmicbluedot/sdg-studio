@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -121,7 +122,7 @@ public class FilesystemIdempotencyStore implements IdempotencyStore {
 
     private void flush() {
         try {
-            Files.createDirectories(file.getParent());
+            Files.createDirectories(Objects.requireNonNull(file.getParent()));
             Path tmp = file.resolveSibling("entries.json.tmp");
             Files.writeString(tmp, mapper.writeValueAsString(new ArrayList<>(entries.values())), StandardCharsets.UTF_8);
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);

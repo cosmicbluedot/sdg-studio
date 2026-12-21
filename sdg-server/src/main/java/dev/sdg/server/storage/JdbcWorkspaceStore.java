@@ -579,7 +579,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
         if (Files.isDirectory(examplesRoot)) {
             try (Stream<Path> examples = Files.list(examplesRoot)) {
                 for (Path exampleDir : examples.filter(Files::isDirectory).sorted().toList()) {
-                    String name = exampleDir.getFileName().toString();
+                    String name = Objects.requireNonNull(exampleDir.getFileName()).toString();
                     if (exists(name)) continue;
                     importDirectoryIntoDb(name, exampleDir, true, "Bundled sample seeded", loader);
                     log.info("Seeded example workspace '{}' into metadata database ({})", name, engineLabel);
@@ -593,7 +593,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
         if (Files.isDirectory(legacyWorkspacesRoot)) {
             try (Stream<Path> localDirs = Files.list(legacyWorkspacesRoot)) {
                 for (Path localDir : localDirs.filter(Files::isDirectory).sorted().toList()) {
-                    String name = localDir.getFileName().toString();
+                    String name = Objects.requireNonNull(localDir.getFileName()).toString();
                     if (name.startsWith(".") || exists(name)) continue;
                     if (!Files.isRegularFile(localDir.resolve(PROJECT_YAML))) continue;
                     importDirectoryIntoDb(name, localDir, BUILTIN_SAMPLES.contains(name), "Migrated from local filesystem", loader);
@@ -665,7 +665,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
             if (rel.isBlank()) continue;
             Path target = dir.resolve(rel).normalize();
             if (!target.startsWith(dir)) continue;
-            Files.createDirectories(target.getParent());
+            Files.createDirectories(Objects.requireNonNull(target.getParent()));
             Files.writeString(target, content, StandardCharsets.UTF_8);
         }
     }
@@ -735,7 +735,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
         if (!dir.startsWith(mirrorRoot)) return;
         Path target = dir.resolve(relPath).normalize();
         if (!target.startsWith(dir)) return;
-        Files.createDirectories(target.getParent());
+        Files.createDirectories(Objects.requireNonNull(target.getParent()));
         Files.writeString(target, content, StandardCharsets.UTF_8);
     }
 

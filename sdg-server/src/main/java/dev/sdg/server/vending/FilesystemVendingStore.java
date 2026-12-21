@@ -349,7 +349,7 @@ public class FilesystemVendingStore implements VendingStore {
 
     private void flush() {
         try {
-            Files.createDirectories(stateFile.getParent());
+            Files.createDirectories(Objects.requireNonNull(stateFile.getParent()));
             Path tmp = stateFile.resolveSibling("state.json.tmp");
             String json = mapper.writerWithDefaultPrettyPrinter()
                     .writeValueAsString(new PersistedState(new ArrayList<>(scenarios.values()), new ArrayList<>(leases.values())));

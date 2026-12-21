@@ -66,7 +66,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
         if (!Files.isDirectory(workspacesRoot)) return List.of();
         try (Stream<Path> dirs = Files.list(workspacesRoot)) {
             return dirs.filter(Files::isDirectory)
-                    .map(p -> p.getFileName().toString())
+                    .map(p -> Objects.requireNonNull(p.getFileName()).toString())
                     .filter(n -> !n.startsWith("."))
                     .sorted()
                     .toList();
@@ -139,7 +139,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
                 String rel = srcDir.relativize(p).toString().replace('\\', '/');
                 if (rel.startsWith(REVISIONS_DIR + "/")) continue;
                 Path target = dstDir.resolve(rel);
-                Files.createDirectories(target.getParent());
+                Files.createDirectories(Objects.requireNonNull(target.getParent()));
                 Files.copy(p, target, StandardCopyOption.REPLACE_EXISTING);
             }
         }
@@ -227,7 +227,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
     private void appendRevision(String safeName, int revNo, String yaml, String summary, String actor) {
         try {
             Path file = revisionPath(safeName, revNo);
-            Files.createDirectories(file.getParent());
+            Files.createDirectories(Objects.requireNonNull(file.getParent()));
             ProjectRevision rev = new ProjectRevision(
                     UUID.randomUUID().toString(),
                     safeName,
@@ -253,7 +253,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
     @Override
     public void writeFile(String safeName, String relativeFile, String content) throws IOException {
         Path target = resolveSafeFile(safeName, relativeFile);
-        Files.createDirectories(target.getParent());
+        Files.createDirectories(Objects.requireNonNull(target.getParent()));
         Files.writeString(target, content, StandardCharsets.UTF_8);
     }
 
@@ -273,7 +273,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
     public void writeSchemaSnapshot(String safeName, String dataSourceId, SchemaModel model) {
         try {
             Path target = snapshotPath(safeName, dataSourceId);
-            Files.createDirectories(target.getParent());
+            Files.createDirectories(Objects.requireNonNull(target.getParent()));
             SchemaSnapshot snap = new SchemaSnapshot(model.dialect(), model.allTables());
             String json = jsonMapper.writerWithDefaultPrettyPrinter().writeValueAsString(snap);
             Files.writeString(target, json, StandardCharsets.UTF_8);
@@ -302,7 +302,9 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
     public void deleteSchemaSnapshot(String safeName, String dataSourceId) {
         try {
             Files.deleteIfExists(snapshotPath(safeName, dataSourceId));
-        } catch (IOException ignored) {}
+        } catch (IOException e) {
+            log.debug("Could not delete schema snapshot for {} ({}): {}", safeName, dataSourceId, e.getMessage());
+        }
     }
 
     @Override
@@ -322,7 +324,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
         Path primaryFile = snapshotPath(safeName, "primary");
         if (Files.isRegularFile(defFile) && !Files.exists(primaryFile)) {
             try {
-                Files.createDirectories(primaryFile.getParent());
+                Files.createDirectories(Objects.requireNonNull(primaryFile.getParent()));
                 Files.move(defFile, primaryFile, StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException ignored) {}
         }
@@ -369,12 +371,13 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
                 if (!dest.startsWith(targetDir)) {
                     throw new SecurityException("Invalid zip entry path (Zip Slip blocked): " + entry.getName());
                 }
-                String lowerFile = dest.getFileName().toString().toLowerCase(Locale.ROOT);
+                String destFileName = Objects.requireNonNull(dest.getFileName()).toString();
+                String lowerFile = destFileName.toLowerCase(Locale.ROOT);
                 boolean extAllowed = ALLOWED_ZIP_EXTENSIONS.stream().anyMatch(lowerFile::endsWith);
                 if (!extAllowed) {
-                    throw new SecurityException("Disallowed file type in workspace archive: " + dest.getFileName());
+                    throw new SecurityException("Disallowed file type in workspace archive: " + destFileName);
                 }
-                Files.createDirectories(dest.getParent());
+                Files.createDirectories(Objects.requireNonNull(dest.getParent()));
                 try (OutputStream out = Files.newOutputStream(dest)) {
                     int n;
                     while ((n = zis.read(buf)) > 0) {
@@ -385,7 +388,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
                         out.write(buf, 0, n);
                     }
                 }
-                if (PROJECT_YAML.equals(dest.getFileName().toString())) {
+                if (PROJECT_YAML.equals(destFileName)) {
                     foundYaml = true;
                 }
                 zis.closeEntry();
@@ -412,13 +415,15 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
         if (!Files.isDirectory(examplesRoot)) return;
         try (Stream<Path> examples = Files.list(examplesRoot)) {
             for (Path exampleDir : examples.filter(Files::isDirectory).toList()) {
-                Path target = workspacesRoot.resolve(exampleDir.getFileName());
+                Path exampleFileName = Objects.requireNonNull(exampleDir.getFileName());
+                String exampleName = exampleFileName.toString();
+                Path target = workspacesRoot.resolve(exampleFileName);
                 if (Files.exists(target)) continue;
                 copyDirectory(exampleDir, target);
                 if (!Files.exists(target.resolve(PROJECT_YAML))) {
                     ProjectConfig cfg = new ProjectConfig();
-                    cfg.setName(exampleDir.getFileName().toString());
-                    cfg.setDialect(exampleDir.getFileName().toString().contains("sqlserver")
+                    cfg.setName(exampleName);
+                    cfg.setDialect(exampleName.contains("sqlserver")
                             ? DialectType.SQL_SERVER : DialectType.GENERIC);
                     if (Files.exists(target.resolve("schema.sql"))) {
                         cfg.setDdlFiles(List.of("schema.sql"));
@@ -426,8 +431,8 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
                     configLoader.save(cfg, target.resolve(PROJECT_YAML));
                 }
                 String yaml = Files.readString(target.resolve(PROJECT_YAML), StandardCharsets.UTF_8);
-                appendRevision(exampleDir.getFileName().toString(), 1, yaml, "Bundled sample seeded", "system");
-                log.info("Seeded example workspace '{}'", exampleDir.getFileName());
+                appendRevision(exampleName, 1, yaml, "Bundled sample seeded", "system");
+                log.info("Seeded example workspace '{}'", exampleName);
             }
         } catch (IOException e) {
             log.warn("Could not seed example workspaces: {}", e.getMessage());

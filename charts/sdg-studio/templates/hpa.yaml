@@ -3,6 +3,7 @@ apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
   name: {{ include "sdg-studio.fullname" . }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "sdg-studio.labels" . | nindent 4 }}
 spec:

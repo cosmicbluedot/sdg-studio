@@ -33,26 +33,23 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
         if (SecurityContextHolder.getContext().getAuthentication() == null) {
-            String rawToken = extractToken(request);
-            if (rawToken != null && rawToken.startsWith(ApiTokenGenerator.PREFIX)) {
-                Optional<SecurityRepository.ApiTokenRecord> matched = securityRepo.authenticateApiToken(rawToken);
-                if (matched.isPresent()) {
-                    SecurityRepository.ApiTokenRecord tok = matched.get();
-                    SdgPrincipal principal = new SdgPrincipal(
-                            "token:" + tok.tokenId(),
-                            "sdg-api-token",
-                            tok.tokenId(),
-                            "token:" + tok.tokenName() + "@sdg.local",
-                            "API Token (" + tok.tokenName() + ")",
-                            false,
-                            Set.of(),
-                            SdgPrincipal.AuthMethod.API_TOKEN,
-                            tok.projectScope(),
-                            tok.role()
-                    );
-                    SecurityContextHolder.getContext()
-                            .setAuthentication(new SdgPrincipalAuthenticationToken(principal));
-                }
+            Optional<SecurityRepository.ApiTokenRecord> matched = securityRepo.authenticateApiToken(extractToken(request));
+            if (matched.isPresent()) {
+                SecurityRepository.ApiTokenRecord tok = matched.get();
+                SdgPrincipal principal = new SdgPrincipal(
+                        "token:" + tok.tokenId(),
+                        "sdg-api-token",
+                        tok.tokenId(),
+                        "token:" + tok.tokenName() + "@sdg.local",
+                        "API Token (" + tok.tokenName() + ")",
+                        false,
+                        Set.of(),
+                        SdgPrincipal.AuthMethod.API_TOKEN,
+                        tok.projectScope(),
+                        tok.role()
+                );
+                SecurityContextHolder.getContext()
+                        .setAuthentication(new SdgPrincipalAuthenticationToken(principal));
             }
         }
         filterChain.doFilter(request, response);

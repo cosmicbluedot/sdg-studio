@@ -13,6 +13,8 @@ import dev.sdg.core.planner.SubsetGraphPlanner.PlannedTable;
 import dev.sdg.core.planner.SubsetGraphPlanner.StaticSubsetPlan;
 import dev.sdg.core.schema.*;
 import dev.sdg.core.security.SqlSafetyGuard;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.sql.*;
 import java.util.*;
@@ -34,6 +36,8 @@ import java.util.*;
  * {@link PreparedStatement} predicates so it stays safe on Oracle, SQL Server, DB2, Postgres, MySQL, and H2.
  */
 public final class RelationalSubsetResolver {
+
+    private static final Logger log = LoggerFactory.getLogger(RelationalSubsetResolver.class);
 
     static final int SINGLE_KEY_BATCH = 400;
     private static final int COMPOSITE_PARAM_BUDGET = 200;
@@ -375,7 +379,7 @@ public final class RelationalSubsetResolver {
 
         try (Statement st = conn.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
             st.setQueryTimeout(300);
-            try { st.setFetchSize(1000); } catch (SQLException ignored) {}
+            setFetchSizeBestEffort(st, 1000);
             try (ResultSet rs = st.executeQuery(sql)) {
                 while (rs.next()) {
                     CompositeKey key = readKey(rs, 1, pkDefs);
@@ -659,7 +663,7 @@ public final class RelationalSubsetResolver {
             }
             try (PreparedStatement ps = conn.prepareStatement(sql.toString(), ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
                 ps.setQueryTimeout(300);
-                try { ps.setFetchSize(Math.min(1000, n * 4)); } catch (SQLException ignored) {}
+                setFetchSizeBestEffort(ps, Math.min(1000, n * 4));
                 int p = 1;
                 for (int i = offset; i < end; i++) {
                     List<Object> vals = list.get(i).rawValues();
@@ -673,6 +677,14 @@ public final class RelationalSubsetResolver {
                     }
                 }
             }
+        }
+    }
+
+    private static void setFetchSizeBestEffort(Statement st, int fetchSize) {
+        try {
+            st.setFetchSize(fetchSize);
+        } catch (SQLException e) {
+            log.debug("JDBC driver rejected fetch size hint {}: {}", fetchSize, e.getMessage());
         }
     }
 

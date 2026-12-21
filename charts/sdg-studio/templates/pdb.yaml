@@ -3,6 +3,7 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: {{ include "sdg-studio.fullname" . }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "sdg-studio.labels" . | nindent 4 }}
 spec:

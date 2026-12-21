@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
@@ -267,7 +268,7 @@ public class FilesystemWebhookStore implements WebhookStore {
     private void loadDeliveries() {
         if (!Files.isDirectory(deliveriesDir)) return;
         try (Stream<Path> files = Files.list(deliveriesDir)) {
-            files.filter(p -> Files.isRegularFile(p) && p.getFileName().toString().endsWith(".json"))
+            files.filter(p -> Files.isRegularFile(p) && Objects.requireNonNull(p.getFileName()).toString().endsWith(".json"))
                     .forEach(p -> {
                         try {
                             String raw = Files.readString(p, StandardCharsets.UTF_8);
@@ -329,8 +330,8 @@ public class FilesystemWebhookStore implements WebhookStore {
     }
 
     private void atomicWriteJson(Path target, Object payload) throws IOException {
-        Files.createDirectories(target.getParent());
-        Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
+        Files.createDirectories(Objects.requireNonNull(target.getParent()));
+        Path tmp = target.resolveSibling(Objects.requireNonNull(target.getFileName()) + ".tmp");
         Files.writeString(tmp, mapper.writerWithDefaultPrettyPrinter()
                 .writeValueAsString(payload), StandardCharsets.UTF_8);
         try {

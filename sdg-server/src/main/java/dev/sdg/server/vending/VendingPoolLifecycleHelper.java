@@ -170,8 +170,10 @@ final class VendingPoolLifecycleHelper {
                 return ref;
             });
             holder.set(available);
-        } catch (Exception ignored) {
+        } catch (RuntimeException e) {
             // telemetry must never fail a vending operation
+            log.debug("Failed to update vending pool depth gauge for {}:{}: {}",
+                    scenario.projectName(), scenario.slug(), e.getMessage());
         }
     }
 

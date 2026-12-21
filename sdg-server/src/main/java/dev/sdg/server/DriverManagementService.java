@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 /**
@@ -44,7 +45,7 @@ public class DriverManagementService {
         if (Files.isDirectory(driversRoot)) {
             try (Stream<Path> files = Files.list(driversRoot)) {
                 files.filter(f -> f.toString().toLowerCase(Locale.ROOT).endsWith(".jar"))
-                        .map(f -> f.getFileName().toString())
+                        .map(f -> Objects.requireNonNull(f.getFileName()).toString())
                         .sorted()
                         .forEach(jars::add);
             }
@@ -95,7 +96,7 @@ public class DriverManagementService {
 
     private static String sanitizeFileName(String raw, String fallback) {
         if (raw == null || raw.isBlank()) return fallback;
-        String base = Path.of(raw).getFileName().toString().replaceAll("[^A-Za-z0-9._-]", "_");
+        String base = Objects.toString(Path.of(raw).getFileName(), "").replaceAll("[^A-Za-z0-9._-]", "_");
         return base.isEmpty() ? fallback : base;
     }
 }

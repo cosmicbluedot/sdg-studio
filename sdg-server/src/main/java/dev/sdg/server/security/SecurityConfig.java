@@ -15,7 +15,6 @@ import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
@@ -72,9 +71,9 @@ public class SecurityConfig {
 
         if (auth.isNone()) {
             log.info("SDG auth mode: NONE (open single-user local mode)");
+            configureSpaCsrf(http, true);
             return http
                     .cors(Customizer.withDefaults())
-                    .csrf(AbstractHttpConfigurer::disable)
                     .authorizeHttpRequests(a -> a.anyRequest().permitAll())
                     .build();
         }
@@ -84,9 +83,9 @@ public class SecurityConfig {
         if (auth.isDev()) {
             log.info("SDG auth mode: DEV (local role switcher enabled; NOT for production)");
             DevPersonaFilter devFilter = new DevPersonaFilter(securityRepo);
+            configureSpaCsrf(http, true);
             return http
                     .cors(Customizer.withDefaults())
-                    .csrf(AbstractHttpConfigurer::disable)
                     .addFilterBefore(apiTokenFilter, UsernamePasswordAuthenticationFilter.class)
                     .addFilterAfter(devFilter, ApiTokenAuthenticationFilter.class)
                     .authorizeHttpRequests(a -> a.anyRequest().permitAll())
@@ -109,26 +108,9 @@ public class SecurityConfig {
         JwtDecoder jwtDecoder = buildJwtDecoder(oidc);
         OidcUserService oidcUserService = new OidcUserService();
 
-        // Bypass CSRF only for stateless API calls carrying Bearer JWT or X-SDG-API-Key
-        RequestMatcher statelessTokenMatcher = (HttpServletRequest req) -> {
-            String apiKey = req.getHeader(ApiTokenAuthenticationFilter.API_KEY_HEADER);
-            if (apiKey != null && !apiKey.isBlank()) return true;
-            String authHdr = req.getHeader(HttpHeaders.AUTHORIZATION);
-            return authHdr != null && authHdr.startsWith("Bearer ");
-        };
-
-        CookieCsrfTokenRepository csrfRepo = CookieCsrfTokenRepository.withHttpOnlyFalse();
-        csrfRepo.setCookiePath("/");
-        CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();
-        csrfHandler.setCsrfRequestAttributeName(null);
-
+        configureSpaCsrf(http, false);
         http
                 .cors(Customizer.withDefaults())
-                .csrf(csrf -> csrf
-                        .csrfTokenRepository(csrfRepo)
-                        .csrfTokenRequestHandler(csrfHandler)
-                        .ignoringRequestMatchers(statelessTokenMatcher)
-                )
                 .addFilterBefore(apiTokenFilter, UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(
@@ -150,8 +132,9 @@ public class SecurityConfig {
                         .successHandler((request, response, authentication) -> {
                             if (authentication.getPrincipal() instanceof OidcUser oidcUser) {
                                 Map<String, Object> mergedClaims = new LinkedHashMap<>(oidcUser.getClaims());
-                                if (oidcUser.getUserInfo() != null) {
-                                    mergedClaims.putAll(oidcUser.getUserInfo().getClaims());
+                                var userInfo = oidcUser.getUserInfo();
+                                if (userInfo != null) {
+                                    mergedClaims.putAll(userInfo.getClaims());
                                 }
                                 SdgPrincipal sdgPrincipal = principalMapper.mapClaims(
                                         mergedClaims, SdgPrincipal.AuthMethod.OIDC_SESSION);
@@ -216,6 +199,39 @@ public class SecurityConfig {
                 );
 
         return http.build();
+    }
+
+    /**
+     * Configures SPA Cookie CSRF protection across all auth modes.
+     * Stateless API calls carrying {@code X-SDG-API-Key} or {@code Authorization: Bearer ...} bypass CSRF;
+     * in local-only {@code none}/{@code dev} modes, requests carrying no browser {@code Cookie} header
+     * (CLI, curl, SDKs) also bypass CSRF because CSRF only applies to cookie-authenticated browser requests.
+     */
+    private static void configureSpaCsrf(HttpSecurity http, boolean allowCookieLessLocalRequests) throws Exception {
+        RequestMatcher statelessMatcher = (HttpServletRequest req) -> {
+            String apiKey = req.getHeader(ApiTokenAuthenticationFilter.API_KEY_HEADER);
+            if (apiKey != null && !apiKey.isBlank()) return true;
+            String authHdr = req.getHeader(HttpHeaders.AUTHORIZATION);
+            if (authHdr != null && authHdr.startsWith("Bearer ")) return true;
+            if (allowCookieLessLocalRequests) {
+                String cookieHdr = req.getHeader(HttpHeaders.COOKIE);
+                boolean hasCookies = (cookieHdr != null && !cookieHdr.isBlank())
+                        || (req.getCookies() != null && req.getCookies().length > 0);
+                return !hasCookies;
+            }
+            return false;
+        };
+
+        CookieCsrfTokenRepository csrfRepo = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        csrfRepo.setCookiePath("/");
+        CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();
+        csrfHandler.setCsrfRequestAttributeName(null);
+
+        http.csrf(csrf -> csrf
+                .csrfTokenRepository(csrfRepo)
+                .csrfTokenRequestHandler(csrfHandler)
+                .ignoringRequestMatchers(statelessMatcher)
+        );
     }
 
     private static String resolveEndSessionEndpoint(

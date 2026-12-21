@@ -17,6 +17,8 @@ import dev.sdg.exporters.BulkLoadOptions;
 import dev.sdg.exporters.JdbcBatchExporter;
 import dev.sdg.exporters.JdbcExistingKeyProvider;
 import dev.sdg.exporters.JdbcRunRollback;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
@@ -35,6 +37,8 @@ import java.util.UUID;
  * against any Spring-managed {@link DataSource} (Testcontainers, H2, PostgreSQL, MySQL, SQL Server, DB2).
  */
 public class SdgSeedingService {
+
+    private static final Logger log = LoggerFactory.getLogger(SdgSeedingService.class);
 
     public record SeedOptions(
             Long seedOverride,
@@ -146,9 +150,15 @@ public class SdgSeedingService {
             return new JdbcRunRollback().rollback(conn, receipt.manifestPath(), 2000);
         } finally {
             try {
-                Files.deleteIfExists(receipt.manifestPath());
-                Files.deleteIfExists(receipt.manifestPath().getParent());
-            } catch (IOException ignored) {}
+                Path manifestPath = receipt.manifestPath();
+                Files.deleteIfExists(manifestPath);
+                Path manifestParent = manifestPath.getParent();
+                if (manifestParent != null) {
+                    Files.deleteIfExists(manifestParent);
+                }
+            } catch (IOException e) {
+                log.debug("Failed to delete temporary rollback manifest {}: {}", receipt.manifestPath(), e.getMessage());
+            }
         }
     }
 

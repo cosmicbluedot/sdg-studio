@@ -21,6 +21,8 @@ import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
 import dev.sdg.core.security.SqlSafetyGuard;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -38,6 +40,8 @@ import java.util.function.BooleanSupplier;
  * execution, and Dry-Run masked preview via {@link CopyMaskPreflightInspector}.
  */
 public final class JdbcCopyAndMaskRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(JdbcCopyAndMaskRunner.class);
 
     @FunctionalInterface
     public interface ConnectionSupplier {
@@ -553,7 +557,11 @@ public final class JdbcCopyAndMaskRunner {
             String selectSql = CopyMaskSqlSupport.buildSelectSql(dialect, table, cols, userWhere);
             try (Statement st = sourceConnection.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
                 st.setQueryTimeout(300);
-                try { st.setFetchSize(1000); } catch (SQLException ignored) {}
+                try {
+                    st.setFetchSize(1000);
+                } catch (SQLException e) {
+                    log.debug("JDBC driver rejected fetch size hint: {}", e.getMessage());
+                }
                 if (!unlimited) {
                     st.setMaxRows(activeParentFks.isEmpty() ? limit : Math.min(limit * 20, 500_000));
                 }

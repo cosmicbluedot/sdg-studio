@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -34,7 +35,7 @@ public interface RunStore {
     default ArtifactStore.ArtifactStream openArtifact(String runId, String relativeFile) throws IOException {
         Path file = resolveArtifact(runId, relativeFile);
         return new ArtifactStore.ArtifactStream(
-                file.getFileName().toString(),
+                Objects.requireNonNull(file.getFileName()).toString(),
                 java.nio.file.Files.size(file),
                 java.nio.file.Files.newInputStream(file)
         );

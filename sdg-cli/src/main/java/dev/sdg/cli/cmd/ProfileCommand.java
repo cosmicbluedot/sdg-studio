@@ -63,7 +63,8 @@ public final class ProfileCommand implements Callable<Integer> {
         if (outputPath == null && outProfilePath == null) {
             throw new IllegalArgumentException("Specify --out-profile <profile.json> and/or -o <sdg-project.yaml>.");
         }
-        boolean outputIsJson = outputPath != null && outputPath.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json");
+        Path outputFileName = outputPath != null ? outputPath.getFileName() : null;
+        boolean outputIsJson = outputFileName != null && outputFileName.toString().toLowerCase(Locale.ROOT).endsWith(".json");
         Path jsonTarget = outProfilePath != null ? outProfilePath : (outputIsJson ? outputPath : null);
         Path yamlTarget = (outputPath != null && !outputIsJson) ? outputPath : null;
         String resolvedPass = SecretResolver.resolve(password, passwordEnv, passwordStdin, null);
@@ -93,14 +94,17 @@ public final class ProfileCommand implements Callable<Integer> {
                     csvMap.put(spec.substring(0, eq).trim(), Path.of(spec.substring(eq + 1).trim()));
                 } else {
                     Path p = Path.of(spec.trim());
-                    csvMap.put(CsvProfileExtractor.stripCsvExtension(p.getFileName().toString()), p);
+                    Path fileName = p.getFileName();
+                    String tableName = fileName != null ? fileName.toString() : p.toString();
+                    csvMap.put(CsvProfileExtractor.stripCsvExtension(tableName), p);
                 }
             }
             profile = new CsvProfileExtractor().profileFiles(csvMap, schema, privacy);
         }
 
         if (jsonTarget != null) {
-            if (jsonTarget.getParent() != null) Files.createDirectories(jsonTarget.getParent());
+            Path jsonParent = jsonTarget.getParent();
+            if (jsonParent != null) Files.createDirectories(jsonParent);
             Files.writeString(jsonTarget, profile.toJson());
             ctx.info(String.format("Wrote zero-PII profile (%d table(s), %d PII finding(s)) to: %s",
                     profile.tables().size(), profile.piiFindings().size(), jsonTarget));

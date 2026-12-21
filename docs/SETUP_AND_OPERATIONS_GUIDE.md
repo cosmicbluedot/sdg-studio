@@ -25,7 +25,7 @@ This guide is the complete engineering, security, and operations reference for d
 
 ## 1. System Architecture & Verified Baseline Stack
 
-SDG Studio runs as a single self-contained **Spring Boot 4.2.0 (Java 25 LTS)** server running as non-root **`USER 10001` (`sdg`)** with **Java 25 virtual threads** and **Compact Object Headers** (`-XX:+UseCompactObjectHeaders`). It embeds the statically built **React 19 + TypeScript + Mantine 8 + CodeMirror 6 + React Flow** SPA and enforces all authentication, RBAC, SSRF, and PII boundaries server-side.
+SDG Studio runs as a single self-contained **Spring Boot 4.2.1 (Java 25 LTS)** server running as non-root **`USER 10001` (`sdg`)** with **Java 25 virtual threads** and **Compact Object Headers** (`-XX:+UseCompactObjectHeaders`). It embeds the statically built **React 19 + TypeScript + Mantine 8 + CodeMirror 6 + React Flow** SPA and enforces all authentication, RBAC, SSRF, and PII boundaries server-side.
 
 ```mermaid
 flowchart TB
@@ -81,10 +81,10 @@ flowchart TB
 | Component | Exact Version | Notes |
 |---|---|---|
 | **Java Runtime / Compiler** | **Java 25 LTS** (`eclipse-temurin:25-jre-alpine`, `maven:3.9-eclipse-temurin-25`) | Virtual threads enabled (`spring.threads.virtual.enabled=true`), `-XX:+UseCompactObjectHeaders`, `-XX:MaxRAMPercentage=75.0`, non-root `USER 10001` |
-| **Framework & Security** | **Spring Boot `4.2.0`** + Spring Security 7 + Jackson 3 (`tools.jackson.*`) | OIDC BFF, Resource Server JWT, Spring `JdbcClient`, Actuator + Micrometer |
+| **Framework & Security** | **Spring Boot `4.2.1`** (Tomcat `11.0.30`) + Spring Security 7 + Jackson 3 (`tools.jackson.*`) | OIDC BFF, SPA Cookie CSRF, Resource Server JWT, Spring `JdbcClient`, Actuator + Micrometer |
 | **Schema Migrations** | **Liquibase `4.33.0`** | 7 changelogs (`001`–`007`), 18 changesets, 16 tables, offline DBA DDL export |
 | **Core Engine Libraries** | **BouncyCastle `bcprov-jdk18on:1.87` (NIST SP 800-38G FF1)**, **Datafaker `3.0.0`**, **JSqlParser `5.4`**, **JGraphT `1.5.3`**, **FastCSV `4.4.1`**, **Picocli `4.7.7`**, **Apache Parquet `1.18.2`** (Avro `1.12.2`, Hadoop Client `3.5.0`, Snappy `1.1.10.12`) | 6 core Maven modules + standalone `sdg-it` Testcontainers module (`-Pit`) |
-| **Bundled JDBC Drivers** | **PostgreSQL `42.7.15`**, **MySQL Connector/J** (Spring Boot 4.2.0 BOM) | Proprietary DB2, SQL Server, and Oracle drivers load via `/app/ext-drivers:ro` or opt-in runtime upload |
+| **Bundled JDBC Drivers** | **PostgreSQL `42.7.15`**, **MySQL Connector/J** (Spring Boot 4.2.1 BOM) | Proprietary DB2, SQL Server, and Oracle drivers load via `/app/ext-drivers:ro` or opt-in runtime upload |
 | **Quality & Supply-Chain Gates** | **Maven Enforcer `3.7.0`**, **SpotBugs `4.10.5.0` (`Medium`) + `find-sec-bugs:1.14.0`**, **ArchUnit `1.5.1`**, **JaCoCo `0.8.16`**, **`jqwik 1.10.2`**, **Jazzer `0.24.0`**, **PITest `1.31.0`** (`-Pmutation`), **JMH** (`-Pjmh`), **CycloneDX `2.9.3`**, **Cosign + SLSA Provenance**, **OpenSSF Scorecard** | Enforced in `./mvnw -B verify`, `ci.yml`, `security.yml`, `scorecard.yml`, and `release.yml` |
 | **Frontend Toolchain** | **Node `26` Active LTS** (`node:26-alpine`), **React `19`**, **TypeScript `5.8`**, **Vite `6`**, **Mantine `8.3`**, **CodeMirror `6`**, **React Flow `12`**, **TanStack Query `5`**, **Inter & JetBrains Mono Variable** | Verified with **Biome `1.9.4`** (`lint` + `format:check`), **Vitest `4.1.12`** (full-UI coverage `84.3%` lines / `72.3%` branches), 22 Playwright E2E + **WCAG 2.2 AA** flows, and bundle budget (`<= 40 kB` entry / `<= 260 kB` eager gzip) |
 | **Local Compose Stack** | **PostgreSQL `19`** (`postgres:19-alpine`), **MySQL `8.4`** LTS, **Keycloak `26.8.2`** (`--profile auth`), **SQL Server `2025`** (`--profile mssql`), **IBM DB2 LUW CE** (`--profile db2`) | Multi-arch ARM64/AMD64 for SDG, PG 19, MySQL 8.4, Keycloak 26.8; `linux/amd64` for MSSQL/DB2 |
@@ -564,7 +564,7 @@ cp -R sdg-ui/dist sdg-server/src/main/resources/static
 
 # 3a. Run in local Filesystem + Open mode (binds 127.0.0.1 by default, zero DB needed)
 SDG_STORAGE_MODE=filesystem SDG_AUTH_MODE=none \
-  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-0.2.2.jar
+  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-0.2.3.jar
 
 # 3b. Run against PostgreSQL 19 / DB2 / SQL Server with external boot drivers
 SDG_STORAGE_MODE=database \
@@ -572,7 +572,7 @@ SDG_META_DB_URL="jdbc:postgresql://localhost:5432/sdg_meta" \
 SDG_META_DB_USER="sdg" SDG_META_DB_PASSWORD="sdg_dev_password" \
 SDG_AUTH_MODE=dev \
   java -XX:+UseCompactObjectHeaders -Dloader.path=./ext-drivers \
-  -jar sdg-server/target/sdg-server-0.2.2.jar
+  -jar sdg-server/target/sdg-server-0.2.3.jar
 
 # Optional frontend hot-reload dev server (:5173 proxies /api & /oauth2 to :8080)
 cd sdg-ui && npm run dev
@@ -582,7 +582,7 @@ cd sdg-ui && npm run dev
 * **Reusable GitHub Action ([`action.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/action.yml)):** Drop SDG Studio's rule validation, breaking DDL schema-drift detection, and synthetic generation quality gates directly into any repository workflow (posts Markdown findings & Quality Reports to `$GITHUB_STEP_SUMMARY`):
   ```yaml
   - name: SDG Schema Drift & Quality Gate
-    uses: cosmicbluedot/sdg-studio@v0.2.2
+    uses: cosmicbluedot/sdg-studio@v0.2.3
     with:
       project: examples/enterprise-invariants/sdg-project.yaml
       command: validate-and-generate      # validate | diff | generate | validate-and-generate
@@ -601,7 +601,7 @@ cd sdg-ui && npm run dev
 
 ```bash
 # Verify multi-arch GHCR container image with Cosign
-cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.2.2 \
+cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.2.3 \
   --certificate-identity-regexp "^https://github\.com/cosmicbluedot/sdg-studio/" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
@@ -626,7 +626,7 @@ SDG Studio ships a hardened, production-ready Helm 3 chart ([`charts/sdg-studio/
 ```bash
 # Install from GHCR OCI registry
 helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
-  --version 0.2.2 \
+  --version 0.2.3 \
   --namespace sdg-studio --create-namespace \
   -f values-prod.yaml
 
@@ -642,7 +642,7 @@ Example hardened `values-prod.yaml` (Entra ID OIDC + DBA `validate` mode + S3 ar
 replicaCount: 2
 image:
   repository: ghcr.io/cosmicbluedot/sdg-server
-  tag: "v0.2.2"
+  tag: "v0.2.3"
 
 config:
   logFormat: "ecs"
@@ -757,7 +757,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sdg-server
-          image: ghcr.io/cosmicbluedot/sdg-server:v0.2.2
+          image: ghcr.io/cosmicbluedot/sdg-server:v0.2.3
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

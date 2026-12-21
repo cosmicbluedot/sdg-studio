@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-21
+
+### Security
+- **Tomcat Critical CVE Fix (Spring Boot `4.2.1`):** Upgraded `spring-boot-starter-parent` from `4.2.0` to `4.2.1` (bringing `org.apache.tomcat.embed:tomcat-embed-core:11.0.30`), resolving Dependabot critical alert `#7`.
+- **CodeQL Remediation (4 Alerts Resolved):**
+  - Enabled SPA Cookie CSRF protection (`CookieCsrfTokenRepository` + `CsrfTokenRequestAttributeHandler`) across all authentication modes (`none`, `dev`, and `oidc`), eliminating `.csrf(AbstractHttpConfigurer::disable)` in `SecurityConfig` while keeping stateless API-key/Bearer and cookie-less local CLI requests working seamlessly.
+  - Removed the user-controlled prefix bypass condition before `securityRepo.authenticateApiToken(...)` in `ApiTokenAuthenticationFilter`.
+  - Removed all credential/pointer persistence derived from `.password` in `sdg-ui/src/components/runs/runTargetStorage.ts` so run target passwords and secret references live strictly in React component memory.
+- **Trivy Helm IaC Hardening (4 Alerts Resolved):** Added explicit `namespace: {{ .Release.Namespace }}` across Helm chart templates (`KSV-0110`) and scoped `.trivyignore.yaml` for verified non-secret ConfigMap keys and official `ghcr.io` image references (`0` Trivy misconfigurations).
+- **Tightened SpotBugs Static Analysis:** Removed global suppressions for `NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE`, `DE_MIGHT_IGNORE`, and `REC_CATCH_EXCEPTION` from `spotbugs-exclude.xml` and resolved all 52 findings directly in code across all 6 Maven modules (`0` SpotBugs findings).
+
+### Added & Changed
+- **Higher Backend & Top-Level UI Test Coverage:** Added focused behavior tests for `GlobalExceptionHandler` (`97.2%` branch), `ProfilerController` (`95.8%` branch), `SubsetAndFpeController` (`93.5%` branch), and `SecurityConfig` SPA CSRF + `ApiTokenAuthenticationFilter` (`100%` branch), lifting `sdg-server` branch coverage to **`70.75%`** (line **`92.70%`**) and ratcheting `sdg-server/pom.xml` branch floor from `0.62` → `0.68`; expanded `AppWorkspace.test.tsx` covering routing, RBAC banners, modals, theme toggle, Admin Portal, and Command Palette.
+- **Live GitHub Pages Documentation & Release Actions:** Added SHA-pinned `actions/configure-pages`, `actions/upload-pages-artifact`, and `actions/deploy-pages` to `.github/workflows/docs.yml` publishing the MkDocs Material site to https://cosmicbluedot.github.io/sdg-studio/, and updated `release.yml` attestation/release actions (`attest-build-provenance v4.2.2`, `attest-sbom v4.1.0`, `action-gh-release v3.0.6`).
+
 ## [0.2.2] - 2026-12-21
 
 ### Fixed
@@ -75,7 +90,8 @@ Initial open-source SemVer baseline of **SDG Studio** (Apache License 2.0) — a
 - **Sandboxed SpEL, SQL & Vault Guards:** Bounded 1,024-entry SpEL compilation cache inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; `SqlSafetyGuard` blocks `\'`, `$$`, `#`, and `SELECT` subqueries; `SecretReferenceResolver` confines `file:` via `toRealPath()`, allowlists `env:` prefixes, and rejects encoded traversal/query tokens in Vault paths.
 - **Static Analysis, Coverage & Supply-Chain Gates:** `maven-enforcer-plugin`, `spotbugs-maven-plugin`, script-only Maven Wrapper (`./mvnw`), ArchUnit bytecode boundary rules, per-module & per-package JaCoCo Line+Branch gates, optional PITest mutation profile (`-Pmutation`), strict Biome & TypeScript checks, full-UI Vitest coverage, least-privilege SHA-pinned GitHub Actions, Trivy `CRITICAL` image gates, CodeQL SAST, CycloneDX SBOMs, and keyless Sigstore provenance & SBOM attestations.
 
-[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.1.0...v0.2.0

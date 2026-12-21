@@ -5,6 +5,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ include "sdg-studio.fullname" . }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "sdg-studio.labels" . | nindent 4 }}
 spec:

@@ -54,7 +54,8 @@ public class SdgServerApplication {
         String sql = MetaSchemaDdlExporter.exportSql(dialect, schema);
         if (outputFile != null && !outputFile.isBlank()) {
             Path p = Path.of(outputFile);
-            if (p.getParent() != null) Files.createDirectories(p.getParent());
+            Path parent = p.getParent();
+            if (parent != null) Files.createDirectories(parent);
             Files.writeString(p, sql);
             System.out.println("Wrote DBA metadata DDL for dialect '" + dialect + "' to " + p.toAbsolutePath());
         } else {

@@ -8,6 +8,9 @@ import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.io.*;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -30,6 +33,8 @@ import java.util.*;
  */
 public final class CsvProfileExtractor {
 
+    private static final Logger log = LoggerFactory.getLogger(CsvProfileExtractor.class);
+
     private static final int INFERENCE_BUFFER_ROWS = 500;
     private static final DateTimeFormatter SQL_TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter SQL_TS_MS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
@@ -48,7 +53,11 @@ public final class CsvProfileExtractor {
             return profileStreams(streams, optionalSchema, privacy);
         } finally {
             for (InputStream in : streams.values()) {
-                try { in.close(); } catch (IOException ignored) {}
+                try {
+                    in.close();
+                } catch (IOException ignored) {
+                    log.debug("Failed closing CSV input stream during profiling cleanup: {}", ignored.getMessage());
+                }
             }
         }
     }
@@ -246,7 +255,9 @@ public final class CsvProfileExtractor {
 
     public static String stripCsvExtension(String rawName) {
         if (rawName == null) return "table";
-        String base = Path.of(rawName.replace('\\', '/')).getFileName().toString().trim();
+        Path fileName = Path.of(rawName.replace('\\', '/')).getFileName();
+        if (fileName == null) return "table";
+        String base = fileName.toString().trim();
         if (base.toLowerCase(Locale.ROOT).endsWith(".csv")) {
             base = base.substring(0, base.length() - 4);
         }

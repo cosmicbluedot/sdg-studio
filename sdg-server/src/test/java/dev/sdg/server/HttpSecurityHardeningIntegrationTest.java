@@ -1,7 +1,11 @@
 package dev.sdg.server;
 
+import dev.sdg.server.security.ApiTokenAuthenticationFilter;
 import dev.sdg.server.security.DevPersonaFilter;
+import dev.sdg.server.security.ProjectRole;
+import dev.sdg.server.security.SecurityRepository;
 import dev.sdg.server.storage.StorageConfiguration;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
@@ -63,6 +68,7 @@ class HttpSecurityHardeningIntegrationTest {
     @Autowired ApplicationContext context;
     @Autowired SdgProperties props;
     @Autowired StorageConfiguration.StorageBackend storageBackend;
+    @Autowired SecurityRepository securityRepo;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
@@ -337,5 +343,44 @@ class HttpSecurityHardeningIntegrationTest {
                         .header(DevPersonaFilter.HEADER_NAME, "admin"))
                 .andExpect(status().isOk())
                 .andExpect(forwardedUrl("/index.html"));
+    }
+
+    @Test
+    void enforcesSpaCookieCsrfInDevModeWhileAllowingStatelessAndCookieLessCalls() throws Exception {
+        // Cookie-less dev request bypasses CSRF
+        mvc.perform(post("/api/v1/projects")
+                        .header(DevPersonaFilter.HEADER_NAME, "admin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"dev-csrf-cookieless\",\"dialect\":\"POSTGRESQL\",\"defaultRows\":2}"))
+                .andExpect(status().isCreated());
+
+        // Browser cookie-carrying request without X-XSRF-TOKEN is rejected with 403
+        mvc.perform(post("/api/v1/projects")
+                        .cookie(new Cookie(DevPersonaFilter.COOKIE_NAME, "admin"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"dev-csrf-blocked\",\"dialect\":\"POSTGRESQL\"}"))
+                .andExpect(status().isForbidden());
+
+        // Browser cookie-carrying request WITH matching XSRF-TOKEN cookie + X-XSRF-TOKEN header succeeds
+        String xsrf = "dev-xsrf-token-123";
+        mvc.perform(post("/api/v1/projects")
+                        .cookie(new Cookie(DevPersonaFilter.COOKIE_NAME, "admin"), new Cookie("XSRF-TOKEN", xsrf))
+                        .header("X-XSRF-TOKEN", xsrf)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"dev-csrf-valid\",\"dialect\":\"POSTGRESQL\",\"defaultRows\":2}"))
+                .andExpect(status().isCreated());
+
+        // Cleanup via stateless X-SDG-API-Key bypasses CSRF even when cookies are present
+        var pat = securityRepo.createApiToken(
+                "dev-csrf-pat", "admin-owner", null, ProjectRole.PROJECT_ADMIN,
+                java.time.Instant.now().plus(1, java.time.temporal.ChronoUnit.DAYS));
+        mvc.perform(delete("/api/v1/projects/dev-csrf-valid")
+                        .cookie(new Cookie(DevPersonaFilter.COOKIE_NAME, "auditor"), new Cookie("XSRF-TOKEN", xsrf))
+                        .header(ApiTokenAuthenticationFilter.API_KEY_HEADER, pat.plaintextSecret()))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(delete("/api/v1/projects/dev-csrf-cookieless")
+                        .header(DevPersonaFilter.HEADER_NAME, "admin"))
+                .andExpect(status().isNoContent());
     }
 }

@@ -7,6 +7,8 @@ import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.ForeignKeyDef;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.sql.*;
 import java.time.LocalDate;
@@ -19,6 +21,8 @@ import java.util.*;
  * PII leak detection, and case-insensitive lookup utilities for Copy &amp; Mask execution.
  */
 final class CopyMaskSqlSupport {
+
+    private static final Logger log = LoggerFactory.getLogger(CopyMaskSqlSupport.class);
 
     private CopyMaskSqlSupport() {}
 
@@ -87,7 +91,11 @@ final class CopyMaskSqlSupport {
     }
 
     static void enforceReadOnlyBestEffort(Connection conn) {
-        try { conn.setReadOnly(true); } catch (SQLException ignored) {}
+        try {
+            conn.setReadOnly(true);
+        } catch (SQLException e) {
+            log.debug("Source JDBC driver does not support read-only connection mode: {}", e.getMessage());
+        }
     }
 
     static boolean matchesAny(TableDef table, List<String> names) {

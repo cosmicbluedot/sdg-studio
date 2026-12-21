@@ -177,7 +177,8 @@ public final class GenerateCommand implements Callable<Integer> {
     }
 
     private static void writeReport(Path path, String content) throws IOException {
-        if (path.getParent() != null) Files.createDirectories(path.getParent());
+        Path parentDir = path.getParent();
+        if (parentDir != null) Files.createDirectories(parentDir);
         Files.writeString(path, content);
     }
 }

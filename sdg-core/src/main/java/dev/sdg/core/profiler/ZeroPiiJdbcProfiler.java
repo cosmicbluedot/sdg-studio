@@ -80,7 +80,11 @@ public final class ZeroPiiJdbcProfiler {
                     int maxRows = effectivePrivacy.maxSampleRowsPerTable();
                     try (Statement st = connection.createStatement()) {
                         st.setMaxRows(maxRows);
-                        try { st.setFetchSize(Math.min(500, maxRows)); } catch (SQLException ignored) {}
+                        try {
+                            st.setFetchSize(Math.min(500, maxRows));
+                        } catch (SQLException ignored) {
+                            log.debug("JDBC driver ignored fetchSize hint for {}: {}", table.id(), ignored.getMessage());
+                        }
                         try (ResultSet rs = st.executeQuery(sql)) {
                             Object[] rowBuf = new Object[tracked.size()];
                             while (rs.next()) {

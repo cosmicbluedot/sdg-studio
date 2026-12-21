@@ -126,7 +126,7 @@ public class S3ArtifactStore implements ArtifactStore {
         List<Path> files;
         try (Stream<Path> walk = Files.walk(localRunOutputDir)) {
             files = walk.filter(Files::isRegularFile)
-                    .filter(p -> !p.getFileName().toString().startsWith("."))
+                    .filter(p -> !Objects.requireNonNull(p.getFileName()).toString().startsWith("."))
                     .sorted()
                     .toList();
         }
@@ -172,7 +172,7 @@ public class S3ArtifactStore implements ArtifactStore {
         if (runOutputDir != null && Files.isDirectory(runOutputDir)) {
             Path local = runOutputDir.toAbsolutePath().normalize().resolve(safeRel).normalize();
             if (local.startsWith(runOutputDir.toAbsolutePath().normalize()) && Files.isRegularFile(local)) {
-                return new ArtifactStream(local.getFileName().toString(), Files.size(local), Files.newInputStream(local));
+                return new ArtifactStream(Objects.requireNonNull(local.getFileName()).toString(), Files.size(local), Files.newInputStream(local));
             }
         }
         String key = objectKey(safeWorkspace, runId, safeRel);

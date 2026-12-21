@@ -244,7 +244,7 @@ public final class SqlServerBulkCopyWriter implements BulkTableWriter {
                 connection.commit();
             }
             chunkRows.clear();
-        } catch (Exception e) {
+        } catch (ReflectiveOperationException | SQLException e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             throw new IllegalStateException("SQLServerBulkCopy failed for " + currentTable.id() + ": " + cause.getMessage(), cause);
         } finally {

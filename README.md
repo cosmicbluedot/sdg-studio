@@ -64,7 +64,7 @@ Open **http://localhost:8080**. Six sample projects (`enterprise-invariants`, `l
 
 ### Run the CLI (Container or Native Binary)
 
-Download Cosign-signed `sdg-linux-amd64`, `sdg-cli.jar`, or `sdg-server.jar` from [GitHub Releases](https://github.com/cosmicbluedot/sdg-studio/releases) (latest: **`v0.2.2`**), or build locally:
+Download Cosign-signed `sdg-linux-amd64`, `sdg-cli.jar`, or `sdg-server.jar` from [GitHub Releases](https://github.com/cosmicbluedot/sdg-studio/releases) (latest: **`v0.2.3`**), or build locally:
 
 ```bash
 podman build --target cli -t sdg-cli -f Containerfile .
@@ -114,7 +114,7 @@ podman run --rm -v ./examples:/app/examples -v ./output:/app/output sdg-cli \
 
 ```bash
 helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
-  --version 0.2.2 \
+  --version 0.2.3 \
   --namespace sdg-studio --create-namespace \
   -f values-prod.yaml
 ```
@@ -123,7 +123,7 @@ helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio 
 
 ```yaml
 - name: SDG Schema Drift & Quality Gate
-  uses: cosmicbluedot/sdg-studio@v0.2.2
+  uses: cosmicbluedot/sdg-studio@v0.2.3
   with:
     project: examples/enterprise-invariants/sdg-project.yaml
     command: validate-and-generate
@@ -139,7 +139,7 @@ Every `v*` release publishes keyless Cosign signatures (`.sigstore.json` + OCI i
 
 ```bash
 # Verify multi-arch container image signature
-cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.2.2 \
+cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.2.3 \
   --certificate-identity-regexp "^https://github\.com/cosmicbluedot/sdg-studio/" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 

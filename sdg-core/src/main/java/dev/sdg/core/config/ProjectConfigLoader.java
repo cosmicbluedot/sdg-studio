@@ -34,8 +34,9 @@ public final class ProjectConfigLoader {
     }
 
     public void save(ProjectConfig config, Path yamlPath) throws IOException {
-        if (yamlPath.getParent() != null) {
-            Files.createDirectories(yamlPath.getParent());
+        Path parent = yamlPath.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
         }
         Files.writeString(yamlPath, toYaml(config));
     }

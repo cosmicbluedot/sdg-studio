@@ -37,9 +37,10 @@ public final class InitCommand implements Callable<Integer> {
         CliContext ctx = parent.ctx;
         Path dir = directory.toAbsolutePath().normalize();
         Files.createDirectories(dir);
+        Path dirName = dir.getFileName();
         String projName = (name != null && !name.isBlank())
                 ? name.trim()
-                : dir.getFileName().toString().replaceAll("[^a-zA-Z0-9._-]", "-");
+                : (dirName != null ? dirName.toString().replaceAll("[^a-zA-Z0-9._-]", "-") : "");
         if (projName.isBlank()) projName = "sdg-project";
 
         Path yamlPath = dir.resolve("sdg-project.yaml");

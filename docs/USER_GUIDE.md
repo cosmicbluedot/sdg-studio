@@ -4,7 +4,7 @@
 
 # SDG Studio — The Complete User Guide & Field Reference
 
-> **Version:** 0.2.2 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, and Spring Boot 4 Starter.
+> **Version:** 0.2.3 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, and Spring Boot 4 Starter.
 >
 > **Companion Guides:** For deployment, Kubernetes Helm Chart, OIDC SSO setup, S3/Vault/Redis/AES-GCM configuration, and DBA-governed database migrations, see [Setup & Operations Guide](SETUP_AND_OPERATIONS_GUIDE.md). For measured scale performance, see [Benchmarks](BENCHMARKS.md).
 
@@ -711,7 +711,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./ # or cosmicbluedot/sdg-studio@v0.2.2
+      - uses: ./ # or cosmicbluedot/sdg-studio@v0.2.3
         with:
           project: examples/enterprise-invariants/sdg-project.yaml
           command: validate-and-generate

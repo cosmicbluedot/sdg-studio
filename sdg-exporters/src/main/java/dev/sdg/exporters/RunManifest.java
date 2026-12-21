@@ -42,8 +42,9 @@ public final class RunManifest {
     private RunManifest() {}
 
     public static Writer createWriter(Path manifestPath, String runId, DialectType dialect, List<TableId> deleteOrder) throws IOException {
-        if (manifestPath.getParent() != null) {
-            Files.createDirectories(manifestPath.getParent());
+        Path parentDir = manifestPath.getParent();
+        if (parentDir != null) {
+            Files.createDirectories(parentDir);
         }
         return new Writer(manifestPath, runId, dialect, deleteOrder);
     }

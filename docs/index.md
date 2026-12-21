@@ -1,6 +1,6 @@
 # SDG Studio Documentation
 
-**SDG Studio** (`v0.2.2`, Apache License 2.0) is an open-source, container-first synthetic data generator, Copy & Mask engine, and test-data vending platform for enterprise relational databases — built on **Java 25**, **Spring Boot 4**, and **React 19 / TypeScript**.
+**SDG Studio** (`v0.2.3`, Apache License 2.0) is an open-source, container-first synthetic data generator, Copy & Mask engine, and test-data vending platform for enterprise relational databases — built on **Java 25**, **Spring Boot 4**, and **React 19 / TypeScript**.
 
 ## Where to Start
 

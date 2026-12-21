@@ -67,7 +67,7 @@ describe('sessionStorage credential hygiene', () => {
     expect(window.sessionStorage.getItem(credStorageKey('demo'))).not.toContain('old-tgt');
   });
 
-  it('preserves safe server-side secret references (env:, file:, vault:, aws-sm:) without storing literal passwords', () => {
+  it('keeps run target passwords and secret references strictly in React memory while copy-mask preserves safe secret refs', () => {
     persistRunTargetsWithoutPasswords('demo', {
       primary: {
         jdbcUrl: 'jdbc:postgresql://qa.local:5432/app',
@@ -80,13 +80,16 @@ describe('sessionStorage credential hygiene', () => {
       },
     });
     const raw = window.sessionStorage.getItem(runTargetSessionKey('demo')) ?? '';
-    expect(raw).toContain('vault:secret/sdg/qa#password');
+    expect(raw).not.toContain('vault:secret/sdg/qa#password');
     expect(raw).not.toContain('"password"');
+    expect(raw).not.toContain('"passwordRef"');
+    expect(raw).toContain('jdbc:postgresql://qa.local:5432/app');
 
     const loaded = loadInitialRunTargets('demo', [
       { id: 'primary', name: 'Primary', dialect: 'POSTGRESQL', ddlFiles: [] },
     ]);
-    expect(loaded.primary.password).toBe('vault:secret/sdg/qa#password');
+    expect(loaded.primary.password).toBe('');
+    expect(loaded.primary.jdbcUrl).toBe('jdbc:postgresql://qa.local:5432/app');
 
     saveSessionCreds('demo', {
       sourceDsId: 'src',

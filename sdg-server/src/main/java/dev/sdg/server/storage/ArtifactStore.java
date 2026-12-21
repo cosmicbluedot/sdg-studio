@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * Storage Service Provider Interface for generated run output artifacts (SQL, CSV, JSON, Parquet)
@@ -58,7 +59,7 @@ public interface ArtifactStore {
     ) throws IOException {
         Path file = resolveArtifact(runOutputDir, relativeFile);
         return new ArtifactStream(
-                file.getFileName().toString(),
+                Objects.requireNonNull(file.getFileName()).toString(),
                 Files.size(file),
                 Files.newInputStream(file)
         );

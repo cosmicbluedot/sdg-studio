@@ -272,10 +272,11 @@ public class WorkspaceController {
             @RequestParam("file") MultipartFile file,
             @RequestParam(required = false) String name
     ) throws IOException {
+        String originalFilename = file.getOriginalFilename();
         String derivedName = (name != null && !name.isBlank())
                 ? name
-                : (file.getOriginalFilename() != null
-                    ? file.getOriginalFilename().replaceAll("(?i)(-sdg-(workspace|project))?\\.zip$", "")
+                : (originalFilename != null
+                    ? originalFilename.replaceAll("(?i)(-sdg-(workspace|project))?\\.zip$", "")
                     : "imported-project");
         return workspaceService.importWorkspaceZip(derivedName, file.getInputStream());
     }

@@ -3,6 +3,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: {{ include "sdg-studio.fullname" . }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "sdg-studio.labels" . | nindent 4 }}
     {{- with .Values.serviceMonitor.additionalLabels }}

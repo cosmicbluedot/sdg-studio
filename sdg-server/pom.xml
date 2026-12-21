@@ -7,7 +7,7 @@
     <parent>
         <groupId>dev.sdg</groupId>
         <artifactId>sdg-parent</artifactId>
-        <version>0.2.2</version>
+        <version>0.2.3</version>
     </parent>
 
     <artifactId>sdg-server</artifactId>
@@ -16,7 +16,7 @@
 
     <properties>
         <jacoco.min.line.ratio>0.87</jacoco.min.line.ratio>
-        <jacoco.min.branch.ratio>0.62</jacoco.min.branch.ratio>
+        <jacoco.min.branch.ratio>0.68</jacoco.min.branch.ratio>
     </properties>
 
     <dependencies>

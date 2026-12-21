@@ -15,6 +15,8 @@ import dev.sdg.core.schema.SchemaDriftAnalyzer;
 import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.security.JdbcSecurityValidator;
 import dev.sdg.server.security.Permission;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -36,6 +38,8 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/v1/projects/{name}")
 public class ProfilerController {
+
+    private static final Logger log = LoggerFactory.getLogger(ProfilerController.class);
 
     private final WorkspaceService workspaceService;
     private final LiveDatabaseService liveDatabaseService;
@@ -186,7 +190,11 @@ public class ProfilerController {
             return new ProfileResponse(profile, applied, false);
         } finally {
             for (InputStream in : streams.values()) {
-                try { in.close(); } catch (IOException ignored) {}
+                try {
+                    in.close();
+                } catch (IOException e) {
+                    log.debug("Failed to close uploaded CSV stream: {}", e.getMessage());
+                }
             }
         }
     }

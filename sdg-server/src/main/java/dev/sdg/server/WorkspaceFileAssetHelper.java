@@ -27,6 +27,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 
 /**
  * Package-private collaborator managing workspace DDL/seed file assets, live JDBC schema
@@ -236,7 +237,7 @@ final class WorkspaceFileAssetHelper {
 
     private static String sanitizeFileName(String raw, String fallback) {
         if (raw == null || raw.isBlank()) return fallback;
-        String base = Path.of(raw).getFileName().toString().replaceAll("[^A-Za-z0-9._-]", "_");
+        String base = Objects.toString(Path.of(raw).getFileName(), "").replaceAll("[^A-Za-z0-9._-]", "_");
         return base.isEmpty() ? fallback : base;
     }
 }

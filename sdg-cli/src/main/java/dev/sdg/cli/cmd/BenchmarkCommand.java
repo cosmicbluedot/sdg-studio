@@ -253,7 +253,8 @@ public final class BenchmarkCommand implements Callable<Integer> {
         }
 
         if (markdownOut != null) {
-            if (markdownOut.getParent() != null) Files.createDirectories(markdownOut.getParent());
+            Path parentDir = markdownOut.getParent();
+            if (parentDir != null) Files.createDirectories(parentDir);
             Files.writeString(markdownOut, renderMarkdown(env, generationResults, fpeResults, jdbcResults));
             if (!ctx.json) ctx.info("Wrote Markdown benchmark report to " + markdownOut);
         }

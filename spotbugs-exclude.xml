@@ -12,9 +12,9 @@
         <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2,CT_CONSTRUCTOR_THROW"/>
     </Match>
 
-    <!-- Defensive null checks, best-effort resource cleanup catches, and Java text-block YAML formatting -->
+    <!-- Defensive null checks after pattern/guard checks that SpotBugs deems statically non-null -->
     <Match>
-        <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE,RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE,DE_MIGHT_IGNORE,REC_CATCH_EXCEPTION"/>
+        <Bug pattern="RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE"/>
     </Match>
 
     <!-- InitCommand uses a Java text block whose normalized LF line endings are intentional for YAML output -->

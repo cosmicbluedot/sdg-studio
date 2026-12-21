@@ -1,0 +1,18 @@
+# Trivy ignore rules for verified non-secret Helm chart false positives.
+# All actual vulnerabilities (CVEs), secrets, and security misconfigurations remain strictly enforced.
+misconfigurations:
+  - id: AVD-KSV-0109
+    paths:
+      - templates/configmap.yaml
+      - charts/sdg-studio/templates/configmap.yaml
+    statement: "ConfigMap keys SDG_SECRETS_ALLOW_ENV, SDG_SECRETS_ALLOW_FILE, SDG_SECRET_ENV_PREFIXES, and SDG_SECRET_FILES_DIR hold non-sensitive boolean flags, env-prefix allowlists, and mount paths — all actual secret values are injected via Kubernetes SecretKeyRef in _helpers.tpl."
+  - id: AVD-KSV-01010
+    paths:
+      - templates/configmap.yaml
+      - charts/sdg-studio/templates/configmap.yaml
+    statement: "ConfigMap keys SDG_RATE_LIMIT_RPM, SDG_RATE_LIMIT_VEND_RPM, and SDG_RUN_STALE_TIMEOUT_SECONDS hold non-sensitive numeric limits and timeouts."
+  - id: AVD-KSV-0125
+    paths:
+      - templates/deployment.yaml
+      - charts/sdg-studio/templates/deployment.yaml
+    statement: "Official Cosign-signed SDG Studio images are published to GitHub Container Registry (ghcr.io/cosmicbluedot/sdg-server)."

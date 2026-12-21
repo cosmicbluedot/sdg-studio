@@ -2,6 +2,8 @@ package dev.sdg.server.storage;
 
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.SdgProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -16,6 +18,8 @@ import java.util.zip.ZipOutputStream;
  * Local-disk or shared-volume (NFS / PVC) implementation of {@link ArtifactStore}.
  */
 public class FilesystemArtifactStore implements ArtifactStore {
+
+    private static final Logger log = LoggerFactory.getLogger(FilesystemArtifactStore.class);
 
     private final Path outputRoot;
     private final Path runsRoot;
@@ -77,7 +81,7 @@ public class FilesystemArtifactStore implements ArtifactStore {
         try (ZipOutputStream zos = new ZipOutputStream(out);
              Stream<Path> walk = Files.walk(runOutputDir)) {
             for (Path file : walk.filter(Files::isRegularFile)
-                    .filter(p -> !p.getFileName().toString().startsWith("."))
+                    .filter(p -> !Objects.requireNonNull(p.getFileName()).toString().startsWith("."))
                     .sorted().toList()) {
                 String rel = runOutputDir.relativize(file).toString().replace('\\', '/');
                 zos.putNextEntry(new ZipEntry(rel));
@@ -95,7 +99,7 @@ public class FilesystemArtifactStore implements ArtifactStore {
         try (Stream<Path> walk = Files.walk(runOutputDir)) {
             List<ApiDtos.ExportedFileInfo> out = new ArrayList<>();
             for (Path p : walk.filter(Files::isRegularFile)
-                    .filter(f -> !f.getFileName().toString().startsWith("."))
+                    .filter(f -> !Objects.requireNonNull(f.getFileName()).toString().startsWith("."))
                     .sorted().toList()) {
                 String rel = runOutputDir.relativize(p).toString().replace('\\', '/');
                 out.add(new ApiDtos.ExportedFileInfo(rel, ArtifactStore.categorize(rel), Files.size(p)));
@@ -115,6 +119,8 @@ public class FilesystemArtifactStore implements ArtifactStore {
                     }
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (IOException | RuntimeException e) {
+            log.debug("Could not delete workspace outputs for '{}': {}", safeWorkspace, e.getMessage());
+        }
     }
 }
