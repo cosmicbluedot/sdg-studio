@@ -184,7 +184,11 @@ public class GenerationOrchestrator {
             broadcaster.complete(record);
         } finally {
             for (Connection c : openConnections) {
-                try { c.close(); } catch (Exception ignored) {}
+                try {
+                    c.close();
+                } catch (Exception ex) {
+                    log.debug("Failed closing JDBC connection during cleanup: {}", ex.getMessage());
+                }
             }
         }
     }

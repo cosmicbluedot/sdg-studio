@@ -189,7 +189,11 @@ public class RunEventBroadcaster {
         }
         for (CopyOnWriteArrayList<SseEmitter> list : emittersByRun.values()) {
             for (SseEmitter emitter : list) {
-                try { emitter.complete(); } catch (Exception ignored) {}
+                try {
+                    emitter.complete();
+                } catch (Exception ex) {
+                    log.debug("Failed completing SSE emitter on shutdown: {}", ex.getMessage());
+                }
             }
         }
         emittersByRun.clear();

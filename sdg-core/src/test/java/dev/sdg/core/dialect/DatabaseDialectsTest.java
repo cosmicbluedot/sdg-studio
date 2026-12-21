@@ -321,4 +321,72 @@ class DatabaseDialectsTest {
 
         assertThat(oracle.catalogCheckConstraintQuery()).hasValueSatisfying(s -> assertThat(s).contains("ALL_CONSTRAINTS"));
     }
+
+    // ---------------------------------------------------------------------
+    // Security: Identifier Quote Escaping & String Literal SQLi Hardening
+    // ---------------------------------------------------------------------
+
+    @Test
+    void quoteIdentifierEscapesEmbeddedQuotesAcrossAllDialects() {
+        DatabaseDialect pg = DialectRegistry.get(DialectType.POSTGRESQL);
+        assertThat(pg.quoteIdentifier("bad\"col")).isEqualTo("\"bad\"\"col\"");
+        assertThat(pg.formatTableName(TableId.of("s\"1", "t\"2"))).isEqualTo("\"s\"\"1\".\"t\"\"2\"");
+
+        DatabaseDialect mysql = DialectRegistry.get(DialectType.MYSQL);
+        assertThat(mysql.quoteIdentifier("bad`col")).isEqualTo("`bad``col`");
+        assertThat(mysql.formatTableName(TableId.of("s`1", "t`2"))).isEqualTo("`s``1`.`t``2`");
+
+        DatabaseDialect mssql = DialectRegistry.get(DialectType.SQL_SERVER);
+        assertThat(mssql.quoteIdentifier("bad]col")).isEqualTo("[bad]]col]");
+        assertThat(mssql.formatTableName(TableId.of("s]1", "t]2"))).isEqualTo("[s]]1].[t]]2]");
+
+        for (DialectType standard : new DialectType[]{
+                DialectType.DB2_LUW, DialectType.DB2_ZOS, DialectType.ORACLE, DialectType.GENERIC
+        }) {
+            DatabaseDialect d = DialectRegistry.get(standard);
+            assertThat(d.quoteIdentifier("x\"y\"z")).isEqualTo("\"x\"\"y\"\"z\"");
+        }
+    }
+
+    @Test
+    void mysqlFormatSqlLiteralNeutralizesBackslashSqlInjectionAndControlChars() {
+        ColumnDef col = ColumnDef.builder("note", LogicalType.STRING).build();
+        DatabaseDialect mysql = DialectRegistry.get(DialectType.MYSQL);
+
+        // Non-string values delegate to standard literal formatting
+        assertThat(mysql.formatSqlLiteral(null, col)).isEqualTo("NULL");
+        assertThat(mysql.formatSqlLiteral(Boolean.TRUE, col)).isEqualTo("TRUE");
+        assertThat(mysql.formatSqlLiteral(Boolean.FALSE, col)).isEqualTo("FALSE");
+        assertThat(mysql.formatSqlLiteral(42, col)).isEqualTo("42");
+        assertThat(mysql.formatSqlLiteral(9_876_543_210L, col)).isEqualTo("9876543210");
+        assertThat(mysql.formatSqlLiteral(new BigDecimal("12.50"), col)).isEqualTo("12.50");
+        assertThat(mysql.formatSqlLiteral(3.5d, col)).isEqualTo("3.5");
+        assertThat(mysql.formatSqlLiteral(LocalDate.of(2026, 6, 15), col)).isEqualTo("'2026-06-15'");
+        assertThat(mysql.formatSqlLiteral(LocalTime.of(9, 5, 30), col)).isEqualTo("'09:05:30'");
+        assertThat(mysql.formatSqlLiteral(LocalDateTime.of(2026, 6, 15, 9, 5, 30), col))
+                .isEqualTo("'2026-06-15 09:05:30'");
+
+        // Hostile SQL injection payloads and control characters
+        assertThat(mysql.formatSqlLiteral("x\\'); DROP TABLE notes; -- ", col))
+                .isEqualTo("'x\\\\''); DROP TABLE notes; -- '");
+        assertThat(mysql.formatSqlLiteral("abc\\", col)).isEqualTo("'abc\\\\'");
+        assertThat(mysql.formatSqlLiteral("a\\\\b", col)).isEqualTo("'a\\\\\\\\b'");
+        assertThat(mysql.formatSqlLiteral("a\u0000b", col)).isEqualTo("'a\\0b'");
+        assertThat(mysql.formatSqlLiteral("line1\r\nline2", col)).isEqualTo("'line1\\r\\nline2'");
+        assertThat(mysql.formatSqlLiteral("eof\u001amark", col)).isEqualTo("'eof\\Zmark'");
+        assertThat(mysql.formatSqlLiteral("", col)).isEqualTo("''");
+    }
+
+    @Test
+    void standardSqlDialectsStripNulBytesAndDoubleSingleQuotes() {
+        ColumnDef col = ColumnDef.builder("note", LogicalType.STRING).build();
+        for (DialectType dt : new DialectType[]{
+                DialectType.POSTGRESQL, DialectType.GENERIC, DialectType.ORACLE,
+                DialectType.DB2_LUW, DialectType.DB2_ZOS, DialectType.SQL_SERVER
+        }) {
+            DatabaseDialect d = DialectRegistry.get(dt);
+            assertThat(d.formatSqlLiteral("hello\u0000world", col)).isEqualTo("'helloworld'");
+            assertThat(d.formatSqlLiteral("O'\u0000Reilly", col)).isEqualTo("'O''Reilly'");
+        }
+    }
 }

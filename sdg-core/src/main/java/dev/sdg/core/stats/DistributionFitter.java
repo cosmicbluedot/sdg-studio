@@ -110,21 +110,21 @@ public final class DistributionFitter {
         double bestScore = Math.min(Math.min(ksUniform, Math.min(ksNormal, ksLogNormal)), Math.min(scoreBeta, scorePareto));
         double rawBestKs = Math.min(Math.min(ksUniform, Math.min(ksNormal, ksLogNormal)), Math.min(ksBeta, ksPareto));
         if (rawBestKs <= 0.065) {
-            if (ksUniform == bestScore) {
+            if (Double.compare(ksUniform, bestScore) == 0) {
                 return result("UNIFORM", uniform, ksUniform, "Flat distribution across ["
                         + UnivariateDistribution.formatCompact(min) + ", " + UnivariateDistribution.formatCompact(max) + "]");
             }
-            if (logNormal != null && ksLogNormal == bestScore) {
+            if (logNormal != null && Double.compare(ksLogNormal, bestScore) == 0) {
                 return result("LOG_NORMAL", logNormal, ksLogNormal, String.format(Locale.ROOT,
                         "Right-skewed curve (median %s, P90 %s)",
                         UnivariateDistribution.formatCompact(p50), UnivariateDistribution.formatCompact(p90)));
             }
-            if (ksNormal == bestScore) {
+            if (Double.compare(ksNormal, bestScore) == 0) {
                 return result("NORMAL", normal, ksNormal, String.format(Locale.ROOT,
                         "Bell curve (median %s, spread ±%s)",
                         UnivariateDistribution.formatCompact(p50), UnivariateDistribution.formatCompact(normSigma)));
             }
-            if (betaDist != null && scoreBeta == bestScore) {
+            if (betaDist != null && Double.compare(scoreBeta, bestScore) == 0) {
                 String skew = betaDist.alpha() > betaDist.beta() * 1.15 ? "Left-skewed" : (betaDist.beta() > betaDist.alpha() * 1.15 ? "Right-skewed" : "Bounded");
                 return result("BETA", betaDist, ksBeta, String.format(Locale.ROOT,
                         "%s Beta curve (α=%.2f, β=%.2f)", skew, betaDist.alpha(), betaDist.beta()));

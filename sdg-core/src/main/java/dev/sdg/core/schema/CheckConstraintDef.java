@@ -33,7 +33,7 @@ public record CheckConstraintDef(
     public CheckConstraintDef {
         Objects.requireNonNull(expression, "expression must not be null");
         allowedValues = allowedValues == null ? List.of() : List.copyOf(allowedValues);
-        name = (name == null || name.isBlank()) ? "CK_" + Math.abs(expression.hashCode()) : name;
+        name = (name == null || name.isBlank()) ? "CK_" + (expression.hashCode() & 0x7fffffff) : name;
     }
 
     public boolean hasAllowedValues() {

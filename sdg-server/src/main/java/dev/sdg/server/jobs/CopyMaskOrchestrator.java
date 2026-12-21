@@ -25,6 +25,8 @@ import dev.sdg.server.WorkspaceService;
 import dev.sdg.server.security.ServerSecretService;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -42,6 +44,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 @Component
 public class CopyMaskOrchestrator {
+
+    private static final Logger log = LoggerFactory.getLogger(CopyMaskOrchestrator.class);
 
     private final WorkspaceService workspaceService;
     private final RunStore runStore;
@@ -424,8 +428,10 @@ public class CopyMaskOrchestrator {
                 loaderName = sel.writer().loaderName();
             } else {
                 if (bulkOpts.mode() == BulkLoadMode.NATIVE_ONLY) {
-                    if (workerFk != null) try { workerFk.close(); } catch (Exception ignored) {}
-                    try { workerTgt.close(); } catch (Exception ignored) {}
+                    if (workerFk != null) {
+                        try { workerFk.close(); } catch (Exception ex) { log.debug("Failed closing worker FK manager: {}", ex.getMessage()); }
+                    }
+                    try { workerTgt.close(); } catch (Exception ex) { log.debug("Failed closing worker target connection: {}", ex.getMessage()); }
                     throw new IllegalStateException("Native bulk loader required (NATIVE_ONLY) for "
                             + table.id().qualifiedName() + " but unavailable: " + fallbackReason);
                 }
@@ -440,10 +446,15 @@ public class CopyMaskOrchestrator {
             final RowSink delegate = writer;
             final TargetFkManager fkRef = workerFk;
             return new DelegatingCloseableRowSink(delegate, table, sharedManifest, loaderName, fallbackReason, parallelStats, () -> {
-                if (delegate instanceof BulkTableWriter btw) try { btw.releaseResources(); } catch (Exception ignored) {}
-                else if (delegate instanceof AutoCloseable ac) try { ac.close(); } catch (Exception ignored) {}
-                if (fkRef != null) try { fkRef.close(); } catch (Exception ignored) {}
-                try { workerTgt.close(); } catch (Exception ignored) {}
+                if (delegate instanceof BulkTableWriter btw) {
+                    try { btw.releaseResources(); } catch (Exception ex) { log.debug("Failed releasing bulk writer resources: {}", ex.getMessage()); }
+                } else if (delegate instanceof AutoCloseable ac) {
+                    try { ac.close(); } catch (Exception ex) { log.debug("Failed closing worker sink: {}", ex.getMessage()); }
+                }
+                if (fkRef != null) {
+                    try { fkRef.close(); } catch (Exception ex) { log.debug("Failed closing worker FK manager: {}", ex.getMessage()); }
+                }
+                try { workerTgt.close(); } catch (Exception ex) { log.debug("Failed closing worker target connection: {}", ex.getMessage()); }
             });
         }) : null;
 

@@ -12,13 +12,31 @@ export default defineConfig({
     testTimeout: 30_000,
     coverage: {
       provider: 'v8',
-      include: ['src/api/**/*.ts', 'src/hooks/**/*.ts', 'src/utils/**/*.ts'],
-      exclude: ['src/generated/**', 'src/test/**', '**/*.test.*', '**/*.d.ts'],
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/generated/**', 'src/test/**', 'src/main.tsx', '**/*.test.*', '**/*.d.ts'],
       reporter: ['text', 'json-summary'],
       thresholds: {
-        lines: 90,
-        branches: 80,
-        functions: 90,
+        // Honest full-UI regression floor across all of src/ (components + logic)
+        lines: 42,
+        branches: 30,
+        functions: 33,
+        statements: 40,
+        // Strict per-glob coverage gates for logic layers
+        'src/api/**/*.ts': {
+          lines: 90,
+          branches: 80,
+          functions: 90,
+        },
+        'src/hooks/**/*.ts': {
+          lines: 90,
+          branches: 80,
+          functions: 90,
+        },
+        'src/utils/**/*.ts': {
+          lines: 90,
+          branches: 80,
+          functions: 90,
+        },
       },
     },
   },

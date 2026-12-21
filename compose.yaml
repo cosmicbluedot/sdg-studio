@@ -8,7 +8,7 @@ services:
     image: sdg-server:local
     container_name: sdg-server
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       # Default metadata DB is PostgreSQL (via Liquibase 4.x).
       # Override SDG_META_DB_URL for MySQL, SQL Server, DB2, or Oracle, or set SDG_STORAGE_MODE=filesystem.
@@ -18,8 +18,12 @@ services:
       SDG_META_DB_PASSWORD: ${SDG_META_DB_PASSWORD:-sdg_dev_password}
       # Auth mode: dev (offline role switcher) | oidc (Keycloak / Entra ID / Okta / Google / BFF) | none
       # To test real Keycloak OIDC login locally:
-      #   SDG_AUTH_MODE=oidc podman compose --profile auth up -d
+      #   SDG_AUTH_MODE=oidc SDG_ALLOW_INSECURE=false podman compose --profile auth up -d
       SDG_AUTH_MODE: ${SDG_AUTH_MODE:-dev}
+      # Explicit acknowledgement for local-only unauthenticated dev mode inside a container bound to 127.0.0.1 on host.
+      SDG_ALLOW_INSECURE: ${SDG_ALLOW_INSECURE:-true}
+      # Runtime JDBC JAR upload is disabled by default in every mode; set true locally only if uploading proprietary drivers via UI.
+      SDG_ALLOW_DRIVER_UPLOAD: ${SDG_ALLOW_DRIVER_UPLOAD:-false}
       SDG_OIDC_PROVIDER_NAME: ${SDG_OIDC_PROVIDER_NAME:-Keycloak (sdg-dev)}
       SDG_OIDC_ISSUER_URI: ${SDG_OIDC_ISSUER_URI:-http://localhost:8180/realms/sdg-dev}
       SDG_OIDC_BACKCHANNEL_URI: ${SDG_OIDC_BACKCHANNEL_URI:-http://sdg-keycloak:8080/realms/sdg-dev}
@@ -54,7 +58,7 @@ services:
       POSTGRES_USER: sdg
       POSTGRES_PASSWORD: sdg_dev_password
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pg-data-19:/var/lib/postgresql
       - ./examples/ecommerce-postgres/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -78,7 +82,7 @@ services:
       MYSQL_USER: sdg
       MYSQL_PASSWORD: sdg_dev_password
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
       - ./examples/live-pg-mysql-multi-db/mysql-analytics.sql:/docker-entrypoint-initdb.d/01-analytics.sql:ro
@@ -104,7 +108,7 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HTTP_ENABLED: "true"
     ports:
-      - "8180:8080"
+      - "127.0.0.1:8180:8080"
     volumes:
       - ./docker/keycloak/sdg-dev-realm.json:/opt/keycloak/data/import/sdg-dev-realm.json:ro
 
@@ -120,7 +124,7 @@ services:
       MSSQL_PID: "Developer"
       MSSQL_SA_PASSWORD: "SdgDevPassword!2026"
     ports:
-      - "1433:1433"
+      - "127.0.0.1:1433:1433"
     volumes:
       - mssql-data:/var/opt/mssql
 
@@ -141,7 +145,7 @@ services:
       ENABLE_ORACLE_COMPATIBILITY: "false"
       SAMPLEDB: "false"
     ports:
-      - "50000:50000"
+      - "127.0.0.1:50000:50000"
     volumes:
       - db2-data:/database
 

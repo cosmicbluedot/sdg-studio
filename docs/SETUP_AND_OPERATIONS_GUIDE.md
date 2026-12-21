@@ -143,7 +143,8 @@ Every property in [application.yml](../sdg-server/src/main/resources/application
 | `SDG_RUNS_DIR` | `sdg.runs-dir` | `./runs` | `/app/runs` | Gzipped PK rollback manifests (`*.manifest.jsonl.gz`) and filesystem run/idempotency/vending metadata. |
 | `SDG_EXAMPLES_DIR` | `sdg.examples-dir` | `./examples` | `/app/examples` | Seeded into empty workspaces once on first boot. |
 | `SDG_ALLOW_PROJECT_DELETE` | `sdg.allow-project-delete` | `true` | `true` | Set **`false`** in shared production/UAT to disable project deletion globally (`403`). |
-| `SDG_ALLOW_DRIVER_UPLOAD` | `sdg.allow-driver-upload` | *(blank / `null`)* | *(blank / `null`)* | **Secure mode-aware default:** when unset, evaluates to **`false` in `oidc` mode** and **`true` in `none`/`dev`**. Explicitly set `true` or `false` to override. |
+| `SDG_ALLOW_DRIVER_UPLOAD` | `sdg.allow-driver-upload` | **`false`** | **`false`** | **Opt-in in every mode:** runtime JDBC JAR uploads are disabled by default across `none`, `dev`, and `oidc`. Pre-mount drivers in `/app/ext-drivers:ro` or set `true` explicitly in trusted local environments. |
+| `SDG_ALLOW_INSECURE` | `sdg.allow-insecure` | **`false`** | **`false`** *(Compose: `true`)* | Required only when intentionally binding `SDG_AUTH_MODE=none` or `dev` to a non-loopback address (`SERVER_ADDRESS=0.0.0.0`). Bare-metal defaults `SERVER_ADDRESS=127.0.0.1`; `SecurityStartupGuard` fails fast on unauthenticated non-loopback startup unless set `true`. |
 | `SDG_ALLOW_MYSQL_LOCAL_INFILE` | `sdg.allow-mysql-local-infile` | **`false`** | **`false`** | Server-wide opt-in for MySQL `LOAD DATA LOCAL INFILE` (strictly in-memory stream via `setLocalInfileInputStream`, never filesystem paths). Keep `false` unless explicitly vetted. |
 | `SDG_ALLOW_PRIVATE_JDBC_HOSTS` | `sdg.allow-private-jdbc-hosts` | `true` | `true` | Controls private/loopback/RFC-1918/CGNAT/ULA/`.local` access for both **JDBC URLs** and **outbound webhooks** (cloud metadata endpoints are **always** blocked unconditionally). Set **`false`** in multi-tenant production. |
 
@@ -546,12 +547,12 @@ cd ..
 rm -rf sdg-server/src/main/resources/static
 cp -R sdg-ui/dist sdg-server/src/main/resources/static
 
-# 2. Compile, run all unit/integration/ArchUnit tests, JaCoCo & CycloneDX SBOM, and package
-mvn -B test package
+# 2. Compile, run Enforcer, SpotBugs, unit/integration/ArchUnit tests, JaCoCo & CycloneDX SBOM
+./mvnw -B verify
 
-# 3a. Run in local Filesystem + Open mode (zero DB needed)
+# 3a. Run in local Filesystem + Open mode (binds 127.0.0.1 by default, zero DB needed)
 SDG_STORAGE_MODE=filesystem SDG_AUTH_MODE=none \
-  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-1.1.0.jar
+  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-0.1.0.jar
 
 # 3b. Run against PostgreSQL 19 / DB2 / SQL Server with external boot drivers
 SDG_STORAGE_MODE=database \
@@ -559,7 +560,7 @@ SDG_META_DB_URL="jdbc:postgresql://localhost:5432/sdg_meta" \
 SDG_META_DB_USER="sdg" SDG_META_DB_PASSWORD="sdg_dev_password" \
 SDG_AUTH_MODE=dev \
   java -XX:+UseCompactObjectHeaders -Dloader.path=./ext-drivers \
-  -jar sdg-server/target/sdg-server-1.1.0.jar
+  -jar sdg-server/target/sdg-server-0.1.0.jar
 
 # Optional frontend hot-reload dev server (:5173 proxies /api & /oauth2 to :8080)
 cd sdg-ui && npm run dev
@@ -569,7 +570,7 @@ cd sdg-ui && npm run dev
 * **Reusable GitHub Action ([`action.yml`](../action.yml)):** Drop SDG Studio's rule validation, breaking DDL schema-drift detection, and synthetic generation quality gates directly into any repository workflow (posts Markdown findings & Quality Reports to `$GITHUB_STEP_SUMMARY`):
   ```yaml
   - name: SDG Schema Drift & Quality Gate
-    uses: cosmicbluedot/sdg-studio@v1
+    uses: cosmicbluedot/sdg-studio@v0.1.0
     with:
       project: examples/enterprise-invariants/sdg-project.yaml
       command: validate-and-generate      # validate | diff | generate | validate-and-generate
@@ -593,7 +594,7 @@ SDG Studio ships a hardened, production-ready Helm 3 chart ([`charts/sdg-studio/
 ```bash
 # Install from GHCR OCI registry (after publishing a v* release tag)
 helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
-  --version 1.1.0 \
+  --version 0.1.0 \
   --namespace sdg-studio --create-namespace \
   -f values-prod.yaml
 
@@ -609,7 +610,7 @@ Example hardened `values-prod.yaml` (Entra ID OIDC + DBA `validate` mode + S3 ar
 replicaCount: 2
 image:
   repository: ghcr.io/cosmicbluedot/sdg-server
-  tag: "v1.1.0"
+  tag: "v0.1.0"
 
 config:
   logFormat: "ecs"
@@ -715,7 +716,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sdg-server
-          image: ghcr.io/cosmicbluedot/sdg-server:v1.1.0
+          image: ghcr.io/cosmicbluedot/sdg-server:v0.1.0
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

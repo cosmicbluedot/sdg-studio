@@ -7,9 +7,6 @@ updates:
     groups:
       maven-minor-patch:
         update-types: ["minor", "patch"]
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "npm"
     directory: "/sdg-ui"
@@ -18,9 +15,6 @@ updates:
     groups:
       ui-dependencies:
         update-types: ["minor", "patch"]
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "npm"
     directory: "/sdg-e2e"
@@ -32,8 +26,6 @@ updates:
     ignore:
       # Keep @playwright/test pinned to mcr.microsoft.com/playwright:v1.66.1-noble in ci.yml & README.md
       - dependency-name: "@playwright/test"
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "docker"
     directory: "/"

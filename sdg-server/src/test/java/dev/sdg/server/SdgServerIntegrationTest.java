@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -15,6 +16,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -129,5 +131,18 @@ class SdgServerIntegrationTest {
         mvc.perform(get("/api/v1/projects/custom-demo/runs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
+    void rejectsDriverUploadByDefaultInNoneAuthMode() throws Exception {
+        MockMultipartFile jar = new MockMultipartFile(
+                "file", "custom-driver.jar", "application/java-archive",
+                new byte[]{0x50, 0x4B, 0x03, 0x04, 0x00, 0x00}
+        );
+        mvc.perform(multipart("/api/drivers/upload").file(jar))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("forbidden"))
+                .andExpect(jsonPath("$.detail", containsString("SDG_ALLOW_DRIVER_UPLOAD")));
     }
 }

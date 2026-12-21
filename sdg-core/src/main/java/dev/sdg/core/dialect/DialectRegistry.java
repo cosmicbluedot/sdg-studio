@@ -1,5 +1,10 @@
 package dev.sdg.core.dialect;
 
+import dev.sdg.core.schema.ColumnDef;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
@@ -182,7 +187,7 @@ public final class DialectRegistry {
 
         @Override
         public String quoteIdentifier(String identifier) {
-            return "[" + identifier + "]";
+            return "[" + identifier.replace("]", "]]") + "]";
         }
 
         @Override
@@ -303,7 +308,37 @@ public final class DialectRegistry {
 
         @Override
         public String quoteIdentifier(String identifier) {
-            return "`" + identifier + "`";
+            return "`" + identifier.replace("`", "``") + "`";
+        }
+
+        @Override
+        public String formatSqlLiteral(Object value, ColumnDef column) {
+            if (value == null
+                    || value instanceof Boolean
+                    || value instanceof Number
+                    || value instanceof LocalDate
+                    || value instanceof LocalTime
+                    || value instanceof LocalDateTime) {
+                return DatabaseDialect.super.formatSqlLiteral(value, column);
+            }
+            return "'" + escapeMySqlString(value.toString()) + "'";
+        }
+
+        private static String escapeMySqlString(String raw) {
+            StringBuilder sb = new StringBuilder(raw.length() + 8);
+            for (int i = 0; i < raw.length(); i++) {
+                char c = raw.charAt(i);
+                switch (c) {
+                    case '\\' -> sb.append("\\\\");
+                    case '\'' -> sb.append("''");
+                    case '\u0000' -> sb.append("\\0");
+                    case '\n' -> sb.append("\\n");
+                    case '\r' -> sb.append("\\r");
+                    case '\u001a' -> sb.append("\\Z");
+                    default -> sb.append(c);
+                }
+            }
+            return sb.toString();
         }
 
         @Override

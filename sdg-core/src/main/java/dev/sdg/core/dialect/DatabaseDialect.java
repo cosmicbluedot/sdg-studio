@@ -25,7 +25,7 @@ public interface DatabaseDialect {
     }
 
     default String quoteIdentifier(String identifier) {
-        return "\"" + identifier + "\"";
+        return "\"" + identifier.replace("\"", "\"\"") + "\"";
     }
 
     default String formatTableName(TableId tableId) {
@@ -100,7 +100,7 @@ public interface DatabaseDialect {
             case LocalDate d -> formatDateLiteral(d);
             case LocalTime t -> "'" + DateTimeFormatter.ISO_LOCAL_TIME.format(t) + "'";
             case LocalDateTime dt -> formatTimestampLiteral(dt);
-            default -> "'" + value.toString().replace("'", "''") + "'";
+            default -> "'" + value.toString().replace("\u0000", "").replace("'", "''") + "'";
         };
     }
 

@@ -194,9 +194,13 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
                 try {
                     ProjectRevision r = jsonMapper.readValue(Files.readString(p, StandardCharsets.UTF_8), ProjectRevision.class);
                     if (r != null) list.add(r.withoutYaml());
-                } catch (Exception ignored) {}
+                } catch (Exception ex) {
+                    log.debug("Skipping unreadable revision file {}: {}", p.getFileName(), ex.getMessage());
+                }
             }
-        } catch (IOException ignored) {}
+        } catch (IOException ex) {
+            log.debug("Could not list revisions in {}: {}", revDir, ex.getMessage());
+        }
         list.sort(Comparator.comparingInt(ProjectRevision::revNo).reversed());
         return list;
     }

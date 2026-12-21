@@ -11,6 +11,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -28,6 +29,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -269,11 +271,24 @@ class HttpSecurityHardeningIntegrationTest {
     }
 
     @Test
-    void defaultsDriverUploadOffInOidcModeAndOnInLocalDevModes() {
-        // Blank env placeholder in application.yml binds to null -> true in dev mode
-        assertThat(props.allowDriverUpload()).isNull();
-        assertThat(props.isDriverUploadAllowed()).isTrue();
+    void defaultsDriverUploadOffInAllModesAndRejectsUploadWith403() throws Exception {
+        // Opt-in everywhere: default configuration disables driver uploads even in dev mode
+        assertThat(props.allowDriverUpload()).isFalse();
+        assertThat(props.isDriverUploadAllowed()).isFalse();
+        assertThat(props.isInsecureAllowed()).isFalse();
         assertThat(props.isMysqlLocalInfileAllowed()).isFalse();
+
+        MockMultipartFile jar = new MockMultipartFile(
+                "file", "custom-driver.jar", "application/java-archive",
+                new byte[]{0x50, 0x4B, 0x03, 0x04, 0x00, 0x00}
+        );
+        mvc.perform(multipart("/api/drivers/upload")
+                        .file(jar)
+                        .header(DevPersonaFilter.HEADER_NAME, "admin"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("forbidden"))
+                .andExpect(jsonPath("$.detail", containsString("SDG_ALLOW_DRIVER_UPLOAD")));
 
         SdgProperties oidcDefault = new SdgProperties(
                 null, null, null, null, null, null,
@@ -287,17 +302,23 @@ class HttpSecurityHardeningIntegrationTest {
                 null, new SdgProperties.AuthProperties("oidc", null), null);
         assertThat(oidcExplicitOn.isDriverUploadAllowed()).isTrue();
 
+        SdgProperties devDefault = new SdgProperties(
+                null, null, null, null, null, null,
+                true, null, false, true, List.of(), null, null, "auto",
+                null, new SdgProperties.AuthProperties("dev", null), null);
+        assertThat(devDefault.isDriverUploadAllowed()).isFalse();
+
         SdgProperties noneDefault = new SdgProperties(
                 null, null, null, null, null, null,
                 true, null, false, true, List.of(), null, null, "auto",
                 null, new SdgProperties.AuthProperties("none", null), null);
-        assertThat(noneDefault.isDriverUploadAllowed()).isTrue();
+        assertThat(noneDefault.isDriverUploadAllowed()).isFalse();
 
-        SdgProperties noneExplicitOff = new SdgProperties(
+        SdgProperties noneExplicitOn = new SdgProperties(
                 null, null, null, null, null, null,
-                true, Boolean.FALSE, false, true, List.of(), null, null, "auto",
+                true, Boolean.TRUE, false, true, List.of(), null, null, "auto",
                 null, new SdgProperties.AuthProperties("none", null), null);
-        assertThat(noneExplicitOff.isDriverUploadAllowed()).isFalse();
+        assertThat(noneExplicitOn.isDriverUploadAllowed()).isTrue();
     }
 
     @Test

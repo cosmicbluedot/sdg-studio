@@ -89,7 +89,8 @@ RUN apk upgrade --no-cache \
     && chown -R sdg:sdg /app
 COPY --from=java-builder --chown=sdg:sdg /workspace/sdg-server/target/sdg-server-*.jar /app/sdg-server.jar
 COPY --chown=sdg:sdg examples /app/examples
-ENV SDG_WORKSPACES_DIR=/app/workspaces \
+ENV SERVER_ADDRESS=0.0.0.0 \
+    SDG_WORKSPACES_DIR=/app/workspaces \
     SDG_DRIVERS_DIR=/app/drivers \
     SDG_OUTPUT_DIR=/app/output \
     SDG_RUNS_DIR=/app/runs \

@@ -85,7 +85,7 @@ podman run --rm -v ./examples:/app/examples -v ./output:/app/output sdg-cli \
 **What it isn't:**
 - **Not a deep-learning / LLM generative model:** It uses explicit rules, parametric/empirical distributions, Gaussian/Student-*t* copulas, and deterministic PRNGs—not GANs, diffusion models, or foundation models.
 - **Not a NIST-certified cryptographic module:** Built-in Format-Preserving Encryption (`FPE_*`) uses a deterministic 10-round Feistel + cycle-walking bijection intended for test-data masking and referential key preservation, not FIPS 140-3 / NIST AES-FF1 certification.
-- **Early release maturity (`v1.1`):** SDG Studio is a young open-source project still accumulating real-world production mileage. Expect careful schema testing before pointing it at sensitive environments, and always keep the production-host guard enabled.
+- **Early release maturity (`v0.1`):** SDG Studio is a young open-source project still accumulating real-world production mileage. Expect careful schema testing before pointing it at sensitive environments, keep `SDG_AUTH_MODE=oidc` enabled on any networked deployment, and keep the production-host guard enabled.
 - **SDKs & Spring starter are source-distributed today:** `@sdg-studio/sdk`, `sdg-studio-client`, and `sdg-spring-boot-starter` are built and tested in this repository but are not yet published to npm, PyPI, or Maven Central.
 
 ---
@@ -107,7 +107,7 @@ podman run --rm -v ./examples:/app/examples -v ./output:/app/output sdg-cli \
 
 ```bash
 helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
-  --version 1.1.0 \
+  --version 0.1.0 \
   --namespace sdg-studio --create-namespace \
   -f values-prod.yaml
 ```
@@ -116,7 +116,7 @@ helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio 
 
 ```yaml
 - name: SDG Schema Drift & Quality Gate
-  uses: cosmicbluedot/sdg-studio@v1
+  uses: cosmicbluedot/sdg-studio@v0.1.0
   with:
     project: examples/enterprise-invariants/sdg-project.yaml
     command: validate-and-generate
@@ -131,13 +131,13 @@ helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio 
 ## Running Tests Locally (Containerized, Zero Host SDKs)
 
 ```bash
-# Full Java 25 test suite (includes ArchUnit, OpenAPI sync, and per-module JaCoCo Line+Branch gates)
-podman compose --profile dev run --rm maven-dev mvn -B test
+# Full Java 25 verify suite (Enforcer, SpotBugs, ArchUnit, OpenAPI sync, and per-module JaCoCo Line+Branch gates)
+podman compose --profile dev run --rm maven-dev mvn -B verify
 
 # Optional PITest mutation testing on core security & FPE
 podman compose --profile dev run --rm maven-dev mvn -B -Pmutation -pl sdg-core test-compile org.pitest:pitest-maven:mutationCoverage
 
-# Frontend OpenAPI sync, Biome strict lint, Vitest logic coverage (src/api, src/hooks, src/utils), TypeScript & bundle budget
+# Frontend OpenAPI sync, Biome strict lint, full-UI Vitest coverage, TypeScript & bundle budget
 podman run --rm -v ./sdg-ui:/ui -w /ui node:26-alpine sh -c \
   "npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm run test:coverage && npm run build && npm run check:budget"
 

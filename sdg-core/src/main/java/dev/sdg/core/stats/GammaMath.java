@@ -141,10 +141,13 @@ public final class GammaMath {
         for (int iter = 0; iter < 10_000; iter++) {
             double x;
             double v;
+            int innerTries = 0;
             do {
                 x = rng.nextGaussian();
                 v = 1.0 + c * x;
-            } while (v <= 0.0);
+                innerTries++;
+            } while (v <= 0.0 && innerTries < 1_000);
+            if (v <= 0.0) continue;
             v = v * v * v;
             double u = Math.max(1e-12, rng.nextDouble());
             double x2 = x * x;

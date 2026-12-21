@@ -1,4 +1,5 @@
 server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
   port: 8080
   forward-headers-strategy: framework
   servlet:
@@ -27,8 +28,12 @@ sdg:
   runs-dir: ${SDG_RUNS_DIR:./runs}
   examples-dir: ${SDG_EXAMPLES_DIR:./examples}
   allow-project-delete: ${SDG_ALLOW_PROJECT_DELETE:true}
-  # Blank = secure default (disabled in oidc mode, enabled in none/dev). Set true/false to override.
-  allow-driver-upload: ${SDG_ALLOW_DRIVER_UPLOAD:}
+  # Runtime JDBC driver JAR upload is disabled by default in EVERY auth mode (none, dev, oidc).
+  # Explicitly opt in with SDG_ALLOW_DRIVER_UPLOAD=true only when operators need runtime JAR uploads.
+  allow-driver-upload: ${SDG_ALLOW_DRIVER_UPLOAD:false}
+  # Opt-in escape hatch required ONLY when intentionally running SDG_AUTH_MODE=none or dev
+  # bound to a non-loopback address (e.g. SERVER_ADDRESS=0.0.0.0 inside an isolated local container).
+  allow-insecure: ${SDG_ALLOW_INSECURE:false}
   # Server-wide opt-in for MySQL LOAD DATA LOCAL INFILE (in-memory stream only; off by default).
   allow-mysql-local-infile: ${SDG_ALLOW_MYSQL_LOCAL_INFILE:false}
   # Allow private/loopback JDBC targets (true for local Compose; set false on multi-tenant prod).

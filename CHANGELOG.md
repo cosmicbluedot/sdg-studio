@@ -4,7 +4,25 @@ All notable changes to **SDG Studio** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.0] - 2026-12-20
+## [0.1.0] - 2026-12-21
+
+Clean `0.1.0` early-release SemVer baseline with critical security hardening, MySQL SQL-script injection fix, atomic SQL transactions, release supply-chain attestations, static analysis (`maven-enforcer`, SpotBugs, `mvnw`), honest full-UI coverage, and completion of backend/frontend modularization.
+
+> **Versioning note:** Early prototype tags (`v1.0.0`–`v1.1.0`) were superseded by a one-time SemVer reset to **`0.1.0`** to honestly reflect SDG Studio's early maturity prior to a stable `1.0.0` freeze. Going forward, all published tags are strictly monotonic and immutable.
+
+### Security Fixes
+- **Fixed MySQL SQL-Script Escaping (SQL Injection):** Overrode `MySqlDialect.formatSqlLiteral` to escape backslashes (`\\`), single quotes (`''`), NUL (`\0`), CR/LF, and Ctrl-Z (`\Z`), and stripped raw NUL bytes in ANSI/PostgreSQL string literals. Verified with real MySQL 8.4 & PostgreSQL 19 SQL-script round-trip execution tests.
+- **Fixed Identifier Quote Escaping:** Escaped embedded delimiter characters in `DatabaseDialect.quoteIdentifier` (`"` → `""`), `MySqlDialect` (`` ` `` → `` `` ``), and `SqlServerDialect` (`]` → `]]`).
+- **Secure-by-Default Server Binding & Startup Guard:** Defaulted bare-metal `server.address` to `127.0.0.1`, added `SecurityStartupGuard` (refusing to start in `SDG_AUTH_MODE=none` or `dev` on non-loopback interfaces unless `SDG_ALLOW_INSECURE=true` is explicitly set), disabled `SDG_ALLOW_DRIVER_UPLOAD` by default in **all** auth modes (opt-in only), and bound all `compose.yaml` ports strictly to `127.0.0.1`.
+- **Hardened CI & Release Supply Chain:** Enforced least-privilege per-job `permissions:` across all workflows, pinned all GitHub Actions by full commit SHA, removed `-DskipTests` from `release.yml` (runs full `mvn -B verify`), enforced `exit-code: "1"` Trivy `CRITICAL` gates (pre-push and on pushed multi-arch digests), restricted `:latest` to non-prerelease SemVer tags, and added keyless Sigstore provenance & CycloneDX SBOM attestations (`actions/attest-build-provenance`, `actions/attest-sbom`).
+
+### Added & Changed
+- **Atomic Dialect Transactions in `SqlScriptExporter`:** Emits proper dialect transaction wrappers (`BEGIN;` / `START TRANSACTION;` / `BEGIN TRANSACTION;`) paired 1-to-1 with `COMMIT;` / `COMMIT TRANSACTION;` across single-transaction and chunked-commit exports (eliminating PostgreSQL *"there is no transaction in progress"* warnings).
+- **Static Analysis & Build Enforcement:** Added `maven-enforcer-plugin` (Java 25 + Maven 3.9+), `spotbugs-maven-plugin` (`4.10.5.0`, `verify` phase), and script-only Maven Wrapper (`./mvnw`).
+- **Honest Full-UI Coverage & Final Modularization:** Expanded `sdg-ui/vitest.config.ts` to measure and gate coverage across all UI source files including `src/components/**` (keeping the strict 90%/80%/90% floor on `src/api/`, `src/hooks/`, `src/utils/`), and decomposed the 6 remaining large files (`InvariantEvaluator.java`, `JdbcSecurityRepository.java`, `DataVendingTab.tsx`, `TableAdvancedTabs.tsx`, `ZeroPiiProfilerModal.tsx`, `ProjectSettingsView.tsx`).
+- **Brand & Ops Hygiene:** Unified `BrandMark` and all favicons onto the single pure-SVG Topological `S`-Graph emblem, fixed `benchmarks/run-scale-benchmark.sh` for macOS Bash 3.2 (and guarded doc overwrites behind `--write-docs`), expanded `SECURITY.md` with full vulnerability reporting SLAs, and documented demo login & container DB credentials across `README.md`, `docs/USER_GUIDE.md`, and `docs/SETUP_AND_OPERATIONS_GUIDE.md`.
+
+## [1.1.0] - 2026-12-20 *(historical pre-reset tag)*
 
 Durable webhook delivery outbox, full OpenAPI 3.1 platform coverage, major architectural modularization across backend and frontend, security edge hardening, 95.1% Java / 99.6% UI logic test coverage with strict CI Line+Branch gates, and BuildKit GHA layer caching.
 

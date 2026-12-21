@@ -102,7 +102,7 @@ public class PlatformDocsController {
                 <body>
                   <header>
                     <div>
-                      <h1>SDG Studio Platform API <span style="color:var(--muted);font-weight:500">v1.0.0 · OpenAPI 3.1</span></h1>
+                      <h1>SDG Studio Platform API <span style="color:var(--muted);font-weight:500">v0.1.0 · OpenAPI 3.1</span></h1>
                       <div class="sub">Authenticate with <code>X-SDG-API-Key</code>, <code>Authorization: Bearer &lt;token&gt;</code>, or OIDC session cookie. Errors follow RFC 9457 (<code>application/problem+json</code>).</div>
                     </div>
                     <a class="btn" href="/api/v1/openapi.json" target="_blank" rel="noopener">Download OpenAPI 3.1 JSON</a>

@@ -78,7 +78,7 @@ public class JdbcIdempotencyStore implements IdempotencyStore {
             // Concurrent winner already inserted this active key
         } catch (Exception e) {
             String safeScope = s == null ? "" : s.replace('\r', '_').replace('\n', '_');
-            String safeKey = k == null ? "" : k.replace('\r', '_').replace('\n', '_');
+            String safeKey = k.replace('\r', '_').replace('\n', '_');
             log.warn("Could not persist idempotency key {}/{}: {}", safeScope, safeKey, e.getMessage());
         }
     }

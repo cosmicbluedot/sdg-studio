@@ -6,51 +6,54 @@ on:
       - "v*"
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
   artifacts-and-sbom:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "26"
           cache: npm
           cache-dependency-path: sdg-ui/package-lock.json
-      - name: Build Web UI
+      - name: Build, lint & verify Web UI (full coverage + budget)
         working-directory: sdg-ui
-        run: npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm test && npm run build && npm run check:budget
-      - uses: actions/setup-java@v6
+        run: npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm run test:coverage && npm run build && npm run check:budget
+      - name: Test TypeScript & Python SDKs
+        run: |
+          ./sdg-ui/node_modules/.bin/tsc -p sdg-sdk-ts/tsconfig.json
+          node --test sdg-sdk-ts/test/*.test.mjs
+          PYTHONPATH=sdg-sdk-python python3 -m unittest discover -s sdg-sdk-python/tests -v
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: "25"
           cache: maven
-      - name: Package JARs & CycloneDX SBOM
+      - name: Verify full Maven test suite, Enforcer, SpotBugs, JaCoCo & CycloneDX SBOM
         run: |
           mkdir -p sdg-server/src/main/resources/static
           cp -r sdg-ui/dist/* sdg-server/src/main/resources/static/
-          mvn -B -DskipTests package
+          mvn -B verify
           mkdir -p release-dist
           cp sdg-cli/target/sdg-cli.jar release-dist/
           cp sdg-server/target/sdg-server-*.jar release-dist/sdg-server.jar
           cp target/classes/META-INF/sbom/application.cdx.json release-dist/sdg-sbom.cdx.json
           cp sdg-project.schema.json release-dist/
           (cd release-dist && sha256sum * > SHA256SUMS.txt)
-      - name: Build & scan server container with Trivy
-        run: docker build --target server -t sdg-server:release -f Containerfile .
-      - uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: sdg-server:release
-          severity: CRITICAL,HIGH
-          exit-code: "0"
-      - uses: actions/upload-artifact@v7
+      - name: Upload verified release JARs & SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-dist
           path: release-dist/*
 
   native-cli:
+    needs: [artifacts-and-sbom]
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -61,13 +64,13 @@ jobs:
             artifact: sdg-darwin-arm64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: graalvm/setup-graalvm@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1
         with:
           java-version: "25"
           distribution: graalvm
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build shaded CLI JAR, GraalVM native image & run native smoke check
+      - name: Build GraalVM native image & run native smoke check
         run: |
           mvn -B -Pnative -DskipTests -pl sdg-cli -am package
           cp sdg-cli/target/sdg ${{ matrix.artifact }}
@@ -75,7 +78,7 @@ jobs:
           ./${{ matrix.artifact }} --version
           ./${{ matrix.artifact }} validate -p examples/enterprise-invariants/sdg-project.yaml --json
           ./${{ matrix.artifact }} benchmark --rows 5000 --formats IN_MEMORY,CSV --warmup 0 --iterations 1 --fpe-ops 5000 --json
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}
@@ -83,10 +86,15 @@ jobs:
   containers-and-helm:
     runs-on: ubuntu-latest
     needs: [artifacts-and-sbom]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Resolve GHCR owner, image tags & chart SemVer
+      - name: Resolve GHCR owner, image tags & SemVer pre-release check
         id: meta
         shell: bash
         run: |
@@ -96,7 +104,18 @@ jobs:
           RAW_VER="${GITHUB_REF_NAME#v}"
           SERVER_TAGS="ghcr.io/${OWNER_LOWER}/sdg-server:${GITHUB_REF_NAME}"
           CLI_TAGS="ghcr.io/${OWNER_LOWER}/sdg-cli:${GITHUB_REF_NAME}"
-          if [[ "$RAW_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+          IS_PRERELEASE="true"
+          if [[ "$RAW_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            IS_PRERELEASE="false"
+            echo "chart_version=${RAW_VER}" >> "$GITHUB_OUTPUT"
+            if [[ "$RAW_VER" != "$GITHUB_REF_NAME" ]]; then
+              SERVER_TAGS="${SERVER_TAGS}"$'\n'"ghcr.io/${OWNER_LOWER}/sdg-server:${RAW_VER}"
+              CLI_TAGS="${CLI_TAGS}"$'\n'"ghcr.io/${OWNER_LOWER}/sdg-cli:${RAW_VER}"
+            fi
+            # Only move :latest for stable (non-prerelease) SemVer tags
+            SERVER_TAGS="${SERVER_TAGS}"$'\n'"ghcr.io/${OWNER_LOWER}/sdg-server:latest"
+            CLI_TAGS="${CLI_TAGS}"$'\n'"ghcr.io/${OWNER_LOWER}/sdg-cli:latest"
+          elif [[ "$RAW_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]; then
             echo "chart_version=${RAW_VER}" >> "$GITHUB_OUTPUT"
             if [[ "$RAW_VER" != "$GITHUB_REF_NAME" ]]; then
               SERVER_TAGS="${SERVER_TAGS}"$'\n'"ghcr.io/${OWNER_LOWER}/sdg-server:${RAW_VER}"
@@ -105,8 +124,7 @@ jobs:
           else
             echo "chart_version=" >> "$GITHUB_OUTPUT"
           fi
-          SERVER_TAGS="${SERVER_TAGS}"$'\n'"ghcr.io/${OWNER_LOWER}/sdg-server:latest"
-          CLI_TAGS="${CLI_TAGS}"$'\n'"ghcr.io/${OWNER_LOWER}/sdg-cli:latest"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
           {
             echo "server_tags<<EOF"
             echo "${SERVER_TAGS}"
@@ -117,20 +135,40 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Log in to GitHub Container Registry (ghcr.io)
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Pre-push Trivy gate on linux/amd64 server image (fail on fixable CRITICAL)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: Containerfile
+          target: server
+          load: true
+          tags: sdg-server:release-gate
+          cache-from: type=gha,scope=sdg-server
+          cache-to: type=gha,scope=sdg-server,mode=max
+
+      - name: Scan sdg-server image before publishing (fail on CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: sdg-server:release-gate
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
       - name: Build & push multi-arch sdg-server image
-        uses: docker/build-push-action@v7
+        id: push-server
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Containerfile
@@ -145,8 +183,16 @@ jobs:
           cache-from: type=gha,scope=sdg-server
           cache-to: type=gha,scope=sdg-server,mode=max
 
+      - name: Attest build provenance for multi-arch sdg-server image (Sigstore)
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ghcr.io/${{ steps.meta.outputs.owner }}/sdg-server
+          subject-digest: ${{ steps.push-server.outputs.digest }}
+          push-to-registry: true
+
       - name: Build & push multi-arch sdg-cli image
-        uses: docker/build-push-action@v7
+        id: push-cli
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Containerfile
@@ -161,8 +207,23 @@ jobs:
           cache-from: type=gha,scope=sdg-cli
           cache-to: type=gha,scope=sdg-cli,mode=max
 
+      - name: Attest build provenance for multi-arch sdg-cli image (Sigstore)
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ghcr.io/${{ steps.meta.outputs.owner }}/sdg-cli
+          subject-digest: ${{ steps.push-cli.outputs.digest }}
+          push-to-registry: true
+
+      - name: Scan pushed multi-arch sdg-server manifest digest with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/${{ steps.meta.outputs.owner }}/sdg-server@${{ steps.push-server.outputs.digest }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
       - name: Set up Helm
-        uses: azure/setup-helm@v5
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
         with:
           version: "v3.17.2"
 
@@ -188,7 +249,7 @@ jobs:
           helm push helm-dist/sdg-studio-*.tgz "oci://ghcr.io/${GHCR_OWNER}/charts"
 
       - name: Upload packaged Helm chart artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: helm-chart
           path: helm-dist/sdg-studio-*.tgz
@@ -196,20 +257,24 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     needs: [artifacts-and-sbom, native-cli, containers-and-helm]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-dist
           path: all-artifacts
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: sdg-linux-amd64
           path: all-artifacts
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: sdg-darwin-arm64
           path: all-artifacts
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: helm-chart
           path: all-artifacts
@@ -218,8 +283,25 @@ jobs:
         run: |
           rm -f SHA256SUMS.txt
           sha256sum * > SHA256SUMS.txt
+      - name: Attest build provenance for release binaries & packages (Sigstore)
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: |
+            all-artifacts/sdg-cli.jar
+            all-artifacts/sdg-server.jar
+            all-artifacts/sdg-linux-amd64
+            all-artifacts/sdg-darwin-arm64
+            all-artifacts/sdg-studio-*.tgz
+      - name: Attest CycloneDX SBOM for release JARs (Sigstore)
+        uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
+        with:
+          subject-path: |
+            all-artifacts/sdg-cli.jar
+            all-artifacts/sdg-server.jar
+          sbom-path: all-artifacts/sdg-sbom.cdx.json
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: all-artifacts/*

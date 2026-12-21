@@ -26,7 +26,8 @@ public record SdgProperties(
         RateLimitProperties rateLimit,
         ArtifactProperties artifacts,
         SecretProperties secrets,
-        String redisUrl
+        String redisUrl,
+        Boolean allowInsecure
 ) {
     public record S3Properties(
             String endpoint,
@@ -236,7 +237,8 @@ public record SdgProperties(
         runsDir = runsDir == null ? "./runs" : runsDir;
         examplesDir = examplesDir == null ? "./examples" : examplesDir;
         allowProjectDelete = allowProjectDelete == null ? Boolean.TRUE : allowProjectDelete;
-        // Nullable by design: defaults to enabled in local/dev modes and disabled in OIDC mode
+        // Opt-in everywhere: runtime driver JAR upload is disabled by default in EVERY auth mode.
+        allowDriverUpload = allowDriverUpload == null ? Boolean.FALSE : allowDriverUpload;
         allowMysqlLocalInfile = allowMysqlLocalInfile == null ? Boolean.FALSE : allowMysqlLocalInfile;
         allowPrivateJdbcHosts = allowPrivateJdbcHosts == null ? Boolean.TRUE : allowPrivateJdbcHosts;
         corsAllowedOrigins = corsAllowedOrigins == null
@@ -251,9 +253,39 @@ public record SdgProperties(
         artifacts = artifacts == null ? new ArtifactProperties("filesystem", null) : artifacts;
         secrets = secrets == null ? new SecretProperties(true, null, true, "/run/secrets", "", "", "", "us-east-1", "", "", "", "") : secrets;
         redisUrl = redisUrl == null ? "" : redisUrl.trim();
+        allowInsecure = allowInsecure == null ? Boolean.FALSE : allowInsecure;
     }
 
-    /** Backwards-compatible constructor omitting artifact, secret &amp; redis sub-blocks. */
+    /** Backwards-compatible constructor omitting {@code allowInsecure}. */
+    public SdgProperties(
+            String appName,
+            String workspacesDir,
+            String driversDir,
+            String outputDir,
+            String runsDir,
+            String examplesDir,
+            Boolean allowProjectDelete,
+            Boolean allowDriverUpload,
+            Boolean allowMysqlLocalInfile,
+            Boolean allowPrivateJdbcHosts,
+            List<String> corsAllowedOrigins,
+            Integer maxConcurrentRuns,
+            Integer runStaleTimeoutSeconds,
+            String storageMode,
+            MetaDbProperties metaDb,
+            AuthProperties auth,
+            RateLimitProperties rateLimit,
+            ArtifactProperties artifacts,
+            SecretProperties secrets,
+            String redisUrl
+    ) {
+        this(appName, workspacesDir, driversDir, outputDir, runsDir, examplesDir,
+                allowProjectDelete, allowDriverUpload, allowMysqlLocalInfile, allowPrivateJdbcHosts,
+                corsAllowedOrigins, maxConcurrentRuns, runStaleTimeoutSeconds, storageMode,
+                metaDb, auth, rateLimit, artifacts, secrets, redisUrl, Boolean.FALSE);
+    }
+
+    /** Backwards-compatible constructor omitting artifact, secret, redis &amp; allowInsecure fields. */
     public SdgProperties(
             String appName,
             String workspacesDir,
@@ -276,7 +308,7 @@ public record SdgProperties(
         this(appName, workspacesDir, driversDir, outputDir, runsDir, examplesDir,
                 allowProjectDelete, allowDriverUpload, allowMysqlLocalInfile, allowPrivateJdbcHosts,
                 corsAllowedOrigins, maxConcurrentRuns, runStaleTimeoutSeconds, storageMode,
-                metaDb, auth, rateLimit, null, null, "");
+                metaDb, auth, rateLimit, null, null, "", Boolean.FALSE);
     }
 
     public boolean isProjectDeleteAllowed() {
@@ -284,7 +316,11 @@ public record SdgProperties(
     }
 
     public boolean isDriverUploadAllowed() {
-        return allowDriverUpload != null ? allowDriverUpload : !auth.isOidc();
+        return Boolean.TRUE.equals(allowDriverUpload);
+    }
+
+    public boolean isInsecureAllowed() {
+        return Boolean.TRUE.equals(allowInsecure);
     }
 
     public boolean isMysqlLocalInfileAllowed() {

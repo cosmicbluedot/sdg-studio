@@ -177,4 +177,100 @@ describe('WebhooksTab and DataVendingTab (React Query wired)', () => {
     expect(await screen.findByText('vend-88')).toBeVisible();
     expect(screen.getByText('Idempotent Replay')).toBeVisible();
   });
+
+  it('DataVendingTab creates scenarios, checks out pool items, and releases DB-seeded leases', async () => {
+    const user = userEvent.setup();
+    const scenarioSummary: VendScenarioSummary = {
+      scenario: {
+        scenarioId: 'sc-2',
+        projectName: 'billing',
+        slug: 'vip-account',
+        displayName: 'VIP Account',
+        description: '',
+        subsetTables: [],
+        includeChildren: true,
+        rowsPerTable: 1,
+        outputFormat: 'JSON',
+        seedMode: 'SEQUENTIAL',
+        fixedSeed: null,
+        nextSeedSeq: 1,
+        defaultTtlSeconds: 900,
+        burnAfterUse: false,
+        poolTargetSize: 3,
+        autoReplenish: true,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+      counts: { available: 2, checkedOut: 1, consumed: 0, expiredPendingRollback: 0 },
+    };
+    const dbLease: VendLeaseView = {
+      leaseId: 'lease-db-1',
+      scenarioId: 'sc-2',
+      scenarioSlug: 'vip-account',
+      projectName: 'billing',
+      status: 'CHECKED_OUT',
+      holder: 'ci-runner',
+      seed: 101,
+      rowCounts: { 'CORE.CUSTOMERS': 1 },
+      manifestRunId: 'run-manifest-9',
+      checkedOutAt: '2026-01-01T00:00:00Z',
+      expiresAt: '2026-01-01T00:15:00Z',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+
+    vi.spyOn(api, 'listVendScenarios').mockResolvedValue([scenarioSummary]);
+    vi.spyOn(api, 'listVendLeases').mockResolvedValue([dbLease]);
+    const createSpy = vi.spyOn(api, 'createVendScenario').mockResolvedValue(scenarioSummary);
+    const checkoutSpy = vi.spyOn(api, 'checkoutVendScenario').mockResolvedValue({
+      lease: dbLease,
+      replayedFromIdempotencyKey: false,
+      servedFromPool: true,
+      format: 'JSON',
+      qualityPassed: true,
+      truncated: false,
+      columns: { 'CORE.CUSTOMERS': ['ID'] },
+      tables: { 'CORE.CUSTOMERS': [{ ID: 7 }] },
+      formattedFiles: {},
+    });
+    const renewSpy = vi.spyOn(api, 'renewVendLease').mockResolvedValue(dbLease);
+    const releaseSpy = vi.spyOn(api, 'releaseVendLease').mockResolvedValue({
+      lease: { ...dbLease, status: 'CONSUMED' },
+      rolledBackRows: 0,
+      message: 'Marked consumed',
+    });
+
+    wrapWithProviders(<DataVendingTab workspace="billing" tables={SAMPLE_TABLES} canEdit canRun />);
+
+    expect(await screen.findByText('VIP Account')).toBeVisible();
+
+    // Create scenario modal
+    await user.click(screen.getByRole('button', { name: 'New Scenario' }));
+    await user.type(await screen.findByLabelText(/Display Name/i), 'Gold Buyer');
+    await user.click(screen.getByRole('button', { name: 'Create Scenario' }));
+    await waitFor(() =>
+      expect(createSpy).toHaveBeenCalledWith('billing', expect.objectContaining({ displayName: 'Gold Buyer' }))
+    );
+
+    // Checkout opens checkout preview modal
+    await user.click(screen.getByRole('button', { name: 'Checkout' }));
+    expect(await screen.findByText(/Checked Out · lease-db-1/i)).toBeVisible();
+    expect(checkoutSpy).toHaveBeenCalledWith('billing', 'vip-account', { holder: 'studio-ui' });
+    await user.keyboard('{Escape}');
+
+    // Switch to Leases tab, renew, and open DB-seeded release modal
+    await user.click(screen.getByRole('tab', { name: /Leases & Pool Items/i }));
+    await user.click(screen.getByRole('button', { name: 'Renew' }));
+    await waitFor(() => expect(renewSpy).toHaveBeenCalledWith('billing', 'lease-db-1'));
+
+    await user.click(screen.getByRole('button', { name: /Release \/ Rollback/i }));
+    expect(await screen.findByText('Release DB-Seeded Lease')).toBeVisible();
+    await user.click(screen.getByLabelText(/Skip DB rollback/i));
+    await user.click(screen.getByRole('button', { name: 'Mark Consumed' }));
+    await waitFor(() =>
+      expect(releaseSpy).toHaveBeenCalledWith('billing', 'lease-db-1', {
+        skipRollback: true,
+        targetJdbc: undefined,
+      })
+    );
+  });
 });
