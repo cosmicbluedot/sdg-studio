@@ -4,7 +4,7 @@ This tutorial walks through copying a referentially consistent slice of a Postgr
 
 ## Prerequisites
 
-- SDG CLI (`sdg-cli.jar` or `ghcr.io/cosmicbluedot/sdg-cli:v0.1.0`)
+- SDG CLI (`sdg-cli.jar` or `ghcr.io/cosmicbluedot/sdg-cli:v0.2.2`)
 - Read-only JDBC credentials for the source (production/replica) PostgreSQL database
 - Write JDBC credentials for the target (staging) PostgreSQL database with target tables already provisioned
 

@@ -6,15 +6,16 @@
 
 [![CI](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/ci.yml)
 [![Security](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/security.yml/badge.svg)](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/security.yml)
+[![Docs](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/docs.yml/badge.svg)](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/docs.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/cosmicbluedot/sdg-studio/badge)](https://scorecard.dev/viewer/?uri=github.com/cosmicbluedot/sdg-studio)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 An open-source (Apache 2.0), container-first synthetic data generator, Copy & Mask tool, and test-data vending platform for relational databases—built on **Java 25**, **Spring Boot 4**, **React 19 / TypeScript**, and **Podman / Docker Compose**.
 
-- **[User Guide](docs/USER_GUIDE.md)** — Walkthrough of the Web UI, generators, cross-table rules, profiler, masking, vending, webhooks, and CLI.
+- **[Documentation Home](docs/index.md)** · **[User Guide](docs/USER_GUIDE.md)** — Field-by-field walkthrough of the Web UI, 15 generators, 12 cross-table rules, zero-PII profiler, NIST FF1 masking, data vending, webhooks, and CLI.
 - **[Tutorials](docs/tutorials/)** — End-to-end guides: [Mask Postgres → Staging](docs/tutorials/mask-postgres-to-staging.md), [Generate 10M Rows (512 MB Heap)](docs/tutorials/generate-10m-rows-load-test.md), and [CI Schema Gate](docs/tutorials/ci-schema-gate-github-action.md).
-- **[Setup & Operations Guide](docs/SETUP_AND_OPERATIONS_GUIDE.md)** — Runtime modes, OIDC SSO (Keycloak / Entra ID), S3 artifact storage, secret references (`env:`, `file:`, `vault:`, `aws-sm:`), Helm chart, OpenTelemetry tracing, and environment variables.
-- **[Benchmarks](docs/BENCHMARKS.md)** — Reproducible throughput harness (`sdg benchmark`) and hardware results.
+- **[Setup & Operations Guide](docs/SETUP_AND_OPERATIONS_GUIDE.md)** — Runtime modes, OIDC SSO (Keycloak / Entra ID), S3 artifact storage, secret references (`env:`, `file:`, `vault:`, `aws-sm:`), OpenTelemetry tracing, 18-panel Grafana dashboard, Helm chart, and Cosign verification.
+- **[Benchmarks](docs/BENCHMARKS.md)** — Reproducible throughput harness (`sdg benchmark`), 10M-row `-Xmx512m` bounded-heap proof, and JMH hot-path micro-benchmarks.
 - **[GitHub Action](action.yml)** · **[Helm Chart](charts/sdg-studio/)** · **[Contributing](CONTRIBUTING.md)** · **[Changelog](CHANGELOG.md)** · **[Security](SECURITY.md)** · **[Threat Model](docs/THREAT_MODEL.md)** · **[ADRs](docs/adr/)**
 
 ---
@@ -59,11 +60,11 @@ Open **http://localhost:8080**. Six sample projects (`enterprise-invariants`, `l
 | **SQL Server 2025** | `--profile mssql` | `sa` / `SdgDevPassword!2026` | `jdbc:sqlserver://sdg-mssql:1433;databaseName=master;encrypt=true;trustServerCertificate=true` |
 | **IBM DB2 LUW** | `--profile db2` | `db2inst1` / `SdgDevPassword!2026` | `jdbc:db2://sdg-db2:50000/SDGDEMO` |
 
-*(From your host machine—`psql`, `mysql`, DBeaver, or host CLI—replace the container hostname `sdg-postgres` / `sdg-mysql` / `sdg-mssql` / `sdg-db2` with `localhost`. PostgreSQL and MySQL drivers are bundled; for SQL Server and DB2, upload `mssql-jdbc` or IBM `jcc` via `Settings → JDBC Drivers` or mount `./ext-drivers:/app/ext-drivers:ro`.)*
+*(From your host machine—`psql`, `mysql`, DBeaver, or host CLI—replace the container hostname `sdg-postgres` / `sdg-mysql` / `sdg-mssql` / `sdg-db2` with `localhost`. PostgreSQL and MySQL drivers are bundled; for SQL Server and DB2, mount `./ext-drivers:/app/ext-drivers:ro` or opt in via `SDG_ALLOW_DRIVER_UPLOAD=true` for UI upload.)*
 
 ### Run the CLI (Container or Native Binary)
 
-Download `sdg-linux-amd64`, `sdg-darwin-arm64`, or `sdg-cli.jar` from [GitHub Releases](https://github.com/cosmicbluedot/sdg-studio/releases), or build locally:
+Download Cosign-signed `sdg-linux-amd64`, `sdg-cli.jar`, or `sdg-server.jar` from [GitHub Releases](https://github.com/cosmicbluedot/sdg-studio/releases) (latest: **`v0.2.2`**), or build locally:
 
 ```bash
 podman build --target cli -t sdg-cli -f Containerfile .
@@ -84,26 +85,26 @@ podman run --rm -v ./examples:/app/examples -v ./output:/app/output sdg-cli \
 ## What SDG Studio Is — and What It Isn't
 
 **What it is:**
-- A **deterministic, rule- and statistics-driven relational test-data engine** designed for enterprise SQL schemas (PostgreSQL, MySQL, SQL Server, Oracle, IBM DB2 LUW, and DB2 z/OS).
-- A single self-contained platform covering schema introspection, cross-table invariants (FK DAGs, lifecycles, state machines, non-overlapping windows, exact sibling splits, parent rollups), statistical distributions & copulas, Zero-PII profiling, relational subsetting + Copy & Mask, and TTL-leased test-data vending.
-- Deployable as a standalone JVM/GraalVM CLI, a single Spring Boot server JAR with an embedded React UI, multi-arch GHCR containers, or a hardened Kubernetes Helm chart.
+- A **deterministic, rule- and statistics-driven relational test-data engine** designed for enterprise SQL schemas (PostgreSQL, MySQL, SQL Server, Oracle, IBM DB2 LUW, and DB2 z/OS), continuously integration-tested against real PostgreSQL, MySQL, SQL Server, Oracle, and Keycloak containers.
+- A single self-contained platform covering schema introspection, cross-table invariants (FK DAGs, lifecycles, state machines, non-overlapping windows, exact sibling splits, parent rollups), statistical distributions & copulas, Zero-PII profiling, relational subsetting + Copy & Mask with **NIST SP 800-38G FF1**, and TTL-leased test-data vending.
+- Deployable as a standalone JVM/GraalVM CLI, a single Spring Boot server JAR with an embedded React UI, multi-arch Cosign-signed GHCR containers, or a hardened Kubernetes Helm chart.
 
 **What it isn't:**
 - **Not a deep-learning / LLM generative model:** It uses explicit rules, parametric/empirical distributions, Gaussian/Student-*t* copulas, and deterministic PRNGs—not GANs, diffusion models, or foundation models.
-- **Not a NIST-certified cryptographic module:** Built-in Format-Preserving Encryption (`FPE_*`) uses a deterministic 10-round Feistel + cycle-walking bijection intended for test-data masking and referential key preservation, not FIPS 140-3 / NIST AES-FF1 certification.
-- **Early release maturity (`v0.1`):** SDG Studio is a young open-source project still accumulating real-world production mileage. Expect careful schema testing before pointing it at sensitive environments, keep `SDG_AUTH_MODE=oidc` enabled on any networked deployment, and keep the production-host guard enabled.
-- **SDKs & Spring starter are source-distributed today:** `@sdg-studio/sdk`, `sdg-studio-client`, and `sdg-spring-boot-starter` are built and tested in this repository but are not yet published to npm, PyPI, or Maven Central.
+- **Not a FIPS 140-3 validated hardware cryptographic module:** Built-in Format-Preserving Encryption (`FPE_*`) defaults to standard **NIST SP 800-38G AES-FF1** via BouncyCastle (`bcprov-jdk18on`, verified against all 9 official NIST CAVP test vectors), retains `LEGACY_FEISTEL` for backward compatibility, and falls back to keyed Feistel cycle walking on small domains (`< 1,000,000`) per NIST SP 800-38G Rev. 1 (see [ADR-0001](docs/adr/0001-format-preserving-cipher.md)).
+- **Early release maturity (`v0.2`):** SDG Studio is an active open-source project still accumulating real-world production mileage. Test carefully against staging schemas before pointing it at sensitive environments, keep `SDG_AUTH_MODE=oidc` enabled on any networked deployment, and keep the production-host guard enabled.
+- **SDKs & Spring starter are source-distributed today:** `@sdg-studio/sdk`, `sdg-studio-client`, and `sdg-spring-boot-starter` are built, hardened, and tested in this repository but are not yet published to npm, PyPI, or Maven Central.
 
 ---
 
 ## Core Capabilities
 
-- **Multi-Database Dialects:** IBM DB2 z/OS, DB2 LUW, SQL Server, PostgreSQL, MySQL, and Oracle via a pluggable Dialect SPI, plus runtime JDBC driver loading (`Settings → JDBC Drivers` or read-only `/app/ext-drivers`) for licensed drivers (`jcc`, `mssql-jdbc`, `ojdbc11`).
+- **Multi-Database Dialects:** IBM DB2 z/OS, DB2 LUW, SQL Server, PostgreSQL, MySQL, and Oracle via a pluggable Dialect SPI, with real-database Testcontainers verification (`sdg-it`) and runtime/boot JDBC driver loading (`/app/ext-drivers:ro` or opt-in `SDG_ALLOW_DRIVER_UPLOAD=true`).
 - **Generators & Cross-Table Rules:** 15 column generators (`PATTERN`, `REGEX`, `SEQUENCE`, `STRING`, `CODE_SET`, `RANGE`, `RELATIVE_DATE`, `LEGACY_DATE`, `PAYLOAD`, `FAKER`, `CONDITIONAL`, `WEIGHTED_MIX`, sandboxed SpEL `COMPUTED`, `CONSTANT`, `AUTO`) plus 12 constructive cross-table rules (cardinality routing, lifecycles, weighted state machines, tenant-scoped FKs, non-overlapping date ranges, exact sibling splits, exclusive groups, logical unique keys, row invariants, tree depth limits, cascading rollups, and declarative quality assertions).
-- **Statistical Modeling & Zero-PII Profiling:** Parametric & empirical distributions, Gaussian/Student-*t* copulas, zero-inflation, seasonal weights, lag-1 time-series drift, and an air-gapped Zero-PII profiler with optional differential privacy (ε) and *k*-anonymity suppression.
-- **Copy & Mask + Smart Subsetting:** Anchor-based relational subsetting (`PERCENT`, `ROW_COUNT`, or sanitized `WHERE` with upward/downward referential closure), HMAC & FPE masking, pre-flight schema checks, and surgical PK-manifest rollback.
-- **Output Formats & Bulk Loaders:** Direct JDBC (`APPEND` and `CLEAN_AND_LOAD` with chunked commits and live identity key remapping), PostgreSQL `COPY FROM STDIN`, tuned JDBC batch, gated MySQL `LOAD DATA LOCAL INFILE`, offline bulk-loader scripts, SQL scripts, CSV, JSON, NDJSON, and pure Java NIO Apache Parquet.
-- **Platform API v1, Vending & Webhooks:** OpenAPI 3.1 (`/api/v1/openapi.json` & `/api/v1/docs`), cursor pagination, `Idempotency-Key`, per-caller rate limiting, SSE run streaming (local, PostgreSQL `LISTEN/NOTIFY`, or Redis Pub/Sub), TTL-leased vending pools, durable Liquibase-backed HMAC-SHA256 webhooks, OIDC BFF SSO + RBAC, and server-side secret references (`env:`, `file:`, `vault:`, `aws-sm:`).
+- **Bounded-Heap Streaming & Statistical Modeling:** DAG wave execution with selective parent projection and automatic pool eviction (verified at **10M rows across 13 tables in `46.2 MiB` peak settled heap** under `-Xmx512m`), parametric & empirical distributions, Gaussian/Student-*t* copulas, zero-inflation, seasonal weights, lag-1 time-series drift, and an air-gapped Zero-PII profiler with optional differential privacy (ε) and *k*-anonymity suppression.
+- **Copy & Mask + Smart Subsetting + NIST FF1:** Anchor-based relational subsetting (`PERCENT`, `ROW_COUNT`, or sanitized `WHERE` with upward/downward referential closure), HMAC-SHA256 & NIST SP 800-38G FF1 (`FPE_*`) masking, pre-flight schema checks, and surgical PK-manifest rollback.
+- **Output Formats & Bulk Loaders:** Direct JDBC (`APPEND` and `CLEAN_AND_LOAD` with chunked commits and live identity key remapping), PostgreSQL `COPY FROM STDIN`, tuned JDBC batch, gated MySQL `LOAD DATA LOCAL INFILE`, offline bulk-loader scripts, atomic dialect-wrapped SQL scripts (with MySQL `SET NAMES utf8mb4;` + backslash escaping, SQL Server `N'...'` Unicode literals, and Oracle ANSI date literals), RFC-4180 streaming CSV (FastCSV), JSON, NDJSON, and pure Java NIO Apache Parquet.
+- **Platform API v1, Vending, Webhooks & Observability:** Unified OpenAPI 3.1 contract (**74 paths / 85 operations / 37 typed schemas** at `/api/v1/openapi.json` & `/api/v1/docs`), cursor pagination, `Idempotency-Key`, per-caller rate limiting, SSE run streaming (local, PostgreSQL `LISTEN/NOTIFY`, or Redis Pub/Sub), TTL-leased vending pools, durable Liquibase-backed multi-replica HMAC-SHA256 webhook outbox (`sdg_webhook_deliveries`), OIDC BFF SSO + RBAC, server-side secret references (`env:`, `file:`, `vault:`, `aws-sm:`), OpenTelemetry tracing (`SDG_OTEL_ENABLED`), structured JSON logs (`SDG_LOG_FORMAT`), and an opt-in 18-panel Grafana dashboard.
 
 ---
 
@@ -113,7 +114,7 @@ podman run --rm -v ./examples:/app/examples -v ./output:/app/output sdg-cli \
 
 ```bash
 helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
-  --version 0.1.0 \
+  --version 0.2.2 \
   --namespace sdg-studio --create-namespace \
   -f values-prod.yaml
 ```
@@ -122,7 +123,7 @@ helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio 
 
 ```yaml
 - name: SDG Schema Drift & Quality Gate
-  uses: cosmicbluedot/sdg-studio@v0.1.0
+  uses: cosmicbluedot/sdg-studio@v0.2.2
   with:
     project: examples/enterprise-invariants/sdg-project.yaml
     command: validate-and-generate
@@ -132,22 +133,43 @@ helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio 
     seed: "2026"
 ```
 
+### Verifying Signed Releases (Cosign & SLSA Provenance)
+
+Every `v*` release publishes keyless Cosign signatures (`.sigstore.json` + OCI image signatures) and SLSA provenance (`.intoto.jsonl`):
+
+```bash
+# Verify multi-arch container image signature
+cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.2.2 \
+  --certificate-identity-regexp "^https://github\.com/cosmicbluedot/sdg-studio/" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+
+# Verify downloaded release archive/JAR with GitHub CLI
+gh attestation verify sdg-cli.jar --repo cosmicbluedot/sdg-studio
+```
+
 ---
 
 ## Running Tests Locally (Containerized, Zero Host SDKs)
 
 ```bash
-# Full Java 25 verify suite (Enforcer, SpotBugs, ArchUnit, OpenAPI sync, and per-module JaCoCo Line+Branch gates)
+# Full Java 25 verify suite (Enforcer, SpotBugs Medium + find-sec-bugs, ArchUnit, OpenAPI sync,
+# jqwik properties, Jazzer fuzz tests, golden determinism & per-module JaCoCo Line+Branch gates)
 podman compose --profile dev run --rm maven-dev mvn -B verify
 
-# Optional PITest mutation testing on core security & FPE
+# Real-database & Keycloak OIDC Testcontainers suite (PG 17, MySQL 8.4, Multi-Replica Outbox, Liquibase)
+./mvnw -B -Pit -pl sdg-it verify
+
+# Optional PITest mutation testing (core security, FF1/FPE, planner & config)
 podman compose --profile dev run --rm maven-dev mvn -B -Pmutation -pl sdg-core test-compile org.pitest:pitest-maven:mutationCoverage
 
-# Frontend OpenAPI sync, Biome strict lint, full-UI Vitest coverage, TypeScript & bundle budget
-podman run --rm -v ./sdg-ui:/ui -w /ui node:26-alpine sh -c \
-  "npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm run test:coverage && npm run build && npm run check:budget"
+# Optional JMH hot-path micro-benchmarks
+podman compose --profile dev run --rm maven-dev mvn -B -Pjmh -pl sdg-core test-compile exec:exec
 
-# Playwright E2E + Light/Dark WCAG 2.1 AA audit against http://localhost:8080
+# Frontend OpenAPI sync, Biome strict lint + format check, full-UI Vitest coverage, TypeScript & bundle budget
+podman run --rm -v ./sdg-ui:/ui -w /ui node:26-alpine sh -c \
+  "npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm run format:check && npm run test:coverage && npm run build && npm run check:budget"
+
+# 22-flow Playwright E2E + Light/Dark WCAG 2.2 AA audit against http://localhost:8080
 podman run --rm --network=host -v ./sdg-e2e:/e2e -w /e2e \
   -e SDG_BASE_URL=http://localhost:8080 \
   mcr.microsoft.com/playwright:v1.66.1-noble \
@@ -156,4 +178,4 @@ podman run --rm --network=host -v ./sdg-e2e:/e2e -w /e2e \
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](LICENSE) · [NOTICE](NOTICE)

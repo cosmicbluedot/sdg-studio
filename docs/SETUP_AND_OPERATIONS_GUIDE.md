@@ -12,7 +12,7 @@ This guide is the complete engineering, security, and operations reference for d
 2. [Deployment Modes Matrix (Choose Your Profile)](#2-deployment-modes-matrix-choose-your-profile)
 3. [Complete Environment Variables & Configuration Reference](#3-complete-environment-variables--configuration-reference)
 4. [Metadata Storage & DBA-Governed Database Setup](#4-metadata-storage--dba-governed-database-setup)
-5. [Enterprise Metadata Schema & Index Reference (15 Tables · 17 Changesets · 19 Indexes)](#5-enterprise-metadata-schema--index-reference-15-tables--17-changesets--19-indexes)
+5. [Enterprise Metadata Schema & Index Reference (16 Tables · 18 Changesets · 21 Indexes)](#5-enterprise-metadata-schema--index-reference-16-tables--18-changesets--21-indexes)
 6. [Authentication Modes, Enterprise OIDC SSO & RBAC Operations](#6-authentication-modes-enterprise-oidc-sso--rbac-operations)
 7. [Platform API v1, Webhooks, Data Vending, Compliance Attestations & SDKs](#7-platform-api-v1-webhooks-data-vending-compliance-attestations--sdks)
 8. [Observability, Multi-Replica Scale & Run Lifecycle](#8-observability-multi-replica-scale--run-lifecycle)
@@ -42,14 +42,14 @@ flowchart TB
         Edge["RequestIdFilter · SecurityHeadersFilter\nRateLimitFilter"]
         Auth["OIDC BFF (HttpOnly Cookie + CSRF)\nAPI Token Filter (SHA-256) · Bearer JWT"]
         PEP["AuthorizationService\n(12 Permissions · PII Separation of Duties)"]
-        API["Platform API v1 (37 Endpoints · 26 Schemas · RFC 9457)\nOpenAPI 3.1 · Zero-JS Docs · Attestations"]
-        Engine["Generate, Copy/Mask, FPE & Subsetting\n(Columnar Pools · Parallel DAG · Bulk Loaders)"]
-        Coord["SSE Broadcaster (PG LISTEN/NOTIFY or Redis Pub/Sub)\nVending Pools · Idempotency · Dist Locks"]
+        API["Platform API v1 (74 Paths · 85 Ops · 37 Schemas · RFC 9457)\nOpenAPI 3.1 · Zero-JS Docs · Attestations"]
+        Engine["Generate, Copy/Mask, NIST FF1 & Subsetting\n(Columnar Pools · Parallel DAG · Bulk Loaders)"]
+        Coord["SSE Broadcaster (PG LISTEN/NOTIFY or Redis Pub/Sub)\nVending Pools · Durable Webhook Outbox · Dist Locks"]
         Drivers["JDBC Drivers\n(/app/ext-drivers + /app/drivers)"]
     end
 
     subgraph MetaDB["Metadata Storage"]
-        DB["Enterprise Meta DB (15 Tables · Liquibase)\nPG 19 / MSSQL / DB2 / Oracle / MySQL / H2"]
+        DB["Enterprise Meta DB (16 Tables · Liquibase)\nPG 19 / MSSQL / DB2 / Oracle / MySQL / H2"]
         FS["Filesystem Mode\n(/app/workspaces + /app/runs)"]
     end
 
@@ -82,11 +82,11 @@ flowchart TB
 |---|---|---|
 | **Java Runtime / Compiler** | **Java 25 LTS** (`eclipse-temurin:25-jre-alpine`, `maven:3.9-eclipse-temurin-25`) | Virtual threads enabled (`spring.threads.virtual.enabled=true`), `-XX:+UseCompactObjectHeaders`, `-XX:MaxRAMPercentage=75.0`, non-root `USER 10001` |
 | **Framework & Security** | **Spring Boot `4.2.0`** + Spring Security 7 + Jackson 3 (`tools.jackson.*`) | OIDC BFF, Resource Server JWT, Spring `JdbcClient`, Actuator + Micrometer |
-| **Schema Migrations** | **Liquibase `4.33.0`** | 6 changelogs, 17 changesets, 15 tables, offline DBA DDL export |
-| **Core Engine Libraries** | **Datafaker `3.0.0`**, **JSqlParser `5.4`**, **JGraphT `1.5.3`**, **FastCSV `4.4.1`**, **Picocli `4.7.7`**, **Apache Parquet `1.18.2`** (Avro `1.12.2`, Hadoop Client `3.5.0`, Snappy `1.1.10.9`) | 6 Maven modules (`sdg-core`, `sdg-exporters`, `sdg-exporter-parquet`, `sdg-cli`, `sdg-server`, `sdg-spring-boot-starter`) |
-| **Bundled JDBC Drivers** | **PostgreSQL `42.7.15`**, **MySQL Connector/J** (Spring Boot 4.2.0 BOM) | Proprietary DB2, SQL Server, and Oracle drivers load via `/app/ext-drivers` or runtime upload |
-| **Quality & Supply-Chain Gates** | **ArchUnit `1.5.1`** (Java 25 bytecode), **JaCoCo `0.8.16`**, **CycloneDX `2.9.3`** (`application.cdx.json`) | Enforced in Maven `test` / `package` and GitHub Actions CI |
-| **Frontend Toolchain** | **Node `26` Active LTS** (`node:26-alpine`), **React `19.3.1`**, **TypeScript `5.9.3`**, **Vite `6.4.6`**, **Mantine `8.3.18`**, **CodeMirror `6`**, **React Flow `12.12.1`**, **TanStack Query `5.108.9`**, **Inter & JetBrains Mono Variable** | Verified with **Biome `1.9.4`**, **Vitest `4.1.12`**, and bundle budget check (`<= 40 kB` entry gzip, `<= 260 kB` total eager gzip) |
+| **Schema Migrations** | **Liquibase `4.33.0`** | 7 changelogs (`001`–`007`), 18 changesets, 16 tables, offline DBA DDL export |
+| **Core Engine Libraries** | **BouncyCastle `bcprov-jdk18on:1.87` (NIST SP 800-38G FF1)**, **Datafaker `3.0.0`**, **JSqlParser `5.4`**, **JGraphT `1.5.3`**, **FastCSV `4.4.1`**, **Picocli `4.7.7`**, **Apache Parquet `1.18.2`** (Avro `1.12.2`, Hadoop Client `3.5.0`, Snappy `1.1.10.12`) | 6 core Maven modules + standalone `sdg-it` Testcontainers module (`-Pit`) |
+| **Bundled JDBC Drivers** | **PostgreSQL `42.7.15`**, **MySQL Connector/J** (Spring Boot 4.2.0 BOM) | Proprietary DB2, SQL Server, and Oracle drivers load via `/app/ext-drivers:ro` or opt-in runtime upload |
+| **Quality & Supply-Chain Gates** | **Maven Enforcer `3.7.0`**, **SpotBugs `4.10.5.0` (`Medium`) + `find-sec-bugs:1.14.0`**, **ArchUnit `1.5.1`**, **JaCoCo `0.8.16`**, **`jqwik 1.10.2`**, **Jazzer `0.24.0`**, **PITest `1.31.0`** (`-Pmutation`), **JMH** (`-Pjmh`), **CycloneDX `2.9.3`**, **Cosign + SLSA Provenance**, **OpenSSF Scorecard** | Enforced in `./mvnw -B verify`, `ci.yml`, `security.yml`, `scorecard.yml`, and `release.yml` |
+| **Frontend Toolchain** | **Node `26` Active LTS** (`node:26-alpine`), **React `19`**, **TypeScript `5.8`**, **Vite `6`**, **Mantine `8.3`**, **CodeMirror `6`**, **React Flow `12`**, **TanStack Query `5`**, **Inter & JetBrains Mono Variable** | Verified with **Biome `1.9.4`** (`lint` + `format:check`), **Vitest `4.1.12`** (full-UI coverage `84.3%` lines / `72.3%` branches), 22 Playwright E2E + **WCAG 2.2 AA** flows, and bundle budget (`<= 40 kB` entry / `<= 260 kB` eager gzip) |
 | **Local Compose Stack** | **PostgreSQL `19`** (`postgres:19-alpine`), **MySQL `8.4`** LTS, **Keycloak `26.8.2`** (`--profile auth`), **SQL Server `2025`** (`--profile mssql`), **IBM DB2 LUW CE** (`--profile db2`) | Multi-arch ARM64/AMD64 for SDG, PG 19, MySQL 8.4, Keycloak 26.8; `linux/amd64` for MSSQL/DB2 |
 
 ---
@@ -117,7 +117,10 @@ Every property in [application.yml](https://github.com/cosmicbluedot/sdg-studio/
 | `SERVER_FORWARD_HEADERS_STRATEGY` | `server.forward-headers-strategy` | **`framework`** | Enabled by default so `X-Forwarded-Proto`/`Host` preserve HTTPS OIDC redirect URIs and activate HSTS (`request.isSecure()`). |
 | `SDG_SESSION_TIMEOUT` | `server.servlet.session.timeout` | **`8h`** | HTTP session idle timeout (`JSESSIONID` cookie is `HttpOnly; SameSite=Lax`). |
 | `SERVER_SERVLET_SESSION_COOKIE_SECURE` | `server.servlet.session.cookie.secure` | `false` | **Set `true` in production HTTPS** so `JSESSIONID` is never sent over plaintext HTTP. |
-| `SDG_LOG_FORMAT` | `logging.structured.format.console` | *(blank — plain text)* | Set to `ecs`, `logstash`, or `gelf` for structured JSON console logs. Plain text includes `%5p [%X{requestId:-}]`. |
+| `SDG_LOG_FORMAT` | `logging.structured.format.console` | *(blank — plain text)* | Set to `ecs`, `logstash`, or `gelf` for structured JSON console logs. Plain text includes `%5p [%X{requestId:-},%X{traceId:-},%X{spanId:-}]`. |
+| `SDG_OTEL_ENABLED` | `management.tracing.export.enabled` & `...otlp.enabled` | `false` | Enables OpenTelemetry OTLP distributed tracing (`sdg.run`, `sdg.table`, `sdg.export` spans + HTTP spans). |
+| `SDG_OTEL_ENDPOINT` | `management.opentelemetry.tracing.export.otlp.endpoint` | `http://127.0.0.1:4318/v1/traces` | OTLP/HTTP collector endpoint receiving trace spans when `SDG_OTEL_ENABLED=true`. |
+| `SDG_OTEL_SAMPLE_RATE` | `management.tracing.sampling.probability` | `1.0` | Trace sampling probability (`0.0`–`1.0`, e.g., `0.1` for 10% in high-volume production). |
 | `SDG_CORS_ALLOWED_ORIGINS` | `sdg.cors-allowed-origins` | `http://localhost:*,http://127.0.0.1:*` | Comma-separated origin patterns allowed on `/api/**` with `allowCredentials=true`. Restrict to your exact UI origin(s) in production. |
 | `SDG_MAX_CONCURRENT_RUNS` | `sdg.max-concurrent-runs` | `4` | Per-replica concurrent run semaphore (clamped `1..128`, `<1` → `4`). Overflow returns HTTP **`429 Too Many Requests`**. |
 | `SDG_RUN_STALE_TIMEOUT_SECONDS` | `sdg.run-stale-timeout-seconds` | `120` | Minimum `15` (`<15` falls back to `120`). Background reaper marks `PENDING`/`RUNNING` runs with stale heartbeats as `INTERRUPTED`. |
@@ -158,7 +161,7 @@ Every property in [application.yml](https://github.com/cosmicbluedot/sdg-studio/
 | `SDG_META_DB_PASSWORD` | `sdg.meta-db.password` | *(blank)* | Inject via Kubernetes Secret / Vault—never commit to Git. |
 | `SDG_META_DB_DRIVER` | `sdg.meta-db.driver-class-name` | *(auto)* | Optional explicit JDBC driver class name for HikariCP. |
 | `SDG_META_DB_SCHEMA` | `sdg.meta-db.schema` | *(blank)* | Optional dedicated DB schema (e.g., `SDG_META`, `sdg_meta`), passed to both Liquibase and HikariCP default schema. |
-| `SDG_META_DB_MIGRATION_MODE` | `sdg.meta-db.migration-mode` | `auto` | `auto` (runs Liquibase on startup) \| **`validate`** (DBA mode: **ZERO DDL**, runs `SELECT 1 FROM <table> WHERE 1 = 0` on all **15** required tables) \| `none` (pure DML, skips validation). Invalid values fail fast. |
+| `SDG_META_DB_MIGRATION_MODE` | `sdg.meta-db.migration-mode` | `auto` | `auto` (runs Liquibase on startup) \| **`validate`** (DBA mode: **ZERO DDL**, runs `SELECT 1 FROM <table> WHERE 1 = 0` on all **16** required tables) \| `none` (pure DML, skips validation). Invalid values fail fast. |
 | `SDG_META_DB_MAX_POOL_SIZE` | `sdg.meta-db.max-pool-size` | `10` | HikariCP `sdg-meta-pool` max connections (`<1` → `10`; `minimumIdle = min(2, maxPoolSize)`, `connectionTimeout = 15s`). Size `10–25` for large multi-team deployments. |
 
 ### 3.4 Authentication & Enterprise OIDC SSO
@@ -222,12 +225,12 @@ sequenceDiagram
     participant App as sdg-server Pod
 
     Eng->>CLI: --export-meta-ddl db2 --schema SDG_META
-    CLI-->>Eng: Clean offline SQL (15 tables, 19 indexes, zero DATABASECHANGELOG)
+    CLI-->>Eng: Clean offline SQL (16 tables, 21 indexes, zero DATABASECHANGELOG)
     Eng->>DBA: Attach SQL to Change Ticket
     DBA->>DB: Execute DDL + grant DML-only to sdg_app_user
     App->>DB: Boot with SDG_META_DB_MIGRATION_MODE=validate
-    App->>DB: SELECT 1 FROM <table> WHERE 1 = 0 across all 15 sdg_* tables
-    DB-->>App: All 15 tables readable (zero DDL executed)
+    App->>DB: SELECT 1 FROM <table> WHERE 1 = 0 across all 16 sdg_* tables
+    DB-->>App: All 16 tables readable (zero DDL executed)
     App-->>Eng: Readiness UP (/actuator/health/readiness)
 ```
 
@@ -265,13 +268,13 @@ SDG_META_DB_SCHEMA="sdg_meta" \
 SDG_META_DB_MIGRATION_MODE="validate" \
   java -XX:+UseCompactObjectHeaders -Dloader.path=/app/ext-drivers -jar /app/sdg-server.jar
 ```
-If a DBA has not yet applied a release's DDL (for example, new tables from changelogs `004`–`006`), `validate` fails fast at startup listing the exact missing table(s) and the `--export-meta-ddl` command—never attempting DDL.
+If a DBA has not yet applied a release's DDL (for example, new tables from changelogs `004`–`007`), `validate` fails fast at startup listing the exact missing table(s) and the `--export-meta-ddl` command—never attempting DDL.
 
 ---
 
-## 5. Enterprise Metadata Schema & Index Reference (15 Tables · 17 Changesets · 19 Indexes)
+## 5. Enterprise Metadata Schema & Index Reference (16 Tables · 18 Changesets · 21 Indexes)
 
-Defined in [db.changelog-master.yaml](https://github.com/cosmicbluedot/sdg-studio/blob/main/sdg-server/src/main/resources/db/changelog/db.changelog-master.yaml) across **6 versioned Liquibase changelogs** (`001`–`006`), totaling **17 changesets**, **15 tables**, **15 primary keys**, **5 unique constraints**, **7 cascading foreign keys** (`ON DELETE CASCADE`), and **19 secondary indexes**:
+Defined in [db.changelog-master.yaml](https://github.com/cosmicbluedot/sdg-studio/blob/main/sdg-server/src/main/resources/db/changelog/db.changelog-master.yaml) across **7 versioned Liquibase changelogs** (`001`–`007`), totaling **18 changesets**, **16 tables**, **16 primary keys**, **5 unique constraints**, **8 cascading foreign keys** (`ON DELETE CASCADE`), and **21 secondary indexes**:
 
 | # | Table | Changelog (Changeset) | Purpose | PK / UK / FK | Secondary Indexes | Notable Columns |
 |---|---|---|---|---|---|---|
@@ -290,6 +293,7 @@ Defined in [db.changelog-master.yaml](https://github.com/cosmicbluedot/sdg-studi
 | 13 | `sdg_idempotency_keys` | `005` (`015`) | Persistent HTTP `Idempotency-Key` response cache | PK `(idem_scope, idem_key)` | `idx_sdg_idem_expires (expires_at)` | `request_hash` (SHA-256), `status_code`, `response_json` (`CLOB`), `expires_at` |
 | 14 | `sdg_dist_locks` | `005` (`016`) | Portable JDBC lease locks (e.g., vending pool refill) | PK `(lock_key)` | *(PK)* | `owner_id`, `expires_at` |
 | 15 | `sdg_webhooks` | `006` (`017`) | Outbound HMAC-SHA256 webhook registrations per project | PK `(webhook_id)`, FK → `sdg_projects` | `idx_sdg_wh_project (project_name)` | `target_url`, `signing_secret`, `events_json` (`CLOB`), `enabled`, `created_by` |
+| 16 | `sdg_webhook_deliveries` | `007` (`018`) | Durable multi-replica webhook outbox & delivery audit log | PK `(delivery_id)`, FK → `sdg_webhooks` (`fk_sdg_wh_dlv_hook`) | `idx_sdg_wh_dlv_due (status, next_attempt_at)`<br>`idx_sdg_wh_dlv_hook (webhook_id, created_at)` | `event_type`, `payload_json` (`CLOB`), `status` (`PENDING`/`RETRYING`/`DELIVERED`/`DEAD_LETTER`), `attempts`, `max_attempts`, `next_attempt_at`, `last_status_code`, `last_error` |
 
 > **Cross-Dialect Pagination:** Admin Portal queries execute native SQL `COUNT(*)` + pagination using `LIMIT :limit OFFSET :offset` (PostgreSQL, MySQL, H2) and ANSI `OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY` (SQL Server, DB2, Oracle) with SARGable lowercase predicates.
 
@@ -394,7 +398,7 @@ SDG_OIDC_CLIENT_ID="<id>.apps.googleusercontent.com" SDG_OIDC_CLIENT_SECRET="<se
 
 ## 7. Platform API v1, Webhooks, Data Vending, Compliance Attestations & SDKs
 
-### Canonical Platform API v1 (`/api/v1/**` — 29 Paths · 37 Operations · 26 Schemas)
+### Canonical Platform API v1 (`/api/v1/**` — 74 Paths · 85 Operations · 37 Schemas)
 Inspect the complete machine-readable OpenAPI 3.1.0 spec at `GET /api/v1/openapi.json` or browse the air-gap-safe, **zero-JS CSP-strict** HTML explorer at `GET /api/v1/docs`:
 
 ![Server-rendered zero-JS OpenAPI 3.1 Platform API v1 Explorer](images/40-openapi-docs.png)
@@ -407,7 +411,7 @@ Inspect the complete machine-readable OpenAPI 3.1.0 spec at `GET /api/v1/openapi
 | **Runs, Artifacts & Copy/Mask** | `POST/GET /api/v1/projects/{project}/runs` · `POST .../copy-mask` · `GET /api/v1/runs` · `GET /api/v1/runs/{runId}` · `POST .../cancel` · `POST .../rollback` · `GET .../events` · `GET .../download-zip` · `GET .../files/**` | `202` + `Location` + `Retry-After: 2`, `Idempotency-Key` (`409` on payload hash mismatch), `429`, SSE `Last-Event-ID`, streaming S3/disk ZIP |
 | **Attestations** | `GET /api/v1/runs/{runId}/attestation?format=json\|markdown\|html` · `POST /api/v1/projects/{project}/profile/attestation` | `200`, SHA-256 or HMAC-SHA256 (`SDG_MASK_SECRET`), zero raw rows |
 | **Data Vending** | `POST /api/v1/projects/{project}/vend` · `GET/POST .../scenarios` · `PUT/DELETE .../scenarios/{slug}` · `POST .../refill` · `POST .../checkout` · `GET .../leases` · `POST .../leases/{leaseId}/renew` · `POST .../release` | `200`/`201`/`204`/`409`, `Idempotency-Key`, `CursorPage` |
-| **Webhooks** | `GET/POST /api/v1/projects/{project}/webhooks` · `DELETE .../webhooks/{id}` · `POST .../webhooks/{id}/test` | `200`/`201`/`204`/`422`; secret revealed once (`whsec_*`), masked on reads |
+| **Webhooks** | `GET/POST /api/v1/projects/{project}/webhooks` · `DELETE .../webhooks/{id}` · `POST .../webhooks/{id}/test` · `GET .../webhooks/{id}/deliveries` | `200`/`201`/`204`/`422`; secret revealed once (`whsec_*`), masked on reads; durable outbox delivery history |
 | **Secrets Discovery** | `GET /api/v1/secrets/providers` | `200`; reports enabled secret providers (`env`, `file`, `vault`, `aws-sm`) and examples without exposing secret values |
 
 #### Standard Error Contract (RFC 9457 `ProblemDetail`)
@@ -425,7 +429,7 @@ curl -fsS -X POST "https://sdg.company.com/api/v1/projects/ecommerce-postgres/ru
 
 ### Outbound HMAC-SHA256 Webhooks
 * **Events (`WebhookModels`):** `run.completed`, `run.failed`, `schema.drift_detected`, `lease.expired_pending_rollback` (plus synchronous `webhook.test` ping). Limit: 25 webhooks/project.
-* **Delivery & Verification:** Virtual-thread dispatch (`5s` connect timeout, `10s` read timeout, redirects disabled, SSRF-validated via `JdbcSecurityValidator.validateHost`), 3 exponential-backoff retries (`1s`, `4s`, `16s`). Headers: `X-SDG-Event`, `X-SDG-Delivery`, `X-SDG-Timestamp`, `X-SDG-Signature: sha256=<hex>`. Verify by computing `HMAC-SHA256(signingSecret, timestamp + "." + rawBody)` with constant-time comparison and rejecting timestamps outside your replay window. Set `SDG_ENCRYPTION_KEY` to envelope-encrypt stored `signing_secret` rows at rest with **AES-256-GCM** (`enc:v1:...`).
+* **Durable Outbox, Delivery & Verification:** All domain-event deliveries persist in `sdg_webhook_deliveries` with Compare-And-Swap (CAS) visibility leases (`30s` initial dispatch lease preventing multi-replica double-delivery) and periodic polling (`sdg.webhooks.retry-poll-ms`, default `5000 ms`). Virtual-thread dispatch (`5s` connect timeout, `10s` read timeout, `HttpClient.Redirect.NEVER`, SSRF-validated via `JdbcSecurityValidator.validateHost`), 3 restart-safe exponential-backoff retries (`1s`, `4s`, `16s`) before transitioning to `DEAD_LETTER`. Headers: `X-SDG-Event`, `X-SDG-Delivery`, `X-SDG-Timestamp`, `X-SDG-Signature: sha256=<hex>`. Verify by computing `HMAC-SHA256(signingSecret, timestamp + "." + rawBody)` with constant-time comparison and rejecting timestamps outside your replay window. Set `SDG_ENCRYPTION_KEY` to envelope-encrypt stored `signing_secret` rows at rest with **AES-256-GCM** (`enc:v1:...`).
 
 ### Data Vending Pool Coordination & Compliance Attestations
 * **Atomic Checkout:** Uses `SELECT ... FOR UPDATE SKIP LOCKED` on PostgreSQL and MySQL, and a portable optimistic CAS loop on SQL Server, DB2, Oracle, and H2. Background expiry sweep runs every **30 seconds**; pool replenishment coordinates across replicas via **`sdg_dist_locks`** (`60s` TTL).
@@ -434,8 +438,8 @@ curl -fsS -X POST "https://sdg.company.com/api/v1/projects/ecommerce-postgres/ru
 ![PII Compliance Attestation Certificate showing authenticated Triggered By and SHA-256 digest](images/35-compliance-attestation.png)
 
 ### Official SDKs, Spring Boot Starter & JSON Schema
-* **TypeScript SDK (`sdg-sdk-ts/`, `@sdg-studio/sdk`):** Zero-dependency typed client (`SdgClient`: `projects`, `runs`, `vending`, `webhooks`, `SdgApiError`).
-* **Python SDK (`sdg-sdk-python/`, `sdg-studio-client`):** Zero-dependency Python 3.10+ client (`SdgClient` with `with client.lease(...):` context manager and `wait_for_run`).
+* **TypeScript SDK (`sdg-sdk-ts/`, `@sdg-studio/sdk`):** Zero-dependency typed client (`SdgClient`: `projects`, `runs`, `vending`, `webhooks`, `verifyWebhookSignature`) with configurable timeouts, automatic `Retry-After` backoff retries on `429/502/503/504`, typed error hierarchy (`SdgError`, `SdgApiError`, `SdgAuthenticationError`, `SdgNotFoundError`, `SdgValidationError`, `SdgRateLimitError`, `SdgServerError`, `SdgTimeoutError`), and 21-endpoint OpenAPI parity verification.
+* **Python SDK (`sdg-sdk-python/`, `sdg-studio-client`):** Zero-dependency Python 3.10+ client (`SdgClient` with `with client.lease(...):` context manager, `wait_for_run`, `verify_webhook_signature`) with matching timeouts, `Retry-After` backoff retries, typed exceptions, and OpenAPI parity tests.
 * **Spring Boot 4 Starter (`sdg-spring-boot-starter`):** Auto-configured `SdgSeedingService`, JUnit 5 `@SdgSeed(project=..., bulkLoadMode=BulkLoadMode.AUTO, rollbackAfter=true)`, and `@SdgVend(project=..., scenario=...)` injecting `VendingLease`.
 * **IDE Schema:** [sdg-project.schema.json](https://github.com/cosmicbluedot/sdg-studio/blob/main/sdg-project.schema.json) (JSON Schema draft 2020-12).
 
@@ -461,9 +465,17 @@ curl -fsS -X POST "https://sdg.company.com/api/v1/projects/ecommerce-postgres/ru
 | `sdg.vend.requests` | Counter | Stateless data vending requests served |
 | `sdg.vend.checkouts` | Counter | Scenario pool checkouts served |
 | `sdg.vend.pool.available` | Gauge | Available slices per pool (tags: `project`, `scenario`) |
+| `sdg.webhooks.deliveries` | Counter | Outbound webhook delivery transitions (`outcome=delivered\|retried\|dead_lettered`) |
+| `sdg.webhooks.outbox.depth` | Gauge | Pending / retrying deliveries currently queued in the durable webhook outbox |
+| `sdg.webhooks.outbox.dead_letters` | Gauge | Webhook deliveries exhausted into `DEAD_LETTER` state |
+| `sdg.webhooks.inflight` | Gauge | Active in-flight HTTP webhook dispatch attempts on this replica |
+
+### OpenTelemetry Distributed Tracing & 18-Panel Grafana Dashboard
+* **Micrometer Observations & OTLP Export (`RunTelemetry`):** Set `SDG_OTEL_ENABLED=true` and `SDG_OTEL_ENDPOINT=http://otel-collector:4318/v1/traces` (plus optional `SDG_OTEL_SAMPLE_RATE=0.1`) to export W3C-propagated spans for every HTTP request and three hierarchical generation spans: `sdg.run` (end-to-end job) → `sdg.table` (per-table generation) → `sdg.export` (artifact export, bulk scripts & publishing). Both `http.server.requests` and `sdg.run` expose percentile histograms for RED alerting.
+* **Bundled Grafana Dashboard:** Enable `metrics.grafanaDashboard.enabled: true` in the Helm chart to deploy the 18-panel dashboard ConfigMap ([`charts/sdg-studio/dashboards/sdg-studio-overview.json`](https://github.com/cosmicbluedot/sdg-studio/blob/main/charts/sdg-studio/dashboards/sdg-studio-overview.json)) covering HTTP RED metrics, run throughput/latency/errors, data vending checkouts & pool availability, webhook outbox depth & dead letters, and JVM/HikariCP health.
 
 ### Structured Logging & Request Correlation
-* `RequestIdFilter` honors inbound `X-Request-Id` (`^[A-Za-z0-9._-]{1,128}$`) or generates `req_<20-hex>`, echoes it in response headers, binds SLF4J MDC key `requestId`, and propagates `requestId` into async virtual-thread run executors.
+* `RequestCorrelationFilter` / `RequestIdFilter` honors inbound `X-Request-Id` (`^[A-Za-z0-9._-]{1,128}$`) or generates `req_<20-hex>`, echoes it in response headers, binds SLF4J MDC keys `requestId`, `traceId`, and `spanId`, and propagates them into async virtual-thread run executors.
 * Enable JSON logs for Elasticsearch/Datadog/Splunk via `SDG_LOG_FORMAT=ecs`, `logstash`, or `gelf`.
 
 ### Multi-Replica Architecture & Operational Notes
@@ -485,9 +497,9 @@ PostgreSQL (`42.7.15`) and MySQL Connector/J are bundled out of the box. Proprie
 
 1. **Boot Classpath (`/app/ext-drivers` — Required if Metadata DB is DB2 / SQL Server / Oracle, and Recommended for Hardened Prod):**
    * `sdg-server` builds with Spring Boot's `PropertiesLauncher` (`<layout>ZIP</layout>`) and launches with `-Dloader.path=/app/ext-drivers`.
-   * Mount vetted driver JARs read-only into `/app/ext-drivers:ro` and keep `SDG_ALLOW_DRIVER_UPLOAD` unset (`false` in `oidc` mode).
-2. **Runtime Hot-Upload (`/app/drivers` — Convenient for Target/Source DBs in Dev/QA):**
-   * `APP_ADMIN` users upload `.jar` files under **`Settings → JDBC Drivers`** (verified for PKZip magic bytes `50 4B 03 04`, persisted in `SDG_DRIVERS_DIR`, hot-loaded with zero restart):
+   * Mount vetted driver JARs read-only into `/app/ext-drivers:ro` and keep `SDG_ALLOW_DRIVER_UPLOAD=false` (the default in **every** auth mode).
+2. **Runtime Hot-Upload (`/app/drivers` — Opt-In for Target/Source DBs in Trusted Dev/QA):**
+   * When explicitly enabled (`SDG_ALLOW_DRIVER_UPLOAD=true`), `APP_ADMIN` users can upload `.jar` files under **`Settings → JDBC Drivers`** (verified for PKZip magic bytes `50 4B 03 04`, persisted in `SDG_DRIVERS_DIR`, hot-loaded with zero restart):
 
 ![Settings JDBC Drivers tab showing bundled drivers, bulk loader badges, and runtime upload](images/20b-settings-drivers.png)
 
@@ -552,7 +564,7 @@ cp -R sdg-ui/dist sdg-server/src/main/resources/static
 
 # 3a. Run in local Filesystem + Open mode (binds 127.0.0.1 by default, zero DB needed)
 SDG_STORAGE_MODE=filesystem SDG_AUTH_MODE=none \
-  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-0.1.0.jar
+  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-0.2.2.jar
 
 # 3b. Run against PostgreSQL 19 / DB2 / SQL Server with external boot drivers
 SDG_STORAGE_MODE=database \
@@ -560,7 +572,7 @@ SDG_META_DB_URL="jdbc:postgresql://localhost:5432/sdg_meta" \
 SDG_META_DB_USER="sdg" SDG_META_DB_PASSWORD="sdg_dev_password" \
 SDG_AUTH_MODE=dev \
   java -XX:+UseCompactObjectHeaders -Dloader.path=./ext-drivers \
-  -jar sdg-server/target/sdg-server-0.1.0.jar
+  -jar sdg-server/target/sdg-server-0.2.2.jar
 
 # Optional frontend hot-reload dev server (:5173 proxies /api & /oauth2 to :8080)
 cd sdg-ui && npm run dev
@@ -570,7 +582,7 @@ cd sdg-ui && npm run dev
 * **Reusable GitHub Action ([`action.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/action.yml)):** Drop SDG Studio's rule validation, breaking DDL schema-drift detection, and synthetic generation quality gates directly into any repository workflow (posts Markdown findings & Quality Reports to `$GITHUB_STEP_SUMMARY`):
   ```yaml
   - name: SDG Schema Drift & Quality Gate
-    uses: cosmicbluedot/sdg-studio@v0.1.0
+    uses: cosmicbluedot/sdg-studio@v0.2.2
     with:
       project: examples/enterprise-invariants/sdg-project.yaml
       command: validate-and-generate      # validate | diff | generate | validate-and-generate
@@ -580,8 +592,28 @@ cd sdg-ui && npm run dev
       formats: SQL,PARQUET
       seed: "2026"
   ```
-* **[`.github/workflows/ci.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/.github/workflows/ci.yml):** Runs on every push/PR to `main` — Node 26 `npm ci`, OpenAPI typegen sync (`npm run check:api-types`), Biome lint, Vitest unit/component tests, Vite build, bundle budget gate (`<= 40 kB` entry gzip, `<= 260 kB` eager gzip, deferred heavy chunks), TypeScript SDK build & `node --test`, Python SDK `py_compile` & `unittest`, JSON Schema validation, Java 25 `mvn -B test package` (including ArchUnit architectural rules & OpenAPI spec sync), JaCoCo coverage XML + CycloneDX SBOM (`target/classes/META-INF/sbom/application.cdx.json`) artifact upload, `cli` + `server` container builds, and a container-backed **Playwright E2E + WCAG 2.1 AA axe-core smoke suite** (`sdg-e2e/`).
-* **[`.github/workflows/release.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/.github/workflows/release.yml) & [`packaging/homebrew/sdg.rb`](https://github.com/cosmicbluedot/sdg-studio/blob/main/packaging/homebrew/sdg.rb):** Triggered on `v*` Git tags — packages `sdg-cli.jar`, `sdg-server.jar`, `sdg-sbom.cdx.json`, `sdg-project.schema.json`, and `SHA256SUMS.txt`; runs a Trivy container vulnerability scan (`CRITICAL,HIGH`); compiles GraalVM 25 native CLI binaries (`sdg-linux-amd64`, `sdg-darwin-arm64`); builds & pushes multi-arch (`linux/amd64,linux/arm64`) `ghcr.io/cosmicbluedot/sdg-server` and `sdg-cli` images; lints (`--strict`), packages, and pushes the **OCI Helm chart** (`oci://ghcr.io/cosmicbluedot/charts/sdg-studio`); and publishes the GitHub Release.
+* **[`.github/workflows/ci.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/.github/workflows/ci.yml):** Runs on every push/PR to `main` — Node 26 OpenAPI typegen sync (`npm run check:api-types`), Biome strict `lint` + `format:check`, full-UI Vitest coverage (`82/70/70/80` floors), Vite build, bundle budget gate (`<= 40 kB` entry / `<= 260 kB` eager gzip); TypeScript & Python SDK test suites + 21-endpoint OpenAPI parity; JSON Schema validation; Java 25 `./mvnw -B verify` (Enforcer, SpotBugs `Medium` + `find-sec-bugs`, ArchUnit, OpenAPI spec sync, `jqwik` properties, Jazzer fuzz tests, CLI JSON-schema contracts, per-module JaCoCo Line+Branch gates, CycloneDX SBOM); real-database Testcontainers ITs (`-Pit`: PostgreSQL 17, MySQL 8.4, Multi-Replica Outbox, Keycloak 26.8.2 OIDC, Liquibase upgrade + JDBC rollback/reload); `scripts/verify-doc-snippets.sh`; strict Helm schema & template validation; `cli` + `server` container builds; and the **22-flow Playwright E2E + Light/Dark WCAG 2.2 AA** suite (`sdg-e2e/`).
+* **[`.github/workflows/real-db-nightly.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/.github/workflows/real-db-nightly.yml):** Nightly full 4-database Testcontainers matrix (**PostgreSQL 17**, **MySQL 8.4**, **SQL Server 2022**, **Oracle Free 23ai**) + multi-DB Liquibase migrations.
+* **[`.github/workflows/security.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/.github/workflows/security.yml), [`scorecard.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/.github/workflows/scorecard.yml) & [`docs.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/.github/workflows/docs.yml):** CodeQL (`security-extended`), Trivy FS + container scans, weekly PITest mutation testing (`-Pmutation`), OpenSSF Scorecard SARIF publishing, and strict MkDocs Material documentation builds (`mkdocs build --strict`).
+* **[`.github/workflows/release.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/.github/workflows/release.yml) & [`packaging/homebrew/sdg.rb`](https://github.com/cosmicbluedot/sdg-studio/blob/main/packaging/homebrew/sdg.rb):** Triggered on `v*` Git tags — runs full `./mvnw -B verify`, packages `sdg-cli.jar`, `sdg-server.jar`, `sdg-sbom.cdx.json`, `sdg-project.schema.json`, and `SHA256SUMS.txt`; compiles GraalVM 25 native CLI binaries (`sdg-linux-amd64` + optional `sdg-darwin-arm64`) with smoke-test verification; enforces `exit-code: "1"` Trivy `CRITICAL` gates (pre-push and on pushed multi-arch digests); signs multi-arch GHCR images and every release artifact with keyless **Cosign** (`.sigstore.json`); attaches **SLSA build provenance** (`.intoto.jsonl`) and CycloneDX SBOM attestations; pushes the **OCI Helm chart** (`oci://ghcr.io/cosmicbluedot/charts/sdg-studio`); and publishes the GitHub Release.
+
+#### Verifying Signed Container Images & Release Artifacts
+
+```bash
+# Verify multi-arch GHCR container image with Cosign
+cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.2.2 \
+  --certificate-identity-regexp "^https://github\.com/cosmicbluedot/sdg-studio/" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+
+# Verify a downloaded release asset against its Cosign .sigstore.json bundle
+cosign verify-blob sdg-cli.jar \
+  --bundle sdg-cli.jar.sigstore.json \
+  --certificate-identity-regexp "^https://github\.com/cosmicbluedot/sdg-studio/" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+
+# Verify SLSA provenance attestation via GitHub CLI
+gh attestation verify sdg-cli.jar --repo cosmicbluedot/sdg-studio
+```
 
 ---
 
@@ -592,9 +624,9 @@ cd sdg-ui && npm run dev
 SDG Studio ships a hardened, production-ready Helm 3 chart ([`charts/sdg-studio/`](https://github.com/cosmicbluedot/sdg-studio/tree/main/charts/sdg-studio)) supporting non-root `USER 10001`, DBA-governed `validate` mode, OIDC SSO, stateless S3 artifacts, HashiCorp Vault Kubernetes JWT auth, AES-256-GCM webhook encryption, Redis SSE relay, read-only external JDBC driver PVCs, `HorizontalPodAutoscaler`, `PodDisruptionBudget`, `Ingress`, and Prometheus Operator `ServiceMonitor`.
 
 ```bash
-# Install from GHCR OCI registry (after publishing a v* release tag)
+# Install from GHCR OCI registry
 helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
-  --version 0.1.0 \
+  --version 0.2.2 \
   --namespace sdg-studio --create-namespace \
   -f values-prod.yaml
 
@@ -610,7 +642,7 @@ Example hardened `values-prod.yaml` (Entra ID OIDC + DBA `validate` mode + S3 ar
 replicaCount: 2
 image:
   repository: ghcr.io/cosmicbluedot/sdg-server
-  tag: "v0.1.0"
+  tag: "v0.2.2"
 
 config:
   logFormat: "ecs"
@@ -686,6 +718,15 @@ serviceMonitor:
   bearerTokenSecret:
     name: sdg-metrics-token
     key: token
+
+metrics:
+  grafanaDashboard:
+    enabled: true                             # Deploys 18-panel Grafana sidecar ConfigMap
+
+tracing:
+  enabled: true                               # Exports OTLP spans (sdg.run, sdg.table, sdg.export)
+  otlpEndpoint: "http://otel-collector.monitoring:4318/v1/traces"
+  sampleRate: 0.25
 ```
 
 ### 11.2 Raw Kubernetes Deployment Manifest (No Helm)
@@ -716,7 +757,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sdg-server
-          image: ghcr.io/cosmicbluedot/sdg-server:v0.1.0
+          image: ghcr.io/cosmicbluedot/sdg-server:v0.2.2
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -809,13 +850,13 @@ spec:
 ### Built-In Security Controls Summary (See also [SECURITY.md](https://github.com/cosmicbluedot/sdg-studio/blob/main/SECURITY.md))
 * **HTTP Security Headers (`SecurityHeadersFilter`):** Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()`, strict `Content-Security-Policy` (`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`), `Strict-Transport-Security: max-age=31536000; includeSubDomains` when `request.isSecure()`, and `Cache-Control: no-store, no-cache, must-revalidate` + `Pragma: no-cache` on all `/api/**` routes.
 * **JDBC & Outbound SSRF Hardening (`JdbcSecurityValidator`):** Allowlists 5 JDBC schemes (`postgresql`, `mysql`, `sqlserver`, `db2`, `oracle`), enforces 2,048-char max URL & rejects control characters, scans **35 dangerous driver/JNDI/RCE tokens** across the raw URL and up to **3 percent-decoded passes** (preserving `+`), unconditionally blocks **7 cloud metadata hosts + AWS IPv6 metadata** (`169.254.169.254`, `169.254.170.2`, `169.254.169.253`, `fd00:ec2::254`, `metadata.google.internal`, `metadata.goog`, `metadata.azure.internal` including hex/decimal IPv4, IPv4-mapped IPv6, multi-host strings, and Oracle TNS descriptors), blocks private/loopback networks when `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false`, and enforces `ProductionGuard` + distinct Source/Target checks. ArchUnit enforces that zero `@RestController` classes call `DriverManager` directly.
-* **SQL, SpEL & Upload Sandboxing:** `SqlSafetyGuard` sanitizes `WHERE` subset predicates; SpEL formulas run strictly inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; project ZIP imports enforce Zip-Slip canonicalization, max **500 entries / 50 MB**, and extension allowlists; runtime driver JARs verify PKZip magic bytes and default off in `oidc` mode.
+* **SQL, SpEL & Upload Sandboxing:** `SqlSafetyGuard` sanitizes `WHERE` subset predicates; SpEL formulas run strictly inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; project ZIP imports enforce Zip-Slip canonicalization, max **500 entries / 50 MB**, and extension allowlists; runtime driver JARs verify PKZip magic bytes and default off (`false`) in **every** auth mode.
 
 ### Production Hardening Checklist
 - [ ] **`SDG_AUTH_MODE=oidc`** enabled (never `none` or `dev` on shared networks).
 - [ ] **HTTPS / TLS** terminated at ingress with `SERVER_SERVLET_SESSION_COOKIE_SECURE=true` (forwarded headers strategy `framework` is enabled by default).
 - [ ] **DBA Least-Privilege DB Account:** DML-only runtime user (`SELECT, INSERT, UPDATE, DELETE`) with `SDG_META_DB_MIGRATION_MODE=validate`.
-- [ ] **Locked-Down Guardrails:** `SDG_ALLOW_PROJECT_DELETE=false`, `SDG_ALLOW_MYSQL_LOCAL_INFILE=false`, `SDG_ALLOW_DRIVER_UPLOAD` unset (`false` in `oidc`), `SDG_CORS_ALLOWED_ORIGINS` locked to your exact UI origin(s), and `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false` in multi-tenant environments.
+- [ ] **Locked-Down Guardrails:** `SDG_ALLOW_PROJECT_DELETE=false`, `SDG_ALLOW_MYSQL_LOCAL_INFILE=false`, `SDG_ALLOW_DRIVER_UPLOAD=false` (the default in all modes), `SDG_CORS_ALLOWED_ORIGINS` locked to your exact UI origin(s), and `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false` in multi-tenant environments.
 - [ ] **Cryptographic Masking, Webhook Encryption & Attestation Keys:** Inject a high-entropy `SDG_MASK_SECRET` (HMAC-SHA256 / FPE masking + signed Compliance Attestations) and `SDG_ENCRYPTION_KEY` (AES-256-GCM at-rest encryption for webhook signing secrets) via Vault (`SDG_VAULT_K8S_ROLE` Kubernetes JWT auth) or Kubernetes Secrets.
 - [ ] **Non-Root & Observability:** Run as `USER 10001`, wire `/actuator/health/liveness` & `/actuator/health/readiness`, enable `SDG_LOG_FORMAT=ecs` (or `logstash`), and scrape `/actuator/prometheus` with `ROLE_APP_ADMIN` credentials.
 - [ ] **Separation of Duties:** `EDITOR`/`PROJECT_ADMIN` authors saved PII masking policies; automated CI jobs run as `RUNNER` using scoped `sdg_pat_...` tokens.
@@ -824,14 +865,14 @@ spec:
 
 | Symptom | Root Cause | Resolution |
 |---|---|---|
-| Startup fails with `Missing or unreadable tables` in `validate` mode | DBA has not applied latest DDL (all 15 tables incl. `sdg_vend_*`, `sdg_idempotency_keys`, `sdg_dist_locks`, `sdg_webhooks`) or schema mismatch | Export with `--export-meta-ddl <dialect> --schema <schema>`, apply SQL, and verify `SDG_META_DB_SCHEMA`. |
+| Startup fails with `Missing or unreadable tables` in `validate` mode | DBA has not applied latest DDL (all 16 tables incl. `sdg_vend_*`, `sdg_idempotency_keys`, `sdg_dist_locks`, `sdg_webhooks`, `sdg_webhook_deliveries`) or schema mismatch | Export with `--export-meta-ddl <dialect> --schema <schema>`, apply SQL, and verify `SDG_META_DB_SCHEMA`. |
 | `403` on MySQL `LOAD DATA LOCAL INFILE` | Disabled server-wide by default (`SDG_ALLOW_MYSQL_LOCAL_INFILE=false`) | Keep default (`JDBC_BATCH_TUNED` auto-fallback) or explicitly opt in with `SDG_ALLOW_MYSQL_LOCAL_INFILE=true`. |
 | `403` on webhook creation or private JDBC host | Cloud metadata host (always blocked) or private/RFC-1918 host blocked by `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false` | Point to an allowed target host, or set `SDG_ALLOW_PRIVATE_JDBC_HOSTS=true` only on trusted internal networks. |
 | `429 Too Many Requests` with `Retry-After` | Either per-replica concurrency cap (`SDG_MAX_CONCURRENT_RUNS=4`) or caller rate limit (`SDG_RATE_LIMIT_RPM` / `SDG_RATE_LIMIT_VEND_RPM`) exceeded | Wait for `Retry-After` seconds, scale replicas, or tune the respective env vars. |
 | `409 Conflict` on `POST .../runs` or `.../vend` | Reused `Idempotency-Key` with a different request payload SHA-256 hash | Generate a fresh `Idempotency-Key` for distinct payloads, or send the identical payload to replay the cached response. |
 | `409 Conflict` when saving rules or YAML | Optimistic lock caught a concurrent save (`If-Match` / `expectedVersion`) | Click **`Reload Latest`** to merge cleanly, or **`Overwrite Anyway`** to force-save a new revision. |
 | `403 Forbidden` (`PII Separation of Duties`) | A `RUNNER` attempted to omit or weaken a column in a saved PII masking policy | Expected security control (logged to `sdg_audit_log`). Have an `EDITOR` or `PROJECT_ADMIN` update the saved policy if legitimate. |
-| `403` uploading JDBC driver JAR in `oidc` mode | `SDG_ALLOW_DRIVER_UPLOAD` securely defaults to `false` in `oidc` mode | Mount signed JARs read-only under `/app/ext-drivers` (`-Dloader.path=/app/ext-drivers`) and restart, or explicitly set `SDG_ALLOW_DRIVER_UPLOAD=true` in Dev/QA. |
+| `403` uploading JDBC driver JAR | `SDG_ALLOW_DRIVER_UPLOAD` securely defaults to `false` in **every** auth mode | Mount vetted JARs read-only under `/app/ext-drivers:ro` (`-Dloader.path=/app/ext-drivers`) and restart, or explicitly opt in with `SDG_ALLOW_DRIVER_UPLOAD=true` in trusted Dev/QA. |
 | OIDC redirect uses `http://` behind reverse proxy or Sign Out auto-relogs | Proxy not forwarding `X-Forwarded-Proto: https`, or missing post-logout redirect URI in IdP | Ensure proxy forwards `X-Forwarded-*` headers (Spring `framework` strategy is on by default) and register `https://<host>/*` as Post-Logout Redirect URI. |
 | Permission denied writing `/app/runs` or `/app/output` on container upgrade | Pre-existing volume owned by `root` while container now runs as `USER 10001` | Set `fsGroup: 10001` in Kubernetes or `chown -R 10001:10001` on the mounted volume once. |
 | `No suitable driver found` for DB2 / SQL Server / Oracle metadata DB | Proprietary JAR not on boot classpath | Mount JAR into `/app/ext-drivers` (or pass `-Dloader.path=./ext-drivers` bare-metal) and restart. |

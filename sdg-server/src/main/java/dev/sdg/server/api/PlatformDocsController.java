@@ -35,6 +35,8 @@ public class PlatformDocsController {
 
     @SuppressWarnings("unchecked")
     private static String renderHtml(Map<String, Object> spec) {
+        Map<String, Object> info = (Map<String, Object>) spec.getOrDefault("info", Map.of());
+        String apiVersion = HtmlUtils.htmlEscape(String.valueOf(info.getOrDefault("version", "0.2.2")));
         Map<String, List<String>> byTag = new LinkedHashMap<>();
         Map<String, Object> paths = (Map<String, Object>) spec.getOrDefault("paths", Map.of());
         for (Map.Entry<String, Object> pathEntry : paths.entrySet()) {
@@ -69,7 +71,7 @@ public class PlatformDocsController {
             sections.append("</section>\n");
         }
 
-        return """
+        return ("""
                 <!doctype html>
                 <html lang="en">
                 <head>
@@ -102,7 +104,7 @@ public class PlatformDocsController {
                 <body>
                   <header>
                     <div>
-                      <h1>SDG Studio Platform API <span style="color:var(--muted);font-weight:500">v0.1.0 · OpenAPI 3.1</span></h1>
+                      <h1>SDG Studio Platform API <span style="color:var(--muted);font-weight:500">v{{API_VERSION}} · OpenAPI 3.1</span></h1>
                       <div class="sub">Authenticate with <code>X-SDG-API-Key</code>, <code>Authorization: Bearer &lt;token&gt;</code>, or OIDC session cookie. Errors follow RFC 9457 (<code>application/problem+json</code>).</div>
                     </div>
                     <a class="btn" href="/api/v1/openapi.json" target="_blank" rel="noopener">Download OpenAPI 3.1 JSON</a>
@@ -112,6 +114,6 @@ public class PlatformDocsController {
                   </main>
                 </body>
                 </html>
-                """;
+                """).replace("{{API_VERSION}}", apiVersion);
     }
 }

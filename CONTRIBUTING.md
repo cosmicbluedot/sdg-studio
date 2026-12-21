@@ -10,16 +10,17 @@ By participating in this project, you agree to abide by our [Code of Conduct](CO
 
 | Path | Description |
 |---|---|
-| `sdg-core/` | Pure Java 25 schema parser, dependency planner, business invariants & rules engine, statistical/copula engine, Zero-PII profiler, FPE & HMAC masking, and security validators (zero Spring Boot/IoC/server dependencies — uses standalone `spring-expression` for sandboxed SpEL). |
-| `sdg-exporters/` | Direct JDBC batch & native bulk loaders (PostgreSQL `COPY`, tuned JDBC batch, gated MySQL `LOAD DATA LOCAL INFILE`), SQL, CSV (FastCSV), JSON/NDJSON, and offline bulk scripts. |
+| `sdg-core/` | Pure Java 25 schema parser, dependency planner, business invariants & rules engine, statistical/copula engine, Zero-PII profiler, NIST SP 800-38G FF1 & HMAC masking, Jazzer fuzzers (`src/fuzz/java/`), JMH benchmarks, `@PublicApi` surface, and security validators (uses standalone `spring-expression` only — zero Spring Boot/IoC dependencies). |
+| `sdg-exporters/` | Direct JDBC batch & native bulk loaders (PostgreSQL `COPY`, tuned JDBC batch, gated MySQL `LOAD DATA LOCAL INFILE`), atomic dialect SQL scripts, streaming FastCSV, JSON/NDJSON, and offline bulk scripts. |
 | `sdg-exporter-parquet/` | Pure Java 25 NIO Apache Parquet exporter. |
-| `sdg-cli/` | Picocli CLI (`sdg`) + GraalVM 25 Native Image build profile (`-Pnative`). |
-| `sdg-server/` | Spring Boot 4 REST server, Platform API v1 (`/api/v1/**`), OIDC BFF, RBAC, Liquibase metadata DB, S3 artifact store, Redis SSE relay, webhooks, and embedded SPA. |
+| `sdg-cli/` | Picocli CLI (`sdg`), 6 Draft-07 JSON output schemas, and GraalVM 25 Native Image build profile (`-Pnative`). |
+| `sdg-server/` | Spring Boot 4 REST server, Platform API v1 (`/api/v1/**`, 74 paths / 85 ops), OIDC BFF, RBAC, 16-table Liquibase metadata DB, S3 artifact store, Redis SSE relay, durable webhook outbox, OpenTelemetry tracing, and embedded SPA. |
 | `sdg-spring-boot-starter/` | Spring Boot 4 starter & JUnit 5 `@SdgSeed` / `@SdgVend` test extensions. |
-| `sdg-ui/` | React 19 + TypeScript + Mantine 8 + CodeMirror 6 + React Flow Web Studio. |
-| `sdg-e2e/` | Playwright end-to-end tests + WCAG 2.1 AA `axe-core` Light & Dark accessibility audits. |
-| `sdg-sdk-ts/`, `sdg-sdk-python/` | Zero-dependency TypeScript (`@sdg-studio/sdk`) and Python (`sdg-studio-client`) clients. |
-| `charts/sdg-studio/` | Production Kubernetes Helm chart. |
+| `sdg-it/` | Standalone real-database & OIDC Testcontainers integration suite (`-Pit`): PostgreSQL 17, MySQL 8.4, SQL Server 2022, Oracle Free 23ai, Multi-Replica Outbox, Keycloak 26.8.2 OIDC, and multi-DB Liquibase migrations + rollback/reload. |
+| `sdg-ui/` | React 19 + TypeScript + Mantine 8 + CodeMirror 6 + React Flow Web Studio (`84.3%` line / `72.3%` branch full-UI Vitest coverage). |
+| `sdg-e2e/` | 22-flow Playwright end-to-end tests + Light & Dark **WCAG 2.2 AA** `axe-core` accessibility audits. |
+| `sdg-sdk-ts/`, `sdg-sdk-python/` | Zero-dependency TypeScript (`@sdg-studio/sdk`) and Python (`sdg-studio-client`) clients with retries, timeouts, typed errors, and OpenAPI parity tests. |
+| `charts/sdg-studio/` | Production Kubernetes Helm chart (with `values.schema.json` and 18-panel Grafana dashboard). |
 | `action.yml` | Reusable GitHub Action for schema drift, rule validation, and quality-gate assertions. |
 
 ---
@@ -28,21 +29,28 @@ By participating in this project, you agree to abide by our [Code of Conduct](CO
 
 You do **not** need JDK 25, Maven, or Node 26 installed locally. Every build, lint, test, and E2E check runs reproducibly inside containers using **Podman** (or **Docker** — substitute `docker` for `podman` below).
 
-### 1. Java 25 Backend & ArchUnit Suite
+### 1. Java 25 Backend, Static Analysis, Fuzzing & Integration Suites
 
 ```bash
-# Run all Maven unit/integration tests, ArchUnit boundary checks, OpenAPI sync, and JaCoCo
-podman compose --profile dev run --rm maven-dev mvn -B test
+# Full Maven verify: Enforcer, SpotBugs Medium + find-sec-bugs, ArchUnit, OpenAPI sync,
+# jqwik properties, Jazzer fuzz tests, CLI JSON schemas, JaCoCo Line+Branch gates & CycloneDX SBOM
+podman compose --profile dev run --rm maven-dev mvn -B verify
 
-# Package all modules & generate the CycloneDX SBOM
-podman compose --profile dev run --rm maven-dev mvn -B package
+# Real-database & Keycloak OIDC Testcontainers suite (requires Docker/Podman socket)
+./mvnw -B -Pit -pl sdg-it verify
+
+# Optional PITest mutation testing (core security, FF1/FPE, planner & config)
+podman compose --profile dev run --rm maven-dev mvn -B -Pmutation -pl sdg-core test-compile org.pitest:pitest-maven:mutationCoverage
+
+# Optional JMH hot-path micro-benchmarks
+podman compose --profile dev run --rm maven-dev mvn -B -Pjmh -pl sdg-core test-compile exec:exec
 ```
 
-### 2. Web UI (Node 26 Active LTS: OpenAPI Sync, Biome, Vitest, Vite & Bundle Budget)
+### 2. Web UI (Node 26 Active LTS: OpenAPI Sync, Biome, Full-UI Coverage, Vite & Budget)
 
 ```bash
 podman run --rm -v ./sdg-ui:/ui -w /ui node:26-alpine sh -c \
-  "npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm run format:check && npm test && npm run build && npm run check:budget"
+  "npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm run format:check && npm run test:coverage && npm run build && npm run check:budget"
 ```
 
 When you modify REST DTOs or OpenAPI annotations in `sdg-server`, regenerate the OpenAPI spec and synced TypeScript client types before committing:
@@ -66,24 +74,33 @@ PYTHONPATH=sdg-sdk-python python3 -m unittest discover -s sdg-sdk-python/tests -
 python3 -m json.tool sdg-project.schema.json > /dev/null
 ```
 
-### 4. Playwright E2E & WCAG 2.1 AA (`axe-core`) Audit
+### 4. Playwright E2E & WCAG 2.2 AA (`axe-core`) Audit
 
 ```bash
 # Start local stack in dev auth mode (http://localhost:8080)
 podman compose up -d --build
 
-# Run full Playwright E2E + Light/Dark axe-core accessibility & RBAC lockout suite
+# Run full 22-flow Playwright E2E + Light/Dark WCAG 2.2 AA axe-core accessibility & RBAC lockout suite
 podman run --rm --network=host -v ./sdg-e2e:/e2e -w /e2e \
   -e SDG_BASE_URL=http://localhost:8080 \
   mcr.microsoft.com/playwright:v1.66.1-noble \
   sh -c "npm ci --no-audit --no-fund && npx playwright test"
 ```
 
-### 5. Kubernetes Helm Chart Validation
+### 5. Kubernetes Helm Chart & Documentation Site Verification
 
 ```bash
+# Strict Helm chart lint + schema & template verification
 podman run --rm --entrypoint sh -v ./charts/sdg-studio:/chart:ro alpine/helm:3.17.2 -c \
   "helm lint /chart --strict && helm template test /chart --set auth.oidc.issuerUri=https://idp.example.com --set auth.oidc.clientId=sdg --set storage.metaDb.url=jdbc:postgresql://pg:5432/sdg_meta --set artifacts.s3.bucket=sdg-runs > /dev/null"
+
+# Executable documentation snippets + example project validation
+podman compose --profile dev run --rm maven-dev bash scripts/verify-doc-snippets.sh
+
+# Strict MkDocs Material site build & link check
+podman run --rm -e HOME=/tmp -v "$(pwd):/docs" \
+  squidfunk/mkdocs-material:9.6.14@sha256:eb04b60c566a8862be6b553157c16a92fbbfc45d71b7e4e8593526aecca63f52 \
+  build --strict && rm -rf site
 ```
 
 ---
@@ -91,7 +108,7 @@ podman run --rm --entrypoint sh -v ./charts/sdg-studio:/chart:ro alpine/helm:3.1
 ## Architecture & Coding Conventions
 
 ### Backend (Java 25 + Spring Boot 4)
-- **ArchUnit boundaries are enforced during `mvn test`:**
+- **ArchUnit boundaries are enforced during `./mvnw verify`:**
   - `sdg-core` must remain independent of Spring Boot/Web/IoC and `sdg-server` (standalone `spring-expression` only).
   - No `@RestController` may reference `java.sql.DriverManager` directly.
   - All REST controllers must mount under `/api*`.
@@ -101,12 +118,13 @@ podman run --rm --entrypoint sh -v ./charts/sdg-studio:/chart:ro alpine/helm:3.1
   - Route every JDBC URL and outbound webhook URL through `JdbcSecurityValidator`.
   - Sanitize all user-supplied SQL predicates through `SqlSafetyGuard`.
   - Use Spring's `SimpleEvaluationContext.forReadOnlyDataBinding()` for expression evaluation.
+  - Keep `sdg-core/src/fuzz/java/` Jazzer fuzzers passing with zero uncaught crashes.
 - **Native CLI reflection guard:** When adding CLI config or DTO classes serialized by `sdg-cli`, keep `sdg-cli/src/main/resources/META-INF/native-image/dev.sdg/sdg-models/reflect-config.json` up to date (`NativeReflectConfigCoverageTest` verifies coverage).
 
 ### Frontend (React 19 + TypeScript + Mantine 8)
 - **Lint & formatting:** Enforced with Biome (`npm run lint` and `npm run format:check`).
 - **Bundle budget:** Entry chunk must stay `<= 40 kB` gzip and total eager bundle `<= 260 kB` gzip (`npm run check:budget`). Keep heavy views (CodeMirror, React Flow, Admin Portal) lazy-loaded.
-- **Accessibility:** All new UI controls must satisfy **WCAG 2.1 AA** contrast in both Light and Dark themes, support full keyboard navigation, and pass `sdg-e2e` `axe-core` checks.
+- **Accessibility:** All new UI controls must satisfy **WCAG 2.2 AA** contrast and minimum target size (`24x24px`) in both Light and Dark themes, support full keyboard navigation, and pass `sdg-e2e` `axe-core` checks.
 
 ### Commits & Pull Requests
 - Use clear, scoped [Conventional Commits](https://www.conventionalcommits.org/) (e.g., `feat(core): ...`, `fix(ui): ...`, `docs(ops): ...`, `chore(helm): ...`).
@@ -117,9 +135,9 @@ podman run --rm --entrypoint sh -v ./charts/sdg-studio:/chart:ro alpine/helm:3.1
 ## Pull Request Checklist
 
 Before requesting review, verify:
-- [ ] Java tests, ArchUnit rules, and OpenAPI spec sync pass (`mvn -B test`).
-- [ ] Frontend OpenAPI types check, Biome lint, Vitest tests, Vite build, and bundle budget pass (`sdg-ui`).
-- [ ] Any UI or RBAC changes pass Playwright E2E + `axe-core` WCAG 2.1 AA checks (`sdg-e2e`).
-- [ ] Any chart or workflow YAML changes pass `helm lint --strict` and YAML validation.
+- [ ] Java verify passes (`./mvnw -B verify`: Enforcer, SpotBugs `Medium` + `find-sec-bugs`, ArchUnit, OpenAPI sync, `jqwik`, Jazzer fuzz tests, JaCoCo gates).
+- [ ] Frontend OpenAPI types check, Biome `lint` + `format:check`, full-UI Vitest coverage, Vite build, and bundle budget pass (`sdg-ui`).
+- [ ] Any UI or RBAC changes pass the 22-flow Playwright E2E + `axe-core` WCAG 2.2 AA suite (`sdg-e2e`).
+- [ ] Any chart, doc, or workflow YAML changes pass `helm lint --strict`, `verify-doc-snippets.sh`, and `mkdocs build --strict`.
 - [ ] No secrets, tokens, or real PII appear in code, tests, examples, or screenshots.
 - [ ] Documentation (`README.md`, `docs/`, or `CHANGELOG.md`) is updated where user-facing behavior changed.

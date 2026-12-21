@@ -189,7 +189,7 @@ jobs:
             sleep 2
           done
 
-      - name: Run Playwright E2E & WCAG 2.1 AA smoke suite
+      - name: Run Playwright E2E & WCAG 2.2 AA suite
         run: |
           docker run --rm --network=host \
             -v "${{ github.workspace }}/sdg-e2e:/e2e" \

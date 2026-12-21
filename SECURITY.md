@@ -6,7 +6,7 @@ Synthetic Data Generator (**SDG Studio**) is engineered for enterprise Dev/QA en
 
 | Version | Supported |
 |---|---|
-| `0.1.x` (current early release) | Yes — actively receives security fixes |
+| `0.2.x` (current early release) | Yes — actively receives security fixes |
 
 ---
 
@@ -34,16 +34,16 @@ Synthetic Data Generator (**SDG Studio**) is engineered for enterprise Dev/QA en
 - All Copy-and-Mask source connections invoke `connection.setReadOnly(true)` (best-effort across drivers) and enforce query timeouts.
 - Optional per-table `WHERE` subset filters are validated by `SqlSafetyGuard` — rejecting statement terminators (`;`), SQL comments (`--`, `/* */`, `#`), `UNION`, `SELECT` subqueries, DML/DDL keywords (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, `EXEC`, `MERGE`), sleep/file functions, and unbalanced quotes/parentheses (including MySQL `\'` and PostgreSQL `$$` dollar-quoting).
 
-### Cryptographically Keyed PII Masking (`HmacSHA256`) & FPE
+### Cryptographically Keyed PII Masking (`HmacSHA256`) & NIST SP 800-38G FF1
 - `DataMasker` uses keyed **`HmacSHA256`** (`javax.crypto.Mac`) with deterministic seed + optional `SDG_MASK_SECRET` / session salt.
-- `FormatPreservingCipher` implements a deterministic 10-round Feistel + cycle-walking bijection for referential-key preservation (note: it is intended for test-data masking and is not a NIST SP 800-38G / FIPS 140-3 certified module).
+- `FormatPreservingCipher` / `NistFf1Cipher` defaults to standard **NIST SP 800-38G AES-FF1** (`FpeAlgorithm.FF1`) via BouncyCastle (`bcprov-jdk18on`), verified against all 9 official NIST SP 800-38G CAVP test vectors (AES-128/192/256, radices 10 and 36), with `FpeAlgorithm.LEGACY_FEISTEL` retained for backward compatibility and small-domain (`< 1,000,000`) keyed Feistel cycle-walking fallback per NIST SP 800-38G Rev. 1 (see [ADR-0001](docs/adr/0001-format-preserving-cipher.md)). Note: it is not a FIPS 140-3 validated hardware cryptographic module.
 - Dry-Run Preview and Migration Audit Reports perform automated **zero-PII-leak verification** across all masked columns.
 
 ### Sandboxed Expression Evaluation & Upload Hardening
 - Custom `COMPUTED` and `CONDITIONAL` SpEL expressions execute exclusively inside Spring's `SimpleEvaluationContext.forReadOnlyDataBinding()` — the actual sandbox blocking Java type instantiation (`T(java.lang.Runtime)`), reflection, and method invocation.
 - Workspace ZIP imports enforce **Zip-Slip path canonicalization**, **Zip-Bomb bounds** (max 500 entries, max 50 MB decompressed), and a strict file extension allowlist (`.yaml`, `.yml`, `.sql`, `.ddl`, `.csv`, `.json`, `.txt`, `.md`).
 - Runtime JDBC driver JAR uploads verify PKZip magic bytes (`50 4B 03 04`) and are **disabled by default (`false`) in EVERY authentication mode** (`none`, `dev`, and `oidc`). Pre-mount vetted JDBC driver JARs read-only into `/app/ext-drivers:ro`, or explicitly opt in with `SDG_ALLOW_DRIVER_UPLOAD=true` only in trusted environments.
-- Official server and CLI container images execute as non-root **`USER 10001` (`sdg`)** on Eclipse Temurin JRE 25 Alpine with `-XX:+UseCompactObjectHeaders`, and release images/binaries ship with Sigstore build-provenance & CycloneDX SBOM attestations.
+- Official server and CLI container images execute as non-root **`USER 10001` (`sdg`)** on digest-pinned Eclipse Temurin JRE 25 Alpine with `-XX:+UseCompactObjectHeaders`. Releases are verified with SpotBugs (`Medium` + `find-sec-bugs`), Jazzer fuzzing, CodeQL (`security-extended`), Trivy `CRITICAL` image gates, OpenSSF Scorecard, keyless Cosign container & artifact signatures (`.sigstore.json`), SLSA build provenance (`.intoto.jsonl`), and CycloneDX SBOM attestations.
 
 ### HTTP Security Headers (`SecurityHeadersFilter` & `GlobalExceptionHandler`)
 - All responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `X-Request-Id` correlation, `Strict-Transport-Security` (when `request.isSecure()` behind `server.forward-headers-strategy: framework`), and a strict `Content-Security-Policy` (`script-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`).

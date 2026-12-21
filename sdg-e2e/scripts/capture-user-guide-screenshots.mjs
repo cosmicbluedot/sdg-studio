@@ -6,10 +6,13 @@ const OUT_DIR = process.env.SDG_SCREENSHOT_DIR ?? '/docs-images';
 const ADMIN_USER = process.env.SDG_E2E_USER ?? 'admin@sdg.local';
 const ADMIN_PASS = process.env.SDG_E2E_PASSWORD ?? 'sdg123';
 
+const capturedFiles = new Set();
+
 async function snap(page, filename, opts = {}) {
   await page.waitForTimeout(opts.delay ?? 350);
   const fullPath = path.join(OUT_DIR, filename);
   await page.screenshot({ path: fullPath, fullPage: opts.fullPage ?? false });
+  capturedFiles.add(filename);
   console.log(`✓ captured ${filename}`);
 }
 
@@ -171,19 +174,11 @@ async function main() {
   await page.locator('aside.sdg-studio-inspector').getByRole('button', { name: 'Done' }).click();
   await page.waitForTimeout(200);
 
-  // 15. Table Studio — Business Rules & Lifecycles tab
-  const tblRulesTab = page.getByRole('tab', { name: /Business Rules/i }).first();
-  if (await tblRulesTab.isVisible().catch(() => false)) {
-    await tblRulesTab.click();
-    await snap(page, '05-parent-rollups.png', { delay: 450 });
-  }
-
-  // 16. Table Studio — Built-In Presets / QA Scenarios tab
+  // 15. Table Studio — Built-In Presets / QA Scenarios tab
   const presetsTab = page.getByRole('tab', { name: /Built-In Presets|Presets/i }).first();
-  if (await presetsTab.isVisible().catch(() => false)) {
-    await presetsTab.click();
-    await snap(page, '07-qa-scenarios.png', { delay: 400 });
-  }
+  await presetsTab.waitFor({ state: 'visible', timeout: 10_000 });
+  await presetsTab.click();
+  await snap(page, '07-qa-scenarios.png', { delay: 400 });
 
   // 17. Project-Wide Business Rules Hub
   await page.locator('nav').getByText('Rules', { exact: true }).click();
@@ -256,6 +251,35 @@ async function main() {
   await page.waitForTimeout(600);
   await snap(page, '48-runs-quality-report.png', { delay: 450 });
 
+  // Capture PII Compliance Attestation HTML Certificate for the completed run
+  const attLink = page.locator('a[href*="/attestation?format=html"]').first();
+  let attHref = (await attLink.isVisible().catch(() => false))
+    ? await attLink.getAttribute('href')
+    : null;
+  if (!attHref) {
+    const latestRunId = await page.evaluate(async () => {
+      const res = await fetch('/api/v1/projects/enterprise-invariants/runs?limit=5');
+      if (!res.ok) return null;
+      const body = await res.json();
+      const list = Array.isArray(body) ? body : (body.data ?? body.items ?? body.runs ?? []);
+      const completed = list.find((r) => r.status === 'COMPLETED') ?? list[0];
+      return completed?.runId ?? null;
+    });
+    if (latestRunId) {
+      attHref = `/api/v1/runs/${encodeURIComponent(latestRunId)}/attestation?format=html`;
+    }
+  }
+  if (!attHref) {
+    throw new Error('Failed to resolve attestation URL for 35-compliance-attestation.png');
+  }
+  const attPage = await context.newPage();
+  await attPage.goto(attHref.startsWith('http') ? attHref : `${BASE_URL}${attHref}`, {
+    waitUntil: 'networkidle',
+  });
+  await attPage.getByText(/Compliance Attestation Certificate/i).waitFor({ state: 'visible', timeout: 10_000 });
+  await snap(attPage, '35-compliance-attestation.png', { delay: 400 });
+  await attPage.close();
+
   // Toggle Direct DB (JDBC) chip to show JDBC target card + Load Engine + offset RunHistoryList
   const jdbcChip = page.getByText('Direct DB (JDBC)', { exact: true }).first();
   if (await jdbcChip.isVisible().catch(() => false)) {
@@ -283,22 +307,46 @@ async function main() {
   await page.getByText(/1\. Connections & Scope/i).waitFor({ state: 'visible', timeout: 10_000 });
   await snap(page, '13-copy-mask-step1.png', { delay: 450 });
 
-  // Expand Smart Relational Subsetting toggle on Step 1 if present
-  const subsetToggle = page.getByText(/Smart Relational Subsetting/i).first();
-  if (await subsetToggle.isVisible().catch(() => false)) {
-    await subsetToggle.scrollIntoViewIfNeeded();
-    await snap(page, '41-migrate-smart-subset.png', { delay: 400 });
+  // Expand Smart Relational Subsetting toggle on Step 1 to show full subsetting panel
+  const subsetSwitch = page.getByLabel('Enable Smart Relational Subsetting');
+  await subsetSwitch.scrollIntoViewIfNeeded();
+  const wasChecked = await subsetSwitch.isChecked().catch(() => false);
+  if (!wasChecked) {
+    await subsetSwitch.click({ force: true });
+    await page.waitForTimeout(450);
+  }
+  const previewPlanBtn = page.getByRole('button', { name: /Preview Graph Plan/i }).first();
+  if (await previewPlanBtn.isVisible().catch(() => false)) {
+    await previewPlanBtn.scrollIntoViewIfNeeded();
+  }
+  await page.evaluate(() => window.scrollBy(0, 120));
+  await snap(page, '41-migrate-smart-subset.png', { delay: 400 });
+  if (!wasChecked) {
+    const discardBtn = page.getByRole('button', { name: /Discard Changes/i }).first();
+    if (await discardBtn.isVisible().catch(() => false)) {
+      await discardBtn.click();
+      await page.waitForTimeout(350);
+    } else {
+      await subsetSwitch.click({ force: true });
+      await page.waitForTimeout(250);
+    }
   }
 
   await page.getByText(/2\. Per-Table PII Policy/i).click();
   await page.waitForTimeout(500);
   await snap(page, '14-copy-mask-step2.png', { delay: 400 });
 
-  // Open FPE Tester modal if visible
+  // Open FPE Tester modal and run live in-memory preview
   const fpeTestBtn = page.getByRole('button', { name: /Test FPE|FPE Tester/i }).first();
   if (await fpeTestBtn.isVisible().catch(() => false)) {
     await fpeTestBtn.click();
-    await page.getByRole('dialog').first().waitFor({ state: 'visible', timeout: 8_000 });
+    const dialog = page.getByRole('dialog').first();
+    await dialog.waitFor({ state: 'visible', timeout: 8_000 });
+    const runPreviewBtn = dialog.getByRole('button', { name: /Run Preview/i });
+    if (await runPreviewBtn.isVisible().catch(() => false)) {
+      await runPreviewBtn.click();
+      await page.waitForTimeout(800);
+    }
     await snap(page, '42-fpe-tester-modal.png', { delay: 400 });
     await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
@@ -350,7 +398,11 @@ async function main() {
   await viewerCtx.close();
 
   await browser.close();
-  console.log('ALL TEXTBOOK SCREENSHOTS CAPTURED SUCCESSFULLY!');
+  console.log(`Captured ${capturedFiles.size} unique screenshots.`);
+  if (capturedFiles.size !== 38) {
+    throw new Error(`Expected 38 screenshots, but captured ${capturedFiles.size}: ${[...capturedFiles].sort().join(', ')}`);
+  }
+  console.log('ALL 38 TEXTBOOK SCREENSHOTS CAPTURED SUCCESSFULLY!');
 }
 
 main().catch((err) => {

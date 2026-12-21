@@ -4,7 +4,7 @@
 
 # SDG Studio — The Complete User Guide & Field Reference
 
-> **Version:** 1.0 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, and Spring Boot 4 Starter.
+> **Version:** 0.2.2 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, and Spring Boot 4 Starter.
 >
 > **Companion Guides:** For deployment, Kubernetes Helm Chart, OIDC SSO setup, S3/Vault/Redis/AES-GCM configuration, and DBA-governed database migrations, see [Setup & Operations Guide](SETUP_AND_OPERATIONS_GUIDE.md). For measured scale performance, see [Benchmarks](BENCHMARKS.md).
 
@@ -96,7 +96,7 @@ Every page uses clean browser History API routes (`/projects/<project>/<section>
 | **Auto-Configure** | Runs SDG's deterministic **Smart Rule Suggester** across all columns and tables (previewing proposed rules before applying). |
 | **+ New Project** | Creates an empty project (choose name, primary SQL dialect, deterministic seed, and default row count) or imports a `.zip` project archive. |
 | **User Menu** | Shows your active persona/email, effective role, **Platform Admin Portal** link (`APP_ADMIN` / `PROJECT_ADMIN`), **CI/CD API Tokens**, and **Sign Out**. |
-| **Theme Toggle (Sun / Moon)** | Switches between **Light Mode** and **Dark Mode** (`#111318` Obsidian Slate), both verified to WCAG 2.1 AA contrast (`>= 4.5:1`). |
+| **Theme Toggle (Sun / Moon)** | Switches between **Light Mode** and **Dark Mode** (`#111318` Obsidian Slate), both verified to **WCAG 2.2 AA** contrast (`>= 4.5:1`) and touch-target standards. |
 
 ![Dark Mode Command Palette (⌘K) hovering over the Schema Hub](images/47-command-palette-dark.png)
 
@@ -274,7 +274,7 @@ Clicking any table card in **Schema** (or a table node in **Graph**) opens **Tab
 | **`GENERATE`** *(Default)* | Generates synthetic rows using column rules, FK inheritance, and business rules. | Standard transactional & master tables |
 | **`SKIP`** | Emits **zero** rows and skips SQL `INSERT` / JDBC load for this table. | Trigger-populated audit tables (e.g., `BILLING.ACCOUNT_AUDIT`), materialized views, or external read-only tables |
 | **`EXISTING_DB`** | Queries real primary/unique keys from an existing target database without inserting any rows into this table. | Shared reference/lookup tables (e.g., ISO country codes, live chart of accounts) that child synthetic tables must reference |
-| **`SEED_FILE`** | Loads exact reference rows from an uploaded `.csv` file (`Upload Seed CSV`) and exposes their keys to downstream FK child tables. | Deterministic catalog/lookup tables shipped inside Git alongside `sdg-project.yaml` |
+| **`SEED_FILE`** | Streams exact reference rows from an uploaded `.csv` file (`Upload Seed CSV`) via RFC-4180 **FastCSV** (preserving exact whitespace and multi-line values with bounded memory) and exposes their keys to downstream FK child tables. | Deterministic catalog/lookup tables shipped inside Git alongside `sdg-project.yaml` |
 
 ### 5.3 Row-Count Strategy & 80/20 Zipf Skew
 
@@ -475,7 +475,7 @@ Click **Runs** to preview connected graphs, generate multi-format datasets, bulk
 
 | Field / Toggle | Options & Behavior |
 |---|---|
-| **Output Formats** | Select one or more simultaneously: **`SQL Script`** (dialect-correct batched `INSERT`s), **`CSV`** (FastCSV RFC 4180), **`JSON`**, **`NDJSON`** (streaming newline-delimited JSON), **`Parquet`** (pure Java 25 NIO Apache Parquet — zero Hadoop dependency), and **`Direct DB (JDBC)`**. |
+| **Output Formats** | Select one or more simultaneously: **`SQL Script`** (atomic dialect-wrapped transactions with MySQL `SET NAMES utf8mb4;` + backslash escaping, SQL Server `N'...'` Unicode literals, and Oracle ANSI `DATE`/`TIMESTAMP` literals), **`CSV`** (FastCSV RFC 4180), **`JSON`**, **`NDJSON`** (streaming newline-delimited JSON), **`Parquet`** (pure Java 25 NIO Apache Parquet — zero Hadoop dependency), and **`Direct DB (JDBC)`**. |
 | **Seed** | Any 64-bit integer (`2026`). Same schema + same config + same seed = **100% bit-for-bit reproducible dataset** across laptops, servers, and CI. |
 | **All Tables (`N`) / Custom Slice** | Run the full project or pick specific anchor tables (+ optional child tables; SDG automatically includes required FK parents). |
 | **Preview Graph** | Runs an in-memory multi-table preview before executing a full job so you can inspect linked parent → child rows side by side (below). |
@@ -545,7 +545,7 @@ Click **Auto-Detect PII** to pre-select sensitive columns automatically, or togg
 
 | Category | Strategy | Behavior & Guarantees |
 |---|---|---|
-| **Format-Preserving Encryption (Bijective FF1/Feistel — Zero Collisions, PK/FK/UNIQUE Safe)** | **`FPE_FORMAT`** | Preserves exact character class & casing (`A–Z` → `A–Z`, `a–z` → `a–z`, `0–9` → `0–9`, punctuation/delimiters untouched). Configurable `tweak`, `preservePrefixLength`, `preserveSuffixLength`. |
+| **Format-Preserving Encryption (NIST SP 800-38G AES-FF1 default + `LEGACY_FEISTEL` — Zero Collisions, PK/FK/UNIQUE Safe)** | **`FPE_FORMAT`** | Preserves exact character class & casing (`A–Z` → `A–Z`, `a–z` → `a–z`, `0–9` → `0–9`, punctuation/delimiters untouched). Configurable `algorithm` (`FF1` default via BouncyCastle, or `LEGACY_FEISTEL`), `tweak`, `preservePrefixLength`, `preserveSuffixLength`. |
 | | **`FPE_CREDIT_CARD`** | Preserves issuer BIN prefix (default first 6 digits) and recalculates a **valid Luhn check digit** while bijectively permuting the account payload. |
 | | **`FPE_SSN`** | Preserves `-` delimiters (`###-##-####`) and maps strictly to valid non-reserved SSN digit ranges. |
 | | **`FPE_IBAN`** | Preserves the 2-letter ISO country prefix and recalculates valid **ISO 7064 mod-97** check digits. |
@@ -614,12 +614,12 @@ Instead of running heavy full-database seed scripts before every Playwright/JUni
 | **Target URL** | HTTPS/HTTP receiver URL validated by `JdbcSecurityValidator` against SSRF & cloud metadata hosts. Up to 25 webhooks per project. |
 | **Subscribed Events** | `run.completed`, `run.failed`, `schema.drift_detected`, `lease.expired_pending_rollback` (plus synchronous `webhook.test` ping via **Test** button). |
 | **Signing Secret (`whsec_*`)** | Revealed once on creation, masked on subsequent reads, and **AES-256-GCM envelope-encrypted at rest** when `SDG_ENCRYPTION_KEY` is configured. |
-| **Delivery & Retries** | Dispatched on Virtual Threads (`5s` connect, `10s` read, redirects disabled) with 3 exponential-backoff retries (`1s`, `4s`, `16s`). |
+| **Delivery & Retries** | Persisted in a durable multi-replica outbox (`sdg_webhook_deliveries`) with CAS visibility leases; dispatched on Virtual Threads (`5s` connect, `10s` read, redirects disabled) with 3 restart-safe exponential-backoff retries (`1s`, `4s`, `16s`) and delivery audit log (`GET .../webhooks/{webhookId}/deliveries`). |
 | **Signature Verification** | Compute `HMAC-SHA256(signingSecret, X-SDG-Timestamp + "." + rawBody)` with constant-time equality against `X-SDG-Signature: sha256=<hex>` (helpers built into both TS & Python SDKs: `verifyWebhookSignature`). |
 
 ### 12.4 Unified OpenAPI 3.1 Contract (`/api/v1/docs` & `/api/v1/openapi.json`)
 
-Every `/api/v1/projects/**`, `/api/v1/runs/**`, and `/api/v1/secrets/providers` endpoint is documented in SDG Studio's unified OpenAPI 3.1.0 specification (**29 paths**, **26 named DTO schemas**) with a built-in zero-JS interactive viewer at `/api/v1/docs`:
+Every `/api/v1/projects/**`, `/api/v1/runs/**`, `/api/v1/secrets/providers`, workspace, profiler, stats, subset/FPE, and auth/admin endpoint is documented in SDG Studio's unified OpenAPI 3.1.0 specification (**74 paths**, **85 operations**, **37 named DTO schemas**) with a built-in zero-JS interactive viewer at `/api/v1/docs`:
 
 ![Zero-JS Interactive OpenAPI 3.1 API Documentation page at /api/v1/docs](images/40-openapi-docs.png)
 
@@ -644,8 +644,8 @@ Every `/api/v1/projects/**`, `/api/v1/runs/**`, and `/api/v1/secrets/providers` 
 
 - **Bundled out of the box**: PostgreSQL (`42.7.15` with native `COPY` bulk support) and MySQL Connector/J.
 - **Enterprise proprietary drivers (IBM DB2 `jcc-*.jar` + license JAR, Microsoft SQL Server `mssql-jdbc-*.jar`, Oracle `ojdbc11.jar`)**:
-  - **Dev/QA hot-upload**: `APP_ADMIN` can upload `.jar` files directly in the UI (verified for PKZip magic bytes `50 4B 03 04`, hot-loaded with zero restart).
-  - **Hardened Production (`oidc` mode)**: Runtime uploads securely default **off** (`SDG_ALLOW_DRIVER_UPLOAD` unset = `false` in `oidc`); mount vetted JARs read-only into `/app/ext-drivers:ro`.
+  - **Hardened default (all auth modes):** Runtime uploads default **off** (`SDG_ALLOW_DRIVER_UPLOAD=false` in `none`, `dev`, and `oidc`); mount vetted JARs read-only into `/app/ext-drivers:ro`.
+  - **Opt-in Dev/QA hot-upload (`SDG_ALLOW_DRIVER_UPLOAD=true`):** `APP_ADMIN` can upload `.jar` files directly in the UI (verified for PKZip magic bytes `50 4B 03 04`, hot-loaded with zero restart).
 
 ### 13.3 Platform Admin Portal (`APP_ADMIN` / `PROJECT_ADMIN`)
 
@@ -683,7 +683,7 @@ When a `VIEWER` (such as `auditor@sdg.local` in the demo realm) signs in, the UI
 
 ### 14.1 `sdg` CLI Complete Command Reference
 
-Available as a standard JVM container (`sdg-cli`) or an instant-start **GraalVM 25 Native Image** (`sdg-cli-native` — **16 ms** `--version`, **41 ms** 9-table `validate`). All commands support global `--json`, `--quiet`, `--verbose`, and `--no-color` (plus `NO_COLOR`).
+Available as a standard JVM container (`sdg-cli`) or an instant-start **GraalVM 25 Native Image** (`sdg-cli-native` — **16 ms** `--version`, **41 ms** 9-table `validate`). All commands support global `--json` (verified in CI against 6 Draft-07 JSON Schemas), `--quiet`, `--verbose`, and `--no-color` (plus `NO_COLOR`).
 
 | Command | Example | Purpose |
 |---|---|---|
@@ -711,7 +711,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./ # or cosmicbluedot/sdg-studio@v0.1.0
+      - uses: ./ # or cosmicbluedot/sdg-studio@v0.2.2
         with:
           project: examples/enterprise-invariants/sdg-project.yaml
           command: validate-and-generate
@@ -725,8 +725,8 @@ jobs:
 
 ### 14.3 Official SDKs & Spring Boot 4 Test Starter
 
-- **TypeScript SDK (`sdg-sdk-ts`, `@sdg-studio/sdk`)**: Zero-dependency typed client (`SdgClient` with `projects`, `runs`, `vending`, `webhooks`, `verifyWebhookSignature`, `SdgApiError`).
-- **Python SDK (`sdg-sdk-python`, `sdg-studio-client`)**: Zero-dependency Python 3.10+ client (`SdgClient`, `with client.lease(...):` context manager, `wait_for_run`, `verify_webhook_signature`).
+- **TypeScript SDK (`sdg-sdk-ts`, `@sdg-studio/sdk`)**: Zero-dependency typed client (`SdgClient` with `projects`, `runs`, `vending`, `webhooks`, `verifyWebhookSignature`), configurable timeouts, automatic `Retry-After` exponential-backoff retries on `429/502/503/504`, typed error hierarchy (`SdgAuthenticationError`, `SdgNotFoundError`, `SdgValidationError`, `SdgRateLimitError`, `SdgServerError`, `SdgTimeoutError`), and 21-endpoint OpenAPI parity verification.
+- **Python SDK (`sdg-sdk-python`, `sdg-studio-client`)**: Zero-dependency Python 3.10+ client (`SdgClient`, `with client.lease(...):` context manager, `wait_for_run`, `verify_webhook_signature`) with matching timeouts, `Retry-After` backoff retries, typed error hierarchy, and OpenAPI parity tests.
 - **Spring Boot 4 Starter (`sdg-spring-boot-starter`)**: JUnit 5 `@SdgSeed(project = "enterprise-invariants", bulkLoadMode = BulkLoadMode.AUTO, rollbackAfter = true)` for embedded transactional test seeding and `@SdgVend(project = "ecommerce-postgres", scenario = "active-customer")` injecting a live `VendingLease` parameter that auto-releases after the test.
 
 ---
