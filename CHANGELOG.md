@@ -6,16 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
-- **Real-Database & OIDC Testcontainers Integration Suite (`sdg-it`, `-Pit` profile):** Committed Testcontainers integration tests executing generated SQL scripts, JDBC batch, PostgreSQL `COPY FROM STDIN`, MySQL `LOAD DATA LOCAL INFILE`, and live schema introspection against real **PostgreSQL 17**, **MySQL 8.4**, **SQL Server 2022**, **Oracle Free 23ai**, **Multi-Replica PostgreSQL Webhook Outbox**, and **Keycloak 26.8.2 OIDC** (PG + MySQL + Multi-Replica + Keycloak run on every CI PR/push; full 4-database matrix runs nightly in `.github/workflows/real-db-nightly.yml`).
-- **Property-Based (`jqwik`), Golden-File Determinism & Parquet Round-Trip Tests:** Added `GeneratorPropertiesTest`, `GoldenDeterminismAndRoundTripTest` (SHA-256 determinism + CSV round-trip), and `ParquetTypeRoundTripTest`.
-- **OpenAPI Authorization Matrix & SSRF Redirect Tests:** Added `OpenApiAuthorizationMatrixTest` (verifying authentication & RBAC across every OpenAPI 3.1 route) and `SsrfAndEgressGuardTest` (verifying RFC-1918, cloud metadata, obfuscated IPs, TNS smuggling, and HTTP 302 redirect blocking).
-- **Supply-Chain & Governance Hardening:** Added OpenSSF Scorecard workflow (`.github/workflows/scorecard.yml`), keyless Cosign container signing in `release.yml`, Helm `values.schema.json` + strict Helm CI validation, reproducible Maven `project.build.outputTimestamp`, SpotBugs decoupled from `skipTests`, Biome `npm run format:check` in CI, `examples/orders-sqlserver/sdg-project.yaml`, STRIDE [Threat Model](docs/THREAT_MODEL.md), and 4 [Architecture Decision Records](docs/adr/).
+- **NIST SP 800-38G FF1 Format-Preserving Encryption:** Upgraded `FormatPreservingCipher` / `NistFf1Cipher` to standard AES-FF1 via BouncyCastle (`bcprov-jdk18on:1.87`), verified against all 9 official NIST SP 800-38G CAVP test vectors (AES-128/192/256, radices 10 & 36), while retaining `FpeAlgorithm.LEGACY_FEISTEL` for backward compatibility with existing masked datasets.
+- **Real-Database & OIDC Testcontainers Integration Suite (`sdg-it`, `-Pit` profile):** Committed 12 Testcontainers ITs covering real **PostgreSQL 17**, **MySQL 8.4**, **SQL Server 2022**, **Oracle Free 23ai**, **Multi-Replica PostgreSQL Webhook Outbox**, **Keycloak 26.8.2 OIDC**, and **Multi-DB Liquibase migrations + JDBC rollback/reload** (PG + MySQL + Multi-Replica + Keycloak + Liquibase run on every CI PR/push; full 4-database matrix runs nightly in `.github/workflows/real-db-nightly.yml`).
+- **Bounded-Heap 10M-Row Scale Proof, JMH Micro-Benchmarks & `@PublicApi`:** Verified 10,000,000 rows across 13 tables in 46.2 MiB peak settled heap under `-Xmx512m` (`StreamingScaleAndMemoryTest`), added `-Pjmh` micro-benchmarks (`CoreJmhBenchmarks`), and annotated 20 core entry points with `@PublicApi`.
+- **OpenTelemetry Tracing, Structured Logging & Grafana Dashboard:** Added Spring Boot 4 / Micrometer OTel tracing (`sdg.run`, `sdg.table`, `sdg.export`), `RequestCorrelationFilter` MDC propagation, `SDG_LOG_FORMAT` structured logging, live Prometheus webhook outbox gauges/counters, and an opt-in 18-panel Grafana dashboard ConfigMap in the Helm chart.
+- **Property-Based (`jqwik`), Jazzer Fuzzing, Golden Determinism, CLI JSON-Schema & OpenAPI Auth Matrix Tests:** Added `SecurityGuardsFuzzer` + `ParserAndSecurityGuardsFuzzTest` (`jazzer-api`), `GeneratorPropertiesTest`, `GoldenDeterminismAndRoundTripTest`, `ParquetTypeRoundTripTest`, `CliGoldenContractTest` (6 Draft-07 JSON Schemas), `OpenApiAuthorizationMatrixTest`, and `SsrfAndEgressGuardTest`.
+- **Hardened TypeScript & Python SDKs:** Added typed error hierarchies, `Retry-After` exponential backoff retries, configurable timeouts, and 21-endpoint OpenAPI parity tests to both `sdg-sdk-ts` and `sdg-sdk-python`.
+- **Expanded Frontend Coverage (`84.3%` lines / `72.3%` branches) & 22-Flow WCAG 2.2 AA E2E Suite:** Added 18 UI test suites (45 files, 166 tests; ratcheted Vitest global floors to `82/70/70/80`) and expanded `sdg-e2e/` from 5 to 22 Playwright flows with strict 9-route Light & Dark WCAG 2.2 AA axe-core audits.
+- **Supply-Chain, Static Analysis & Docs Site:** Upgraded SpotBugs to `Medium` + `find-sec-bugs:1.14.0`, digest-pinned all base images in `Containerfile` and `docs.yml`, added keyless Cosign container & release-asset signing plus `.intoto.jsonl` SLSA provenance upload in `release.yml`, OpenSSF Scorecard workflow, Helm `values.schema.json` + strict Helm CI validation, executable doc snippet verification (`scripts/verify-doc-snippets.sh`), MkDocs Material site (`mkdocs.yml` + `docs.yml`), 3 task-oriented tutorials under `docs/tutorials/`, STRIDE [Threat Model](docs/THREAT_MODEL.md), and 4 [Architecture Decision Records](docs/adr/).
 
 ### Fixed
 - **Streaming RFC-4180 `SeedFileLoader` (FastCSV):** Replaced `Files.readAllLines` + `.trim()` with streaming FastCSV parsing—eliminating whitespace truncation data loss and multi-line CSV corruption while keeping memory bounded.
-- **MySQL UTF-8 & SQL Server Unicode Literals:** Emitted `SET NAMES utf8mb4;` in MySQL SQL scripts and `N'...'` prefixes for SQL Server `NVARCHAR`/`NCHAR`/`NTEXT` and non-ASCII string literals.
-- **Formatting & Docs:** Formatted `BrandMark.tsx` cleanly with Biome and updated `docs/USER_GUIDE.md` GitHub Action pin from `@v1` to `@v0.1.0`.
+- **MySQL UTF-8, SQL Server Unicode & Oracle Date Literals:** Emitted `SET NAMES utf8mb4;` in MySQL SQL scripts, `N'...'` prefixes for SQL Server `NVARCHAR`/non-ASCII literals, and ANSI `DATE`/`TIMESTAMP` literals for Oracle.
+- **WCAG 2.2 AA & UI Date Regex Fixes:** Fixed 5 accessibility issues (`aria-label`s, 24px minimum target sizes, keyboard-focusable `ScrollArea`) and fixed dynamic date offset regex precedence (`min`/`minutes` before `m`) in `datePreview.ts`.
+- **SpotBugs `Medium` / `find-sec-bugs` Hardening & SPDX License:** Switched idempotency hash comparisons to constant-time `MessageDigest.isEqual`, made CLI progress timestamps atomic, made `SdgPrincipal` `Serializable`, and aligned `LICENSE` to verbatim SPDX Apache-2.0 (`+ NOTICE`).
 
 ## [0.1.0] - 2026-12-21
 
@@ -139,5 +146,6 @@ Initial production release of **SDG Studio** (Apache License 2.0) — a containe
 - **Reusable GitHub Action (`action.yml`)**: Composite CI gate for DDL schema drift (`diff --fail-on-breaking`), rule validation (`validate`), deterministic generation with quality assertions (`generate`), and rich `$GITHUB_STEP_SUMMARY` reports.
 - **Multi-Arch Release Pipeline**: Automated `linux/amd64` + `linux/arm64` `ghcr.io` container images (`sdg-server`, `sdg-cli`), OCI Helm chart publishing, CycloneDX SBOM, Trivy scans, and CodeQL SAST.
 
-[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/cosmicbluedot/sdg-studio/releases/tag/v0.1.0
