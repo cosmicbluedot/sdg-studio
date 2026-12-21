@@ -310,7 +310,10 @@ jobs:
           rm -f SHA256SUMS.txt
           sha256sum * > SHA256SUMS.txt
           echo "HOMEBREW_CLI_SHA256=$(sha256sum sdg-cli.jar | awk '{print $1}')" >> "$GITHUB_STEP_SUMMARY"
+      - name: Install Cosign for keyless release-artifact signing
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Attest build provenance for release binaries & packages (Sigstore)
+        id: attest-prov
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: |
@@ -325,6 +328,20 @@ jobs:
             all-artifacts/sdg-cli.jar
             all-artifacts/sdg-server.jar
           sbom-path: all-artifacts/sdg-sbom.cdx.json
+      - name: Export SLSA in-toto provenance bundle & Cosign-sign all release artifacts
+        env:
+          COSIGN_YES: "true"
+        run: |
+          if [ -n "${{ steps.attest-prov.outputs.bundle-path }}" ] && [ -f "${{ steps.attest-prov.outputs.bundle-path }}" ]; then
+            cp "${{ steps.attest-prov.outputs.bundle-path }}" all-artifacts/sdg-studio-provenance.intoto.jsonl
+          fi
+          for f in all-artifacts/*; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              *.sigstore.json|*.intoto.jsonl) continue ;;
+            esac
+            cosign sign-blob --yes --bundle "${f}.sigstore.json" "$f"
+          done
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
