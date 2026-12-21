@@ -59,8 +59,11 @@ jobs:
           mkdir -p sdg-server/src/main/resources/static
           cp -r sdg-ui/dist/* sdg-server/src/main/resources/static/
 
-      - name: Run full Maven verify (Enforcer, SpotBugs, jqwik, Golden, Tests, JaCoCo, CycloneDX SBOM)
+      - name: Run full Maven verify (Enforcer, SpotBugs Medium + find-sec-bugs, jqwik, NIST FF1, Golden, Tests, JaCoCo, CycloneDX SBOM)
         run: mvn -B verify
+
+      - name: Verify executable documentation snippets & example projects
+        run: bash scripts/verify-doc-snippets.sh sdg-cli/target/sdg-cli.jar
 
       - name: Upload CycloneDX SBOM & JaCoCo reports
         if: always()
@@ -91,9 +94,11 @@ jobs:
             --set auth.oidc.existingSecret=sdg-oidc-secret \
             --set storage.metaDb.url=jdbc:postgresql://pg.internal:5432/sdg_meta \
             --set storage.metaDb.existingSecret=sdg-db-secret \
+            --set metrics.grafanaDashboard.enabled=true \
             > /tmp/rendered-manifests.yaml
           grep -q "kind: Deployment" /tmp/rendered-manifests.yaml
           grep -q "readOnlyRootFilesystem: true" /tmp/rendered-manifests.yaml
+          grep -q "grafana_dashboard" /tmp/rendered-manifests.yaml
 
   real-db-integration:
     name: Real-DB & OIDC Integration Tests (PostgreSQL 17, MySQL 8.4, Keycloak)

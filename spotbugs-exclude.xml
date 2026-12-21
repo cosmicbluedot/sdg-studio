@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+    <!--
+      SpotBugs Medium + find-sec-bugs exclusions for documented, verified intentional design patterns.
+      All genuine defects (e.g., UNSAFE_HASH_EQUALS, AT_NONATOMIC_64BIT_PRIMITIVE, IM_BAD_CHECK_FOR_ODD,
+      UC_USELESS_OBJECT, DB_DUPLICATE_BRANCHES, DLS_DEAD_LOCAL_STORE, SE_BAD_FIELD, BX_UNBOXING_IMMEDIATELY_REBOXED)
+      are fixed in code and NEVER excluded.
+    -->
+
+    <!-- Spring DI beans, Jackson YAML/JSON DTOs, and immutable builders intentionally store/expose collaborators & collections -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2,CT_CONSTRUCTOR_THROW"/>
+    </Match>
+
+    <!-- Defensive null checks, best-effort resource cleanup catches, and Java text-block YAML formatting -->
+    <Match>
+        <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE,RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE,DE_MIGHT_IGNORE,REC_CATCH_EXCEPTION"/>
+    </Match>
+
+    <!-- InitCommand uses a Java text block whose normalized LF line endings are intentional for YAML output -->
+    <Match>
+        <Class name="dev.sdg.cli.cmd.InitCommand"/>
+        <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+    </Match>
+
+    <!-- Synthetic data generation intentionally uses deterministic seeded PRNGs for reproducibility (not security tokens) -->
+    <Match>
+        <Or>
+            <Class name="dev.sdg.core.generator.DataMasker"/>
+            <Class name="dev.sdg.core.generator.RowGenerationPipeline"/>
+            <Class name="dev.sdg.server.vending.VendingPoolLifecycleHelper"/>
+        </Or>
+        <Bug pattern="PREDICTABLE_RANDOM"/>
+    </Match>
+
+    <!-- Dynamic DDL/DML engines quote all identifiers via DatabaseDialect.quoteIdentifier and guard clauses via SqlSafetyGuard -->
+    <Match>
+        <Or>
+            <Package name="dev.sdg.core.parser"/>
+            <Package name="dev.sdg.core.profiler"/>
+            <Package name="dev.sdg.exporters"/>
+            <Class name="dev.sdg.server.storage.JdbcWorkspaceStore"/>
+            <Class name="dev.sdg.server.storage.JdbcRunStore"/>
+            <Class name="dev.sdg.server.storage.JdbcAuditStore"/>
+            <Class name="dev.sdg.server.storage.JdbcIdempotencyStore"/>
+            <Class name="dev.sdg.server.storage.JdbcDistributedLockStore"/>
+            <Class name="dev.sdg.server.security.JdbcSecurityRepository"/>
+            <Class name="dev.sdg.server.webhooks.JdbcWebhookStore"/>
+            <Class name="dev.sdg.server.vending.JdbcVendingStore"/>
+            <Class name="dev.sdg.server.jobs.CopyMaskOrchestrator"/>
+            <Class name="dev.sdg.server.jobs.GenerationOrchestrator"/>
+            <Class name="dev.sdg.server.storage.StorageConfiguration"/>
+        </Or>
+        <Bug pattern="SQL_INJECTION_JDBC,SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE,SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"/>
+    </Match>
+
+    <!-- SpelExpressionEvaluator enforces SimpleEvaluationContext.forReadOnlyDataBinding() + static allow/deny syntax validation -->
+    <Match>
+        <Class name="dev.sdg.core.generator.SpelExpressionEvaluator"/>
+        <Bug pattern="SPEL_INJECTION"/>
+    </Match>
+
+    <!-- Bounded DDL/identifier/JDBC regexes operating on schema metadata and validated URLs -->
+    <Match>
+        <Or>
+            <Package name="dev.sdg.core.dialect"/>
+            <Package name="dev.sdg.core.parser"/>
+            <Class name="dev.sdg.core.profiler.PiiClassifier"/>
+            <Class name="dev.sdg.core.security.JdbcSecurityValidator"/>
+        </Or>
+        <Bug pattern="REDOS"/>
+    </Match>
+
+    <!-- Default Kubernetes/Podman secret mount directory (/run/secrets) configurable via properties -->
+    <Match>
+        <Class name="~dev\.sdg\.core\.security\.SecretReferenceResolver(\$.*)?"/>
+        <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
+    </Match>
+
+    <!-- RateLimitFilter writes serialized application/problem+json via Jackson, never HTML -->
+    <Match>
+        <Class name="dev.sdg.server.api.RateLimitFilter"/>
+        <Bug pattern="XSS_SERVLET"/>
+    </Match>
+
+    <!-- AuthSessionController sets cookie.setSecure(httpRequest.isSecure()) + setHttpOnly(true) for dev-only persona switcher -->
+    <Match>
+        <Class name="dev.sdg.server.security.AuthSessionController"/>
+        <Bug pattern="INSECURE_COOKIE"/>
+    </Match>
+
+    <!-- RedisRunEventRelay supports TLS via rediss:// (SSLSocketFactory) as well as private-network redis:// -->
+    <Match>
+        <Class name="dev.sdg.server.jobs.RedisRunEventRelay"/>
+        <Bug pattern="UNENCRYPTED_SOCKET"/>
+    </Match>
+
+    <!-- SdgCli prints diagnostic stack traces only to local CLI stderr when verbose mode is explicitly requested -->
+    <Match>
+        <Class name="dev.sdg.cli.SdgCli"/>
+        <Bug pattern="INFORMATION_EXPOSURE_THROUGH_AN_ERROR_MESSAGE"/>
+    </Match>
+</FindBugsFilter>

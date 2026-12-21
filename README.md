@@ -4,10 +4,16 @@
 
 # SDG Studio
 
+[![CI](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/ci.yml)
+[![Security](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/security.yml/badge.svg)](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/security.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/cosmicbluedot/sdg-studio/badge)](https://scorecard.dev/viewer/?uri=github.com/cosmicbluedot/sdg-studio)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 An open-source (Apache 2.0), container-first synthetic data generator, Copy & Mask tool, and test-data vending platform for relational databases—built on **Java 25**, **Spring Boot 4**, **React 19 / TypeScript**, and **Podman / Docker Compose**.
 
 - **[User Guide](docs/USER_GUIDE.md)** — Walkthrough of the Web UI, generators, cross-table rules, profiler, masking, vending, webhooks, and CLI.
-- **[Setup & Operations Guide](docs/SETUP_AND_OPERATIONS_GUIDE.md)** — Runtime modes, OIDC SSO (Keycloak / Entra ID), S3 artifact storage, secret references (`env:`, `file:`, `vault:`, `aws-sm:`), Helm chart, and environment variables.
+- **[Tutorials](docs/tutorials/)** — End-to-end guides: [Mask Postgres → Staging](docs/tutorials/mask-postgres-to-staging.md), [Generate 10M Rows (512 MB Heap)](docs/tutorials/generate-10m-rows-load-test.md), and [CI Schema Gate](docs/tutorials/ci-schema-gate-github-action.md).
+- **[Setup & Operations Guide](docs/SETUP_AND_OPERATIONS_GUIDE.md)** — Runtime modes, OIDC SSO (Keycloak / Entra ID), S3 artifact storage, secret references (`env:`, `file:`, `vault:`, `aws-sm:`), Helm chart, OpenTelemetry tracing, and environment variables.
 - **[Benchmarks](docs/BENCHMARKS.md)** — Reproducible throughput harness (`sdg benchmark`) and hardware results.
 - **[GitHub Action](action.yml)** · **[Helm Chart](charts/sdg-studio/)** · **[Contributing](CONTRIBUTING.md)** · **[Changelog](CHANGELOG.md)** · **[Security](SECURITY.md)** · **[Threat Model](docs/THREAT_MODEL.md)** · **[ADRs](docs/adr/)**
 

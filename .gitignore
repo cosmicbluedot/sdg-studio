@@ -38,3 +38,4 @@ sdg-sdk-ts/dist/
 sdg-sdk-ts/node_modules/
 __pycache__/
 *.pyc
+/site/

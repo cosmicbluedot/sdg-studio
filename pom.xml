@@ -59,6 +59,7 @@
         <enforcer.version>3.7.0</enforcer.version>
         <spotbugs.plugin.version>4.10.5.0</spotbugs.plugin.version>
         <spotbugs.version>4.10.5</spotbugs.version>
+        <findsecbugs.version>1.14.0</findsecbugs.version>
         <jqwik.version>1.10.2</jqwik.version>
         <failsafe.version>3.5.3</failsafe.version>
     </properties>
@@ -183,8 +184,16 @@
                 </dependencies>
                 <configuration>
                     <effort>Default</effort>
-                    <threshold>High</threshold>
+                    <threshold>Medium</threshold>
                     <failOnError>true</failOnError>
+                    <excludeFilterFile>${maven.multiModuleProjectDirectory}/spotbugs-exclude.xml</excludeFilterFile>
+                    <plugins>
+                        <plugin>
+                            <groupId>com.h3xstream.findsecbugs</groupId>
+                            <artifactId>findsecbugs-plugin</artifactId>
+                            <version>${findsecbugs.version}</version>
+                        </plugin>
+                    </plugins>
                     <skip>${spotbugs.skip}</skip>
                 </configuration>
                 <executions>

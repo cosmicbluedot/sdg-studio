@@ -1,0 +1,70 @@
+site_name: SDG Studio Documentation
+site_description: Constraint-aware synthetic data generator, copy & mask engine, and test data vending platform for enterprise relational databases
+site_url: https://cosmicbluedot.github.io/sdg-studio/
+repo_url: https://github.com/cosmicbluedot/sdg-studio
+repo_name: cosmicbluedot/sdg-studio
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: cyan
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: indigo
+      accent: cyan
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - tables
+  - toc:
+      permalink: true
+
+validation:
+  nav:
+    omitted_files: info
+    not_found: warn
+    absolute_links: info
+  links:
+    not_found: warn
+    anchors: info
+    unrecognized_links: info
+
+nav:
+  - Home: index.md
+  - User Guide: USER_GUIDE.md
+  - Tutorials:
+      - Overview: tutorials/README.md
+      - Mask Postgres to Staging: tutorials/mask-postgres-to-staging.md
+      - Generate 10M Rows (512 MB Heap): tutorials/generate-10m-rows-load-test.md
+      - CI Schema Gate (GitHub Actions): tutorials/ci-schema-gate-github-action.md
+  - Operations & Setup: SETUP_AND_OPERATIONS_GUIDE.md
+  - Benchmarks: BENCHMARKS.md
+  - Security:
+      - Threat Model (STRIDE): THREAT_MODEL.md
+  - Architecture Decisions:
+      - "ADR 0001: Format-Preserving Cipher": adr/0001-format-preserving-cipher.md
+      - "ADR 0002: Durable Webhook Outbox": adr/0002-durable-webhook-outbox.md
+      - "ADR 0003: Secure Defaults & Auth Modes": adr/0003-secure-defaults-and-auth-modes.md
+      - "ADR 0004: Storage & DBA Migration Modes": adr/0004-storage-and-dba-migration-modes.md

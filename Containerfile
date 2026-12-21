@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 # Stage 1: Build React + TypeScript + Mantine + React Flow Web UI (Node 26 Active LTS)
-FROM --platform=$BUILDPLATFORM node:26-alpine AS ui-builder
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS ui-builder
 WORKDIR /ui
 COPY sdg-ui/package.json sdg-ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -12,7 +12,7 @@ RUN npm run check:api-types && npm run lint && npm run format:check \
     && npm run build && npm run check:budget
 
 # Stage 2: Build & Test Java 25 + Spring Boot 4 Multi-Module Maven Project
-FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-25 AS java-builder
+FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 AS java-builder
 WORKDIR /workspace
 
 COPY pom.xml ./
@@ -52,7 +52,7 @@ RUN mvn -B -o -DskipTests -Dspotbugs.skip=true -Dcyclonedx.skip=true -pl sdg-ser
     && cp "$(find sdg-server/target -maxdepth 1 -name 'sdg-server-*.jar' ! -name '*-plain.jar' | head -n 1)" sdg-server/target/sdg-server-boot.jar
 
 # Stage 3: Standalone CLI Runtime Image (Local & CI/CD)
-FROM eclipse-temurin:25-jre-alpine AS cli
+FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS cli
 WORKDIR /app
 RUN apk upgrade --no-cache \
     && addgroup -S -g 10001 sdg \
@@ -65,7 +65,7 @@ USER 10001
 ENTRYPOINT ["java", "-XX:+UseCompactObjectHeaders", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/sdg-cli.jar"]
 
 # Stage 3b (Optional): GraalVM 25 Native Image CLI Binary (build via: podman build --target cli-native -t sdg-cli-native -f Containerfile .)
-FROM ghcr.io/graalvm/native-image-community:25 AS cli-native-builder
+FROM ghcr.io/graalvm/native-image-community:25@sha256:0d936f32bb8acb5bc60c41b33e05f064d7a6aaf36b726538296c54949bd4a3c0 AS cli-native-builder
 WORKDIR /native
 COPY --from=java-builder /workspace/sdg-cli/target/sdg-cli.jar ./sdg-cli.jar
 RUN native-image \
@@ -79,7 +79,7 @@ RUN native-image \
     -jar /native/sdg-cli.jar \
     -o /native/sdg
 
-FROM debian:bookworm-slim AS cli-native
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS cli-native
 WORKDIR /app
 RUN groupadd -g 10001 sdg \
     && useradd -u 10001 -g 10001 -m -s /sbin/nologin sdg \
@@ -91,7 +91,7 @@ USER 10001
 ENTRYPOINT ["/usr/local/bin/sdg"]
 
 # Stage 4: Full Web UI + Spring Boot 4 REST Server Runtime Image (Default target)
-FROM eclipse-temurin:25-jre-alpine AS server
+FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS server
 WORKDIR /app
 RUN apk upgrade --no-cache \
     && addgroup -S -g 10001 sdg \
