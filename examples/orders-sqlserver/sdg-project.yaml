@@ -1,0 +1,81 @@
+name: orders-sqlserver
+dialect: SQL_SERVER
+seed: 2026
+defaultRows: 50
+edgeCaseRate: 0.02
+
+ddlFiles:
+  - schema.sql
+
+tables:
+  ref.Currency:
+    mode: GENERATE
+    rows: 5
+    columns:
+      CurrencyCode:
+        type: CODE_SET
+        values:
+          - { value: "USD", weight: 40 }
+          - { value: "EUR", weight: 25 }
+          - { value: "GBP", weight: 15 }
+          - { value: "JPY", weight: 10 }
+          - { value: "CAD", weight: 10 }
+      CurrencyName:
+        type: CODE_SET
+        values:
+          - { value: "US Dollar", weight: 40 }
+          - { value: "Euro", weight: 25 }
+          - { value: "British Pound", weight: 15 }
+          - { value: "Japanese Yen", weight: 10 }
+          - { value: "Canadian Dollar", weight: 10 }
+
+  dbo.Customer:
+    mode: GENERATE
+    rows: 40
+    columns:
+      CustomerCode:
+        type: SEQUENCE
+        start: 100001
+        format: "C%08d"
+      FullName:
+        type: FAKER
+        provider: "name.fullName"
+      Email:
+        type: FAKER
+        provider: "internet.emailAddress"
+        nullRate: 0.05
+      Status:
+        type: CODE_SET
+        values:
+          - { value: "ACTIVE", weight: 75 }
+          - { value: "INACTIVE", weight: 15 }
+          - { value: "SUSPENDED", weight: 10 }
+      CreatedAt:
+        type: RANGE
+        startDate: "2024-01-01"
+        endDate: "2026-10-01"
+
+  dbo.SalesOrder:
+    mode: GENERATE
+    minPerParent: 1
+    maxPerParent: 3
+    parentTable: dbo.Customer
+    columns:
+      Quantity:
+        type: RANGE
+        min: 1
+        max: 25
+      UnitPrice:
+        type: RANGE
+        min: 5.00
+        max: 499.99
+      OrderDate:
+        type: RANGE
+        startDate: "2025-01-01"
+        endDate: "2026-11-01"
+      ShipDate:
+        type: RELATIVE_DATE
+        afterColumn: OrderDate
+        minDays: 1
+        maxDays: 10
+        nullRate: 0.15

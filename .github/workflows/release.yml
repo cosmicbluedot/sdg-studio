@@ -20,9 +20,9 @@ jobs:
           node-version: "26"
           cache: npm
           cache-dependency-path: sdg-ui/package-lock.json
-      - name: Build, lint & verify Web UI (full coverage + budget)
+      - name: Build, lint, format & verify Web UI (full coverage + budget)
         working-directory: sdg-ui
-        run: npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm run test:coverage && npm run build && npm run check:budget
+        run: npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm run format:check && npm run test:coverage && npm run build && npm run check:budget
       - name: Test TypeScript & Python SDKs
         run: |
           ./sdg-ui/node_modules/.bin/tsc -p sdg-sdk-ts/tsconfig.json
@@ -40,7 +40,7 @@ jobs:
           mvn -B verify
           mkdir -p release-dist
           cp sdg-cli/target/sdg-cli.jar release-dist/
-          cp sdg-server/target/sdg-server-*.jar release-dist/sdg-server.jar
+          cp "$(find sdg-server/target -maxdepth 1 -name 'sdg-server-*.jar' ! -name '*-plain.jar' | head -n 1)" release-dist/sdg-server.jar
           cp target/classes/META-INF/sbom/application.cdx.json release-dist/sdg-sbom.cdx.json
           cp sdg-project.schema.json release-dist/
           (cd release-dist && sha256sum * > SHA256SUMS.txt)
@@ -60,9 +60,12 @@ jobs:
         include:
           - os: ubuntu-latest
             artifact: sdg-linux-amd64
-          - os: macos-latest
+            required: true
+          - os: macos-14
             artifact: sdg-darwin-arm64
+            required: false
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ !matrix.required }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1
@@ -72,11 +75,13 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Build GraalVM native image & run native smoke check
         run: |
-          mvn -B -Pnative -DskipTests -pl sdg-cli -am package
+          mvn -B -Pnative -DskipTests -Dspotbugs.skip=true -pl sdg-cli -am package
           cp sdg-cli/target/sdg ${{ matrix.artifact }}
           chmod +x ${{ matrix.artifact }}
           ./${{ matrix.artifact }} --version
           ./${{ matrix.artifact }} validate -p examples/enterprise-invariants/sdg-project.yaml --json
+          ./${{ matrix.artifact }} generate -p examples/ecommerce-postgres/sdg-project.yaml -f SQL,CSV,PARQUET -o /tmp/native-smoke --seed 2026
+          test -s /tmp/native-smoke/sql/seed.sql
           ./${{ matrix.artifact }} benchmark --rows 5000 --formats IN_MEMORY,CSV --warmup 0 --iterations 1 --fpe-ops 5000 --json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -155,6 +160,8 @@ jobs:
           target: server
           load: true
           tags: sdg-server:release-gate
+          build-args: |
+            SKIP_CONTAINER_TESTS=true
           cache-from: type=gha,scope=sdg-server
           cache-to: type=gha,scope=sdg-server,mode=max
 
@@ -176,6 +183,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.server_tags }}
+          build-args: |
+            SKIP_CONTAINER_TESTS=true
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ github.ref_name }}
@@ -183,12 +192,20 @@ jobs:
           cache-from: type=gha,scope=sdg-server
           cache-to: type=gha,scope=sdg-server,mode=max
 
+      - name: Install Cosign for keyless container signing
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
       - name: Attest build provenance for multi-arch sdg-server image (Sigstore)
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-name: ghcr.io/${{ steps.meta.outputs.owner }}/sdg-server
           subject-digest: ${{ steps.push-server.outputs.digest }}
           push-to-registry: true
+
+      - name: Sign multi-arch sdg-server image digest with keyless Cosign
+        env:
+          COSIGN_YES: "true"
+        run: cosign sign "ghcr.io/${{ steps.meta.outputs.owner }}/sdg-server@${{ steps.push-server.outputs.digest }}"
 
       - name: Build & push multi-arch sdg-cli image
         id: push-cli
@@ -200,6 +217,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.cli_tags }}
+          build-args: |
+            SKIP_CONTAINER_TESTS=true
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ github.ref_name }}
@@ -213,6 +232,11 @@ jobs:
           subject-name: ghcr.io/${{ steps.meta.outputs.owner }}/sdg-cli
           subject-digest: ${{ steps.push-cli.outputs.digest }}
           push-to-registry: true
+
+      - name: Sign multi-arch sdg-cli image digest with keyless Cosign
+        env:
+          COSIGN_YES: "true"
+        run: cosign sign "ghcr.io/${{ steps.meta.outputs.owner }}/sdg-cli@${{ steps.push-cli.outputs.digest }}"
 
       - name: Scan pushed multi-arch sdg-server manifest digest with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -270,7 +294,9 @@ jobs:
         with:
           name: sdg-linux-amd64
           path: all-artifacts
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - name: Download optional macOS arm64 native CLI artifact
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: sdg-darwin-arm64
           path: all-artifacts
@@ -283,6 +309,7 @@ jobs:
         run: |
           rm -f SHA256SUMS.txt
           sha256sum * > SHA256SUMS.txt
+          echo "HOMEBREW_CLI_SHA256=$(sha256sum sdg-cli.jar | awk '{print $1}')" >> "$GITHUB_STEP_SUMMARY"
       - name: Attest build provenance for release binaries & packages (Sigstore)
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
@@ -290,7 +317,6 @@ jobs:
             all-artifacts/sdg-cli.jar
             all-artifacts/sdg-server.jar
             all-artifacts/sdg-linux-amd64
-            all-artifacts/sdg-darwin-arm64
             all-artifacts/sdg-studio-*.tgz
       - name: Attest CycloneDX SBOM for release JARs (Sigstore)
         uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2

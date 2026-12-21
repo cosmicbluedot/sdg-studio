@@ -128,9 +128,9 @@ config:
   corsAllowedOrigins: ""
   # Disable project deletion globally in shared prod/UAT (SDG_ALLOW_PROJECT_DELETE).
   allowProjectDelete: false
-  # Blank = mode-aware secure default (false in oidc mode, true in none/dev).
-  # Explicitly set "true" or "false" to override (SDG_ALLOW_DRIVER_UPLOAD).
-  allowDriverUpload: ""
+  # Runtime JDBC driver JAR upload is disabled by default in every auth mode (SDG_ALLOW_DRIVER_UPLOAD).
+  # Explicitly set "true" only if uploading proprietary drivers through the UI in trusted environments.
+  allowDriverUpload: "false"
   # Server-wide opt-in for MySQL in-memory LOAD DATA LOCAL INFILE (SDG_ALLOW_MYSQL_LOCAL_INFILE).
   allowMysqlLocalInfile: false
   # Block RFC-1918/loopback JDBC & webhook hosts in multi-tenant prod (SDG_ALLOW_PRIVATE_JDBC_HOSTS).

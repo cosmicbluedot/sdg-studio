@@ -111,8 +111,10 @@ jobs:
           target: cli
           load: true
           tags: sdg-cli:scan
-          cache-from: type=gha,scope=sdg-ci
-          cache-to: type=gha,scope=sdg-ci,mode=max
+          build-args: |
+            SKIP_CONTAINER_TESTS=true
+          cache-from: type=gha,scope=sdg-ci-cli
+          cache-to: type=gha,scope=sdg-sec-cli,mode=max
 
       - name: Build server container image (with BuildKit GHA cache)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
@@ -122,8 +124,10 @@ jobs:
           target: server
           load: true
           tags: sdg-server:scan
-          cache-from: type=gha,scope=sdg-ci
-          cache-to: type=gha,scope=sdg-ci,mode=max
+          build-args: |
+            SKIP_CONTAINER_TESTS=true
+          cache-from: type=gha,scope=sdg-ci-server
+          cache-to: type=gha,scope=sdg-sec-server,mode=max
 
       - name: Scan sdg-server image with Trivy (SARIF)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

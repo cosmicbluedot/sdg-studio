@@ -4,6 +4,19 @@ All notable changes to **SDG Studio** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Real-Database & OIDC Testcontainers Integration Suite (`sdg-it`, `-Pit` profile):** Committed Testcontainers integration tests executing generated SQL scripts, JDBC batch, PostgreSQL `COPY FROM STDIN`, MySQL `LOAD DATA LOCAL INFILE`, and live schema introspection against real **PostgreSQL 17**, **MySQL 8.4**, **SQL Server 2022**, **Oracle Free 23ai**, **Multi-Replica PostgreSQL Webhook Outbox**, and **Keycloak 26.8.2 OIDC** (PG + MySQL + Multi-Replica + Keycloak run on every CI PR/push; full 4-database matrix runs nightly in `.github/workflows/real-db-nightly.yml`).
+- **Property-Based (`jqwik`), Golden-File Determinism & Parquet Round-Trip Tests:** Added `GeneratorPropertiesTest`, `GoldenDeterminismAndRoundTripTest` (SHA-256 determinism + CSV round-trip), and `ParquetTypeRoundTripTest`.
+- **OpenAPI Authorization Matrix & SSRF Redirect Tests:** Added `OpenApiAuthorizationMatrixTest` (verifying authentication & RBAC across every OpenAPI 3.1 route) and `SsrfAndEgressGuardTest` (verifying RFC-1918, cloud metadata, obfuscated IPs, TNS smuggling, and HTTP 302 redirect blocking).
+- **Supply-Chain & Governance Hardening:** Added OpenSSF Scorecard workflow (`.github/workflows/scorecard.yml`), keyless Cosign container signing in `release.yml`, Helm `values.schema.json` + strict Helm CI validation, reproducible Maven `project.build.outputTimestamp`, SpotBugs decoupled from `skipTests`, Biome `npm run format:check` in CI, `examples/orders-sqlserver/sdg-project.yaml`, STRIDE [Threat Model](docs/THREAT_MODEL.md), and 4 [Architecture Decision Records](docs/adr/).
+
+### Fixed
+- **Streaming RFC-4180 `SeedFileLoader` (FastCSV):** Replaced `Files.readAllLines` + `.trim()` with streaming FastCSV parsing—eliminating whitespace truncation data loss and multi-line CSV corruption while keeping memory bounded.
+- **MySQL UTF-8 & SQL Server Unicode Literals:** Emitted `SET NAMES utf8mb4;` in MySQL SQL scripts and `N'...'` prefixes for SQL Server `NVARCHAR`/`NCHAR`/`NTEXT` and non-ASCII string literals.
+- **Formatting & Docs:** Formatted `BrandMark.tsx` cleanly with Biome and updated `docs/USER_GUIDE.md` GitHub Action pin from `@v1` to `@v0.1.0`.
+
 ## [0.1.0] - 2026-12-21
 
 Clean `0.1.0` early-release SemVer baseline with critical security hardening, MySQL SQL-script injection fix, atomic SQL transactions, release supply-chain attestations, static analysis (`maven-enforcer`, SpotBugs, `mvnw`), honest full-UI coverage, and completion of backend/frontend modularization.
@@ -125,3 +138,6 @@ Initial production release of **SDG Studio** (Apache License 2.0) — a containe
 - **Production Kubernetes Helm Chart (`charts/sdg-studio`)**: Non-root `USER 10001`, OIDC, DBA `validate` mode, S3 artifacts, Vault K8s / IRSA / AWS Secrets Manager, Redis SSE relay, external read-only JDBC drivers, HPA, PDB, Ingress, and Prometheus `ServiceMonitor`.
 - **Reusable GitHub Action (`action.yml`)**: Composite CI gate for DDL schema drift (`diff --fail-on-breaking`), rule validation (`validate`), deterministic generation with quality assertions (`generate`), and rich `$GITHUB_STEP_SUMMARY` reports.
 - **Multi-Arch Release Pipeline**: Automated `linux/amd64` + `linux/arm64` `ghcr.io` container images (`sdg-server`, `sdg-cli`), OCI Helm chart publishing, CycloneDX SBOM, Trivy scans, and CodeQL SAST.
+
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/cosmicbluedot/sdg-studio/releases/tag/v0.1.0

@@ -35,7 +35,13 @@ export function BrandMark({ size = 28, style }: BrandMarkProps) {
         </linearGradient>
       </defs>
       {/* Secondary cross-table relational lattice links (180-deg exact symmetry, anchored inside nodes) */}
-      <path d="M17.5 19.5 V39 M46.5 25 V44.5" stroke="#6366F1" strokeOpacity="0.28" strokeWidth="3.2" strokeLinecap="round" />
+      <path
+        d="M17.5 19.5 V39 M46.5 25 V44.5"
+        stroke="#6366F1"
+        strokeOpacity="0.28"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+      />
       {/* Primary directed topological DAG wave path tracing "S" */}
       <path
         d="M48 14 H22 C16 14 14 19.5 18 23.5 L46 40.5 C50 44.5 48 50 42 50 H16"

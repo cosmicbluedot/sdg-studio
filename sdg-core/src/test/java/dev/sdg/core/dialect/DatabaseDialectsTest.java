@@ -302,6 +302,9 @@ class DatabaseDialectsTest {
 
         assertThat(oracle.formatBooleanLiteral(true)).isEqualTo("1");
         assertThat(oracle.formatBooleanLiteral(false)).isEqualTo("0");
+        assertThat(oracle.formatDateLiteral(LocalDate.of(2025, 3, 15))).isEqualTo("DATE '2025-03-15'");
+        assertThat(oracle.formatTimestampLiteral(LocalDateTime.of(2025, 3, 15, 10, 20, 30)))
+                .isEqualTo("TIMESTAMP '2025-03-15 10:20:30'");
         assertThat(oracle.preprocessDdl(null)).isEmpty();
 
         String oracleDdl = """
@@ -388,5 +391,43 @@ class DatabaseDialectsTest {
             assertThat(d.formatSqlLiteral("hello\u0000world", col)).isEqualTo("'helloworld'");
             assertThat(d.formatSqlLiteral("O'\u0000Reilly", col)).isEqualTo("'O''Reilly'");
         }
+    }
+
+    @Test
+    void sqlServerFormatSqlLiteralEmitsUnicodePrefixForNationalColumnsAndNonAsciiValues() {
+        DatabaseDialect mssql = DialectRegistry.get(DialectType.SQL_SERVER);
+        ColumnDef varcharCol = ColumnDef.builder("ascii_col", LogicalType.STRING).rawSqlType("VARCHAR(100)").build();
+        ColumnDef nvarcharCol = ColumnDef.builder("uni_col", LogicalType.STRING).rawSqlType("nvarchar(100)").build();
+        ColumnDef ncharCol = ColumnDef.builder("code_col", LogicalType.CHAR).rawSqlType("NCHAR(10)").build();
+        ColumnDef ntextCol = ColumnDef.builder("body_col", LogicalType.STRING).rawSqlType("NTEXT").build();
+
+        // Non-string types delegate cleanly to DatabaseDialect.super.formatSqlLiteral
+        assertThat(mssql.formatSqlLiteral(null, nvarcharCol)).isEqualTo("NULL");
+        assertThat(mssql.formatSqlLiteral(Boolean.TRUE, nvarcharCol)).isEqualTo("1");
+        assertThat(mssql.formatSqlLiteral(Boolean.FALSE, nvarcharCol)).isEqualTo("0");
+        assertThat(mssql.formatSqlLiteral(42, nvarcharCol)).isEqualTo("42");
+        assertThat(mssql.formatSqlLiteral(9_876_543_210L, nvarcharCol)).isEqualTo("9876543210");
+        assertThat(mssql.formatSqlLiteral(new BigDecimal("19.95"), nvarcharCol)).isEqualTo("19.95");
+        assertThat(mssql.formatSqlLiteral(2.5d, nvarcharCol)).isEqualTo("2.5");
+        assertThat(mssql.formatSqlLiteral(LocalDate.of(2026, 6, 15), nvarcharCol)).isEqualTo("'2026-06-15'");
+        assertThat(mssql.formatSqlLiteral(LocalTime.of(9, 5, 30), nvarcharCol)).isEqualTo("'09:05:30'");
+        assertThat(mssql.formatSqlLiteral(LocalDateTime.of(2026, 6, 15, 9, 5, 30), nvarcharCol))
+                .isEqualTo("'2026-06-15 09:05:30'");
+
+        // Pure ASCII on VARCHAR / null column emits standard '...'
+        assertThat(mssql.formatSqlLiteral("Hello World", varcharCol)).isEqualTo("'Hello World'");
+        assertThat(mssql.formatSqlLiteral("", varcharCol)).isEqualTo("''");
+        assertThat(mssql.formatSqlLiteral("Plain ASCII", null)).isEqualTo("'Plain ASCII'");
+
+        // National character columns emit N'...' even for ASCII strings, with NUL stripping and quote doubling
+        assertThat(mssql.formatSqlLiteral("O'\u0000Reilly", nvarcharCol)).isEqualTo("N'O''Reilly'");
+        assertThat(mssql.formatSqlLiteral("CODE1", ncharCol)).isEqualTo("N'CODE1'");
+        assertThat(mssql.formatSqlLiteral("Legacy text", ntextCol)).isEqualTo("N'Legacy text'");
+
+        // Any non-ASCII value (emoji, CJK, accented) emits N'...' even on VARCHAR or null column
+        assertThat(mssql.formatSqlLiteral("Rocket 🚀 launch", varcharCol)).isEqualTo("N'Rocket 🚀 launch'");
+        assertThat(mssql.formatSqlLiteral("日本語テスト", varcharCol)).isEqualTo("N'日本語テスト'");
+        assertThat(mssql.formatSqlLiteral("Café München's", varcharCol)).isEqualTo("N'Café München''s'");
+        assertThat(mssql.formatSqlLiteral("naïve\u0000", null)).isEqualTo("N'naïve'");
     }
 }

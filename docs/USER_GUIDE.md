@@ -711,7 +711,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./ # or <org>/sdg-studio@v1
+      - uses: ./ # or cosmicbluedot/sdg-studio@v0.1.0
         with:
           project: examples/enterprise-invariants/sdg-project.yaml
           command: validate-and-generate

@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.EnumMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -193,6 +194,36 @@ public final class DialectRegistry {
         @Override
         public String formatBooleanLiteral(boolean value) {
             return value ? "1" : "0";
+        }
+
+        @Override
+        public String formatSqlLiteral(Object value, ColumnDef column) {
+            if (value == null
+                    || value instanceof Boolean
+                    || value instanceof Number
+                    || value instanceof LocalDate
+                    || value instanceof LocalTime
+                    || value instanceof LocalDateTime) {
+                return DatabaseDialect.super.formatSqlLiteral(value, column);
+            }
+            String sanitized = value.toString().replace("\u0000", "").replace("'", "''");
+            boolean needsUnicodePrefix = isNationalCharColumn(column) || containsNonAscii(sanitized);
+            return needsUnicodePrefix ? "N'" + sanitized + "'" : "'" + sanitized + "'";
+        }
+
+        private static boolean isNationalCharColumn(ColumnDef column) {
+            if (column == null) return false;
+            String upper = column.rawSqlType().toUpperCase(Locale.ROOT);
+            return upper.startsWith("NVARCHAR") || upper.startsWith("NCHAR") || upper.startsWith("NTEXT");
+        }
+
+        private static boolean containsNonAscii(String s) {
+            for (int i = 0; i < s.length(); i++) {
+                if (s.charAt(i) > 127) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         @Override
@@ -388,6 +419,16 @@ public final class DialectRegistry {
         @Override
         public String formatBooleanLiteral(boolean value) {
             return value ? "1" : "0";
+        }
+
+        @Override
+        public String formatDateLiteral(LocalDate date) {
+            return "DATE '" + java.time.format.DateTimeFormatter.ISO_LOCAL_DATE.format(date) + "'";
+        }
+
+        @Override
+        public String formatTimestampLiteral(LocalDateTime ts) {
+            return "TIMESTAMP '" + java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").format(ts) + "'";
         }
 
         @Override

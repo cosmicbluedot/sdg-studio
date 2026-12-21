@@ -6,6 +6,7 @@ target/
 *.class
 .mvn/timing.properties
 hs_err_pid*
+.jqwik-database
 
 # Node / React UI & E2E
 sdg-ui/node_modules/

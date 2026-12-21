@@ -6,7 +6,10 @@ WORKDIR /ui
 COPY sdg-ui/package.json sdg-ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY sdg-ui ./
-RUN npm run check:api-types && npm run lint && npm test && npm run build && npm run check:budget
+ARG SKIP_CONTAINER_TESTS=false
+RUN npm run check:api-types && npm run lint && npm run format:check \
+    && ([ "$SKIP_CONTAINER_TESTS" = "true" ] || npm test) \
+    && npm run build && npm run check:budget
 
 # Stage 2: Build & Test Java 25 + Spring Boot 4 Multi-Module Maven Project
 FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-25 AS java-builder
@@ -22,7 +25,8 @@ COPY sdg-spring-boot-starter/pom.xml ./sdg-spring-boot-starter/pom.xml
 RUN for attempt in 1 2 3; do \
       mvn -B -Daether.connector.basic.threads=2 dependency:go-offline && break; \
       [ "$attempt" -eq 3 ] && exit 1; \
-      echo "Maven dependency fetch hit a transient error (attempt $attempt/3); retrying..."; \
+      echo "Maven dependency fetch hit a transient error (attempt $attempt/3); clearing .lastUpdated and retrying..."; \
+      find /root/.m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true; \
       sleep $((attempt * 15)); \
     done
 
@@ -35,10 +39,17 @@ COPY sdg-spring-boot-starter ./sdg-spring-boot-starter
 COPY examples ./examples
 COPY sdg-ui/openapi ./sdg-ui/openapi
 
-# Test & install all modules before overlaying UI dist so UI-only edits skip Java tests
-RUN mvn -B -Daether.connector.basic.threads=2 install -DskipITs
+# Test & install all modules before overlaying UI dist so UI-only edits skip Java tests.
+# CI/release workflows that already ran `mvn verify` pass --build-arg SKIP_CONTAINER_TESTS=true.
+ARG SKIP_CONTAINER_TESTS=false
+RUN mvn -B -Daether.connector.basic.threads=2 install \
+    -DskipTests=${SKIP_CONTAINER_TESTS} \
+    -DskipITs \
+    -Dspotbugs.skip=${SKIP_CONTAINER_TESTS} \
+    -Dcyclonedx.skip=${SKIP_CONTAINER_TESTS}
 COPY --from=ui-builder /ui/dist ./sdg-server/src/main/resources/static
-RUN mvn -B -o -DskipTests -Dcyclonedx.skip=true -pl sdg-server package
+RUN mvn -B -o -DskipTests -Dspotbugs.skip=true -Dcyclonedx.skip=true -pl sdg-server package \
+    && cp "$(find sdg-server/target -maxdepth 1 -name 'sdg-server-*.jar' ! -name '*-plain.jar' | head -n 1)" sdg-server/target/sdg-server-boot.jar
 
 # Stage 3: Standalone CLI Runtime Image (Local & CI/CD)
 FROM eclipse-temurin:25-jre-alpine AS cli
@@ -87,7 +98,7 @@ RUN apk upgrade --no-cache \
     && adduser -S -u 10001 -G sdg sdg \
     && mkdir -p /app/workspaces /app/drivers /app/ext-drivers /app/output /app/runs \
     && chown -R sdg:sdg /app
-COPY --from=java-builder --chown=sdg:sdg /workspace/sdg-server/target/sdg-server-*.jar /app/sdg-server.jar
+COPY --from=java-builder --chown=sdg:sdg /workspace/sdg-server/target/sdg-server-boot.jar /app/sdg-server.jar
 COPY --chown=sdg:sdg examples /app/examples
 ENV SERVER_ADDRESS=0.0.0.0 \
     SDG_WORKSPACES_DIR=/app/workspaces \

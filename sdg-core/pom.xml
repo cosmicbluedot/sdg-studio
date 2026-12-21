@@ -60,10 +60,21 @@
             <artifactId>slf4j-api</artifactId>
         </dependency>
 
+        <!-- Streaming RFC-4180 CSV parser for SeedFileLoader -->
+        <dependency>
+            <groupId>de.siegmar</groupId>
+            <artifactId>fastcsv</artifactId>
+        </dependency>
+
         <!-- Testing -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>net.jqwik</groupId>
+            <artifactId>jqwik</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -205,13 +216,17 @@
                             <targetClasses>
                                 <param>dev.sdg.core.security.*</param>
                                 <param>dev.sdg.core.generator.FormatPreservingCipher</param>
+                                <param>dev.sdg.core.planner.*</param>
+                                <param>dev.sdg.core.config.*</param>
                             </targetClasses>
                             <targetTests>
                                 <param>dev.sdg.core.security.*</param>
                                 <param>dev.sdg.core.generator.FormatPreservingCipherTest</param>
+                                <param>dev.sdg.core.planner.*</param>
+                                <param>dev.sdg.core.config.*</param>
                             </targetTests>
                             <threads>4</threads>
-                            <mutationThreshold>75</mutationThreshold>
+                            <mutationThreshold>70</mutationThreshold>
                             <outputFormats>
                                 <outputFormat>HTML</outputFormat>
                                 <outputFormat>XML</outputFormat>

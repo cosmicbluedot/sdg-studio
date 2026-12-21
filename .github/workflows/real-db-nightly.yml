@@ -1,0 +1,33 @@
+name: Nightly Real-DB Matrix (PG, MySQL, SQL Server, Oracle, Keycloak)
+
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  real-db-full-matrix:
+    name: Full Real-DB Integration Matrix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      - name: Run full Testcontainers suite (PostgreSQL 17, MySQL 8.4, SQL Server 2022, Oracle Free 23ai, Keycloak)
+        run: |
+          mvn -B -pl sdg-core,sdg-exporters,sdg-exporter-parquet,sdg-server -am install \
+            -DskipTests -Dspotbugs.skip=true -Dcyclonedx.skip=true
+          mvn -B -Pit -pl sdg-it verify

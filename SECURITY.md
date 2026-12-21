@@ -1,6 +1,6 @@
 # Security Policy & Enterprise Architecture Standards
 
-Synthetic Data Generator (**SDG Studio**) is engineered for enterprise Dev/QA environments and strict security review boards.
+Synthetic Data Generator (**SDG Studio**) is engineered for enterprise Dev/QA environments and strict security review boards. See the full [STRIDE Threat Model](docs/THREAT_MODEL.md) and [Architecture Decision Records](docs/adr/) for trust boundaries and design rationales.
 
 ## 1. Supported Versions
 
