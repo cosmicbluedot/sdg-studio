@@ -303,7 +303,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
         try {
             Files.deleteIfExists(snapshotPath(safeName, dataSourceId));
         } catch (IOException e) {
-            log.debug("Could not delete schema snapshot for {} ({}): {}", safeName, dataSourceId, e.getMessage());
+            log.debug("Could not delete schema snapshot: {}", e.getMessage());
         }
     }
 
