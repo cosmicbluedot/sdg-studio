@@ -37,7 +37,14 @@ jobs:
         run: |
           mkdir -p sdg-server/src/main/resources/static
           cp -r sdg-ui/dist/* sdg-server/src/main/resources/static/
-          mvn -B verify
+          for attempt in 1 2 3; do
+            mvn -B -Daether.connector.basic.threads=2 dependency:go-offline && break
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "Maven dependency fetch hit a transient error (attempt $attempt/3); retrying..."
+            find "$HOME/.m2/repository" -name '*.lastUpdated' -delete 2>/dev/null || true
+            sleep $((attempt * 15))
+          done
+          mvn -B -Daether.connector.basic.threads=2 verify
           mkdir -p release-dist
           cp sdg-cli/target/sdg-cli.jar release-dist/
           cp "$(find sdg-server/target -maxdepth 1 -name 'sdg-server-*.jar' ! -name '*-plain.jar' | head -n 1)" release-dist/sdg-server.jar

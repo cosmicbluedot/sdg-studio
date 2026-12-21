@@ -47,7 +47,14 @@ jobs:
 
       - name: Build Java modules for CodeQL
         if: matrix.language == 'java-kotlin'
-        run: mvn -B -DskipTests compile
+        run: |
+          for attempt in 1 2 3; do
+            mvn -B -Daether.connector.basic.threads=2 -DskipTests compile && break
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "Maven compile hit a transient error (attempt $attempt/3); retrying..."
+            find "$HOME/.m2/repository" -name '*.lastUpdated' -delete 2>/dev/null || true
+            sleep $((attempt * 15))
+          done
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4

@@ -21,6 +21,7 @@
   { "name": "dev.sdg.core.config.MaskingConfig", "allDeclaredFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
   { "name": "dev.sdg.core.config.MaskingConfig$FkHandlingMode", "allDeclaredFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
   { "name": "dev.sdg.core.config.FpeColumnConfig", "allDeclaredFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
+  { "name": "dev.sdg.core.config.FpeAlgorithm", "allDeclaredFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
   { "name": "dev.sdg.core.config.SubsetConfig", "allDeclaredFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
   { "name": "dev.sdg.core.config.SubsetConfig$SampleMode", "allDeclaredFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
   { "name": "dev.sdg.core.config.BusinessInvariantConfig", "allDeclaredFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
@@ -78,5 +79,13 @@
   { "name": "dev.sdg.exporters.BulkLoadReport", "allDeclaredFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
   { "name": "dev.sdg.exporters.BulkLoadReport$TableLoadStats", "allDeclaredFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
   { "name": "org.postgresql.Driver", "allPublicConstructors": true, "allPublicMethods": true },
-  { "name": "com.mysql.cj.jdbc.Driver", "allPublicConstructors": true, "allPublicMethods": true }
+  { "name": "com.mysql.cj.jdbc.Driver", "allPublicConstructors": true, "allPublicMethods": true },
+  { "name": "org.apache.parquet.column.values.bitpacking.LemireBitPackingBE", "allDeclaredFields": true, "allPublicFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
+  { "name": "org.apache.parquet.column.values.bitpacking.LemireBitPackingLE", "allDeclaredFields": true, "allPublicFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
+  { "name": "org.apache.parquet.column.values.bitpacking.ByteBitPackingBE", "allDeclaredFields": true, "allPublicFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
+  { "name": "org.apache.parquet.column.values.bitpacking.ByteBitPackingLE", "allDeclaredFields": true, "allPublicFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
+  { "name": "org.apache.parquet.column.values.bitpacking.ByteBitPackingForLongBE", "allDeclaredFields": true, "allPublicFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
+  { "name": "org.apache.parquet.column.values.bitpacking.ByteBitPackingForLongLE", "allDeclaredFields": true, "allPublicFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
+  { "name": "org.apache.parquet.column.values.factory.DefaultV1ValuesWriterFactory", "allDeclaredConstructors": true, "allDeclaredMethods": true },
+  { "name": "org.apache.parquet.column.values.factory.DefaultV2ValuesWriterFactory", "allDeclaredConstructors": true, "allDeclaredMethods": true }
 ]
