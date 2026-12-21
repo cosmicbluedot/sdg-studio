@@ -1,5 +1,6 @@
 package dev.sdg.core.parser;
 
+import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.dialect.DatabaseDialect;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
@@ -16,6 +17,7 @@ import java.util.regex.Pattern;
  * Introspects live database schemas via JDBC {@link DatabaseMetaData} plus dialect-specific
  * system catalog queries for CHECK constraints, native ENUM types, and system-maintained temporal columns.
  */
+@PublicApi
 public final class JdbcSchemaIntrospector {
 
     private static final Logger log = LoggerFactory.getLogger(JdbcSchemaIntrospector.class);

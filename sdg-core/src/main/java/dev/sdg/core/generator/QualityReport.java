@@ -1,5 +1,6 @@
 package dev.sdg.core.generator;
 
+import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.config.TableMode;
 import dev.sdg.core.schema.TableId;
 import dev.sdg.core.stats.StatisticalFidelityMonitor;
@@ -13,6 +14,7 @@ import java.util.*;
 /**
  * Structured Generation Quality & Audit Report emitted after every run for QA dashboards and CI/CD artifacts.
  */
+@PublicApi
 public record QualityReport(
         String projectName,
         long seed,
@@ -245,7 +247,7 @@ public record QualityReport(
             long nulls;
             long edgeCases;
             boolean capped;
-            final Set<Object> distinct = new HashSet<>();
+            Set<Object> distinct = new HashSet<>();
             Comparable<Object> minComparable;
             Comparable<Object> maxComparable;
             String minStr;
@@ -264,6 +266,7 @@ public record QualityReport(
                         distinct.add(val);
                     } else {
                         capped = true;
+                        distinct = null; // release 50k-entry distinct buffer immediately once capped
                     }
                 }
                 if (val instanceof Comparable<?> c) {
@@ -286,8 +289,9 @@ public record QualityReport(
             ColumnQualityStats build(String name) {
                 long total = nonNull + nulls;
                 double nullRate = total == 0 ? 0.0 : Math.round(((double) nulls / total) * 10000.0) / 10000.0;
+                long distinctCount = capped ? DISTINCT_CAP : distinct.size();
                 return new ColumnQualityStats(
-                        name, nonNull, nulls, nullRate, distinct.size(), capped, edgeCases, minStr, maxStr
+                        name, nonNull, nulls, nullRate, distinctCount, capped, edgeCases, minStr, maxStr
                 );
             }
         }

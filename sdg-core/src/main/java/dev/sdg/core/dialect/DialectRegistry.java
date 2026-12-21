@@ -1,5 +1,6 @@
 package dev.sdg.core.dialect;
 
+import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.schema.ColumnDef;
 
 import java.time.LocalDate;
@@ -16,6 +17,7 @@ import java.util.regex.Pattern;
  * Registry providing built-in database dialects for DB2 z/OS, DB2 LUW, SQL Server,
  * PostgreSQL, MySQL, Oracle, and Generic SQL.
  */
+@PublicApi
 public final class DialectRegistry {
 
     private static final Map<DialectType, DatabaseDialect> DIALECTS = new EnumMap<>(DialectType.class);

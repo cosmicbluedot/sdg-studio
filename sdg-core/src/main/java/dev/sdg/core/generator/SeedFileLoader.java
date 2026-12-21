@@ -2,6 +2,7 @@ package dev.sdg.core.generator;
 
 import de.siegmar.fastcsv.reader.CsvReader;
 import de.siegmar.fastcsv.reader.CsvRecord;
+import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.schema.TableDef;
@@ -26,6 +27,7 @@ import java.util.function.Consumer;
  * lookup tables. Preserves exact cell whitespace, embedded newlines, quotes, backslashes, and
  * UTF-8 / supplementary Unicode characters without lossy {@code .trim()} calls.
  */
+@PublicApi
 public final class SeedFileLoader {
 
     private SeedFileLoader() {}

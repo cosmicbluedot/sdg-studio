@@ -2,6 +2,7 @@ package dev.sdg.core.config;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import dev.sdg.core.api.PublicApi;
 
 /**
  * Non-secret per-column configuration for deterministic, bijective Format-Preserving Encryption
@@ -10,6 +11,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  * Encryption secrets are NEVER stored here; they are supplied ephemerally via
  * {@code SDG_MASK_SECRET} or the per-run {@code maskSecret} parameter.
  */
+@PublicApi
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class FpeColumnConfig {
 
@@ -32,6 +34,8 @@ public class FpeColumnConfig {
     private Long minValue;
     /** Optional inclusive upper bound for {@code FPE_INTEGER} (defaults to preserving exact digit count). */
     private Long maxValue;
+    /** Optional FPE algorithm selector ({@link FpeAlgorithm#FF1} default, or {@link FpeAlgorithm#LEGACY_FEISTEL}). */
+    private FpeAlgorithm algorithm;
 
     public FpeColumnConfig() {}
 
@@ -61,4 +65,8 @@ public class FpeColumnConfig {
     public void setMinValue(Long minValue) { this.minValue = minValue; }
     public Long getMaxValue() { return maxValue; }
     public void setMaxValue(Long maxValue) { this.maxValue = maxValue; }
+    public FpeAlgorithm getAlgorithm() { return algorithm; }
+    public void setAlgorithm(FpeAlgorithm algorithm) { this.algorithm = algorithm; }
+    @JsonIgnore
+    public FpeAlgorithm effectiveAlgorithm() { return algorithm != null ? algorithm : FpeAlgorithm.FF1; }
 }

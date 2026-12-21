@@ -1,5 +1,6 @@
 package dev.sdg.core.generator;
 
+import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.config.*;
 import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
@@ -26,6 +27,7 @@ import java.util.random.RandomGenerator;
  * depth-bounded hierarchies, multi-level cascading parent rollups, cross-table {@code #parent}/{@code #fk}
  * context with automatic pool eviction, QA scenarios, and streaming {@link QualityReport} invariants.
  */
+@PublicApi
 public final class SyntheticDataGenerator {
 
     private static final int MAX_PARALLEL_WAVE_ROWS = 50_000;

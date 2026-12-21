@@ -1,5 +1,6 @@
 package dev.sdg.core.config;
 
+import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.generator.DynamicDateParser;
 import dev.sdg.core.generator.SpelExpressionEvaluator;
 import dev.sdg.core.parser.DatabaseProfiler;
@@ -15,6 +16,7 @@ import java.util.*;
 /**
  * Loads, saves, validates, and auto-populates {@link ProjectConfig} workspaces ({@code sdg-project.yaml}).
  */
+@PublicApi
 public final class ProjectConfigLoader {
 
     private final YAMLMapper yamlMapper;

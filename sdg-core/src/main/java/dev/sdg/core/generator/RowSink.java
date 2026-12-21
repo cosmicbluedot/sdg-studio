@@ -1,5 +1,6 @@
 package dev.sdg.core.generator;
 
+import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.config.TableMode;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
@@ -10,6 +11,7 @@ import java.util.*;
  * Streaming sink invoked by {@link SyntheticDataGenerator} as rows are produced.
  * All exporters (Direct JDBC, SQL, CSV, JSON, Parquet) implement this interface.
  */
+@PublicApi
 public interface RowSink {
 
     default void onTableStart(TableDef table, TableMode mode) {}

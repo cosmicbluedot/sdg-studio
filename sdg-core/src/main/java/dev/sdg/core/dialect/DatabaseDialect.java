@@ -1,5 +1,6 @@
 package dev.sdg.core.dialect;
 
+import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.schema.TableId;
@@ -16,6 +17,7 @@ import java.util.Optional;
  * Pluggable SPI encapsulating SQL dialect quirks across DB2 z/OS, DB2 LUW, SQL Server,
  * PostgreSQL, MySQL, and Oracle.
  */
+@PublicApi
 public interface DatabaseDialect {
 
     DialectType type();

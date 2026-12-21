@@ -1,5 +1,7 @@
 package dev.sdg.core.security;
 
+import dev.sdg.core.api.PublicApi;
+
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -18,6 +20,7 @@ import java.util.regex.Pattern;
  * percent-decoding, dangerous driver parameter denylisting, unconditional cloud metadata
  * endpoint blocking, and optional private-network blocking.
  */
+@PublicApi
 public final class JdbcSecurityValidator {
 
     private static volatile boolean defaultAllowPrivateNetworks = true;

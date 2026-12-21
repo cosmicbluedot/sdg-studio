@@ -1,5 +1,7 @@
 package dev.sdg.core.generator;
 
+import dev.sdg.core.api.PublicApi;
+import dev.sdg.core.config.FpeAlgorithm;
 import dev.sdg.core.config.FpeColumnConfig;
 
 import javax.crypto.Mac;
@@ -11,9 +13,15 @@ import java.security.GeneralSecurityException;
 import java.util.Locale;
 
 /**
- * Pure-Java, thread-safe, deterministic, bijective Format-Preserving Encryption (FPE) engine built
- * on a 10-round unbalanced Feistel permutation with an {@code HmacSHA256} PRF and Black–Rogaway
- * cycle walking.
+ * Thread-safe, deterministic, bijective Format-Preserving Encryption (FPE) engine supporting:
+ * <ul>
+ *   <li>{@link FpeAlgorithm#FF1} (default): standard NIST SP 800-38G AES-FF1 via
+ *       {@link NistFf1Cipher} (BouncyCastle {@code FPEFF1Engine}) with native uniform-radix
+ *       execution and cycle walking for arbitrary domains.</li>
+ *   <li>{@link FpeAlgorithm#LEGACY_FEISTEL}: pure-Java 10-round unbalanced Feistel permutation
+ *       with an {@code HmacSHA256} PRF and Black–Rogaway cycle walking retained for backward
+ *       compatibility with previously masked datasets.</li>
+ * </ul>
  * <p>
  * Properties:
  * <ul>
@@ -22,14 +30,11 @@ import java.util.Locale;
  *   <li><b>Mixed-radix format preservation</b>: encrypts {@code [0-9]}, {@code [A-Z]}, and {@code [a-z]}
  *       within their own character classes while keeping delimiters/punctuation in place, plus optional
  *       prefix/suffix preservation and Luhn / ISO 7064 mod-97 check-digit recomputation.</li>
- *   <li><b>Stateless &amp; fast</b>: uses a primitive {@code long} overflow-free fast path for domains
- *       {@code M <= 2^60} (SSNs, phones, PANs, 18-digit IDs, short alphanumeric codes) and counter-expanded
- *       {@link BigInteger} arithmetic (modular bias {@code < 2^-64}) for larger domains such as IBANs.</li>
+ *   <li><b>Domain sizing note</b>: very small domains (e.g. {@code M < 1,000}) inherently have small
+ *       permutation spaces and should not rely on FPE alone to resist brute-force guessing.</li>
  * </ul>
- * Note: This is an HMAC-SHA256 Feistel cycle-walking construction (not a NIST-certified AES-FF1
- * module). Very small domains (e.g. {@code M < 1,000}) inherently have small permutation spaces and
- * should not rely on FPE alone to resist brute-force guessing.
  */
+@PublicApi
 public final class FormatPreservingCipher {
 
     private static final int ROUNDS = 10; // strictly even
@@ -44,25 +49,61 @@ public final class FormatPreservingCipher {
             10_000_000_000_000_000L, 100_000_000_000_000_000L, 1_000_000_000_000_000_000L
     };
 
+    private final FpeAlgorithm algorithm;
+    private final NistFf1Cipher nistFf1;
     private final SecretKeySpec keySpec;
     private final ThreadLocal<Mac> threadLocalMac;
 
+    /** Constructs an FPE cipher using the standard {@link FpeAlgorithm#FF1} algorithm. */
     public FormatPreservingCipher(long seed, String secretSalt) {
-        String material = "sdg-fpe-v1::" + seed + "::" + (secretSalt != null ? secretSalt : "");
-        this.keySpec = new SecretKeySpec(material.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-        this.threadLocalMac = ThreadLocal.withInitial(() -> {
-            try {
-                Mac mac = Mac.getInstance("HmacSHA256");
-                mac.init(this.keySpec);
-                return mac;
-            } catch (GeneralSecurityException e) {
-                throw new IllegalStateException("HmacSHA256 unavailable in JVM", e);
-            }
-        });
+        this(seed, secretSalt, FpeAlgorithm.FF1);
+    }
+
+    /** Constructs an FPE cipher with an explicit {@link FpeAlgorithm} ({@code FF1} or {@code LEGACY_FEISTEL}). */
+    public FormatPreservingCipher(long seed, String secretSalt, FpeAlgorithm algorithm) {
+        this.algorithm = algorithm != null ? algorithm : FpeAlgorithm.FF1;
+        if (this.algorithm == FpeAlgorithm.FF1) {
+            this.nistFf1 = NistFf1Cipher.fromSeedAndSalt(seed, secretSalt);
+            this.keySpec = null;
+            this.threadLocalMac = null;
+        } else {
+            this.nistFf1 = null;
+            String material = "sdg-fpe-v1::" + seed + "::" + (secretSalt != null ? secretSalt : "");
+            this.keySpec = new SecretKeySpec(material.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+            this.threadLocalMac = ThreadLocal.withInitial(() -> {
+                try {
+                    Mac mac = Mac.getInstance("HmacSHA256");
+                    mac.init(this.keySpec);
+                    return mac;
+                } catch (GeneralSecurityException e) {
+                    throw new IllegalStateException("HmacSHA256 unavailable in JVM", e);
+                }
+            });
+        }
+    }
+
+    private FormatPreservingCipher(NistFf1Cipher nistFf1) {
+        this.algorithm = FpeAlgorithm.FF1;
+        this.nistFf1 = nistFf1;
+        this.keySpec = null;
+        this.threadLocalMac = null;
+    }
+
+    /** Constructs a NIST SP 800-38G FF1 cipher directly from a raw AES-128, AES-192, or AES-256 key. */
+    public static FormatPreservingCipher ff1(byte[] aesKey) {
+        return new FormatPreservingCipher(new NistFf1Cipher(aesKey));
+    }
+
+    /** Returns the active {@link FpeAlgorithm} backing this cipher instance. */
+    public FpeAlgorithm algorithm() {
+        return algorithm;
     }
 
     /** Bijectively encrypts {@code x} in {@code [0, domainSize)} under {@code tweak}. */
     public long encryptIndex(long x, long domainSize, String tweak) {
+        if (algorithm == FpeAlgorithm.FF1) {
+            return nistFf1.encryptIndex(x, domainSize, tweakBytes(tweak));
+        }
         if (domainSize <= 1L) return x;
         if (x < 0L || x >= domainSize) {
             throw new IllegalArgumentException("Index " + x + " out of range [0, " + domainSize + ")");
@@ -82,6 +123,9 @@ public final class FormatPreservingCipher {
 
     /** Exact inverse of {@link #encryptIndex(long, long, String)}. */
     public long decryptIndex(long y, long domainSize, String tweak) {
+        if (algorithm == FpeAlgorithm.FF1) {
+            return nistFf1.decryptIndex(y, domainSize, tweakBytes(tweak));
+        }
         if (domainSize <= 1L) return y;
         if (y < 0L || y >= domainSize) {
             throw new IllegalArgumentException("Index " + y + " out of range [0, " + domainSize + ")");
@@ -101,6 +145,9 @@ public final class FormatPreservingCipher {
 
     /** Bijectively encrypts arbitrary-precision {@code x} in {@code [0, domainSize)}. */
     public BigInteger encryptBigIndex(BigInteger x, BigInteger domainSize, String tweak) {
+        if (algorithm == FpeAlgorithm.FF1) {
+            return nistFf1.encryptBigIndex(x, domainSize, tweakBytes(tweak));
+        }
         if (domainSize.compareTo(BigInteger.ONE) <= 0) return x;
         if (x.signum() < 0 || x.compareTo(domainSize) >= 0) {
             throw new IllegalArgumentException("BigInteger index out of range");
@@ -124,6 +171,9 @@ public final class FormatPreservingCipher {
 
     /** Exact inverse of {@link #encryptBigIndex(BigInteger, BigInteger, String)}. */
     public BigInteger decryptBigIndex(BigInteger y, BigInteger domainSize, String tweak) {
+        if (algorithm == FpeAlgorithm.FF1) {
+            return nistFf1.decryptBigIndex(y, domainSize, tweakBytes(tweak));
+        }
         if (domainSize.compareTo(BigInteger.ONE) <= 0) return y;
         if (y.signum() < 0 || y.compareTo(domainSize) >= 0) {
             throw new IllegalArgumentException("BigInteger index out of range");
@@ -256,18 +306,46 @@ public final class FormatPreservingCipher {
         int end = activeCount - suf;
         if (end <= start) return input;
 
+        int span = end - start;
+        int firstRadix = radices[start];
+        boolean uniformRadix = true;
+        StringBuilder shapeTag = new StringBuilder(span);
+        for (int i = start; i < end; i++) {
+            int r = radices[i];
+            if (r != firstRadix) {
+                uniformRadix = false;
+            }
+            shapeTag.append(r == 10 ? '9' : (bases[i] == 'A' ? 'A' : 'a'));
+        }
+        String effTweak = (tweak != null ? tweak : "") + "#" + shapeTag;
+
+        if (algorithm == FpeAlgorithm.FF1 && uniformRadix && NistFf1Cipher.meetsMinDomain(firstRadix, span)) {
+            byte[] digits = new byte[span];
+            for (int k = 0; k < span; k++) {
+                int idx = start + k;
+                digits[k] = (byte) (input.charAt(positions[idx]) - bases[idx]);
+            }
+            byte[] effTweakBytes = tweakBytes(effTweak);
+            byte[] outDigits = encrypt
+                    ? nistFf1.encryptDigits(firstRadix, digits, effTweakBytes)
+                    : nistFf1.decryptDigits(firstRadix, digits, effTweakBytes);
+            char[] chars = input.toCharArray();
+            for (int k = 0; k < span; k++) {
+                int idx = start + k;
+                chars[positions[idx]] = (char) (bases[idx] + (outDigits[k] & 0xFF));
+            }
+            return new String(chars);
+        }
+
         BigInteger domain = BigInteger.ONE;
         BigInteger value = BigInteger.ZERO;
-        StringBuilder shapeTag = new StringBuilder(end - start);
         for (int i = start; i < end; i++) {
             int r = radices[i];
             int d = input.charAt(positions[i]) - bases[i];
             domain = domain.multiply(BigInteger.valueOf(r));
             value = value.multiply(BigInteger.valueOf(r)).add(BigInteger.valueOf(d));
-            shapeTag.append(r == 10 ? '9' : (bases[i] == 'A' ? 'A' : 'a'));
         }
 
-        String effTweak = (tweak != null ? tweak : "") + "#" + shapeTag;
         BigInteger outVal = encrypt
                 ? encryptBigIndex(value, domain, effTweak)
                 : decryptBigIndex(value, domain, effTweak);

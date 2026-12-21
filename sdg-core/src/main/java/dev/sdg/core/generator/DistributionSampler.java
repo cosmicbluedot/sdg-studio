@@ -23,7 +23,7 @@ import java.util.random.RandomGenerator;
  * Statistical distribution sampling, business-day calendar snapping, checksum generators,
  * type coercion, and constraint-bound helpers shared across column value strategies.
  */
-final class DistributionSampler {
+public final class DistributionSampler {
 
     static final LocalDate DEFAULT_START_DATE = LocalDate.of(2020, 1, 1);
     static final LocalDate DEFAULT_END_DATE = LocalDate.of(2026, 12, 31);
@@ -68,7 +68,7 @@ final class DistributionSampler {
         return sb.toString();
     }
 
-    static double sampleNumericInRange(double min, double max, ColumnRuleConfig rule, RandomGenerator rng) {
+    public static double sampleNumericInRange(double min, double max, ColumnRuleConfig rule, RandomGenerator rng) {
         if (min >= max) return min;
         return DistributionFactory.fromRule(rule, min, max).sample(rng);
     }

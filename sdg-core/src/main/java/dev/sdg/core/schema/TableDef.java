@@ -1,5 +1,7 @@
 package dev.sdg.core.schema;
 
+import dev.sdg.core.api.PublicApi;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -9,6 +11,7 @@ import java.util.Optional;
 /**
  * Normalized representation of a database table and all of its constraints.
  */
+@PublicApi
 public record TableDef(
         TableId id,
         List<ColumnDef> columns,

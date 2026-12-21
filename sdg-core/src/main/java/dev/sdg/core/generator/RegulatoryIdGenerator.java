@@ -296,7 +296,7 @@ public final class RegulatoryIdGenerator {
             else if (c == '@') v = 37;
             else if (c == '#') v = 38;
             else v = 0;
-            if (i % 2 == 1) v *= 2;
+            if ((i & 1) != 0) v *= 2;
             sum += (v / 10) + (v % 10);
         }
         return (char) ('0' + ((10 - (sum % 10)) % 10));

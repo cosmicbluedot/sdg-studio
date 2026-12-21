@@ -1,5 +1,6 @@
 package dev.sdg.core.schema;
 
+import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.dialect.DialectType;
 
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ import java.util.Optional;
 /**
  * Complete normalized database schema containing tables, columns, constraints, and relationships.
  */
+@PublicApi
 public final class SchemaModel {
 
     private final DialectType dialect;

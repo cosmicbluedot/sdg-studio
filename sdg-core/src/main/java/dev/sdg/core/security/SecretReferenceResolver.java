@@ -1,5 +1,6 @@
 package dev.sdg.core.security;
 
+import dev.sdg.core.api.PublicApi;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -27,6 +28,7 @@ import java.util.function.Function;
  * </ul>
  * Values not starting with one of the above prefixes are returned verbatim.</p>
  */
+@PublicApi
 public final class SecretReferenceResolver {
 
     public static final String PREFIX_ENV = "env:";

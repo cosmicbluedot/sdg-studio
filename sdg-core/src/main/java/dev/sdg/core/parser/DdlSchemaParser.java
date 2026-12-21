@@ -1,5 +1,6 @@
 package dev.sdg.core.parser;
 
+import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.dialect.DatabaseDialect;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
@@ -28,6 +29,7 @@ import java.util.regex.Pattern;
  * Combines pre-scan extraction of dialect-specific column flags (IDENTITY, PERSISTED/GENERATED,
  * DB2 SYSTEM_TIME temporal columns, CHECK expressions) with JSqlParser AST parsing.
  */
+@PublicApi
 public final class DdlSchemaParser {
 
     private static final Logger log = LoggerFactory.getLogger(DdlSchemaParser.class);

@@ -54,7 +54,7 @@ public class SeasonalPatternConfig {
         public void setStartDate(String startDate) { this.startDate = startDate; }
         public String getEndDate() { return endDate; }
         public void setEndDate(String endDate) { this.endDate = endDate; }
-        public Double getMultiplier() { return multiplier == null ? 1.0 : multiplier; }
+        public Double getMultiplier() { return multiplier == null ? Double.valueOf(1.0) : multiplier; }
         public void setMultiplier(Double multiplier) { this.multiplier = multiplier; }
     }
 

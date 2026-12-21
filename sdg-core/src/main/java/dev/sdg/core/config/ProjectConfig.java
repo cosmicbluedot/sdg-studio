@@ -1,6 +1,7 @@
 package dev.sdg.core.config;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.schema.TableId;
 
@@ -14,6 +15,7 @@ import java.util.Optional;
  * Root workspace configuration serialized to/from {@code sdg-project.yaml} and shared across
  * Web UI, CLI, and CI/CD pipelines.
  */
+@PublicApi
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class ProjectConfig {
 

@@ -1,10 +1,13 @@
 package dev.sdg.core.schema;
 
+import dev.sdg.core.api.PublicApi;
+
 import java.util.Objects;
 
 /**
  * Normalized column metadata across all supported dialects.
  */
+@PublicApi
 public record ColumnDef(
         String name,
         String rawSqlType,
