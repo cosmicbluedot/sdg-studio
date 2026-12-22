@@ -425,8 +425,8 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
     await user.click(screen.getByRole('button', { name: /All Business Rules/i }));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/business-rules'));
 
-    // Open Command Palette via header button and jump to JDBC Drivers
-    await user.click(screen.getByRole('button', { name: /Search or jump/i }));
+    // Open Command Palette via header button (responsive: "Search or jump..." at >=lg, "Jump to table or page" at <lg)
+    await user.click(screen.getByRole('button', { name: /Search or jump|Jump to table or page/i }));
     const cmdDialog = await screen.findByRole('dialog');
     const cmdInput = within(cmdDialog).getByRole('textbox');
     await user.type(cmdInput, 'JDBC Drivers');
