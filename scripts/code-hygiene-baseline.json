@@ -1,0 +1,69 @@
+{
+  "defaultMaxLines": 550,
+  "sourceRoots": [
+    "sdg-core/src/main/java",
+    "sdg-exporters/src/main/java",
+    "sdg-exporter-parquet/src/main/java",
+    "sdg-cli/src/main/java",
+    "sdg-server/src/main/java",
+    "sdg-spring-boot-starter/src/main/java",
+    "sdg-ui/src",
+    "sdg-sdk-ts/src",
+    "sdg-sdk-python/sdg_client"
+  ],
+  "exemptPatterns": [
+    "^sdg-ui/src/generated/"
+  ],
+  "overrides": {
+    "sdg-core/src/main/java/dev/sdg/core/generator/FormatPreservingCipher.java": {
+      "maxLines": 650,
+      "reason": "Self-contained NIST SP 800-38G AES-FF1 and legacy Feistel cycle-walking cipher"
+    },
+    "sdg-ui/src/components/ruleGuidesData.ts": {
+      "maxLines": 900,
+      "reason": "Static lazy-loaded help catalog and inline rule examples"
+    }
+  },
+  "ratchetBaseline": {
+    "sdg-cli/src/main/java/dev/sdg/cli/cmd/BenchmarkCommand.java": 584,
+    "sdg-core/src/main/java/dev/sdg/core/config/ProjectConfigLoader.java": 663,
+    "sdg-core/src/main/java/dev/sdg/core/generator/RowAssignmentPlanner.java": 704,
+    "sdg-core/src/main/java/dev/sdg/core/generator/RowGenerationPipeline.java": 557,
+    "sdg-core/src/main/java/dev/sdg/core/generator/TableCopulaRuntime.java": 556,
+    "sdg-core/src/main/java/dev/sdg/core/parser/JdbcSchemaIntrospector.java": 707,
+    "sdg-core/src/main/java/dev/sdg/core/profiler/ProfileApplier.java": 642,
+    "sdg-core/src/main/java/dev/sdg/core/schema/SchemaDriftAnalyzer.java": 602,
+    "sdg-exporters/src/main/java/dev/sdg/exporters/JdbcBatchExporter.java": 647,
+    "sdg-exporters/src/main/java/dev/sdg/exporters/JdbcCopyAndMaskRunner.java": 686,
+    "sdg-exporters/src/main/java/dev/sdg/exporters/RelationalSubsetResolver.java": 763,
+    "sdg-sdk-ts/src/index.ts": 565,
+    "sdg-server/src/main/java/dev/sdg/server/jobs/CopyMaskOrchestrator.java": 620,
+    "sdg-server/src/main/java/dev/sdg/server/storage/JdbcWorkspaceStore.java": 788,
+    "sdg-server/src/main/java/dev/sdg/server/webhooks/WebhookService.java": 667,
+    "sdg-ui/src/components/AdvancedStatsRulesEditors.tsx": 880,
+    "sdg-ui/src/components/BusinessRulesPanel.tsx": 663,
+    "sdg-ui/src/components/ColumnRulesEditor.tsx": 814,
+    "sdg-ui/src/components/CopyMaskView.tsx": 760,
+    "sdg-ui/src/components/CurvePreviewChart.tsx": 760,
+    "sdg-ui/src/components/RunPanel.tsx": 609,
+    "sdg-ui/src/components/StatisticalRangeEditor.tsx": 840,
+    "sdg-ui/src/components/TableScopePicker.tsx": 554,
+    "sdg-ui/src/components/TemplatesView.tsx": 750,
+    "sdg-ui/src/components/admin/AdminProjectsTab.tsx": 551,
+    "sdg-ui/src/components/copyMask/CopyMaskStep1Connections.tsx": 591,
+    "sdg-ui/src/components/diagram/erLayoutAndExport.ts": 621,
+    "sdg-ui/src/components/rules/ConstraintsAndHierarchyAccordions.tsx": 906,
+    "sdg-ui/src/components/rules/RuleWizardModal.tsx": 658,
+    "sdg-ui/src/components/rules/SplitsAndIntervalsAccordions.tsx": 831,
+    "sdg-ui/src/components/rules/StateMachineRuleAccordion.tsx": 602,
+    "sdg-ui/src/components/rules/ruleOverviewSummaries.ts": 560,
+    "sdg-ui/src/components/runs/RunQualityReport.tsx": 675,
+    "sdg-ui/src/components/tables/ColumnGeneratorControls.tsx": 863
+  },
+  "allowedGlobalSpotBugsPatterns": [
+    "EI_EXPOSE_REP",
+    "EI_EXPOSE_REP2",
+    "CT_CONSTRUCTOR_THROW",
+    "RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE"
+  ]
+}

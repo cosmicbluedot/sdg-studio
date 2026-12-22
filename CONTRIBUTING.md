@@ -126,6 +126,11 @@ podman run --rm -e HOME=/tmp -v "$(pwd):/docs" \
 - **Bundle budget:** Entry chunk must stay `<= 40 kB` gzip and total eager bundle `<= 260 kB` gzip (`npm run check:budget`). Keep heavy views (CodeMirror, React Flow, Admin Portal) lazy-loaded.
 - **Accessibility:** All new UI controls must satisfy **WCAG 2.2 AA** contrast and minimum target size (`24x24px`) in both Light and Dark themes, support full keyboard navigation, and pass `sdg-e2e` `axe-core` checks.
 
+### Code Hygiene Ratchet (File-Size Ceiling & SpotBugs Scope Guard)
+- Every new Java, TypeScript, and Python production source file must stay **`<= 550` LOC** (`scripts/check-code-hygiene.mjs`, enforced on every PR in `.github/workflows/ci.yml`).
+- Existing files above 550 LOC are locked at their current line count in `scripts/code-hygiene-baseline.json` so they can only shrink, never grow. After decomposing a grandfathered file, run `node scripts/check-code-hygiene.mjs --tighten` to ratchet the baseline downward (it never raises caps).
+- Every `<Match>` rule in `spotbugs-exclude.xml` must include a preceding `<!-- justification -->` comment and explicit `<Class>`/`<Package>` scope (unscoped global bug suppressions fail CI).
+
 ### Commits & Pull Requests
 - Use clear, scoped [Conventional Commits](https://www.conventionalcommits.org/) (e.g., `feat(core): ...`, `fix(ui): ...`, `docs(ops): ...`, `chore(helm): ...`).
 - Keep PRs focused and include tests for new behavior or bug fixes.
