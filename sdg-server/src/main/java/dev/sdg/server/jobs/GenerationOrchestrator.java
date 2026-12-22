@@ -16,6 +16,7 @@ import dev.sdg.exporters.parquet.ParquetExporter;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
+import dev.sdg.server.api.StudioFeaturesService;
 import dev.sdg.server.observability.RunTelemetry;
 import dev.sdg.server.security.ServerSecretService;
 import dev.sdg.server.storage.RunRecord;
@@ -120,6 +121,7 @@ public class GenerationOrchestrator {
             Map<String, ExistingKeyProvider> existingProvidersByDs = new HashMap<>();
             Map<String, Connection> connectionsByDs = new LinkedHashMap<>();
             Map<String, DialectType> dialectsByDs = new LinkedHashMap<>();
+            Map<Connection, TargetSchemaProvisioner.ProvisionPlan> deferredFkPlans = new LinkedHashMap<>();
             MultiDataSourceJdbcExporter multiJdbcExporter = null;
             JdbcBatchExporter singleJdbcExporter = null;
 
@@ -128,12 +130,12 @@ public class GenerationOrchestrator {
                 if (hasMultiTargets) {
                     multiJdbcExporter = setupMultiTargetJdbc(
                             record, cfg, req, schema, plan,
-                            openConnections, connectionsByDs, dialectsByDs, existingProvidersByDs);
+                            openConnections, connectionsByDs, dialectsByDs, existingProvidersByDs, deferredFkPlans);
                     sinks.add(multiJdbcExporter);
                 } else {
                     singleJdbcExporter = setupSingleTargetJdbc(
                             record, cfg, req, plan,
-                            openConnections, connectionsByDs, dialectsByDs, existingProvidersByDs);
+                            openConnections, connectionsByDs, dialectsByDs, existingProvidersByDs, deferredFkPlans);
                     sinks.add(singleJdbcExporter);
                 }
             }
@@ -153,6 +155,9 @@ public class GenerationOrchestrator {
             try (CompositeRowSink composite = new CompositeRowSink(sinks)) {
                 report = new SyntheticDataGenerator().generate(
                         schema, cfg, composite, wsDir, keyProvider, record::isCancelRequested);
+            }
+            for (Map.Entry<Connection, TargetSchemaProvisioner.ProvisionPlan> fkEntry : deferredFkPlans.entrySet()) {
+                TargetSchemaProvisioner.applyDeferredForeignKeys(fkEntry.getKey(), fkEntry.getValue());
             }
 
             final MultiDataSourceJdbcExporter finalMultiJdbc = multiJdbcExporter;
@@ -282,7 +287,8 @@ public class GenerationOrchestrator {
             List<Connection> openConnections,
             Map<String, Connection> connectionsByDs,
             Map<String, DialectType> dialectsByDs,
-            Map<String, ExistingKeyProvider> existingProvidersByDs
+            Map<String, ExistingKeyProvider> existingProvidersByDs,
+            Map<Connection, TargetSchemaProvisioner.ProvisionPlan> deferredFkPlans
     ) throws Exception {
         Map<String, JdbcBatchExporter> exportersByDs = new LinkedHashMap<>();
         Path runManifestDir = runStore.resolveRunsDir(record.workspace());
@@ -319,6 +325,18 @@ public class GenerationOrchestrator {
                     || Boolean.TRUE.equals(req.allowProdOverride());
 
             String dsFilter = "default".equals(dsId) ? null : dsId;
+            boolean provisionMissing = Boolean.TRUE.equals(spec.provisionMissingTables())
+                    || Boolean.TRUE.equals(req.provisionMissingTables());
+            if (provisionMissing) {
+                TargetSchemaProvisioner.ProvisionPlan provPlan =
+                        StudioFeaturesService.provisionMissingTablesBeforeLoad(
+                                conn, dsDialect, tablesForDataSource(plan, dsFilter), cfg,
+                                resolvedSpecUrl, prodOverride, props.isPrivateJdbcHostsAllowed());
+                if (!provPlan.foreignKeyStatements().isEmpty()) {
+                    deferredFkPlans.put(conn, provPlan);
+                }
+            }
+
             JdbcBatchExporter exp = new JdbcBatchExporter(
                     conn, targetUrl, cfg, dsDialect, plan, mode, prodOverride, runManifestDir, dsFilter);
             exp.setBulkLoadOptions(bulkOpts);
@@ -337,7 +355,8 @@ public class GenerationOrchestrator {
             List<Connection> openConnections,
             Map<String, Connection> connectionsByDs,
             Map<String, DialectType> dialectsByDs,
-            Map<String, ExistingKeyProvider> existingProvidersByDs
+            Map<String, ExistingKeyProvider> existingProvidersByDs,
+            Map<Connection, TargetSchemaProvisioner.ProvisionPlan> deferredFkPlans
     ) throws Exception {
         if (req.jdbcUrl() == null || req.jdbcUrl().isBlank()) {
             throw new IllegalArgumentException("jdbcUrl is required for Direct DB (JDBC) export");
@@ -356,14 +375,39 @@ public class GenerationOrchestrator {
         connectionsByDs.put("default", conn);
         dialectsByDs.put("default", targetDialect);
 
+        boolean prodOverride = Boolean.TRUE.equals(req.allowProdOverride());
+        if (Boolean.TRUE.equals(req.provisionMissingTables())) {
+            TargetSchemaProvisioner.ProvisionPlan provPlan =
+                    StudioFeaturesService.provisionMissingTablesBeforeLoad(
+                            conn, targetDialect, tablesForDataSource(plan, null), cfg,
+                            resolvedUrl, prodOverride, props.isPrivateJdbcHostsAllowed());
+            if (!provPlan.foreignKeyStatements().isEmpty()) {
+                deferredFkPlans.put(conn, provPlan);
+            }
+        }
+
         JdbcBatchExporter.LoadMode mode = req.loadMode() != null ? req.loadMode() : JdbcBatchExporter.LoadMode.APPEND;
         JdbcBatchExporter exporter = new JdbcBatchExporter(
                 conn, targetUrl, cfg, targetDialect, plan, mode,
-                Boolean.TRUE.equals(req.allowProdOverride()),
+                prodOverride,
                 runStore.resolveRunsDir(record.workspace()), null);
         exporter.setBulkLoadOptions(bulkOpts);
         existingProvidersByDs.put("default", new JdbcExistingKeyProvider(conn, targetDialect));
         return exporter;
+    }
+
+    private static List<TableDef> tablesForDataSource(GenerationPlan plan, String dsFilter) {
+        List<TableDef> out = new ArrayList<>(plan.insertOrder().size());
+        for (var tp : plan.insertOrder()) {
+            TableDef td = tp.table();
+            if (dsFilter != null && !dsFilter.isBlank()
+                    && td.id().dataSource() != null
+                    && !dsFilter.equalsIgnoreCase(td.id().dataSource())) {
+                continue;
+            }
+            out.add(td);
+        }
+        return out;
     }
 
     private static void addFileExporters(

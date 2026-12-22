@@ -42,6 +42,12 @@ const DeleteProjectModal = lazy(() =>
 const NewProjectModal = lazy(() =>
   import('../modals/ProjectLifecycleModals').then((m) => ({ default: m.NewProjectModal }))
 );
+const LivePreviewDrawer = lazy(() =>
+  import('../preview/LivePreviewDrawer').then((m) => ({ default: m.LivePreviewDrawer }))
+);
+const ViewSynthesisModal = lazy(() =>
+  import('../modals/ViewSynthesisModal').then((m) => ({ default: m.ViewSynthesisModal }))
+);
 
 interface LiveDbController {
   opened: boolean;
@@ -75,7 +81,9 @@ export interface WorkspaceDialogsProps {
   savedConfig: ProjectConfig | null;
   yamlText: string;
   savedYamlText: string;
+  isConfigDirty: boolean;
   isYamlDirty: boolean;
+  selectedTable: string | null;
   globalSaving: boolean;
   canEditActive: boolean;
   workspaces: WorkspaceSummary[];
@@ -128,6 +136,8 @@ export interface WorkspaceDialogsProps {
   onOpenSmart: () => void;
   onOpenProfiler: () => void;
   onOpenPii: () => void;
+  onOpenLivePreview: () => void;
+  onOpenViewSynthesis: () => void;
   onOpenNewWs: () => void;
   onSwitchProject: (name: string) => void;
   driftDiff: SchemaDiff | null;
@@ -136,6 +146,10 @@ export interface WorkspaceDialogsProps {
   onCloseProfiler: () => void;
   piiModalOpen: boolean;
   onClosePii: () => void;
+  livePreviewOpen: boolean;
+  onCloseLivePreview: () => void;
+  viewSynthesisOpen: boolean;
+  onCloseViewSynthesis: () => void;
   accessOpen: boolean;
   onCloseAccess: () => void;
   onConfigDraftChange: (next: ProjectConfig) => void;
@@ -154,7 +168,9 @@ export function WorkspaceDialogs({
   savedConfig,
   yamlText,
   savedYamlText,
+  isConfigDirty,
   isYamlDirty,
+  selectedTable,
   globalSaving,
   canEditActive,
   workspaces,
@@ -207,6 +223,8 @@ export function WorkspaceDialogs({
   onOpenSmart,
   onOpenProfiler,
   onOpenPii,
+  onOpenLivePreview,
+  onOpenViewSynthesis,
   onOpenNewWs,
   onSwitchProject,
   driftDiff,
@@ -215,6 +233,10 @@ export function WorkspaceDialogs({
   onCloseProfiler,
   piiModalOpen,
   onClosePii,
+  livePreviewOpen,
+  onCloseLivePreview,
+  viewSynthesisOpen,
+  onCloseViewSynthesis,
   accessOpen,
   onCloseAccess,
   onConfigDraftChange,
@@ -360,6 +382,8 @@ export function WorkspaceDialogs({
               { label: 'JDBC Drivers Manager', group: 'Action', run: () => onOpenSettingsTab('drivers') },
               { label: 'Access Control & API Tokens', group: 'Action', run: onOpenAccess },
               { label: 'Manage Project Table Scope', group: 'Action', run: onOpenScope },
+              { label: 'Live Data Preview (25 rows)', group: 'Action', run: onOpenLivePreview },
+              { label: 'Populate Tables from SQL View', group: 'Action', run: onOpenViewSynthesis },
               { label: 'Auto-Configure Smart Rules', group: 'Action', run: onOpenSmart },
               { label: 'Zero-PII Profile (DB / CSV / profile.json)', group: 'Action', run: onOpenProfiler },
               { label: 'Auto-PII Scan & Bind Rules', group: 'Action', run: onOpenPii },
@@ -423,6 +447,33 @@ export function WorkspaceDialogs({
               notifications.show({ color: 'teal', title: 'PII rules applied to draft', message: summary });
             }}
             onClose={onClosePii}
+          />
+        )}
+
+        {activeWs && livePreviewOpen && (
+          <LivePreviewDrawer
+            opened={livePreviewOpen}
+            workspace={activeWs}
+            config={config}
+            isConfigDirty={isConfigDirty}
+            focusTable={section === 'rules' ? selectedTable : null}
+            onClose={onCloseLivePreview}
+          />
+        )}
+
+        {activeWs && config && schema && viewSynthesisOpen && (
+          <ViewSynthesisModal
+            opened={viewSynthesisOpen}
+            workspace={activeWs}
+            tables={schema.tables}
+            dataSources={schema.dataSources}
+            config={config}
+            canEdit={canEditActive}
+            onApplyDraft={(nextCfg, summary) => {
+              onConfigDraftChange(nextCfg);
+              notifications.show({ color: 'teal', title: 'SQL view rules applied to draft', message: summary });
+            }}
+            onClose={onCloseViewSynthesis}
           />
         )}
 

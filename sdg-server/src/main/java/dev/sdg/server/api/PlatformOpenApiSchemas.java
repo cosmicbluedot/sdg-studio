@@ -161,11 +161,12 @@ final class PlatformOpenApiSchemas {
     }
 
     private static void addRunAndVendingSchemas(Map<String, Object> s) {
-        s.put("StartRunRequest", obj(Map.of(
-                "formats", arrayOf(str()), "seedOverride", integer(),
-                "jdbcUrl", str(), "username", str(), "password", str(),
-                "loadMode", str(), "allowProdOverride", bool(),
-                "subsetTables", arrayOf(str()), "includeChildTables", bool(), "bulkLoadMode", str()
+        s.put("StartRunRequest", obj(Map.ofEntries(
+                prop("formats", arrayOf(str())), prop("seedOverride", integer()),
+                prop("jdbcUrl", str()), prop("username", str()), prop("password", str()),
+                prop("loadMode", str()), prop("allowProdOverride", bool()),
+                prop("subsetTables", arrayOf(str())), prop("includeChildTables", bool()),
+                prop("bulkLoadMode", str()), prop("provisionMissingTables", bool())
         )));
         s.put("CopyMaskStartRequest", obj(List.of("sourceJdbcUrl"), Map.of(
                 "sourceDataSourceId", str(), "sourceJdbcUrl", str(),

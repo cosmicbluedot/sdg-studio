@@ -77,6 +77,7 @@ describe('sessionStorage credential hygiene', () => {
         allowProdOverride: false,
         bulkLoadMode: 'AUTO',
         allowLocalInfile: false,
+        provisionMissingTables: true,
       },
     });
     const raw = window.sessionStorage.getItem(runTargetSessionKey('demo')) ?? '';
@@ -84,12 +85,14 @@ describe('sessionStorage credential hygiene', () => {
     expect(raw).not.toContain('"password"');
     expect(raw).not.toContain('"passwordRef"');
     expect(raw).toContain('jdbc:postgresql://qa.local:5432/app');
+    expect(raw).toContain('"provisionMissingTables":true');
 
     const loaded = loadInitialRunTargets('demo', [
       { id: 'primary', name: 'Primary', dialect: 'POSTGRESQL', ddlFiles: [] },
     ]);
     expect(loaded.primary.password).toBe('');
     expect(loaded.primary.jdbcUrl).toBe('jdbc:postgresql://qa.local:5432/app');
+    expect(loaded.primary.provisionMissingTables).toBe(true);
 
     saveSessionCreds('demo', {
       sourceDsId: 'src',

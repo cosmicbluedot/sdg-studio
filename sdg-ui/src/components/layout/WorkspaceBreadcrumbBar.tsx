@@ -1,5 +1,5 @@
 import { Breadcrumbs, Button, Group, Select, Text, UnstyledButton } from '@mantine/core';
-import { ArrowLeft, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Eye, ShieldCheck } from 'lucide-react';
 import { formatSqlTableName, formatTableId, type TableDef } from '../../types';
 import type { NavSection } from '../../utils/routing';
 
@@ -14,6 +14,7 @@ interface WorkspaceBreadcrumbBarProps {
   onGoSources: () => void;
   onSwitchTable: (tableId: string) => void;
   onOpenBusinessRules: () => void;
+  onOpenLivePreview?: () => void;
 }
 
 export function WorkspaceBreadcrumbBar({
@@ -27,6 +28,7 @@ export function WorkspaceBreadcrumbBar({
   onGoSources,
   onSwitchTable,
   onOpenBusinessRules,
+  onOpenLivePreview,
 }: WorkspaceBreadcrumbBarProps) {
   return (
     <Group
@@ -88,15 +90,28 @@ export function WorkspaceBreadcrumbBar({
         </Breadcrumbs>
       </Group>
       {section === 'rules' && (
-        <Button
-          size="compact-xs"
-          variant="subtle"
-          color="gray"
-          leftSection={<ShieldCheck size={12} />}
-          onClick={onOpenBusinessRules}
-        >
-          All Business Rules
-        </Button>
+        <Group gap="xs" wrap="nowrap">
+          {onOpenLivePreview && (
+            <Button
+              size="compact-xs"
+              variant="light"
+              color="indigo"
+              leftSection={<Eye size={12} aria-hidden="true" />}
+              onClick={onOpenLivePreview}
+            >
+              Preview Rows
+            </Button>
+          )}
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            color="gray"
+            leftSection={<ShieldCheck size={12} aria-hidden="true" />}
+            onClick={onOpenBusinessRules}
+          >
+            All Business Rules
+          </Button>
+        </Group>
       )}
     </Group>
   );

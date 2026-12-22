@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Card, Group, Stack, Stepper, Table, Text, ThemeIcon, Title } from '@mantine/core';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Badge, Button, Card, Group, Stack, Stepper, Text, ThemeIcon, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Lock, RotateCcw, Save, ShieldAlert } from 'lucide-react';
 import { api } from '../api';
@@ -24,10 +24,16 @@ import {
   saveSessionCreds,
   type SessionCreds,
 } from './copyMask/copyMaskConstants';
+import { CopyMaskReadOnlyPolicyCard } from './copyMask/CopyMaskReadOnlyPolicyCard';
 import { CopyMaskStep1Connections } from './copyMask/CopyMaskStep1Connections';
 import { CopyMaskStep2PiiPolicy } from './copyMask/CopyMaskStep2PiiPolicy';
 import { CopyMaskStep3DryRun } from './copyMask/CopyMaskStep3DryRun';
 import { CopyMaskStep4Execution } from './copyMask/CopyMaskStep4Execution';
+import { isSecretReference } from './runs/runTargetStorage';
+
+const TargetSchemaProvisionModal = lazy(() =>
+  import('./modals/TargetSchemaProvisionModal').then((m) => ({ default: m.TargetSchemaProvisionModal }))
+);
 
 interface CopyMaskViewProps {
   workspace: string;
@@ -86,6 +92,7 @@ export function CopyMaskView({
 
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewData, setPreviewData] = useState<CopyMaskDryRunPreview | null>(null);
+  const [provisionOpen, setProvisionOpen] = useState(false);
 
   const [launching, setLaunching] = useState(false);
   const [activeRun, setActiveRun] = useState<RunStatusResponse | null>(null);
@@ -573,61 +580,11 @@ export function CopyMaskView({
       </Card>
 
       {!canRun ? (
-        <Card withBorder shadow="xs" padding="md">
-          <Stack gap="sm">
-            <Group justify="space-between" wrap="wrap">
-              <div>
-                <Text size="sm" fw={700}>
-                  Saved PII Masking Policy (Read-Only)
-                </Text>
-                <Text size="xs" c="dimmed">
-                  Executing Copy &amp; Mask migrations requires RUNNER access; editing PII policies requires EDITOR or
-                  PROJECT_ADMIN.
-                </Text>
-              </div>
-              <Group gap="xs">
-                <Badge size="xs" variant="light" color="indigo">
-                  FK Mode: {masking.fkMode ?? 'FK_COHERENT'}
-                </Badge>
-                <Badge size="xs" variant="light" color="teal">
-                  {totalConfiguredPiiCols} Masked Column{totalConfiguredPiiCols === 1 ? '' : 's'}
-                </Badge>
-              </Group>
-            </Group>
-            {totalConfiguredPiiCols === 0 ? (
-              <Text size="xs" c="dimmed" fs="italic" py="sm">
-                No PII masking columns are configured for {workspace} yet.
-              </Text>
-            ) : (
-              <Table fz="xs" withTableBorder striped>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Table</Table.Th>
-                    <Table.Th>Column</Table.Th>
-                    <Table.Th>Masking Strategy</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {Object.entries(masking.tables ?? {}).flatMap(([tbl, cols]) =>
-                    Object.entries(cols ?? {}).map(([col, strat]) => (
-                      <Table.Tr key={`${tbl}.${col}`}>
-                        <Table.Td ff="monospace">{tbl}</Table.Td>
-                        <Table.Td ff="monospace" fw={600}>
-                          {col}
-                        </Table.Td>
-                        <Table.Td>
-                          <Badge size="xs" color="teal" variant="light">
-                            {strat}
-                          </Badge>
-                        </Table.Td>
-                      </Table.Tr>
-                    ))
-                  )}
-                </Table.Tbody>
-              </Table>
-            )}
-          </Stack>
-        </Card>
+        <CopyMaskReadOnlyPolicyCard
+          workspace={workspace}
+          masking={masking}
+          totalConfiguredPiiCols={totalConfiguredPiiCols}
+        />
       ) : (
         <Card withBorder shadow="xs" padding="md">
           <Stepper
@@ -722,9 +679,11 @@ export function CopyMaskView({
           {step === 2 && (
             <CopyMaskStep3DryRun
               sourceUrl={creds.sourceUrl}
+              targetUrl={creds.targetUrl}
               previewLoading={previewLoading}
               previewData={previewData}
               onRunPreview={handleDryRunPreview}
+              onOpenProvisionModal={() => setProvisionOpen(true)}
               onBack={() => setStep(1)}
               onNext={() => setStep(3)}
             />
@@ -754,6 +713,26 @@ export function CopyMaskView({
             />
           )}
         </Card>
+      )}
+
+      {provisionOpen && (
+        <Suspense fallback={null}>
+          <TargetSchemaProvisionModal
+            opened={provisionOpen}
+            onClose={() => setProvisionOpen(false)}
+            workspace={workspace}
+            jdbcUrl={creds.targetUrl}
+            username={creds.targetUser}
+            password={isSecretReference(creds.targetPass) ? undefined : creds.targetPass}
+            passwordRef={isSecretReference(creds.targetPass) ? creds.targetPass.trim() : undefined}
+            dialect={effectiveSources.find((d) => d.id === creds.sourceDsId)?.dialect ?? config.dialect}
+            dataSourceId={dataSources.length > 1 ? creds.sourceDsId : undefined}
+            subsetTables={effectiveIncludedTables.length > 0 ? effectiveIncludedTables : undefined}
+            allowProtectedHost={allowProdOverride}
+            canEdit={canEditPolicy}
+            onProvisioned={() => void handleDryRunPreview()}
+          />
+        </Suspense>
       )}
     </Stack>
   );

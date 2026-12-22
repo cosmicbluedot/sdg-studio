@@ -96,9 +96,7 @@ export function RunPanel({
 
   const prevWorkspaceRef = useRef(workspace);
   useEffect(() => {
-    if (prevWorkspaceRef.current !== workspace) {
-      prevWorkspaceRef.current = workspace;
-    }
+    prevWorkspaceRef.current = workspace;
     setScopeMode(projectScope.hasScope ? 'project' : 'all');
   }, [workspace, projectScope.hasScope]);
 
@@ -308,6 +306,7 @@ export function RunPanel({
         allowProdOverride: needsJdbc && singleTarget ? singleTarget.allowProdOverride : undefined,
         bulkLoadMode: needsJdbc && singleTarget ? (singleTarget.bulkLoadMode ?? 'AUTO') : undefined,
         allowLocalInfile: needsJdbc && singleTarget ? Boolean(singleTarget.allowLocalInfile) : undefined,
+        provisionMissingTables: needsJdbc && singleTarget ? Boolean(singleTarget.provisionMissingTables) : undefined,
         generateBulkScripts: formats.includes('CSV') && generateBulkScripts ? true : undefined,
         jdbcTargets: needsJdbc ? targets : undefined,
         subsetTables: effectiveSubsetTables,

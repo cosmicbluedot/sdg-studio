@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Validate SDG project against latest DDL
-        uses: cosmicbluedot/sdg-studio@v0.2.3
+        uses: cosmicbluedot/sdg-studio@v0.3.0
         with:
           command: validate
           project: db/sdg-project.yaml
@@ -52,7 +52,7 @@ jobs:
           strict: "true"
 
       - name: Generate deterministic SQL seed fixture
-        uses: cosmicbluedot/sdg-studio@v0.2.3
+        uses: cosmicbluedot/sdg-studio@v0.3.0
         with:
           command: generate
           project: db/sdg-project.yaml

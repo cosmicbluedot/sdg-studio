@@ -32,6 +32,7 @@ interface DataSourcesViewProps {
   onOpenLiveDb: (dataSourceId?: string, dialect?: DialectType) => void;
   onOpenZeroPiiProfiler?: () => void;
   onOpenAutoPii?: () => void;
+  onOpenViewSynthesis?: () => void;
   onOpenScopeModal?: () => void;
   onSelectTable: (tableKey: string, focusSection?: BusinessRuleSectionId) => void;
 }
@@ -46,6 +47,7 @@ export function DataSourcesView({
   onOpenLiveDb,
   onOpenZeroPiiProfiler,
   onOpenAutoPii,
+  onOpenViewSynthesis,
   onOpenScopeModal,
   onSelectTable,
 }: DataSourcesViewProps) {
@@ -113,6 +115,7 @@ export function DataSourcesView({
         onOpenLiveDb={onOpenLiveDb}
         onOpenZeroPiiProfiler={onOpenZeroPiiProfiler}
         onOpenAutoPii={onOpenAutoPii}
+        onOpenViewSynthesis={onOpenViewSynthesis}
         onOpenScopeModal={onOpenScopeModal}
       />
 

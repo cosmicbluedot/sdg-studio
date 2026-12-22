@@ -28,6 +28,8 @@ export function App() {
   const [diffOpen, setDiffOpen] = useState(false);
   const [profilerModalOpen, setProfilerModalOpen] = useState(false);
   const [piiModalOpen, setPiiModalOpen] = useState(false);
+  const [livePreviewOpen, setLivePreviewOpen] = useState(false);
+  const [viewSynthesisOpen, setViewSynthesisOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
   const [driftDiff, setDriftDiff] = useState<SchemaDiff | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -35,6 +37,8 @@ export function App() {
 
   const handleBeforeProjectSwitch = useCallback(() => {
     setDiffOpen(false);
+    setLivePreviewOpen(false);
+    setViewSynthesisOpen(false);
     setDriftDiff(null);
   }, []);
 
@@ -135,6 +139,7 @@ export function App() {
             setCmdQuery('');
             setCmdOpen(true);
           }}
+          onOpenLivePreview={() => setLivePreviewOpen(true)}
           onOpenSmartRules={modals.handleOpenSmartRules}
           onOpenNewProject={() => modals.setNewWsOpen(true)}
           onSwitchDevPersona={(email) =>
@@ -186,6 +191,7 @@ export function App() {
                 onGoSources={() => nav.navigateTo('sources')}
                 onSwitchTable={(tbl) => nav.navigateTo('rules', { table: tbl, focusSection: null, pushHistory: false })}
                 onOpenBusinessRules={() => nav.navigateTo('business-rules')}
+                onOpenLivePreview={() => setLivePreviewOpen(true)}
               />
             )}
 
@@ -262,6 +268,7 @@ export function App() {
               onOpenSmartRules={modals.handleOpenSmartRules}
               onOpenProfiler={() => setProfilerModalOpen(true)}
               onOpenPii={() => setPiiModalOpen(true)}
+              onOpenViewSynthesis={() => setViewSynthesisOpen(true)}
               onOpenScopeModal={modals.openProjectScopeModal}
               onOpenNewProject={() => modals.setNewWsOpen(true)}
               onRequestDeleteProject={() => modals.setDeleteWsOpen(true)}
@@ -302,7 +309,9 @@ export function App() {
           savedConfig={draft.savedConfig}
           yamlText={draft.yamlText}
           savedYamlText={draft.savedYamlText}
+          isConfigDirty={draft.isConfigDirty}
           isYamlDirty={draft.isYamlDirty}
+          selectedTable={nav.selectedTable}
           globalSaving={draft.globalSaving}
           canEditActive={session.canEditActive}
           workspaces={session.workspaces}
@@ -361,6 +370,8 @@ export function App() {
           onOpenSmart={modals.handleOpenSmartRules}
           onOpenProfiler={() => setProfilerModalOpen(true)}
           onOpenPii={() => setPiiModalOpen(true)}
+          onOpenLivePreview={() => setLivePreviewOpen(true)}
+          onOpenViewSynthesis={() => setViewSynthesisOpen(true)}
           onOpenNewWs={() => modals.setNewWsOpen(true)}
           onSwitchProject={(name) => void session.switchProject(name)}
           driftDiff={driftDiff}
@@ -369,6 +380,10 @@ export function App() {
           onCloseProfiler={() => setProfilerModalOpen(false)}
           piiModalOpen={piiModalOpen}
           onClosePii={() => setPiiModalOpen(false)}
+          livePreviewOpen={livePreviewOpen}
+          onCloseLivePreview={() => setLivePreviewOpen(false)}
+          viewSynthesisOpen={viewSynthesisOpen}
+          onCloseViewSynthesis={() => setViewSynthesisOpen(false)}
           accessOpen={accessOpen}
           onCloseAccess={() => setAccessOpen(false)}
           onConfigDraftChange={draft.handleConfigDraftChange}

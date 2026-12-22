@@ -275,6 +275,7 @@ export interface JdbcTargetSpec {
   allowProdOverride?: boolean;
   bulkLoadMode?: BulkLoadMode;
   allowLocalInfile?: boolean;
+  provisionMissingTables?: boolean;
 }
 
 export interface RunStatusResponse {

@@ -104,6 +104,7 @@ describe('DataSourcesView & Sources Sections', () => {
     const onOpenLiveDb = vi.fn();
     const onOpenZeroPii = vi.fn();
     const onOpenAutoPii = vi.fn();
+    const onOpenViewSynthesis = vi.fn();
     const onOpenScope = vi.fn();
     const onSelectTable = vi.fn();
 
@@ -119,6 +120,7 @@ describe('DataSourcesView & Sources Sections', () => {
           onOpenLiveDb={onOpenLiveDb}
           onOpenZeroPiiProfiler={onOpenZeroPii}
           onOpenAutoPii={onOpenAutoPii}
+          onOpenViewSynthesis={onOpenViewSynthesis}
           onOpenScopeModal={onOpenScope}
           onSelectTable={onSelectTable}
         />
@@ -128,9 +130,11 @@ describe('DataSourcesView & Sources Sections', () => {
     // Header actions & data source card buttons
     fireEvent.click(screen.getByRole('button', { name: /Zero-PII Profile/i }));
     fireEvent.click(screen.getByRole('button', { name: /Auto-PII Scan/i }));
+    fireEvent.click(screen.getByRole('button', { name: /From SQL View/i }));
     fireEvent.click(screen.getByRole('button', { name: /Table Scope/i }));
     expect(onOpenZeroPii).toHaveBeenCalledTimes(1);
     expect(onOpenAutoPii).toHaveBeenCalledTimes(1);
+    expect(onOpenViewSynthesis).toHaveBeenCalledTimes(1);
     expect(onOpenScope).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Upload DDL' })[0]);

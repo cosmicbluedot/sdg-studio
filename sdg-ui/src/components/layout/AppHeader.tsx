@@ -17,6 +17,7 @@ import {
 } from '@mantine/core';
 import {
   ChevronDown,
+  Eye,
   FolderKanban,
   History,
   KeyRound,
@@ -57,6 +58,7 @@ interface AppHeaderProps {
   onSwitchProject: (name: string) => void;
   onOpenVersionHistory: () => void;
   onOpenCommandPalette: () => void;
+  onOpenLivePreview?: () => void;
   onOpenSmartRules: () => void;
   onOpenNewProject: () => void;
   onSwitchDevPersona: (email: string) => void;
@@ -88,6 +90,7 @@ export function AppHeader({
   onSwitchProject,
   onOpenVersionHistory,
   onOpenCommandPalette,
+  onOpenLivePreview,
   onOpenSmartRules,
   onOpenNewProject,
   onSwitchDevPersona,
@@ -199,6 +202,18 @@ export function AppHeader({
               <Search size={14} />
             </ActionIcon>
           </Tooltip>
+          {activeWs && tableCount > 0 && onOpenLivePreview && (
+            <Tooltip label="Synthesize an instant 25-row in-memory preview of your current draft">
+              <Button
+                size="xs"
+                variant="default"
+                leftSection={<Eye size={13} color="var(--mantine-color-indigo-6)" aria-hidden="true" />}
+                onClick={onOpenLivePreview}
+              >
+                Live Preview
+              </Button>
+            </Tooltip>
+          )}
           {activeWs && canEditActive && tableCount > 0 && (
             <Tooltip label="Analyze tables, constraints & relationships to auto-suggest realistic rules">
               <Button

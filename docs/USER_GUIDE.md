@@ -4,7 +4,7 @@
 
 # SDG Studio — The Complete User Guide & Field Reference
 
-> **Version:** 0.2.3 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, and Spring Boot 4 Starter.
+> **Version:** 0.3.0 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, and Spring Boot 4 Starter.
 >
 > **Companion Guides:** For deployment, Kubernetes Helm Chart, OIDC SSO setup, S3/Vault/Redis/AES-GCM configuration, and DBA-governed database migrations, see [Setup & Operations Guide](SETUP_AND_OPERATIONS_GUIDE.md). For measured scale performance, see [Benchmarks](BENCHMARKS.md).
 
@@ -47,8 +47,9 @@ flowchart LR
 12. [YAML & CI/CD, Data Vending API, Webhooks & Platform API v1 (`Integrate`)](#12-yaml--cicd-data-vending-api-webhooks--platform-api-v1-integrate)
 13. [Project Settings, Revisions, JDBC Drivers & Enterprise RBAC (`Settings` & `Admin Portal`)](#13-project-settings-revisions-jdbc-drivers--enterprise-rbac-settings--admin-portal)
 14. [CLI, GraalVM Native Binary, GitHub Action & Official SDKs](#14-cli-graalvm-native-binary-github-action--official-sdks)
-15. [Appendix A: SpEL Expressions & Dynamic Date Token Reference](#appendix-a-spel-expressions--dynamic-date-token-reference)
-16. [Appendix B: Keyboard Shortcuts & Quick Troubleshooting](#appendix-b-keyboard-shortcuts--quick-troubleshooting)
+15. [Live 25-Row Preview, SQL View Synthesis & Target DDL Provisioning](#15-live-25-row-preview-sql-view-synthesis--target-ddl-provisioning)
+16. [Appendix A: SpEL Expressions & Dynamic Date Token Reference](#appendix-a-spel-expressions--dynamic-date-token-reference)
+17. [Appendix B: Keyboard Shortcuts & Quick Troubleshooting](#appendix-b-keyboard-shortcuts--quick-troubleshooting)
 
 ---
 
@@ -711,7 +712,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./ # or cosmicbluedot/sdg-studio@v0.2.3
+      - uses: ./ # or cosmicbluedot/sdg-studio@v0.3.0
         with:
           project: examples/enterprise-invariants/sdg-project.yaml
           command: validate-and-generate
@@ -728,6 +729,28 @@ jobs:
 - **TypeScript SDK (`sdg-sdk-ts`, `@sdg-studio/sdk`)**: Zero-dependency typed client (`SdgClient` with `projects`, `runs`, `vending`, `webhooks`, `verifyWebhookSignature`), configurable timeouts, automatic `Retry-After` exponential-backoff retries on `429/502/503/504`, typed error hierarchy (`SdgAuthenticationError`, `SdgNotFoundError`, `SdgValidationError`, `SdgRateLimitError`, `SdgServerError`, `SdgTimeoutError`), and 21-endpoint OpenAPI parity verification.
 - **Python SDK (`sdg-sdk-python`, `sdg-studio-client`)**: Zero-dependency Python 3.10+ client (`SdgClient`, `with client.lease(...):` context manager, `wait_for_run`, `verify_webhook_signature`) with matching timeouts, `Retry-After` backoff retries, typed error hierarchy, and OpenAPI parity tests.
 - **Spring Boot 4 Starter (`sdg-spring-boot-starter`)**: JUnit 5 `@SdgSeed(project = "enterprise-invariants", bulkLoadMode = BulkLoadMode.AUTO, rollbackAfter = true)` for embedded transactional test seeding and `@SdgVend(project = "ecommerce-postgres", scenario = "active-customer")` injecting a live `VendingLease` parameter that auto-releases after the test.
+
+---
+
+## 15. Live 25-Row Preview, SQL View Synthesis & Target DDL Provisioning
+
+### 15.1 Live 25-Row In-Memory Preview Drawer
+Click **Live Preview** in the top bar (or **Preview Rows** inside Table Studio, or `⌘K` → *Live Data Preview*) to synthesize up to 50 deterministic rows purely in memory via `POST /api/v1/projects/{project}/preview/live` (bounded by a 5-second cooperative timeout):
+- **Unsaved Draft Support:** Previews your in-progress draft edits immediately before hitting Save, with an optional debounced **Auto-refresh** toggle.
+- **Focused or Full Scope:** Toggle between **Focused Table (+ FK Parents)** and **All Project Tables**, shuffle seeds, copy JSON/CSV, and inspect active rule highlights (`PK`, `FK`, generator type, `MASKED`), invariant counts, and assertions.
+- **Safe `EXISTING_DB` Handling:** Never connects to external databases during preview; synthesizes placeholder keys in memory with a visible notice.
+
+### 15.2 Populate Base Tables from a SQL `CREATE VIEW`
+Click **From SQL View** on the **Schema** toolbar (or `⌘K` → *Populate Tables from SQL View*) to parse any `CREATE [OR REPLACE] [MATERIALIZED] VIEW ... AS SELECT ...` (or bare `SELECT` / non-recursive `WITH` CTE) via `POST /api/v1/projects/{project}/views/analyze`, or import view definitions directly from a live database via `POST /api/v1/projects/{project}/views/introspect-live`:
+- **Transparent Classification:** Every extracted join, anti-join (`LEFT JOIN ... WHERE child.col IS NULL`), `WHERE` filter, and `GROUP BY`/`HAVING` clause is labeled **`ENFORCED`** (deterministic SDG rule), **`APPROXIMATED`** (cardinality/range floor), or **`UNSUPPORTED_MANUAL`** (exact SQL snippet surfaced for manual authoring).
+- **Projected View Simulation:** Preview both the simulated view output rows (with match rate) and underlying base tables before applying.
+- **Non-Destructive Apply Modes:** Choose **Apply to Project Rules** (merges into project draft rules & scope) or **Save as Named Scenario** (adds a named `ScenarioConfig` on each affected table while keeping all existing baseline rules intact).
+
+### 15.3 Target Schema DDL Provisioning (`CREATE_MISSING` & Guarded `CLEAN_RECREATE`)
+When targeting a fresh local or staging database in **Runs → Direct DB (JDBC)** or **Migrate → Copy & Mask Step 3 Dry-Run**, click **Provision Schema** (or enable **Auto-create missing target tables before load** on a Direct JDBC target):
+- **Plan First (Read-Only):** `POST /api/v1/projects/{project}/target-schema/plan` inspects live target metadata across PostgreSQL, MySQL, SQL Server, Oracle, DB2 LUW, and DB2 z/OS, classifying every scoped table as `MISSING`, `EXISTS_COMPATIBLE`, `EXISTS_WITH_DRIFT`, or `WILL_RECREATE` and showing the exact dialect-quoted SQL preview.
+- **Safe Additive Default (`CREATE_MISSING`):** Creates only missing schemas/tables (with optional deferred `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY` applied post-load), warns on column drift, and never drops or alters existing tables (`RUNNER+`).
+- **Guarded Destructive Mode (`CLEAN_RECREATE`):** Drops and recreates only the scoped tables in reverse FK order. Restricted to **`EDITOR+`**, blocked on protected production host patterns unless explicitly overridden, and requires both an explicit confirmation checkbox and typing the exact target database token before `POST /api/v1/projects/{project}/target-schema/apply` runs (audited as `SCHEMA_PROVISIONED`).
 
 ---
 
@@ -773,7 +796,7 @@ All SpEL expressions run strictly inside Spring's sandboxed `SimpleEvaluationCon
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `Direct DB (JDBC)` fails with `relation "..." does not exist` | Target DB doesn't have the project's DDL tables created yet | Run the project's `schema.sql` against the target DB first (in Compose, `ecommerce-postgres` & `enterprise-invariants` live in `sdg_demo`, and `live-pg-mysql-multi-db` lives in `sdg_core` / `sdg_billing` / `sdg_analytics`). |
+| `Direct DB (JDBC)` fails with `relation "..." does not exist` | Target DB doesn't have the project's DDL tables created yet | Click **Provision Schema** on the JDBC target card (or check **Auto-create missing target tables before load**) to preview & create missing tables automatically with deferred FKs, or run the project's `schema.sql` against the target DB first. |
 | `409 Conflict` on save | Another user or tab saved a newer revision | Click **Reload Latest** to merge cleanly, or **Overwrite Anyway** to force a new revision. |
 | `403 Forbidden (PII Separation of Duties)` | A `RUNNER` tried to omit or weaken a saved masked column | Expected guardrail; ask an `EDITOR` or `PROJECT_ADMIN` to update the saved PII policy. |
 | `Start Migration` disabled on Copy & Mask Step 4 | Missing Source JDBC URL, or `JDBC` output checked with blank Target URL | Click the orange pill in the **Pre-Flight Readiness Strip** to jump straight to Step 1. |

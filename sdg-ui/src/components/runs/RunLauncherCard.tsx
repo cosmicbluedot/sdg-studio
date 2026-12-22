@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -10,23 +10,17 @@ import {
   MultiSelect,
   NumberInput,
   Paper,
-  PasswordInput,
   SegmentedControl,
-  Select,
   SimpleGrid,
   Stack,
   Switch,
   Text,
-  TextInput,
-  ThemeIcon,
   Title,
   Tooltip,
 } from '@mantine/core';
-import { Database, GitBranch, Play, PlugZap, Users } from 'lucide-react';
+import { GitBranch, Play, Users } from 'lucide-react';
 import {
-  formatDialectLabel,
   formatTableId,
-  type BulkLoadMode,
   type DataSourceConfig,
   type ExportFormat,
   type JdbcTargetSpec,
@@ -38,6 +32,12 @@ import {
 import { dataSourceColor } from '../DataSourcesView';
 import { RuleExamplePopover } from '../RuleExamplePopover';
 import { ValidationIssuesBanner } from '../ValidationIssuesBanner';
+import { JdbcTargetCard } from './JdbcTargetCard';
+import { isSecretReference } from './runTargetStorage';
+
+const TargetSchemaProvisionModal = lazy(() =>
+  import('../modals/TargetSchemaProvisionModal').then((m) => ({ default: m.TargetSchemaProvisionModal }))
+);
 
 const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
   { value: 'SQL', label: 'SQL Script' },
@@ -118,7 +118,15 @@ export function RunLauncherCard({
   onStartRun,
 }: RunLauncherCardProps) {
   const [savingDraft, setSavingDraft] = useState(false);
+  const [provisionDs, setProvisionDs] = useState<DataSourceConfig | null>(null);
   const needsJdbc = formats.includes('JDBC');
+
+  const effectiveSubsetTables =
+    scopeMode === 'project' && projectScope.hasScope
+      ? Array.from(projectScope.coreIds)
+      : scopeMode === 'subset' && subsetTables.length > 0
+        ? subsetTables
+        : undefined;
 
   // Preview how many tables a subset slice will pull in (selected + required parents + optional children)
   const resolvedSubsetPreview = useMemo(() => {
@@ -376,126 +384,53 @@ export function RunLauncherCard({
                   password: '',
                   loadMode: 'APPEND' as const,
                   allowProdOverride: false,
+                  provisionMissingTables: false,
                 };
-                const color = dataSourceColor(idx);
-                const testResult = testResults[ds.id];
-
                 return (
-                  <Paper key={ds.id} withBorder p="sm" radius="md">
-                    <Stack gap="xs">
-                      <Group justify="space-between" wrap="nowrap">
-                        <Group gap="xs">
-                          <ThemeIcon size="sm" variant="light" color={color}>
-                            <Database size={13} />
-                          </ThemeIcon>
-                          <Text size="sm" fw={600}>
-                            {ds.name}
-                          </Text>
-                          <Badge size="xs" color={color} variant="light">
-                            {formatDialectLabel(ds.dialect)}
-                          </Badge>
-                        </Group>
-                        <Button
-                          size="compact-xs"
-                          variant="default"
-                          leftSection={<PlugZap size={12} />}
-                          loading={testingDs === ds.id}
-                          onClick={() => onTestTarget(ds)}
-                        >
-                          Test Connection
-                        </Button>
-                      </Group>
-
-                      {testResult && (
-                        <Text size="xs" c={testResult.ok ? 'teal' : 'red'}>
-                          {testResult.msg}
-                        </Text>
-                      )}
-
-                      <TextInput
-                        size="xs"
-                        label="JDBC URL"
-                        placeholder={
-                          ds.dialect === 'MYSQL'
-                            ? 'jdbc:mysql://sdg-mysql:3306/sdg_analytics?allowPublicKeyRetrieval=true&useSSL=false'
-                            : 'jdbc:postgresql://sdg-postgres:5432/sdg_core'
-                        }
-                        value={spec.jdbcUrl}
-                        onChange={(e) => onUpdateTarget(ds.id, { jdbcUrl: e.currentTarget.value })}
-                      />
-
-                      <Group grow>
-                        <TextInput
-                          size="xs"
-                          label="Username"
-                          autoComplete="off"
-                          value={spec.username}
-                          onChange={(e) => onUpdateTarget(ds.id, { username: e.currentTarget.value })}
-                        />
-                        <PasswordInput
-                          size="xs"
-                          label="Password (memory only)"
-                          placeholder="Memory only or env: / file: / vault:"
-                          autoComplete="new-password"
-                          value={spec.password}
-                          onChange={(e) => onUpdateTarget(ds.id, { password: e.currentTarget.value })}
-                        />
-                      </Group>
-
-                      <SimpleGrid cols={2} spacing="xs">
-                        <Select
-                          size="xs"
-                          label="Write Mode"
-                          data={[
-                            { value: 'APPEND', label: 'Append safely (keep existing)' },
-                            { value: 'CLEAN_AND_LOAD', label: 'Clean & reload (delete first)' },
-                          ]}
-                          value={spec.loadMode}
-                          onChange={(v) =>
-                            onUpdateTarget(ds.id, { loadMode: (v as 'APPEND' | 'CLEAN_AND_LOAD') ?? 'APPEND' })
-                          }
-                        />
-                        <Select
-                          size="xs"
-                          label={
-                            <Group gap={4} display="inline-flex" wrap="nowrap">
-                              <span>Load Engine</span>
-                              <RuleExamplePopover ruleId="bulk-loader" />
-                            </Group>
-                          }
-                          data={[
-                            { value: 'AUTO', label: 'Auto (native if eligible)' },
-                            { value: 'NATIVE_ONLY', label: 'Native Bulk Only (strict)' },
-                            { value: 'JDBC_BATCH', label: 'JDBC Batch (standard)' },
-                          ]}
-                          value={spec.bulkLoadMode ?? 'AUTO'}
-                          onChange={(v) => onUpdateTarget(ds.id, { bulkLoadMode: (v as BulkLoadMode) ?? 'AUTO' })}
-                        />
-                      </SimpleGrid>
-
-                      <Group gap="md" wrap="wrap">
-                        <Checkbox
-                          size="xs"
-                          label="Allow protected production host patterns"
-                          checked={Boolean(spec.allowProdOverride)}
-                          onChange={(e) => onUpdateTarget(ds.id, { allowProdOverride: e.currentTarget.checked })}
-                        />
-                        {(ds.dialect === 'MYSQL' || spec.jdbcUrl.toLowerCase().startsWith('jdbc:mysql:')) &&
-                          (spec.bulkLoadMode ?? 'AUTO') !== 'JDBC_BATCH' && (
-                            <Checkbox
-                              size="xs"
-                              label="Allow MySQL LOCAL INFILE (in-memory)"
-                              checked={Boolean(spec.allowLocalInfile)}
-                              onChange={(e) => onUpdateTarget(ds.id, { allowLocalInfile: e.currentTarget.checked })}
-                            />
-                          )}
-                      </Group>
-                    </Stack>
-                  </Paper>
+                  <JdbcTargetCard
+                    key={ds.id}
+                    ds={ds}
+                    color={dataSourceColor(idx)}
+                    spec={spec}
+                    testResult={testResults[ds.id]}
+                    testing={testingDs === ds.id}
+                    onUpdate={(patch) => onUpdateTarget(ds.id, patch)}
+                    onTest={() => onTestTarget(ds)}
+                    onProvision={() => setProvisionDs(ds)}
+                  />
                 );
               })}
             </SimpleGrid>
           </Stack>
+        )}
+
+        {provisionDs && (
+          <Suspense fallback={null}>
+            {(() => {
+              const spec = targets[provisionDs.id];
+              const rawPass = spec?.password ?? '';
+              const isRef = isSecretReference(rawPass);
+              return (
+                <TargetSchemaProvisionModal
+                  opened
+                  onClose={() => setProvisionDs(null)}
+                  workspace={workspace}
+                  jdbcUrl={spec?.jdbcUrl ?? ''}
+                  username={spec?.username ?? ''}
+                  password={isRef ? undefined : rawPass}
+                  passwordRef={isRef ? rawPass.trim() : undefined}
+                  dialect={provisionDs.dialect}
+                  dataSourceId={effectiveSources.length > 1 ? provisionDs.id : undefined}
+                  subsetTables={effectiveSubsetTables}
+                  includeChildTables={
+                    scopeMode === 'subset' && subsetTables.length > 0 ? includeChildTables : undefined
+                  }
+                  allowProtectedHost={Boolean(spec?.allowProdOverride)}
+                  canEdit={canEdit}
+                />
+              );
+            })()}
+          </Suspense>
         )}
       </Stack>
     </Card>

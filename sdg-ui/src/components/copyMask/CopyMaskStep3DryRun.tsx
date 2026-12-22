@@ -1,28 +1,34 @@
-import { Alert, Badge, Button, Code, Group, Paper, ScrollArea, Stack, Table, Text } from '@mantine/core';
-import { AlertTriangle, ArrowRight, Eye, ShieldCheck } from 'lucide-react';
+import { Alert, Badge, Button, Code, Group, Paper, ScrollArea, Stack, Table, Text, Tooltip } from '@mantine/core';
+import { AlertTriangle, ArrowRight, Database, Eye, ShieldCheck } from 'lucide-react';
 import type { CopyMaskDryRunPreview } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 
 interface CopyMaskStep3DryRunProps {
   sourceUrl: string;
+  targetUrl?: string;
   previewLoading: boolean;
   previewData: CopyMaskDryRunPreview | null;
   onRunPreview: () => void;
+  onOpenProvisionModal?: () => void;
   onBack: () => void;
   onNext: () => void;
 }
 
 export function CopyMaskStep3DryRun({
   sourceUrl,
+  targetUrl,
   previewLoading,
   previewData,
   onRunPreview,
+  onOpenProvisionModal,
   onBack,
   onNext,
 }: CopyMaskStep3DryRunProps) {
+  const missingTargetTables = previewData ? previewData.tables.filter((t) => !t.targetTableExists) : [];
+  const hasTargetUrl = Boolean(targetUrl?.trim());
   return (
     <Stack gap="md">
-      <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
+      <Group justify="space-between" align="flex-start" wrap="wrap" gap="md">
         <div style={{ flex: 1, minWidth: 0 }}>
           <Text size="sm" fw={700}>
             Dry-Run Masked Preview &amp; Target Pre-Flight Check
@@ -32,17 +38,28 @@ export function CopyMaskStep3DryRun({
             zero PII leaks, and inspects Target table compatibility without writing a single row.
           </Text>
         </div>
-        <Button
-          color="indigo"
-          size="sm"
-          style={{ flexShrink: 0 }}
-          leftSection={<Eye size={15} />}
-          loading={previewLoading}
-          disabled={!sourceUrl.trim()}
-          onClick={onRunPreview}
-        >
-          Run Dry-Run Preview
-        </Button>
+        <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
+          {hasTargetUrl && onOpenProvisionModal && (
+            <Button
+              variant="default"
+              size="sm"
+              leftSection={<Database size={14} aria-hidden="true" />}
+              onClick={onOpenProvisionModal}
+            >
+              Provision Target Schema
+            </Button>
+          )}
+          <Button
+            color="indigo"
+            size="sm"
+            leftSection={<Eye size={15} aria-hidden="true" />}
+            loading={previewLoading}
+            disabled={!sourceUrl.trim()}
+            onClick={onRunPreview}
+          >
+            Run Dry-Run Preview
+          </Button>
+        </Group>
       </Group>
 
       {!sourceUrl.trim() && (
@@ -90,6 +107,33 @@ export function CopyMaskStep3DryRun({
               </Badge>
             )}
           </Group>
+
+          {missingTargetTables.length > 0 && onOpenProvisionModal && (
+            <Alert
+              color="indigo"
+              variant="light"
+              icon={<Database size={16} aria-hidden="true" />}
+              title={`${missingTargetTables.length} table${missingTargetTables.length === 1 ? '' : 's'} missing on Target DB`}
+            >
+              <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                <Text size="xs">
+                  Provision missing tables now so Step 4 loads cleanly without missing-table errors.
+                </Text>
+                <Tooltip label="Configure Target JDBC URL in Step 1 first" disabled={hasTargetUrl}>
+                  <Button
+                    size="compact-xs"
+                    color="indigo"
+                    variant="filled"
+                    disabled={!hasTargetUrl}
+                    leftSection={<Database size={12} aria-hidden="true" />}
+                    onClick={onOpenProvisionModal}
+                  >
+                    Inspect &amp; Provision Target Schema
+                  </Button>
+                </Tooltip>
+              </Group>
+            </Alert>
+          )}
 
           {previewData.plannedFkStatements.length > 0 && (
             <Alert color="orange" variant="light" title="Planned Target FK Suspend Statements">

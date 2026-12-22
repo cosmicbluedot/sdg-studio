@@ -136,6 +136,7 @@ export const runsApi = {
       bulkLoadMode?: BulkLoadMode;
       allowLocalInfile?: boolean;
       generateBulkScripts?: boolean;
+      provisionMissingTables?: boolean;
     }
   ) =>
     request<RunStatusResponse>(projectPath(name, '/runs'), {

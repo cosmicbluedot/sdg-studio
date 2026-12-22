@@ -64,7 +64,7 @@ Open **http://localhost:8080**. Six sample projects (`enterprise-invariants`, `l
 
 ### Run the CLI (Container or Native Binary)
 
-Download Cosign-signed `sdg-linux-amd64`, `sdg-cli.jar`, or `sdg-server.jar` from [GitHub Releases](https://github.com/cosmicbluedot/sdg-studio/releases) (latest: **`v0.2.3`**), or build locally:
+Download Cosign-signed `sdg-linux-amd64`, `sdg-cli.jar`, or `sdg-server.jar` from [GitHub Releases](https://github.com/cosmicbluedot/sdg-studio/releases) (latest: **`v0.3.0`**), or build locally:
 
 ```bash
 podman build --target cli -t sdg-cli -f Containerfile .
@@ -92,7 +92,7 @@ podman run --rm -v ./examples:/app/examples -v ./output:/app/output sdg-cli \
 **What it isn't:**
 - **Not a deep-learning / LLM generative model:** It uses explicit rules, parametric/empirical distributions, Gaussian/Student-*t* copulas, and deterministic PRNGs—not GANs, diffusion models, or foundation models.
 - **Not a FIPS 140-3 validated hardware cryptographic module:** Built-in Format-Preserving Encryption (`FPE_*`) defaults to standard **NIST SP 800-38G AES-FF1** via BouncyCastle (`bcprov-jdk18on`, verified against all 9 official NIST CAVP test vectors), retains `LEGACY_FEISTEL` for backward compatibility, and falls back to keyed Feistel cycle walking on small domains (`< 1,000,000`) per NIST SP 800-38G Rev. 1 (see [ADR-0001](docs/adr/0001-format-preserving-cipher.md)).
-- **Early release maturity (`v0.2`):** SDG Studio is an active open-source project still accumulating real-world production mileage. Test carefully against staging schemas before pointing it at sensitive environments, keep `SDG_AUTH_MODE=oidc` enabled on any networked deployment, and keep the production-host guard enabled.
+- **Early release maturity (`v0.3`):** SDG Studio is an active open-source project still accumulating real-world production mileage. Test carefully against staging schemas before pointing it at sensitive environments, keep `SDG_AUTH_MODE=oidc` enabled on any networked deployment, and keep the production-host guard enabled.
 - **SDKs & Spring starter are source-distributed today:** `@sdg-studio/sdk`, `sdg-studio-client`, and `sdg-spring-boot-starter` are built, hardened, and tested in this repository but are not yet published to npm, PyPI, or Maven Central.
 
 ---
@@ -104,7 +104,8 @@ podman run --rm -v ./examples:/app/examples -v ./output:/app/output sdg-cli \
 - **Bounded-Heap Streaming & Statistical Modeling:** DAG wave execution with selective parent projection and automatic pool eviction (verified at **10M rows across 13 tables in `46.2 MiB` peak settled heap** under `-Xmx512m`), parametric & empirical distributions, Gaussian/Student-*t* copulas, zero-inflation, seasonal weights, lag-1 time-series drift, and an air-gapped Zero-PII profiler with optional differential privacy (ε) and *k*-anonymity suppression.
 - **Copy & Mask + Smart Subsetting + NIST FF1:** Anchor-based relational subsetting (`PERCENT`, `ROW_COUNT`, or sanitized `WHERE` with upward/downward referential closure), HMAC-SHA256 & NIST SP 800-38G FF1 (`FPE_*`) masking, pre-flight schema checks, and surgical PK-manifest rollback.
 - **Output Formats & Bulk Loaders:** Direct JDBC (`APPEND` and `CLEAN_AND_LOAD` with chunked commits and live identity key remapping), PostgreSQL `COPY FROM STDIN`, tuned JDBC batch, gated MySQL `LOAD DATA LOCAL INFILE`, offline bulk-loader scripts, atomic dialect-wrapped SQL scripts (with MySQL `SET NAMES utf8mb4;` + backslash escaping, SQL Server `N'...'` Unicode literals, and Oracle ANSI date literals), RFC-4180 streaming CSV (FastCSV), JSON, NDJSON, and pure Java NIO Apache Parquet.
-- **Platform API v1, Vending, Webhooks & Observability:** Unified OpenAPI 3.1 contract (**74 paths / 85 operations / 37 typed schemas** at `/api/v1/openapi.json` & `/api/v1/docs`), cursor pagination, `Idempotency-Key`, per-caller rate limiting, SSE run streaming (local, PostgreSQL `LISTEN/NOTIFY`, or Redis Pub/Sub), TTL-leased vending pools, durable Liquibase-backed multi-replica HMAC-SHA256 webhook outbox (`sdg_webhook_deliveries`), OIDC BFF SSO + RBAC, server-side secret references (`env:`, `file:`, `vault:`, `aws-sm:`), OpenTelemetry tracing (`SDG_OTEL_ENABLED`), structured JSON logs (`SDG_LOG_FORMAT`), and an opt-in 18-panel Grafana dashboard.
+- **Live Preview, SQL View Synthesis & Target DDL Provisioning:** Instant in-memory 25-row **Live Preview Drawer** on unsaved drafts, **SQL View-Driven Data Synthesis** (`CREATE VIEW` AST compiler into project rules or named scenarios with projected view simulation), and **Target Schema DDL Provisioning** across all 6 dialects (safe `CREATE_MISSING` + deferred FKs + RBAC/token-guarded `CLEAN_RECREATE`) integrated directly into Direct JDBC Runs and Copy & Mask.
+- **Platform API v1, Vending, Webhooks & Observability:** Unified OpenAPI 3.1 contract (**79 paths / 90 operations / 47 typed schemas** at `/api/v1/openapi.json` & `/api/v1/docs`), cursor pagination, `Idempotency-Key`, per-caller rate limiting, SSE run streaming (local, PostgreSQL `LISTEN/NOTIFY`, or Redis Pub/Sub), TTL-leased vending pools, durable Liquibase-backed multi-replica HMAC-SHA256 webhook outbox (`sdg_webhook_deliveries`), OIDC BFF SSO + RBAC, server-side secret references (`env:`, `file:`, `vault:`, `aws-sm:`), OpenTelemetry tracing (`SDG_OTEL_ENABLED`), structured JSON logs (`SDG_LOG_FORMAT`), and an opt-in 18-panel Grafana dashboard.
 
 ---
 
@@ -114,7 +115,7 @@ podman run --rm -v ./examples:/app/examples -v ./output:/app/output sdg-cli \
 
 ```bash
 helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
-  --version 0.2.3 \
+  --version 0.3.0 \
   --namespace sdg-studio --create-namespace \
   -f values-prod.yaml
 ```
@@ -123,7 +124,7 @@ helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio 
 
 ```yaml
 - name: SDG Schema Drift & Quality Gate
-  uses: cosmicbluedot/sdg-studio@v0.2.3
+  uses: cosmicbluedot/sdg-studio@v0.3.0
   with:
     project: examples/enterprise-invariants/sdg-project.yaml
     command: validate-and-generate
@@ -139,7 +140,7 @@ Every `v*` release publishes keyless Cosign signatures (`.sigstore.json` + OCI i
 
 ```bash
 # Verify multi-arch container image signature
-cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.2.3 \
+cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.3.0 \
   --certificate-identity-regexp "^https://github\.com/cosmicbluedot/sdg-studio/" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 

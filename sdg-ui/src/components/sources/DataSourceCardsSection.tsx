@@ -17,7 +17,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { Activity, Database, Plus, ShieldAlert, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
+import { Activity, Database, Plus, ShieldAlert, SlidersHorizontal, Trash2, Upload, Wand2 } from 'lucide-react';
 import { api } from '../../api';
 import {
   formatDialectLabel,
@@ -40,6 +40,7 @@ interface DataSourceCardsSectionProps {
   onOpenLiveDb: (dataSourceId?: string, dialect?: DialectType) => void;
   onOpenZeroPiiProfiler?: () => void;
   onOpenAutoPii?: () => void;
+  onOpenViewSynthesis?: () => void;
   onOpenScopeModal?: () => void;
 }
 
@@ -55,6 +56,7 @@ export function DataSourceCardsSection({
   onOpenLiveDb,
   onOpenZeroPiiProfiler,
   onOpenAutoPii,
+  onOpenViewSynthesis,
   onOpenScopeModal,
 }: DataSourceCardsSectionProps) {
   const [addDsOpen, setAddDsOpen] = useState(false);
@@ -140,6 +142,18 @@ export function DataSourceCardsSection({
               <Tooltip label="Scan schema columns for PII and bind safe synthetic Faker rules or masking strategies">
                 <Button size="xs" variant="default" leftSection={<ShieldAlert size={13} />} onClick={onOpenAutoPii}>
                   Auto-PII Scan
+                </Button>
+              </Tooltip>
+            )}
+            {onOpenViewSynthesis && tables.length > 0 && (
+              <Tooltip label="Compile a SQL CREATE VIEW or SELECT query into base-table rules or a named scenario">
+                <Button
+                  size="xs"
+                  variant="default"
+                  leftSection={<Wand2 size={13} aria-hidden="true" />}
+                  onClick={onOpenViewSynthesis}
+                >
+                  From SQL View
                 </Button>
               </Tooltip>
             )}

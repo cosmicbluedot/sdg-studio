@@ -122,6 +122,7 @@ describe('Layout Components', () => {
     const onSources = vi.fn();
     const onSwitch = vi.fn();
     const onRules = vi.fn();
+    const onPreview = vi.fn();
 
     render(
       <MantineProvider env="test">
@@ -136,17 +137,20 @@ describe('Layout Components', () => {
           onGoSources={onSources}
           onSwitchTable={onSwitch}
           onOpenBusinessRules={onRules}
+          onOpenLivePreview={onPreview}
         />
       </MantineProvider>
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Back to Schema/i }));
     fireEvent.click(screen.getByText('Tables'));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Rows' }));
     fireEvent.click(screen.getByRole('button', { name: 'All Business Rules' }));
     fireEvent.click(screen.getByRole('textbox', { name: 'Switch active table' }));
     fireEvent.click(screen.getByRole('option', { name: 'CORE.USERS' }));
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(onSources).toHaveBeenCalledTimes(1);
+    expect(onPreview).toHaveBeenCalledTimes(1);
     expect(onRules).toHaveBeenCalledTimes(1);
     expect(onSwitch).toHaveBeenCalledWith('CORE.USERS');
   });
@@ -159,6 +163,7 @@ describe('Layout Components', () => {
     const onOpenAdmin = vi.fn();
     const onOpenAccess = vi.fn();
     const onOpenSmart = vi.fn();
+    const onOpenPreview = vi.fn();
     const onOpenNew = vi.fn();
 
     render(
@@ -247,6 +252,7 @@ describe('Layout Components', () => {
             onSwitchProject={vi.fn()}
             onOpenVersionHistory={vi.fn()}
             onOpenCommandPalette={vi.fn()}
+            onOpenLivePreview={onOpenPreview}
             onOpenSmartRules={onOpenSmart}
             onOpenNewProject={onOpenNew}
             onSwitchDevPersona={onSwitchPersona}
@@ -285,8 +291,10 @@ describe('Layout Components', () => {
     expect(screen.getByText('1 PII')).toBeVisible();
 
     // Header actions & user persona menu
+    fireEvent.click(screen.getByRole('button', { name: 'Live Preview' }));
     fireEvent.click(screen.getByRole('button', { name: 'Auto-Configure' }));
     fireEvent.click(screen.getByRole('button', { name: 'New Project' }));
+    expect(onOpenPreview).toHaveBeenCalledTimes(1);
     expect(onOpenSmart).toHaveBeenCalledTimes(1);
     expect(onOpenNew).toHaveBeenCalledTimes(1);
 

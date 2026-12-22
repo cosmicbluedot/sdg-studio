@@ -24,6 +24,7 @@ export function persistRunTargetsWithoutPasswords(workspace: string, map: Record
         allowProdOverride: v.allowProdOverride,
         bulkLoadMode: v.bulkLoadMode,
         allowLocalInfile: v.allowLocalInfile,
+        provisionMissingTables: v.provisionMissingTables,
       };
     }
     window.sessionStorage.setItem(runTargetSessionKey(workspace), JSON.stringify(sanitized));
@@ -52,6 +53,7 @@ export function loadInitialRunTargets(
             allowProdOverride: v.allowProdOverride ?? false,
             bulkLoadMode: v.bulkLoadMode ?? 'AUTO',
             allowLocalInfile: v.allowLocalInfile ?? false,
+            provisionMissingTables: v.provisionMissingTables ?? false,
           };
         }
         persistRunTargetsWithoutPasswords(workspace, cleaned);
@@ -80,6 +82,7 @@ export function loadInitialRunTargets(
       allowProdOverride: prev?.allowProdOverride ?? false,
       bulkLoadMode: prev?.bulkLoadMode ?? 'AUTO',
       allowLocalInfile: prev?.allowLocalInfile ?? false,
+      provisionMissingTables: prev?.provisionMissingTables ?? false,
     };
   }
   return result;

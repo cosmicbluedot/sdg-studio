@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+### Added
+- **Live 25-Row In-Memory Preview (`InMemoryPreviewRunner` & `LivePreviewDrawer`):**
+  - Added bounded, cooperative-timeout (`<= 5s`) in-memory synthetic preview engine (`POST /api/v1/projects/{project}/preview/live`) that previews unsaved draft edits, focuses on a single table + FK parent closure or all project tables, safely synthesizes placeholder keys for `EXISTING_DB` tables without hitting external databases, and reports rule highlights, assertions, and invariant violations.
+  - Added lazy-loaded dockable bottom/right **Live Preview Drawer** accessible from the header, table studio breadcrumb bar, and Command Palette with sticky keyboard-accessible headers, seed shuffle, 10/25/50 row counts, debounced auto-refresh, and Copy JSON/CSV.
+- **Target Schema DDL Provisioning (`DialectDdlGenerator` & `TargetSchemaProvisioner`):**
+  - Added pure multi-dialect DDL generator covering all 7 `DialectType`s (`POSTGRESQL`, `MYSQL`, `SQL_SERVER`, `ORACLE`, `DB2_LUW`, `DB2_ZOS`, `GENERIC`) and all 15 `LogicalType`s with identifier quoting, deferred `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY` support, and reverse-DAG drops.
+  - Added read-only `plan` (`POST /api/v1/projects/{project}/target-schema/plan`) and guarded `apply` (`POST /api/v1/projects/{project}/target-schema/apply`) supporting safe additive `CREATE_MISSING` (default — creates missing schemas/tables, warns on column drift, never drops/alters existing tables) plus opt-in destructive `CLEAN_RECREATE` (RBAC-restricted to `EDITOR+`, requiring explicit confirmation checkbox + typed target database token + protected-host guard + `SCHEMA_PROVISIONED` audit logging).
+  - Integrated **Target Schema Provisioning Modal** directly into Direct DB (JDBC) runs (including opt-in `provisionMissingTables` auto-create with deferred FKs in `GenerationOrchestrator`) and Copy & Mask Step 3 Dry-Run, verified against real PostgreSQL 17 and MySQL 8.4 Testcontainers (`TargetProvisionAndViewSynthesisIT`).
+- **SQL View-Driven Data Synthesis (`SqlViewAnalyzer`, `ViewConstraintCompiler`, & `ViewSynthesisModal`):**
+  - Added JSqlParser 5.4 AST analyzer supporting `CREATE [OR REPLACE] [MATERIALIZED] VIEW ... AS SELECT ...`, bare `SELECT`, non-recursive `WITH` CTEs, `INNER`/`LEFT`/`RIGHT`/`FULL` joins, anti-join detection (`LEFT JOIN ... WHERE child.col IS NULL`), `WHERE` filters (`=`, `!=`, `IN`, `NOT IN`, comparisons, `BETWEEN`, `IS [NOT] NULL`, `LIKE`, relative dates, cross-column invariants, collapsed `OR`), and `GROUP BY`/`HAVING COUNT`/`SUM` with explicit `ENFORCED` / `APPROXIMATED` / `UNSUPPORTED_MANUAL` diagnostics.
+  - Compiles transparent overlays via `POST /api/v1/projects/{project}/views/analyze` (plus read-only live DB view listing at `/views/introspect-live`) with **Apply to Project Rules** or **Save as Named Scenario** (preserving base rules) and live projected view output simulation, verified in real H2, PostgreSQL 17, and MySQL 8.4 SQL execution tests.
+- **Code Hygiene CI Ratchet:** Added zero-dependency `scripts/check-code-hygiene.mjs` + `scripts/code-hygiene-baseline.json` (with monotonic `--tighten` mode and 6 unit tests) enforcing a 550-LOC ceiling on new source files, locking existing large files against growth, and enforcing scoped, commented `<Match>` blocks in `spotbugs-exclude.xml`.
+
 ## [0.2.3] - 2026-12-21
 
 ### Security
@@ -90,7 +105,8 @@ Initial open-source SemVer baseline of **SDG Studio** (Apache License 2.0) — a
 - **Sandboxed SpEL, SQL & Vault Guards:** Bounded 1,024-entry SpEL compilation cache inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; `SqlSafetyGuard` blocks `\'`, `$$`, `#`, and `SELECT` subqueries; `SecretReferenceResolver` confines `file:` via `toRealPath()`, allowlists `env:` prefixes, and rejects encoded traversal/query tokens in Vault paths.
 - **Static Analysis, Coverage & Supply-Chain Gates:** `maven-enforcer-plugin`, `spotbugs-maven-plugin`, script-only Maven Wrapper (`./mvnw`), ArchUnit bytecode boundary rules, per-module & per-package JaCoCo Line+Branch gates, optional PITest mutation profile (`-Pmutation`), strict Biome & TypeScript checks, full-UI Vitest coverage, least-privilege SHA-pinned GitHub Actions, Trivy `CRITICAL` image gates, CodeQL SAST, CycloneDX SBOMs, and keyless Sigstore provenance & SBOM attestations.
 
-[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.0...v0.2.1

@@ -243,8 +243,21 @@ public final class ApiDtos {
             JdbcBatchExporter.LoadMode loadMode,
             Boolean allowProdOverride,
             BulkLoadMode bulkLoadMode,
-            Boolean allowLocalInfile
-    ) {}
+            Boolean allowLocalInfile,
+            Boolean provisionMissingTables
+    ) {
+        public JdbcTargetSpec(
+                String jdbcUrl,
+                String username,
+                String password,
+                JdbcBatchExporter.LoadMode loadMode,
+                Boolean allowProdOverride,
+                BulkLoadMode bulkLoadMode,
+                Boolean allowLocalInfile
+        ) {
+            this(jdbcUrl, username, password, loadMode, allowProdOverride, bulkLoadMode, allowLocalInfile, null);
+        }
+    }
 
     public record GenerateRequest(
             List<ExportFormat> formats,
@@ -261,8 +274,31 @@ public final class ApiDtos {
             Boolean includeChildTables,
             BulkLoadMode bulkLoadMode,
             Boolean allowLocalInfile,
-            Boolean generateBulkScripts
-    ) {}
+            Boolean generateBulkScripts,
+            Boolean provisionMissingTables
+    ) {
+        public GenerateRequest(
+                List<ExportFormat> formats,
+                Long seedOverride,
+                String jdbcUrl,
+                String username,
+                String password,
+                JdbcBatchExporter.LoadMode loadMode,
+                Boolean allowProdOverride,
+                Boolean introspectLive,
+                List<String> schemas,
+                Map<String, JdbcTargetSpec> jdbcTargets,
+                List<String> subsetTables,
+                Boolean includeChildTables,
+                BulkLoadMode bulkLoadMode,
+                Boolean allowLocalInfile,
+                Boolean generateBulkScripts
+        ) {
+            this(formats, seedOverride, jdbcUrl, username, password, loadMode, allowProdOverride,
+                    introspectLive, schemas, jdbcTargets, subsetTables, includeChildTables,
+                    bulkLoadMode, allowLocalInfile, generateBulkScripts, null);
+        }
+    }
 
     public record RollbackRequest(
             String jdbcUrl,

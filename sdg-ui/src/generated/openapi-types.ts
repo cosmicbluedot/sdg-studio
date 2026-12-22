@@ -3,8 +3,8 @@
 // Do not edit by hand — run `npm run gen:api-types` after changing PlatformOpenApiBuilder.java.
 
 export const OPENAPI_SPEC_VERSION = '3.1.0' as const;
-export const OPENAPI_API_VERSION = '0.2.3' as const;
-export const OPENAPI_SCHEMA_COUNT = 37 as const;
+export const OPENAPI_API_VERSION = '0.3.0' as const;
+export const OPENAPI_SCHEMA_COUNT = 47 as const;
 
 export interface CursorPage<T = Record<string, unknown>> {
   data: T[];
@@ -213,6 +213,60 @@ export interface ApiSchemas {
     seed: number;
     status: string;
   };
+  LiveViewsIntrospectRequest: {
+    dialect?: string | null;
+    jdbcUrl: string;
+    password?: string | null;
+    passwordRef?: string | null;
+    schemaFilter?: string | null;
+    username?: string | null;
+  };
+  LiveViewsIntrospectResponse: {
+    views: ({
+      definitionSql?: string | null;
+      name: string;
+      qualifiedName: string;
+      schema?: string | null;
+    })[];
+    warnings: string[];
+  };
+  PreviewRequest: {
+    draftConfig?: ApiSchemas['ProjectConfigDocument'];
+    focusTable?: string | null;
+    rows?: number | null;
+    seed?: number | null;
+  };
+  PreviewResult: {
+    assertions: ({
+      column?: string | null;
+      detail?: string | null;
+      name?: string;
+      passed?: boolean;
+      table?: string | null;
+    })[];
+    durationMs: number;
+    seed: number;
+    tables: {
+      columnHighlights: {
+        column?: string;
+        foreignKey?: boolean;
+        generatorType?: string;
+        hasCheckConstraint?: boolean;
+        hasMask?: boolean;
+        primaryKey?: boolean;
+      }[];
+      columns: string[];
+      mode: string;
+      rows: Record<string, unknown>[];
+      table: string;
+      totalGenerated: number;
+      truncated: boolean;
+    }[];
+    timedOut: boolean;
+    totalInvariantViolations: number;
+    totalInvariantsChecked: number;
+    warnings: string[];
+  };
   ProblemDetail: ProblemDetail;
   ProjectConfigDocument: {
     assertions?: Record<string, unknown>[];
@@ -273,6 +327,36 @@ export interface ApiSchemas {
     tableCount: number;
     version?: number;
   };
+  ProvisionPlan: {
+    createTableStatements: string[];
+    deferForeignKeys: boolean;
+    destructive: boolean;
+    dialect: string;
+    dropStatements: string[];
+    foreignKeyStatements: string[];
+    mode: "CREATE_MISSING" | "CLEAN_RECREATE";
+    schemaStatements: string[];
+    tables: ({
+      ddlStatements: string[];
+      status: "MISSING" | "EXISTS_COMPATIBLE" | "EXISTS_WITH_DRIFT" | "WILL_RECREATE";
+      table: string;
+      warnings: string[];
+    })[];
+    targetDatabaseToken: string;
+    warnings: string[];
+  };
+  ProvisionResult: {
+    dialect: string;
+    durationMs: number;
+    executedStatements: string[];
+    foreignKeysAdded: number;
+    mode: "CREATE_MISSING" | "CLEAN_RECREATE";
+    schemasCreated: number;
+    tablesCreated: number;
+    tablesDropped: number;
+    tablesSkippedExisting: number;
+    warnings: string[];
+  };
   ReleaseLeaseRequest: {
     burn?: boolean;
     skipRollback?: boolean;
@@ -318,6 +402,7 @@ export interface ApiSchemas {
     jdbcUrl?: string;
     loadMode?: string;
     password?: string;
+    provisionMissingTables?: boolean;
     seedOverride?: number;
     subsetTables?: string[];
     username?: string;
@@ -390,6 +475,37 @@ export interface ApiSchemas {
       primaryKey: boolean;
     }[];
   };
+  TargetSchemaApplyRequest: {
+    allowProtectedHost?: boolean;
+    applyForeignKeysNow?: boolean;
+    confirmDestructiveRecreate?: boolean;
+    confirmTargetToken?: string | null;
+    dataSourceId?: string | null;
+    deferForeignKeys?: boolean;
+    dialect?: string | null;
+    includeCheckConstraints?: boolean;
+    includeChildTables?: boolean;
+    jdbcUrl: string;
+    mode?: "CREATE_MISSING" | "CLEAN_RECREATE";
+    password?: string | null;
+    passwordRef?: string | null;
+    subsetTables?: string[];
+    username?: string | null;
+  };
+  TargetSchemaPlanRequest: {
+    allowProtectedHost?: boolean;
+    dataSourceId?: string | null;
+    deferForeignKeys?: boolean;
+    dialect?: string | null;
+    includeCheckConstraints?: boolean;
+    includeChildTables?: boolean;
+    jdbcUrl: string;
+    mode?: "CREATE_MISSING" | "CLEAN_RECREATE";
+    password?: string | null;
+    passwordRef?: string | null;
+    subsetTables?: string[];
+    username?: string | null;
+  };
   ValidationIssue: {
     code: string;
     column?: string | null;
@@ -437,6 +553,57 @@ export interface ApiSchemas {
       expiredPendingRollback?: number;
     };
     scenario: Record<string, unknown>;
+  };
+  ViewAnalyzeRequest: {
+    applyMode?: "MERGE_PROJECT_RULES" | "SAVE_SCENARIO";
+    draftConfig?: ApiSchemas['ProjectConfigDocument'];
+    previewRows?: number | null;
+    scenarioCount?: number | null;
+    scenarioName?: string | null;
+    seed?: number | null;
+    viewSql: string;
+  };
+  ViewAnalyzeResponse: {
+    appliedRuleSummaries: string[];
+    applyMode: "MERGE_PROJECT_RULES" | "SAVE_SCENARIO";
+    baseTables: string[];
+    compiledConfig: ApiSchemas['ProjectConfigDocument'];
+    evaluatedRows: number;
+    groupByColumns: string[];
+    joins: ({
+      kind?: string;
+      leftColumn?: string | null;
+      leftTable?: string | null;
+      rawCondition?: string;
+      rightColumn?: string | null;
+      rightTable?: string | null;
+    })[];
+    matchedRows: number;
+    predicates: ({
+      compiledRuleSummary?: string;
+      literalValues?: string[];
+      operator?: string;
+      rawSql?: string;
+      rhsColumn?: string | null;
+      rhsTable?: string | null;
+      status?: "ENFORCED" | "APPROXIMATED" | "UNSUPPORTED_MANUAL";
+      targetColumn?: string | null;
+      targetTable?: string | null;
+    })[];
+    previewBaseTableRows: Record<string, unknown>;
+    previewColumns: string[];
+    previewViewRows: Record<string, unknown>[];
+    projections: ({
+      outputAlias?: string;
+      rawExpression?: string;
+      sourceColumn?: string | null;
+      sourceTable?: string | null;
+    })[];
+    requiredParentTables: string[];
+    unmappedTables: string[];
+    validationIssues: string[];
+    viewName: string;
+    warnings: string[];
   };
   WebhookDeliveryView: {
     attempts: number;
@@ -1073,6 +1240,16 @@ export interface ApiPaths {
       };
     };
   };
+  '/api/v1/projects/{project}/preview/live': {
+    post: {
+      pathParams: { project: string };
+      requestBody: ApiSchemas['PreviewRequest'];
+      responses: {
+        200: ApiSchemas['PreviewResult'];
+        400: ApiSchemas['ProblemDetail'];
+      };
+    };
+  };
   '/api/v1/projects/{project}/profile': {
     post: {
       pathParams: { project: string };
@@ -1205,12 +1382,57 @@ export interface ApiPaths {
       };
     };
   };
+  '/api/v1/projects/{project}/target-schema/apply': {
+    post: {
+      pathParams: { project: string };
+      requestBody: ApiSchemas['TargetSchemaApplyRequest'];
+      responses: {
+        200: ApiSchemas['ProvisionResult'];
+        400: ApiSchemas['ProblemDetail'];
+        403: ApiSchemas['ProblemDetail'];
+        422: ApiSchemas['ProblemDetail'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/target-schema/plan': {
+    post: {
+      pathParams: { project: string };
+      requestBody: ApiSchemas['TargetSchemaPlanRequest'];
+      responses: {
+        200: ApiSchemas['ProvisionPlan'];
+        403: ApiSchemas['ProblemDetail'];
+        422: ApiSchemas['ProblemDetail'];
+      };
+    };
+  };
   '/api/v1/projects/{project}/vend': {
     post: {
       pathParams: { project: string };
       requestBody: ApiSchemas['VendRequest'];
       responses: {
         200: ApiSchemas['VendResponse'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/views/analyze': {
+    post: {
+      pathParams: { project: string };
+      requestBody: ApiSchemas['ViewAnalyzeRequest'];
+      responses: {
+        200: ApiSchemas['ViewAnalyzeResponse'];
+        400: ApiSchemas['ProblemDetail'];
+        422: ApiSchemas['ProblemDetail'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/views/introspect-live': {
+    post: {
+      pathParams: { project: string };
+      requestBody: ApiSchemas['LiveViewsIntrospectRequest'];
+      responses: {
+        200: ApiSchemas['LiveViewsIntrospectResponse'];
+        403: ApiSchemas['ProblemDetail'];
+        422: ApiSchemas['ProblemDetail'];
       };
     };
   };

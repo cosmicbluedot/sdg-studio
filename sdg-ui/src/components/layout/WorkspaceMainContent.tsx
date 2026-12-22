@@ -76,6 +76,7 @@ interface WorkspaceMainContentProps {
   onOpenSmartRules: () => void;
   onOpenProfiler: () => void;
   onOpenPii: () => void;
+  onOpenViewSynthesis: () => void;
   onOpenScopeModal: () => void;
   onOpenNewProject: () => void;
   onRequestDeleteProject: () => void;
@@ -127,6 +128,7 @@ export function WorkspaceMainContent({
   onOpenSmartRules,
   onOpenProfiler,
   onOpenPii,
+  onOpenViewSynthesis,
   onOpenScopeModal,
   onOpenNewProject,
   onRequestDeleteProject,
@@ -216,6 +218,7 @@ export function WorkspaceMainContent({
                 onOpenLiveDb={onOpenLiveDb}
                 onOpenZeroPiiProfiler={onOpenProfiler}
                 onOpenAutoPii={onOpenPii}
+                onOpenViewSynthesis={onOpenViewSynthesis}
                 onOpenScopeModal={onOpenScopeModal}
                 onSelectTable={(fq, focusSec) =>
                   onNavigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })

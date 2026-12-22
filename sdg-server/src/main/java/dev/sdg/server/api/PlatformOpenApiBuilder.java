@@ -21,7 +21,7 @@ public final class PlatformOpenApiBuilder {
         spec.put("openapi", "3.1.0");
         spec.put("info", Map.of(
                 "title", "SDG Studio Platform API",
-                "version", "0.2.3",
+                "version", "0.3.0",
                 "summary", "Constraint-aware synthetic data generation, copy-and-mask migration, zero-PII profiling, TTL-leased data vending, signed webhooks, and server-side secrets.",
                 "license", Map.of("name", "Apache-2.0")
         ));
@@ -36,14 +36,17 @@ public final class PlatformOpenApiBuilder {
                 tag("Stats & Validation", "Live distribution previews, bivariate copula scatter, PSD matrix repair, and draft config validation"),
                 tag("Subset & FPE", "Relational subset traversal planning, live row-count estimation, and FPE previews"),
                 tag("Workspace & Schema Operations", "DDL uploads, data sources, logical mappings, YAML authoring, previews, introspection, and metadata"),
+                tag(PlatformOpenApiStudioPaths.STUDIO_TAG, PlatformOpenApiStudioPaths.STUDIO_TAG_DESCRIPTION),
                 tag("Auth & Admin", "Authentication session identity, scoped API tokens, project RBAC memberships, and admin portal")
         ));
+        Map<String, Object> schemas = PlatformOpenApiSchemas.buildSchemas();
+        PlatformOpenApiStudioPaths.registerSchemas(schemas);
         spec.put("components", Map.of(
                 "securitySchemes", Map.of(
                         "ApiKeyAuth", Map.of("type", "apiKey", "in", "header", "name", "X-SDG-API-Key"),
                         "BearerAuth", Map.of("type", "http", "scheme", "bearer", "bearerFormat", "JWT or sdg_pat_*")
                 ),
-                "schemas", PlatformOpenApiSchemas.buildSchemas()
+                "schemas", schemas
         ));
 
         Map<String, Object> problemRef = Map.of("content", Map.of(
@@ -65,6 +68,7 @@ public final class PlatformOpenApiBuilder {
         addVendingAndWebhookPaths(paths, problemRef, idemParam, cursorParam, limitParam);
         addProfilerStatsAndSubsetPaths(paths);
         addWorkspaceAndAdminPaths(paths, problemRef, limitParam);
+        PlatformOpenApiStudioPaths.registerPaths(paths, problemRef);
         spec.put("paths", paths);
         return spec;
     }

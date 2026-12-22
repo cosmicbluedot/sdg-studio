@@ -447,6 +447,22 @@ class OpenApiAuthorizationMatrixTest {
                             matrix(AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200,
                                     AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200),
                             () -> get("/api/v1/projects/" + SEEDED_PROJECT + "/schema")
+                    ),
+                    new RoleMatrixRow(
+                            "POST /api/v1/projects/{project}/preview/live (all 5 roles)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200,
+                                    AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200),
+                            () -> post("/api/v1/projects/" + SEEDED_PROJECT + "/preview/live")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"focusTable\":\"public.service_plans\",\"rows\":3,\"seed\":42}")
+                    ),
+                    new RoleMatrixRow(
+                            "POST /api/v1/projects/{project}/views/analyze (all 5 roles)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200,
+                                    AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200),
+                            () -> post("/api/v1/projects/" + SEEDED_PROJECT + "/views/analyze")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"viewSql\":\"SELECT plan_id, plan_code FROM service_plans\",\"previewRows\":5}")
                     )
             );
 
@@ -526,6 +542,31 @@ class OpenApiAuthorizationMatrixTest {
             mvc.perform(get("/api/v1/projects/ecommerce-postgres/config")
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(Persona.VIEWER)))
                     .andExpect(status().isForbidden());
+
+            // 6. Target-schema provisioning RBAC matrix in OIDC mode:
+            //    VIEWER denied on /plan & /apply; RUNNER denied on CLEAN_RECREATE; EDITOR passes RBAC (hits 400 confirmation)
+            String planPayload = "{\"jdbcUrl\":\"jdbc:postgresql://127.0.0.1:5432/qa_db\",\"mode\":\"CREATE_MISSING\"}";
+            mvc.perform(post("/api/v1/projects/" + SEEDED_PROJECT + "/target-schema/plan")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(Persona.VIEWER))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(planPayload))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post("/api/v1/projects/" + SEEDED_PROJECT + "/target-schema/apply")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(Persona.VIEWER))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(planPayload))
+                    .andExpect(status().isForbidden());
+            String cleanPayload = "{\"jdbcUrl\":\"jdbc:postgresql://127.0.0.1:5432/qa_db\",\"mode\":\"CLEAN_RECREATE\"}";
+            mvc.perform(post("/api/v1/projects/" + SEEDED_PROJECT + "/target-schema/apply")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(Persona.RUNNER))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(cleanPayload))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post("/api/v1/projects/" + SEEDED_PROJECT + "/target-schema/apply")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(Persona.EDITOR))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(cleanPayload))
+                    .andExpect(status().isBadRequest());
         } finally {
             // Clean up created webhooks and wait for async generation runs to settle before @TempDir cleanup
             String adminBearer = "Bearer " + bearerTokens.get(Persona.APP_ADMIN);

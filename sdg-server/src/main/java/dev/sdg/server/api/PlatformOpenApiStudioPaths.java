@@ -1,0 +1,207 @@
+package dev.sdg.server.api;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static dev.sdg.server.api.PlatformOpenApiSchemas.*;
+
+/**
+ * OpenAPI 3.1.0 path and component schema registrations for SDG Studio's v0.3.0 capabilities:
+ * live 25-row in-memory preview, SQL view-driven synthesis, live view introspection, and
+ * target-schema DDL provisioning.
+ */
+final class PlatformOpenApiStudioPaths {
+
+    static final String STUDIO_TAG = "Studio Preview, Views & Provisioning";
+    static final String STUDIO_TAG_DESCRIPTION =
+            "Bounded 25-row in-memory live preview, SQL view-driven constraint synthesis, and guarded target-schema DDL provisioning";
+
+    private PlatformOpenApiStudioPaths() {}
+
+    static void registerPaths(Map<String, Object> paths, Map<String, Object> problemRef) {
+        List<Map<String, Object>> proj = List.of(pathParam("project"));
+        String base = "/api/v1/projects/{project}";
+
+        paths.put(base + "/preview/live", Map.of("post", operation(
+                "Generate a bounded deterministic in-memory preview with rule highlights and invariant diagnostics",
+                proj, jsonBody("PreviewRequest", false),
+                Map.of("200", jsonResp("Bounded multi-table in-memory preview", ref("PreviewResult")),
+                        "400", mergeProblem(problemRef, "Invalid focus table or preview request"))
+        )));
+        paths.put(base + "/views/analyze", Map.of("post", operation(
+                "Analyze a read-only SQL view or SELECT query, compile synthesis rules, and simulate projected view rows",
+                proj, jsonBody("ViewAnalyzeRequest", true),
+                Map.of("200", jsonResp("Compiled view synthesis plan and preview rows", ref("ViewAnalyzeResponse")),
+                        "400", mergeProblem(problemRef, "Invalid or non-read-only SQL statement"),
+                        "422", mergeProblem(problemRef, "Validation error"))
+        )));
+        paths.put(base + "/views/introspect-live", Map.of("post", operation(
+                "List read-only database views and their SQL definitions from a validated live JDBC connection",
+                proj, jsonBody("LiveViewsIntrospectRequest", true),
+                Map.of("200", jsonResp("Discovered database views", ref("LiveViewsIntrospectResponse")),
+                        "403", mergeProblem(problemRef, "RBAC or JDBC SSRF guardrail rejection"),
+                        "422", mergeProblem(problemRef, "Validation error"))
+        )));
+        paths.put(base + "/target-schema/plan", Map.of("post", operation(
+                "Inspect a target database (read-only) and build a deterministic DDL provisioning plan",
+                proj, jsonBody("TargetSchemaPlanRequest", true),
+                Map.of("200", jsonResp("Read-only target-schema provisioning plan", ref("ProvisionPlan")),
+                        "403", mergeProblem(problemRef, "Requires RUN_EXECUTE or blocked by JDBC SSRF guard"),
+                        "422", mergeProblem(problemRef, "Validation error"))
+        )));
+        paths.put(base + "/target-schema/apply", Map.of("post", operation(
+                "Apply CREATE_MISSING (RUNNER+) or guarded CLEAN_RECREATE (EDITOR+) DDL statements against a target database",
+                proj, jsonBody("TargetSchemaApplyRequest", true),
+                Map.of("200", jsonResp("Target-schema provisioning execution summary", ref("ProvisionResult")),
+                        "400", mergeProblem(problemRef, "Missing destructive confirmation or mismatched target token"),
+                        "403", mergeProblem(problemRef, "Insufficient RBAC permission or protected host/SSRF guard"),
+                        "422", mergeProblem(problemRef, "Validation error"))
+        )));
+    }
+
+    static void registerSchemas(Map<String, Object> s) {
+        s.put("PreviewRequest", obj(Map.of(
+                "draftConfig", ref("ProjectConfigDocument"), "focusTable", nullableStr(),
+                "seed", nullableInt(), "rows", nullableInt()
+        )));
+        s.put("PreviewResult", obj(
+                List.of("seed", "durationMs", "timedOut", "warnings", "tables",
+                        "assertions", "totalInvariantsChecked", "totalInvariantViolations"),
+                Map.ofEntries(
+                        prop("seed", integer()), prop("durationMs", integer()), prop("timedOut", bool()),
+                        prop("warnings", arrayOf(str())),
+                        prop("tables", arrayOf(obj(
+                                List.of("table", "mode", "columns", "columnHighlights", "rows", "totalGenerated", "truncated"),
+                                Map.of("table", str(), "mode", str(), "columns", arrayOf(str()),
+                                        "columnHighlights", arrayOf(obj(Map.of(
+                                                "column", str(), "generatorType", str(), "foreignKey", bool(),
+                                                "primaryKey", bool(), "hasMask", bool(), "hasCheckConstraint", bool()))),
+                                        "rows", arrayOf(objSchema()), "totalGenerated", integer(), "truncated", bool())
+                        ))),
+                        prop("assertions", arrayOf(obj(Map.of(
+                                "name", str(), "table", nullableStr(), "column", nullableStr(),
+                                "passed", bool(), "detail", nullableStr())))),
+                        prop("totalInvariantsChecked", integer()), prop("totalInvariantViolations", integer())
+                )
+        ));
+        s.put("ViewAnalyzeRequest", obj(List.of("viewSql"), Map.of(
+                "viewSql", str(), "draftConfig", ref("ProjectConfigDocument"),
+                "applyMode", enumStr("MERGE_PROJECT_RULES", "SAVE_SCENARIO"),
+                "scenarioName", nullableStr(), "scenarioCount", nullableInt(),
+                "previewRows", nullableInt(), "seed", nullableInt()
+        )));
+        s.put("ViewAnalyzeResponse", obj(
+                List.of("viewName", "applyMode", "baseTables", "requiredParentTables", "unmappedTables",
+                        "joins", "projections", "predicates", "groupByColumns", "warnings",
+                        "validationIssues", "appliedRuleSummaries", "compiledConfig",
+                        "previewColumns", "previewViewRows", "matchedRows", "evaluatedRows", "previewBaseTableRows"),
+                Map.ofEntries(
+                        prop("viewName", str()), prop("applyMode", enumStr("MERGE_PROJECT_RULES", "SAVE_SCENARIO")),
+                        prop("baseTables", arrayOf(str())), prop("requiredParentTables", arrayOf(str())),
+                        prop("unmappedTables", arrayOf(str())),
+                        prop("joins", arrayOf(obj(Map.of(
+                                "leftTable", nullableStr(), "leftColumn", nullableStr(),
+                                "rightTable", nullableStr(), "rightColumn", nullableStr(),
+                                "kind", str(), "rawCondition", str())))),
+                        prop("projections", arrayOf(obj(Map.of(
+                                "outputAlias", str(), "sourceTable", nullableStr(),
+                                "sourceColumn", nullableStr(), "rawExpression", str())))),
+                        prop("predicates", arrayOf(obj(Map.of(
+                                "rawSql", str(), "targetTable", nullableStr(), "targetColumn", nullableStr(),
+                                "operator", str(), "literalValues", arrayOf(str()),
+                                "rhsTable", nullableStr(), "rhsColumn", nullableStr(),
+                                "status", enumStr("ENFORCED", "APPROXIMATED", "UNSUPPORTED_MANUAL"),
+                                "compiledRuleSummary", str())))),
+                        prop("groupByColumns", arrayOf(str())), prop("warnings", arrayOf(str())),
+                        prop("validationIssues", arrayOf(str())), prop("appliedRuleSummaries", arrayOf(str())),
+                        prop("compiledConfig", ref("ProjectConfigDocument")),
+                        prop("previewColumns", arrayOf(str())), prop("previewViewRows", arrayOf(objSchema())),
+                        prop("matchedRows", integer()), prop("evaluatedRows", integer()),
+                        prop("previewBaseTableRows", mapOf(arrayOf(objSchema())))
+                )
+        ));
+        s.put("LiveViewsIntrospectRequest", obj(List.of("jdbcUrl"), Map.of(
+                "jdbcUrl", str(), "username", nullableStr(), "password", nullableStr(),
+                "passwordRef", nullableStr(), "schemaFilter", nullableStr(), "dialect", nullableStr()
+        )));
+        s.put("LiveViewsIntrospectResponse", obj(List.of("views", "warnings"), Map.of(
+                "views", arrayOf(obj(List.of("name", "qualifiedName"), Map.of(
+                        "schema", nullableStr(), "name", str(),
+                        "qualifiedName", str(), "definitionSql", nullableStr()))),
+                "warnings", arrayOf(str())
+        )));
+        s.put("TargetSchemaPlanRequest", obj(List.of("jdbcUrl"), Map.ofEntries(
+                prop("jdbcUrl", str()), prop("username", nullableStr()), prop("password", nullableStr()),
+                prop("passwordRef", nullableStr()), prop("dialect", nullableStr()), prop("dataSourceId", nullableStr()),
+                prop("subsetTables", arrayOf(str())), prop("includeChildTables", bool()),
+                prop("mode", enumStr("CREATE_MISSING", "CLEAN_RECREATE")),
+                prop("deferForeignKeys", bool()), prop("includeCheckConstraints", bool()), prop("allowProtectedHost", bool())
+        )));
+        s.put("TargetSchemaApplyRequest", obj(List.of("jdbcUrl"), Map.ofEntries(
+                prop("jdbcUrl", str()), prop("username", nullableStr()), prop("password", nullableStr()),
+                prop("passwordRef", nullableStr()), prop("dialect", nullableStr()), prop("dataSourceId", nullableStr()),
+                prop("subsetTables", arrayOf(str())), prop("includeChildTables", bool()),
+                prop("mode", enumStr("CREATE_MISSING", "CLEAN_RECREATE")),
+                prop("deferForeignKeys", bool()), prop("includeCheckConstraints", bool()),
+                prop("allowProtectedHost", bool()), prop("confirmDestructiveRecreate", bool()),
+                prop("confirmTargetToken", nullableStr()), prop("applyForeignKeysNow", bool())
+        )));
+        s.put("ProvisionPlan", obj(
+                List.of("dialect", "mode", "destructive", "deferForeignKeys", "targetDatabaseToken",
+                        "tables", "dropStatements", "schemaStatements", "createTableStatements",
+                        "foreignKeyStatements", "warnings"),
+                Map.ofEntries(
+                        prop("dialect", str()), prop("mode", enumStr("CREATE_MISSING", "CLEAN_RECREATE")),
+                        prop("destructive", bool()), prop("deferForeignKeys", bool()),
+                        prop("targetDatabaseToken", str()),
+                        prop("tables", arrayOf(obj(List.of("table", "status", "warnings", "ddlStatements"), Map.of(
+                                "table", str(),
+                                "status", enumStr("MISSING", "EXISTS_COMPATIBLE", "EXISTS_WITH_DRIFT", "WILL_RECREATE"),
+                                "warnings", arrayOf(str()), "ddlStatements", arrayOf(str()))))),
+                        prop("dropStatements", arrayOf(str())), prop("schemaStatements", arrayOf(str())),
+                        prop("createTableStatements", arrayOf(str())), prop("foreignKeyStatements", arrayOf(str())),
+                        prop("warnings", arrayOf(str()))
+                )
+        ));
+        s.put("ProvisionResult", obj(
+                List.of("dialect", "mode", "schemasCreated", "tablesDropped", "tablesCreated",
+                        "foreignKeysAdded", "tablesSkippedExisting", "executedStatements", "warnings", "durationMs"),
+                Map.of("dialect", str(), "mode", enumStr("CREATE_MISSING", "CLEAN_RECREATE"),
+                        "schemasCreated", integer(), "tablesDropped", integer(), "tablesCreated", integer(),
+                        "foreignKeysAdded", integer(), "tablesSkippedExisting", integer(),
+                        "executedStatements", arrayOf(str()), "warnings", arrayOf(str()), "durationMs", integer())
+        ));
+    }
+
+    private static Map<String, Object> pathParam(String name) {
+        return Map.of("name", name, "in", "path", "required", true, "schema", str());
+    }
+
+    private static Map<String, Object> jsonBody(String schemaName, boolean required) {
+        return Map.of("required", required, "content", Map.of("application/json", Map.of("schema", ref(schemaName))));
+    }
+
+    private static Map<String, Object> jsonResp(String desc, Map<String, Object> schema) {
+        return Map.of("description", desc, "content", Map.of("application/json", Map.of("schema", schema)));
+    }
+
+    private static Map<String, Object> operation(
+            String summary, List<Map<String, Object>> params,
+            Map<String, Object> requestBody, Map<String, Object> responses
+    ) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("tags", List.of(STUDIO_TAG));
+        m.put("summary", summary);
+        m.put("parameters", params);
+        m.put("requestBody", requestBody);
+        m.put("responses", responses);
+        return m;
+    }
+
+    private static Map<String, Object> mergeProblem(Map<String, Object> base, String description) {
+        Map<String, Object> m = new LinkedHashMap<>(base);
+        m.put("description", description);
+        return m;
+    }
+}
