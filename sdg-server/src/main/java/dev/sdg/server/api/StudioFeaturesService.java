@@ -246,7 +246,7 @@ public class StudioFeaturesService {
             result = TargetSchemaProvisioner.apply(
                     conn, plan, opts, resolvedUrl, props.isPrivateJdbcHostsAllowed(), applyFksNow);
         }
-        recordProvisionAudit(ctx.safeName(), resolvedUrl, result);
+        recordProvisionAudit(ctx.safeName(), req.dataSourceId(), result);
         return result;
     }
 
@@ -275,13 +275,14 @@ public class StudioFeaturesService {
         return plan;
     }
 
-    private void recordProvisionAudit(String safeProject, String resolvedUrl, ProvisionResult result) {
+    private void recordProvisionAudit(String safeProject, String dataSourceId, ProvisionResult result) {
         SdgPrincipal caller = authz.currentPrincipal();
-        String redactedTarget = JdbcSecurityValidator.redactJdbcUrl(resolvedUrl);
+        String targetEnv = (dataSourceId != null && !dataSourceId.isBlank())
+                ? dataSourceId.trim()
+                : result.dialect().name();
         Map<String, Object> auditMeta = new LinkedHashMap<>();
         auditMeta.put("mode", result.mode().name());
         auditMeta.put("dialect", result.dialect().name());
-        auditMeta.put("targetUrl", redactedTarget);
         auditMeta.put("schemasCreated", result.schemasCreated());
         auditMeta.put("tablesDropped", result.tablesDropped());
         auditMeta.put("tablesCreated", result.tablesCreated());
@@ -289,7 +290,7 @@ public class StudioFeaturesService {
         auditMeta.put("tablesSkippedExisting", result.tablesSkippedExisting());
         auditStore.record(
                 caller.userId(), caller.email(), "SCHEMA_PROVISIONED",
-                safeProject, redactedTarget, auditMeta);
+                safeProject, targetEnv, auditMeta);
     }
 
     private List<TableDef> resolveScopedTables(
