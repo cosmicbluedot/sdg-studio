@@ -13,6 +13,7 @@ import type {
 import type { NavSection } from '../../utils/routing';
 import type { ConflictState } from './ConflictResolutionModal';
 import { ConflictResolutionModal } from './ConflictResolutionModal';
+import type { LivePreviewLaunchContext } from '../preview/LivePreviewDrawer';
 
 const AccessControlModal = lazy(() =>
   import('../modals/AccessControlModal').then((m) => ({ default: m.AccessControlModal }))
@@ -34,7 +35,7 @@ const LiveDbConnectModal = lazy(() =>
 );
 const ConfigDiffModal = lazy(() => import('../modals/ConfigDiffModal').then((m) => ({ default: m.ConfigDiffModal })));
 const ProjectScopeModal = lazy(() =>
-  import('../modals/ProjectLifecycleModals').then((m) => ({ default: m.ProjectScopeModal }))
+  import('../modals/ProjectScopeModal').then((m) => ({ default: m.ProjectScopeModal }))
 );
 const DeleteProjectModal = lazy(() =>
   import('../modals/ProjectLifecycleModals').then((m) => ({ default: m.DeleteProjectModal }))
@@ -147,6 +148,9 @@ export interface WorkspaceDialogsProps {
   piiModalOpen: boolean;
   onClosePii: () => void;
   livePreviewOpen: boolean;
+  livePreviewContext?: LivePreviewLaunchContext | null;
+  livePreviewLayout?: 'tabs' | 'flow';
+  onLivePreviewLayoutChange?: (layout: 'tabs' | 'flow') => void;
   onCloseLivePreview: () => void;
   viewSynthesisOpen: boolean;
   onCloseViewSynthesis: () => void;
@@ -234,6 +238,9 @@ export function WorkspaceDialogs({
   piiModalOpen,
   onClosePii,
   livePreviewOpen,
+  livePreviewContext,
+  livePreviewLayout,
+  onLivePreviewLayoutChange,
   onCloseLivePreview,
   viewSynthesisOpen,
   onCloseViewSynthesis,
@@ -457,6 +464,9 @@ export function WorkspaceDialogs({
             config={config}
             isConfigDirty={isConfigDirty}
             focusTable={section === 'rules' ? selectedTable : null}
+            launchContext={livePreviewContext}
+            layout={livePreviewLayout}
+            onLayoutChange={onLivePreviewLayoutChange}
             onClose={onCloseLivePreview}
           />
         )}

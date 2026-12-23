@@ -59,6 +59,7 @@ interface AppHeaderProps {
   onOpenVersionHistory: () => void;
   onOpenCommandPalette: () => void;
   onOpenLivePreview?: () => void;
+  livePreviewTooltip?: string;
   onOpenSmartRules: () => void;
   onOpenNewProject: () => void;
   onSwitchDevPersona: (email: string) => void;
@@ -91,6 +92,7 @@ export function AppHeader({
   onOpenVersionHistory,
   onOpenCommandPalette,
   onOpenLivePreview,
+  livePreviewTooltip,
   onOpenSmartRules,
   onOpenNewProject,
   onSwitchDevPersona,
@@ -203,7 +205,9 @@ export function AppHeader({
             </ActionIcon>
           </Tooltip>
           {activeWs && tableCount > 0 && onOpenLivePreview && (
-            <Tooltip label="Synthesize an instant 25-row in-memory preview of your current draft">
+            <Tooltip
+              label={livePreviewTooltip ?? 'Synthesize an instant 25-row in-memory preview of your current draft'}
+            >
               <Button
                 size="xs"
                 variant="default"

@@ -3,9 +3,11 @@ import {
   Alert,
   Badge,
   Button,
+  Code,
   Group,
   Modal,
   NumberInput,
+  Paper,
   SegmentedControl,
   Stack,
   Text,
@@ -13,13 +15,15 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
-import { AlertTriangle, CheckCircle2, Database, Play, Sparkles, Wand2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Code2, Database, Pencil, Play, Sparkles, Wand2 } from 'lucide-react';
 import { api } from '../../api';
 import type { DataSourceConfig, ProjectConfig, TableDef, ViewAnalyzeResponse, ViewApplyMode } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { LiveViewImportPanel } from './LiveViewImportPanel';
 import { ViewSynthesisResultsPanel } from './ViewSynthesisResultsPanel';
 import { buildSampleViewSql } from './viewSynthesisHelpers';
+
+type ViewInputMode = 'paste' | 'live';
 
 export interface ViewSynthesisModalProps {
   opened: boolean;
@@ -42,14 +46,15 @@ export function ViewSynthesisModal({
   onApplyDraft,
   onClose,
 }: ViewSynthesisModalProps) {
+  const [inputMode, setInputMode] = useState<ViewInputMode>('paste');
   const [viewSql, setViewSql] = useState('');
+  const [loadedLiveViewName, setLoadedLiveViewName] = useState<string | null>(null);
   const [applyMode, setApplyMode] = useState<ViewApplyMode>('MERGE_PROJECT_RULES');
   const [scenarioName, setScenarioName] = useState('');
   const [scenarioCount, setScenarioCount] = useState<number>(20);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ViewAnalyzeResponse | null>(null);
-  const [liveDbOpen, setLiveDbOpen] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -57,7 +62,7 @@ export function ViewSynthesisModal({
     if (!opened) {
       abortRef.current?.abort();
       setError(null);
-      setLiveDbOpen(false);
+      setInputMode('paste');
     }
   }, [opened]);
 
@@ -65,16 +70,23 @@ export function ViewSynthesisModal({
     if (!workspace) return;
     setResult(null);
     setError(null);
+    setLoadedLiveViewName(null);
   }, [workspace]);
 
   function handleLoadSample() {
+    setInputMode('paste');
+    setLoadedLiveViewName(null);
     setViewSql(buildSampleViewSql(tables));
     setError(null);
   }
 
   async function handleAnalyze() {
     if (!viewSql.trim()) {
-      setError('Paste a CREATE VIEW or SELECT statement, or click Load Sample View.');
+      setError(
+        inputMode === 'live'
+          ? 'Fetch views from your database and click "Use View" before analyzing.'
+          : 'Paste a CREATE VIEW or SELECT statement, or click Load Sample View.'
+      );
       return;
     }
     abortRef.current?.abort();
@@ -142,53 +154,118 @@ export function ViewSynthesisModal({
       <Stack gap="sm">
         <Group justify="space-between" align="center" wrap="wrap" gap="xs">
           <Text size="xs" c="dimmed">
-            Paste a <code>CREATE VIEW</code> or <code>SELECT</code> query to compile join/filter constraints into
-            deterministic base-table rules or a named scenario, and simulate projected output before applying.
+            Compile a SQL view&apos;s join and filter predicates into deterministic base-table rules or a named
+            scenario, and simulate projected output before applying.
           </Text>
-          <Group gap="xs">
-            <Button
-              size="compact-xs"
-              variant="default"
-              leftSection={<Sparkles size={12} aria-hidden="true" />}
-              onClick={handleLoadSample}
-            >
-              Load Sample View
-            </Button>
-            <Button
-              size="compact-xs"
-              variant={liveDbOpen ? 'light' : 'default'}
-              color={liveDbOpen ? 'indigo' : undefined}
-              aria-expanded={liveDbOpen}
-              leftSection={<Database size={12} aria-hidden="true" />}
-              onClick={() => setLiveDbOpen((v) => !v)}
-            >
-              Import View from Live DB
-            </Button>
-          </Group>
+          <Button
+            size="compact-xs"
+            variant="default"
+            leftSection={<Sparkles size={12} aria-hidden="true" />}
+            onClick={handleLoadSample}
+          >
+            Load Sample View
+          </Button>
         </Group>
 
-        {liveDbOpen && (
-          <LiveViewImportPanel
-            workspace={workspace}
-            defaultJdbcUrl={dataSources[0]?.jdbcUrl ?? ''}
-            dialect={dataSources[0]?.dialect ?? config.dialect}
-            onSelectViewSql={(sql) => {
-              setViewSql(sql);
-              setLiveDbOpen(false);
+        <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+          <SegmentedControl
+            size="xs"
+            aria-label="SQL view input source"
+            value={inputMode}
+            onChange={(v) => {
+              setInputMode(v as ViewInputMode);
+              setError(null);
             }}
+            data={[
+              {
+                value: 'paste',
+                label: (
+                  <Group gap={5} wrap="nowrap">
+                    <Code2 size={12} aria-hidden="true" />
+                    <span>Paste SQL Definition</span>
+                  </Group>
+                ),
+              },
+              {
+                value: 'live',
+                label: (
+                  <Group gap={5} wrap="nowrap">
+                    <Database size={12} aria-hidden="true" />
+                    <span>Import View from Live DB</span>
+                  </Group>
+                ),
+              },
+            ]}
           />
-        )}
+          {loadedLiveViewName && inputMode === 'paste' && (
+            <Badge size="xs" variant="light" color="teal">
+              Editing imported view: {loadedLiveViewName}
+            </Badge>
+          )}
+        </Group>
 
-        <Textarea
-          label="SQL View Definition"
-          placeholder="CREATE VIEW v_active_orders AS SELECT ..."
-          minRows={5}
-          maxRows={10}
-          autosize
-          value={viewSql}
-          onChange={(e) => setViewSql(e.currentTarget.value)}
-          styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12 } }}
-        />
+        {inputMode === 'paste' ? (
+          <Textarea
+            label="SQL View Definition"
+            placeholder="CREATE VIEW v_active_orders AS SELECT ..."
+            minRows={5}
+            maxRows={10}
+            autosize
+            value={viewSql}
+            onChange={(e) => setViewSql(e.currentTarget.value)}
+            styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12 } }}
+          />
+        ) : (
+          <Stack gap="xs">
+            <LiveViewImportPanel
+              workspace={workspace}
+              dataSources={dataSources}
+              defaultJdbcUrl={dataSources[0]?.jdbcUrl ?? ''}
+              dialect={dataSources[0]?.dialect ?? config.dialect}
+              selectedViewName={loadedLiveViewName}
+              onSelectViewSql={(qualifiedName, sql) => {
+                setLoadedLiveViewName(qualifiedName);
+                setViewSql(sql);
+                setError(null);
+              }}
+            />
+            {loadedLiveViewName && viewSql.trim() && (
+              <Paper
+                withBorder
+                p="xs"
+                radius="md"
+                style={{
+                  borderColor: 'var(--mantine-color-indigo-5)',
+                  background: 'var(--sdg-surface-subtle)',
+                }}
+              >
+                <Stack gap={6}>
+                  <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                    <Group gap="xs">
+                      <Badge size="xs" color="indigo" variant="filled">
+                        Selected View
+                      </Badge>
+                      <Text size="xs" ff="monospace" fw={700}>
+                        {loadedLiveViewName}
+                      </Text>
+                    </Group>
+                    <Button
+                      size="compact-xs"
+                      variant="subtle"
+                      leftSection={<Pencil size={11} aria-hidden="true" />}
+                      onClick={() => setInputMode('paste')}
+                    >
+                      Edit SQL manually
+                    </Button>
+                  </Group>
+                  <Code block fz="11px" style={{ maxHeight: 150, overflow: 'auto' }}>
+                    {viewSql}
+                  </Code>
+                </Stack>
+              </Paper>
+            )}
+          </Stack>
+        )}
 
         <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
           <Group gap="sm" align="flex-end" wrap="wrap">

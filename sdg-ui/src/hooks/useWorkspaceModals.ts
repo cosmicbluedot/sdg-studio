@@ -59,24 +59,29 @@ export function useWorkspaceModals({
     setScopeModalOpen(true);
   }
 
-  async function handleSaveProjectScope() {
+  async function handleUpdateProjectScope(nextTables: string[]) {
     if (!config) return;
     setSavingScope(true);
     try {
-      const updated: ProjectConfig = { ...config, projectTables: scopeDraft };
+      const updated: ProjectConfig = { ...config, projectTables: nextTables };
       await onSaveConfig(updated);
-      setScopeModalOpen(false);
       notifications.show({
         title: 'Project Table Scope Updated',
         message:
-          scopeDraft.length > 0
-            ? `Scoped project to ${scopeDraft.length} core table(s) (+ FK parents when needed).`
-            : 'Cleared scope — all schema tables are now shown.',
+          nextTables.length > 0
+            ? `Scoped project to ${nextTables.length.toLocaleString()} core table(s) (+ FK parents when needed).`
+            : 'Cleared scope — all schema tables are now active.',
         color: 'indigo',
       });
     } finally {
       setSavingScope(false);
     }
+  }
+
+  async function handleSaveProjectScope() {
+    if (!config) return;
+    await handleUpdateProjectScope(scopeDraft);
+    setScopeModalOpen(false);
   }
 
   async function handleCreateWorkspace() {
@@ -212,6 +217,7 @@ export function useWorkspaceModals({
     savingScope,
     openProjectScopeModal,
     handleSaveProjectScope,
+    handleUpdateProjectScope,
     newWsOpen,
     setNewWsOpen,
     newWsName,

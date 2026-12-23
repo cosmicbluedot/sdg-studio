@@ -4,7 +4,7 @@
 
 # SDG Studio — The Complete User Guide & Field Reference
 
-> **Version:** 0.3.0 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, and Spring Boot 4 Starter.
+> **Version:** 0.4.0 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, and Spring Boot 4 Starter.
 >
 > **Companion Guides:** For deployment, Kubernetes Helm Chart, OIDC SSO setup, S3/Vault/Redis/AES-GCM configuration, and DBA-governed database migrations, see [Setup & Operations Guide](SETUP_AND_OPERATIONS_GUIDE.md). For measured scale performance, see [Benchmarks](BENCHMARKS.md).
 
@@ -122,13 +122,15 @@ The **Schema** hub is your project home screen. It displays every connected data
 |---|---|
 | **Zero-PII Profile** | Opens the privacy-preserving statistical profiler (Live DB, CSV, or air-gapped `profile.json` — see Chapter 3). |
 | **Auto-PII Scan** | Scans schema metadata (and optional live samples) to detect PII columns and propose generation + masking rules (Chapter 3). |
-| **Table Scope** | Focuses large schemas (50–1,000+ tables) onto a chosen subset of core tables; SDG automatically includes required FK parents. |
+| **From SQL View** | Opens the 2-mode **SQL View Synthesis** modal (**Paste SQL Definition** or **Import View from Live DB** via read-only `INFORMATION_SCHEMA.VIEWS`) to compile view joins and filters into deterministic base-table rules or a named scenario (Section 15.2). |
+| **Bulk Scope** | Opens the scalable **Dual-Pane & Bulk Paste Scope Manager** built for 1,000–3,000+ table catalogs (wildcard filtering such as `BILLING.*`, schema/data-source filters, bulk paste from spreadsheets/tickets, and live **Auto FK Parent** resolution). |
 | **+ Add Data Source** | Adds an additional logical database (e.g., PostgreSQL + MySQL + DB2 z/OS) inside the same project. |
 | **Upload DDL** | Uploads `.sql` / `.ddl` files (multipart drag-and-drop or pasted SQL text) into that data source. |
 | **Live DB** | Opens the live JDBC introspection & discovery modal (Section 2.3). |
-| **View Toggle (`Cards` / `List`)** | Switches between scannable table cards (showing column count, row strategy, and active rule pills) and a compact tabular list. |
-| **Filter Pills (`All`, `With Rules`, `Root Tables`, `Child Tables`)** | Narrows the explorer instantly. Combine with the search box (`Search tables, schemas, or rules...`). |
-| **Card Actions (`Columns` / `Business Rules`)** | Jumps directly to that table's Column Studio or Business Rules tab. |
+| **Explorer Tabs (`Project Scope` / `All Tables` / `Logical & Cross-DB Mappings`)** | **`Project Scope (0)`** shows an empty-state callout while no shortlist filter is set (meaning all tables are included by default). Once you add 1+ tables via **`+ Scope`**, bulk row checkboxes, or **Bulk Scope**, **`Project Scope (N + K FK)`** focuses daily work on your shortlisted core tables (+ optional **Show FK Parents** toggle and 1-click **Clear Scope**), while **`All Tables`** stays paginated (`15 / 25 / 50 / 100` per page, auto-switching to `List` view above 24 tables) with `In Scope`, `Auto FK`, and `Not in scope` badges. |
+| **View Toggle (`Cards` / `List`)** | Switches between scannable table cards and a paginated fixed-layout tabular list with bulk selection checkboxes. |
+| **Filter Controls** | Combine **Schema** and **Data Source** dropdowns, wildcard search (`Search tables, wildcards (ORD_*), or rules...`), and role pills (`All`, `In Scope`, `With Rules`, `Root Tables`, `Child Tables`). |
+| **Row / Card Actions (`+ Scope` / `✓ In Scope`, `Columns`, `Business Rules`)** | Toggle individual tables into/out of Project Scope inline without leaving the list, or jump directly to that table's Column Studio or Business Rules tab. |
 
 ### 2.2 Multi-Database Projects & Cross-DB Logical Key Mappings
 
@@ -479,7 +481,7 @@ Click **Runs** to preview connected graphs, generate multi-format datasets, bulk
 | **Output Formats** | Select one or more simultaneously: **`SQL Script`** (atomic dialect-wrapped transactions with MySQL `SET NAMES utf8mb4;` + backslash escaping, SQL Server `N'...'` Unicode literals, and Oracle ANSI `DATE`/`TIMESTAMP` literals), **`CSV`** (FastCSV RFC 4180), **`JSON`**, **`NDJSON`** (streaming newline-delimited JSON), **`Parquet`** (pure Java 25 NIO Apache Parquet — zero Hadoop dependency), and **`Direct DB (JDBC)`**. |
 | **Seed** | Any 64-bit integer (`2026`). Same schema + same config + same seed = **100% bit-for-bit reproducible dataset** across laptops, servers, and CI. |
 | **All Tables (`N`) / Custom Slice** | Run the full project or pick specific anchor tables (+ optional child tables; SDG automatically includes required FK parents). |
-| **Preview Graph** | Runs an in-memory multi-table preview before executing a full job so you can inspect linked parent → child rows side by side (below). |
+| **Live Preview (Top Bar)** | The single **Live Preview** button in the top header automatically inherits the Runs card's active **Seed** and table selection (`All Tables`, `Project Scope`, or **`Custom Slice`** + child tables) — supporting unsaved draft edits, **`Tabs`** and **`Parent → Child Flow`** layouts, PK/FK/MASKED highlights, invariant checks, and JSON/CSV copy (Section 15.1). |
 | **Direct DB (JDBC) Target Card** | One card per Data Source (`POSTGRESQL`, `MYSQL`, etc.). Accepts `JDBC URL`, `Username`, `Password (memory only)` or server secret ref (`env:`/`file:`/`vault:`/`aws-sm:`), and **Test Connection**. |
 | **Write Mode** | • **`APPEND`**: Appends synthetic rows cleanly alongside existing QA data, capturing live `IDENTITY`/`BIGSERIAL` keys and recording a gzipped PK rollback manifest.<br>• **`CLEAN_AND_LOAD`**: Deletes existing rows in reverse FK order before loading a fresh slate. |
 | **Load Engine** | • **`Auto (Fastest Native Bulk)`** (`AUTO`): Uses **PostgreSQL `COPY FROM STDIN`** (~66K rows/s), tuned JDBC batching (`rewriteBatchedStatements`, `reWriteBatchedInserts`), or gated MySQL `LOAD DATA LOCAL INFILE` with automatic fallback.<br>• **`Native Bulk Only`** (`NATIVE_ONLY`): Fails fast if native bulk path is unavailable.<br>• **`JDBC Batch (Standard)`** (`JDBC_BATCH`): Portable chunked JDBC commits (avoids DB2 `SQLCODE -964` / SQL Server log-full errors).<br>• Optional **Generate Offline Bulk Scripts**: Emits ready-to-run `psql \copy`, `bcp`, DB2 `LOAD`, or Oracle `sqlldr` control files alongside CSVs. |
@@ -637,7 +639,7 @@ Every `/api/v1/projects/**`, `/api/v1/runs/**`, `/api/v1/secrets/providers`, wor
 | **Lifecycle Actions** | **Rename Project** (`PATCH /api/v1/projects/{project}`), **Clone Project**, **Export Project `.zip`**, and **Delete Project** (can be disabled globally via `SDG_ALLOW_PROJECT_DELETE=false`). |
 | **Revision History & Restore** | Every config/YAML save creates an immutable versioned snapshot (`v1`, `v2`, `v3`...) with author, timestamp, summary, and 1-click **Restore** (creating a new forward revision without losing history). |
 | **Project Memberships** | Grant `VIEWER`, `RUNNER`, `EDITOR`, or `PROJECT_ADMIN` to individual users or Teams/IdP Groups. A **Last-`PROJECT_ADMIN` Guard** prevents accidentally locking out all admins on a project. |
-| **Project Audit Log** | Immutable chronological trail of saves, runs, rollbacks, membership changes, and blocked RBAC/PII separation-of-duties attempts. |
+| **Project Audit Log** | Searchable, category-filtered, paginated trail (`10 / 15 / 25 / 50` per page, up to 500 recent events) of saves, runs, rollbacks, membership changes, and blocked RBAC/PII separation-of-duties attempts; click any row to inspect full formatted JSON metadata. |
 
 ### 13.2 Runtime JDBC Drivers (`Settings → JDBC Drivers`)
 
@@ -659,7 +661,7 @@ Open **Platform Admin Portal** from the top-right user menu to manage the entire
 | **All Projects** | Server-side paginated overview of every project, dialect, revision count, and member count; click any row to jump directly to it. |
 | **Teams & Groups** | Create/delete internal teams and add/remove user emails (unioned automatically with OIDC IdP `groups` claims). |
 | **Users & App Admins** | Inspect any user's effective project roles, team memberships, and grant/revoke global `APP_ADMIN`. |
-| **Global Audit Log** | Searchable, paginated audit trail across every project, user, and API token. |
+| **Global Audit Log** | Searchable, category-filtered, fixed-height paginated audit trail (`15 / 25 / 50` per page with anchored pagination footer) across every project, user, and API token; click any row to open the full **Audit Event Details** modal. |
 | **CI/CD API Tokens** | Mint scoped **`sdg_pat_...`** personal/service tokens (SHA-256 hashed at rest, revealed once, optional project scope and expiration) and revoke compromised tokens immediately. |
 | **Role Guide** | Opens the interactive RBAC capability drawer summarizing all 5 roles. |
 
@@ -712,7 +714,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./ # or cosmicbluedot/sdg-studio@v0.3.0
+      - uses: ./ # or cosmicbluedot/sdg-studio@v0.4.0
         with:
           project: examples/enterprise-invariants/sdg-project.yaml
           command: validate-and-generate
@@ -734,17 +736,19 @@ jobs:
 
 ## 15. Live 25-Row Preview, SQL View Synthesis & Target DDL Provisioning
 
-### 15.1 Live 25-Row In-Memory Preview Drawer
-Click **Live Preview** in the top bar (or **Preview Rows** inside Table Studio, or `⌘K` → *Live Data Preview*) to synthesize up to 50 deterministic rows purely in memory via `POST /api/v1/projects/{project}/preview/live` (bounded by a 5-second cooperative timeout):
+### 15.1 Unified Live Data Preview Drawer (`Tabs` & `Parent → Child Flow`)
+Click the single **Live Preview** button in the top header bar (or press `⌘K` → *Live Data Preview*) from any screen to synthesize up to 50 deterministic rows purely in memory via `POST /api/v1/projects/{project}/preview/live` (bounded by a 5-second cooperative timeout):
 - **Unsaved Draft Support:** Previews your in-progress draft edits immediately before hitting Save, with an optional debounced **Auto-refresh** toggle.
-- **Focused or Full Scope:** Toggle between **Focused Table (+ FK Parents)** and **All Project Tables**, shuffle seeds, copy JSON/CSV, and inspect active rule highlights (`PK`, `FK`, generator type, `MASKED`), invariant counts, and assertions.
+- **Two Integrated Layouts (`Tabs` & `Parent → Child Flow`):** Opens consistently in **Tabs** by default and remembers your chosen layout across the session. Switch anytime between per-table **Tabs** (ideal for deep column/rule inspection) and **Parent → Child Flow** (stacks tables vertically in topological `#1 → #2 → #3` insert order so you can trace parent PKs matching child FKs side by side).
+- **Context-Aware Scope (`Focused Table`, `Run Custom Slice`, or `All Project Tables`):** Opening **Live Preview** from **Column Rules** automatically focuses on the active table + FK parents; opening it while on **Runs** automatically inherits the Runs card's active **Seed** and `Custom Slice` (`subsetTables` + `includeChildTables`). Switch to **All Project Tables** in 1 click inside the drawer. Both layouts include seed shuffling, Copy JSON/CSV, active rule highlights (`PK`, `FK`, generator type, `MASKED`), invariant counts, and assertions.
 - **Safe `EXISTING_DB` Handling:** Never connects to external databases during preview; synthesizes placeholder keys in memory with a visible notice.
 
 ### 15.2 Populate Base Tables from a SQL `CREATE VIEW`
-Click **From SQL View** on the **Schema** toolbar (or `⌘K` → *Populate Tables from SQL View*) to parse any `CREATE [OR REPLACE] [MATERIALIZED] VIEW ... AS SELECT ...` (or bare `SELECT` / non-recursive `WITH` CTE) via `POST /api/v1/projects/{project}/views/analyze`, or import view definitions directly from a live database via `POST /api/v1/projects/{project}/views/introspect-live`:
+Click **From SQL View** on the **Schema** toolbar (or `⌘K` → *Populate Tables from SQL View*) and choose between **Paste SQL Definition** or **Import View from Live DB**:
+- **Paste SQL Definition:** Parse any `CREATE [OR REPLACE] [MATERIALIZED] VIEW ... AS SELECT ...` (or bare `SELECT` / non-recursive `WITH` CTE) via `POST /api/v1/projects/{project}/views/analyze`, or click **Load Sample View** to generate a tailored starter query for your project's schema.
+- **Import View from Live DB:** Select a connected Data Source preset (or enter a custom JDBC URL), click **Fetch Views** (`POST /api/v1/projects/{project}/views/introspect-live` — read-only `INFORMATION_SCHEMA.VIEWS`, zero table data read), search/filter discovered views, click **Use View** to inspect the loaded SQL preview (with an optional **Edit SQL manually** switch), and analyze immediately.
 - **Transparent Classification:** Every extracted join, anti-join (`LEFT JOIN ... WHERE child.col IS NULL`), `WHERE` filter, and `GROUP BY`/`HAVING` clause is labeled **`ENFORCED`** (deterministic SDG rule), **`APPROXIMATED`** (cardinality/range floor), or **`UNSUPPORTED_MANUAL`** (exact SQL snippet surfaced for manual authoring).
-- **Projected View Simulation:** Preview both the simulated view output rows (with match rate) and underlying base tables before applying.
-- **Non-Destructive Apply Modes:** Choose **Apply to Project Rules** (merges into project draft rules & scope) or **Save as Named Scenario** (adds a named `ScenarioConfig` on each affected table while keeping all existing baseline rules intact).
+- **Projected View Simulation & Non-Destructive Apply Modes:** Preview simulated view output rows (with match rate) and underlying base tables before choosing **Apply to Project Rules** or **Save as Named Scenario** (adds a named `ScenarioConfig` on each affected table while preserving baseline rules).
 
 ### 15.3 Target Schema DDL Provisioning (`CREATE_MISSING` & Guarded `CLEAN_RECREATE`)
 When targeting a fresh local or staging database in **Runs → Direct DB (JDBC)** or **Migrate → Copy & Mask Step 3 Dry-Run**, click **Provision Schema** (or enable **Auto-create missing target tables before load** on a Direct JDBC target):

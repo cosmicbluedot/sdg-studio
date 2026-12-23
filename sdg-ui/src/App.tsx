@@ -11,6 +11,7 @@ import { UnsavedChangesBar } from './components/layout/UnsavedChangesBar';
 import { WorkspaceBreadcrumbBar } from './components/layout/WorkspaceBreadcrumbBar';
 import { WorkspaceDialogs } from './components/layout/WorkspaceDialogs';
 import { WorkspaceMainContent } from './components/layout/WorkspaceMainContent';
+import type { LivePreviewLaunchContext } from './components/preview/LivePreviewDrawer';
 import { ValidationIssuesBanner } from './components/ValidationIssuesBanner';
 import { useLiveDbModal } from './hooks/useLiveDbModal';
 import { useProjectDraft } from './hooks/useProjectDraft';
@@ -29,15 +30,22 @@ export function App() {
   const [profilerModalOpen, setProfilerModalOpen] = useState(false);
   const [piiModalOpen, setPiiModalOpen] = useState(false);
   const [livePreviewOpen, setLivePreviewOpen] = useState(false);
+  const [livePreviewLayout, setLivePreviewLayout] = useState<'tabs' | 'flow'>('tabs');
+  const [runPreviewContext, setRunPreviewContext] = useState<LivePreviewLaunchContext | null>(null);
   const [viewSynthesisOpen, setViewSynthesisOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
   const [driftDiff, setDriftDiff] = useState<SchemaDiff | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
 
+  const handleOpenLivePreview = useCallback(() => {
+    setLivePreviewOpen(true);
+  }, []);
+
   const handleBeforeProjectSwitch = useCallback(() => {
     setDiffOpen(false);
     setLivePreviewOpen(false);
+    setRunPreviewContext(null);
     setViewSynthesisOpen(false);
     setDriftDiff(null);
   }, []);
@@ -101,6 +109,12 @@ export function App() {
   }
 
   const activeTableDef = session.schema?.tables.find((t) => formatTableId(t.id) === nav.selectedTable) ?? null;
+  const activeLivePreviewContext = nav.section === 'runs' ? runPreviewContext : null;
+  const livePreviewTooltip = activeLivePreviewContext?.scopeLabel
+    ? `Preview live rows for ${activeLivePreviewContext.scopeLabel}${activeLivePreviewContext.seed != null ? ` (seed ${activeLivePreviewContext.seed})` : ''}`
+    : nav.section === 'rules' && activeTableDef
+      ? `Preview live rows for ${activeTableDef.id.name} and its FK parents`
+      : 'Synthesize an instant 25-row in-memory preview of your current draft';
 
   return (
     <AuthzProvider
@@ -139,7 +153,8 @@ export function App() {
             setCmdQuery('');
             setCmdOpen(true);
           }}
-          onOpenLivePreview={() => setLivePreviewOpen(true)}
+          onOpenLivePreview={handleOpenLivePreview}
+          livePreviewTooltip={livePreviewTooltip}
           onOpenSmartRules={modals.handleOpenSmartRules}
           onOpenNewProject={() => modals.setNewWsOpen(true)}
           onSwitchDevPersona={(email) =>
@@ -191,7 +206,6 @@ export function App() {
                 onGoSources={() => nav.navigateTo('sources')}
                 onSwitchTable={(tbl) => nav.navigateTo('rules', { table: tbl, focusSection: null, pushHistory: false })}
                 onOpenBusinessRules={() => nav.navigateTo('business-rules')}
-                onOpenLivePreview={() => setLivePreviewOpen(true)}
               />
             )}
 
@@ -269,7 +283,9 @@ export function App() {
               onOpenProfiler={() => setProfilerModalOpen(true)}
               onOpenPii={() => setPiiModalOpen(true)}
               onOpenViewSynthesis={() => setViewSynthesisOpen(true)}
+              onRunPreviewContextChange={setRunPreviewContext}
               onOpenScopeModal={modals.openProjectScopeModal}
+              onUpdateProjectScope={modals.handleUpdateProjectScope}
               onOpenNewProject={() => modals.setNewWsOpen(true)}
               onRequestDeleteProject={() => modals.setDeleteWsOpen(true)}
               onConfigDraftChange={draft.handleConfigDraftChange}
@@ -370,7 +386,7 @@ export function App() {
           onOpenSmart={modals.handleOpenSmartRules}
           onOpenProfiler={() => setProfilerModalOpen(true)}
           onOpenPii={() => setPiiModalOpen(true)}
-          onOpenLivePreview={() => setLivePreviewOpen(true)}
+          onOpenLivePreview={handleOpenLivePreview}
           onOpenViewSynthesis={() => setViewSynthesisOpen(true)}
           onOpenNewWs={() => modals.setNewWsOpen(true)}
           onSwitchProject={(name) => void session.switchProject(name)}
@@ -381,6 +397,9 @@ export function App() {
           piiModalOpen={piiModalOpen}
           onClosePii={() => setPiiModalOpen(false)}
           livePreviewOpen={livePreviewOpen}
+          livePreviewContext={activeLivePreviewContext}
+          livePreviewLayout={livePreviewLayout}
+          onLivePreviewLayoutChange={setLivePreviewLayout}
           onCloseLivePreview={() => setLivePreviewOpen(false)}
           viewSynthesisOpen={viewSynthesisOpen}
           onCloseViewSynthesis={() => setViewSynthesisOpen(false)}

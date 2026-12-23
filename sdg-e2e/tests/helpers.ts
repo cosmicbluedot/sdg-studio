@@ -249,6 +249,18 @@ export async function collectBlockingWcag22Violations(
   surfaceName: string,
   options?: { exclude?: string[] }
 ): Promise<string[]> {
+  // Wait briefly for modal/drawer enter transitions (opacity < 1 over backdrop) to settle so axe measures final colors
+  await page.evaluate(async () => {
+    const finite = document
+      .getAnimations()
+      .filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY);
+    if (finite.length === 0) return;
+    await Promise.race([
+      Promise.allSettled(finite.map((a) => a.finished)),
+      new Promise((resolve) => setTimeout(resolve, 400)),
+    ]);
+  });
+
   let builder = new AxeBuilder({ page })
     .withTags(WCAG_22_AA_TAGS)
     // React Flow internal SVG canvas handles/edges & CodeMirror 6 internal editor DOM are third-party primitives

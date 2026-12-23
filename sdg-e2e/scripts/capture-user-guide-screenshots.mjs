@@ -291,12 +291,18 @@ async function main() {
     await jdbcChip.click();
   }
 
-  // Preview Connected Graph modal
-  const previewGraphBtn = page.getByRole('button', { name: /Preview Graph/i });
-  if (await previewGraphBtn.isVisible().catch(() => false)) {
-    await previewGraphBtn.click();
-    await page.getByRole('dialog').first().waitFor({ state: 'visible', timeout: 10_000 });
-    await page.waitForTimeout(700);
+  // Unified Live Preview Drawer (Parent -> Child Flow topological insert order)
+  const livePreviewBtn = page.getByRole('banner').getByRole('button', { name: /^Live Preview$/i });
+  if (await livePreviewBtn.isVisible().catch(() => false)) {
+    await livePreviewBtn.click();
+    const drawer = page.getByRole('dialog').first();
+    await drawer.waitFor({ state: 'visible', timeout: 10_000 });
+    await drawer.getByRole('table').first().waitFor({ state: 'visible', timeout: 15_000 });
+    const flowTab = drawer.getByText('Parent → Child Flow', { exact: true });
+    if (await flowTab.isVisible().catch(() => false)) {
+      await flowTab.click();
+      await page.waitForTimeout(450);
+    }
     await snap(page, '12-connected-graph-preview.png', { delay: 400 });
     await page.keyboard.press('Escape');
     await page.waitForTimeout(250);

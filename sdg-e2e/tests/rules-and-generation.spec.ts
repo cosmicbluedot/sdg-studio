@@ -204,13 +204,18 @@ test.describe('Business Rules, YAML/Diff, Multi-Format Generation & Scope Picker
     await expect(page.getByText(/total table.* will run/i)).toBeVisible();
     await expect(page.getByText(/auto-included parent/i)).toBeVisible();
 
-    // Open Connected Multi-Table Graph Preview modal
-    await page.getByRole('button', { name: /^Preview Graph$/i }).click();
-    const graphModal = page.getByRole('dialog');
-    await expect(graphModal).toBeVisible();
-    await expect(graphModal.getByText(/sample row/i).first()).toBeVisible({ timeout: 20_000 });
+    // Single top-bar Live Preview button (no duplicate button in Runs card) automatically picks up Run Custom Slice
+    await expect(page.getByRole('main').getByRole('button', { name: /Live Preview|Preview Graph/i })).toHaveCount(0);
+    await page.getByRole('banner').getByRole('button', { name: /^Live Preview$/i }).click();
+    const previewDrawer = page.getByRole('dialog');
+    await expect(previewDrawer).toBeVisible();
+    await expect(previewDrawer.getByText(/Custom Slice/i).first()).toBeVisible();
+    await expect(previewDrawer.getByRole('table').first()).toBeVisible({ timeout: 20_000 });
+    // Toggle to Parent -> Child Flow layout inside the same unified drawer
+    await previewDrawer.getByText('Parent → Child Flow', { exact: true }).click();
+    await expect(previewDrawer.getByText(/Topological Parent → Child insert order/i)).toBeVisible({ timeout: 20_000 });
     await page.keyboard.press('Escape');
-    await expect(graphModal).toBeHidden();
+    await expect(previewDrawer).toBeHidden();
 
     // Also verify Table Scope Picker bulk-paste flow inside Live DB modal on Schema Hub
     await navigateSection(page, 'Schema');

@@ -1,50 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  CopyButton,
-  Grid,
-  Group,
-  Progress,
-  Stack,
-  Tabs,
-  Text,
-  ThemeIcon,
-  Title,
-} from '@mantine/core';
+import { Grid, Stack } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, FileSpreadsheet, Play, ShieldAlert } from 'lucide-react';
 import { api } from '../api';
 import { useProjectRunsQuery } from '../hooks/useProjectQueries';
 import { useRunStream } from '../hooks/useRunStream';
 import { queryKeys } from '../queryClient';
 import {
-  formatRunTitle,
-  isCopyMaskRun,
   resolveProjectScope,
   type DataSourceConfig,
   type ExportFormat,
-  type GraphPreviewResponse,
   type JdbcTargetSpec,
   type RunStatusResponse,
   type TableDef,
   type ValidationIssue,
   type ValidationQuickFix,
 } from '../types';
-import {
-  ArtifactPreviewModal,
-  ConnectedGraphPreviewModal,
-  RunDownloadsPanel,
-  RunHeaderActionButtons,
-  RunRollbackPanel,
-  type ArtifactPreviewFile,
-} from './runs/RunArtifactsAndModals';
-import { RunHistoryList, RunStatusBadge } from './runs/RunHistoryList';
+import type { LivePreviewLaunchContext } from './preview/LivePreviewDrawer';
+import { ArtifactPreviewModal, type ArtifactPreviewFile } from './runs/RunArtifactsAndModals';
+import { RunDetailInspectorCard } from './runs/RunDetailInspectorCard';
+import { RunHistoryList } from './runs/RunHistoryList';
 import { RunLauncherCard } from './runs/RunLauncherCard';
-import { RunQualityReport } from './runs/RunQualityReport';
 import {
   loadInitialRunTargets as buildInitialTargets,
   persistRunTargetsWithoutPasswords as persistTargetsWithoutPasswords,
@@ -63,6 +39,7 @@ interface RunPanelProps {
   validationIssues?: ValidationIssue[];
   onApplyFix?: (fix: ValidationQuickFix) => Promise<void>;
   onRunCountChange?: (count: number) => void;
+  onPreviewContextChange?: (ctx: LivePreviewLaunchContext | null) => void;
 }
 
 export function RunPanel({
@@ -78,6 +55,7 @@ export function RunPanel({
   validationIssues = [],
   onApplyFix,
   onRunCountChange,
+  onPreviewContextChange,
 }: RunPanelProps) {
   const queryClient = useQueryClient();
   const runsQuery = useProjectRunsQuery(workspace);
@@ -121,12 +99,6 @@ export function RunPanel({
   const [previewFile, setPreviewFile] = useState<ArtifactPreviewFile | null>(null);
   const [previewLoadingPath, setPreviewLoadingPath] = useState<string | null>(null);
 
-  // Connected Multi-Table Graph Preview modal
-  const [graphPreviewOpen, setGraphPreviewOpen] = useState(false);
-  const [graphPreviewRows, setGraphPreviewRows] = useState<number>(4);
-  const [graphPreviewLoading, setGraphPreviewLoading] = useState(false);
-  const [graphPreviewData, setGraphPreviewData] = useState<GraphPreviewResponse | null>(null);
-
   const effectiveSources: DataSourceConfig[] =
     dataSources.length > 0
       ? dataSources
@@ -156,26 +128,34 @@ export function RunPanel({
     }
   }, [runs, onRunCountChange]);
 
-  async function loadGraphPreview(rowsPerTable = graphPreviewRows) {
-    setGraphPreviewLoading(true);
-    try {
-      const res = await api.previewConnectedGraph(workspace, {
-        rowsPerTable,
-        subsetTables: effectiveSubsetTables,
-        includeChildTables: scopeMode === 'subset' && subsetTables.length > 0 ? includeChildTables : undefined,
-      });
-      setGraphPreviewData(res);
-    } catch (e) {
-      notifications.show({ title: 'Connected Preview failed', message: String(e), color: 'red' });
-    } finally {
-      setGraphPreviewLoading(false);
-    }
-  }
-
-  function handleOpenGraphPreview() {
-    setGraphPreviewOpen(true);
-    void loadGraphPreview(graphPreviewRows);
-  }
+  // Sync the Runs card's active seed & table slice to the single top-bar Live Preview button
+  useEffect(() => {
+    if (!onPreviewContextChange) return;
+    const isCustomSlice = scopeMode === 'subset' && subsetTables.length > 0;
+    const scopeLabel = isCustomSlice
+      ? `Custom Slice (${subsetTables.length} table${subsetTables.length === 1 ? '' : 's'})`
+      : scopeMode === 'project' && projectScope.hasScope
+        ? `Project Scope (${projectScope.corePlusFkIds.size} tables)`
+        : undefined;
+    onPreviewContextChange({
+      subsetTables: effectiveSubsetTables,
+      includeChildTables: isCustomSlice ? includeChildTables : false,
+      seed: seedOverride,
+      scopeLabel,
+    });
+    return () => {
+      onPreviewContextChange(null);
+    };
+  }, [
+    onPreviewContextChange,
+    scopeMode,
+    subsetTables,
+    includeChildTables,
+    seedOverride,
+    effectiveSubsetTables,
+    projectScope.hasScope,
+    projectScope.corePlusFkIds.size,
+  ]);
 
   function updateTarget(dsId: string, patch: Partial<JdbcTargetSpec>) {
     setTargets((prev) => {
@@ -369,7 +349,31 @@ export function RunPanel({
     }
   }
 
+  async function handleCancelRun(runId: string) {
+    try {
+      const updated = await api.cancelRun(runId);
+      queryClient.setQueryData<RunStatusResponse[]>(queryKeys.projectRuns(workspace), (prev = []) =>
+        prev.map((r) => (r.runId === updated.runId ? updated : r))
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projectRuns(workspace) });
+      notifications.show({
+        title: 'Cancellation requested',
+        message: `Stopping ${runId}.`,
+        color: 'orange',
+      });
+    } catch (e) {
+      notifications.show({ title: 'Cancel failed', message: String(e), color: 'red' });
+    }
+  }
+
   const selectedRun = runs.find((r) => r.runId === selectedRunId) ?? runs[0] ?? null;
+  const selectedRunNumber = selectedRun
+    ? runs.length -
+      Math.max(
+        0,
+        runs.findIndex((r) => r.runId === selectedRun.runId)
+      )
+    : 0;
 
   return (
     <Stack gap="lg">
@@ -405,7 +409,6 @@ export function RunPanel({
         testingDs={testingDs}
         onTestTarget={(ds) => void handleTestTarget(ds)}
         launching={launching}
-        onOpenGraphPreview={handleOpenGraphPreview}
         onStartRun={() => void handleStartRun()}
       />
 
@@ -421,188 +424,21 @@ export function RunPanel({
         </Grid.Col>
 
         <Grid.Col span={{ base: 12, lg: 7 }}>
-          <Card withBorder shadow="xs" padding="md" h="100%">
-            {!selectedRun ? (
-              <Stack align="center" justify="center" mih={320} gap="xs">
-                <FileSpreadsheet size={34} opacity={0.35} />
-                <Text size="sm" c="dimmed">
-                  Select a run on the left to inspect its Quality Report, download files, or rollback.
-                </Text>
-              </Stack>
-            ) : (
-              <Stack gap="md">
-                <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <Group gap="xs" wrap="nowrap">
-                      <ThemeIcon
-                        size="sm"
-                        radius="sm"
-                        variant="light"
-                        color={isCopyMaskRun(selectedRun) ? 'teal' : 'indigo'}
-                      >
-                        {isCopyMaskRun(selectedRun) ? <ShieldAlert size={13} /> : <Play size={13} />}
-                      </ThemeIcon>
-                      <Title order={5}>
-                        {formatRunTitle(
-                          selectedRun,
-                          runs.length -
-                            Math.max(
-                              0,
-                              runs.findIndex((r) => r.runId === selectedRun.runId)
-                            )
-                        )}
-                      </Title>
-                      <RunStatusBadge status={selectedRun.status} />
-                    </Group>
-                    <Group gap={6} mt={2} wrap="wrap">
-                      <Text size="xs" c="dimmed">
-                        Started {new Date(selectedRun.startedAt).toLocaleString()}
-                        {selectedRun.status === 'RUNNING' && selectedRun.currentTable
-                          ? ` · Running ${selectedRun.currentTable}...`
-                          : ''}
-                      </Text>
-                      <Text size="xs" c="dimmed">
-                        ·
-                      </Text>
-                      <CopyButton value={selectedRun.runId}>
-                        {({ copied, copy }) => (
-                          <Badge
-                            size="xs"
-                            variant="outline"
-                            color={copied ? 'teal' : 'gray'}
-                            style={{
-                              cursor: 'pointer',
-                              textTransform: 'none',
-                              fontFamily: 'var(--mantine-font-family-monospace)',
-                            }}
-                            rightSection={copied ? <Check size={10} /> : <Copy size={10} />}
-                            onClick={copy}
-                          >
-                            {copied ? 'Copied ID' : selectedRun.runId}
-                          </Badge>
-                        )}
-                      </CopyButton>
-                    </Group>
-                  </div>
-
-                  <RunHeaderActionButtons run={selectedRun} />
-                </Group>
-
-                {(selectedRun.status === 'RUNNING' ||
-                  selectedRun.status === 'PENDING' ||
-                  selectedRun.status === 'CANCELLING') && (
-                  <Stack gap={4}>
-                    <Group justify="space-between" gap="xs">
-                      <Text size="xs" fw={600} c="indigo">
-                        {selectedRun.status === 'CANCELLING'
-                          ? 'Cancelling run...'
-                          : selectedRun.currentTable
-                            ? `Generating ${selectedRun.currentTable}...`
-                            : 'Generating dataset...'}
-                      </Text>
-                      <Group gap="xs">
-                        <Text size="xs" c="dimmed" className="sdg-num">
-                          {selectedRun.rowsEmitted.toLocaleString()} rows emitted
-                        </Text>
-                        {canRun && selectedRun.status !== 'CANCELLING' && (
-                          <Button
-                            size="compact-xs"
-                            variant="default"
-                            color="red"
-                            onClick={async () => {
-                              try {
-                                const updated = await api.cancelRun(selectedRun.runId);
-                                queryClient.setQueryData<RunStatusResponse[]>(
-                                  queryKeys.projectRuns(workspace),
-                                  (prev = []) => prev.map((r) => (r.runId === updated.runId ? updated : r))
-                                );
-                                void queryClient.invalidateQueries({ queryKey: queryKeys.projectRuns(workspace) });
-                                notifications.show({
-                                  title: 'Cancellation requested',
-                                  message: `Stopping ${selectedRun.runId}.`,
-                                  color: 'orange',
-                                });
-                              } catch (e) {
-                                notifications.show({ title: 'Cancel failed', message: String(e), color: 'red' });
-                              }
-                            }}
-                          >
-                            Cancel
-                          </Button>
-                        )}
-                      </Group>
-                    </Group>
-                    <Progress
-                      value={100}
-                      animated
-                      striped
-                      size="sm"
-                      color="indigo"
-                      aria-label="Generation run in progress"
-                    />
-                  </Stack>
-                )}
-
-                {selectedRun.error && (
-                  <Alert color="red" title="Run Failed">
-                    {selectedRun.error}
-                  </Alert>
-                )}
-
-                <Tabs defaultValue="quality">
-                  <Tabs.List mb="md">
-                    <Tabs.Tab value="quality">Quality Report</Tabs.Tab>
-                    <Tabs.Tab value="downloads">
-                      Downloads ({selectedRun.fileDetails?.length ?? selectedRun.exportedFiles.length})
-                    </Tabs.Tab>
-                    {selectedRun.hasManifest && <Tabs.Tab value="rollback">Rollback</Tabs.Tab>}
-                  </Tabs.List>
-
-                  {/* Tab 1: Quality Report */}
-                  <Tabs.Panel value="quality">
-                    <RunQualityReport run={selectedRun} />
-                  </Tabs.Panel>
-
-                  {/* Tab 2: Downloads */}
-                  <Tabs.Panel value="downloads">
-                    <RunDownloadsPanel
-                      run={selectedRun}
-                      previewLoadingPath={previewLoadingPath}
-                      onInspectArtifact={(runId, path) => void handleInspectArtifact(runId, path)}
-                    />
-                  </Tabs.Panel>
-
-                  {/* Tab 3: Multi-DB Rollback */}
-                  {selectedRun.hasManifest && (
-                    <Tabs.Panel value="rollback">
-                      <RunRollbackPanel
-                        run={selectedRun}
-                        rollingBack={rollingBack}
-                        onRollback={(r) => void handleRollback(r)}
-                      />
-                    </Tabs.Panel>
-                  )}
-                </Tabs>
-              </Stack>
-            )}
-          </Card>
+          <RunDetailInspectorCard
+            selectedRun={selectedRun}
+            runNumber={selectedRunNumber}
+            canRun={canRun}
+            previewLoadingPath={previewLoadingPath}
+            rollingBack={rollingBack}
+            onCancelRun={(runId) => void handleCancelRun(runId)}
+            onInspectArtifact={(runId, path) => void handleInspectArtifact(runId, path)}
+            onRollback={(r) => void handleRollback(r)}
+          />
         </Grid.Col>
       </Grid>
 
       {/* In-Browser SQL/CSV/JSON Artifact Preview Modal */}
       <ArtifactPreviewModal previewFile={previewFile} onClose={() => setPreviewFile(null)} />
-
-      {/* Multi-Table Connected Graph Preview Modal */}
-      <ConnectedGraphPreviewModal
-        workspace={workspace}
-        opened={graphPreviewOpen}
-        onClose={() => setGraphPreviewOpen(false)}
-        rowsPerTable={graphPreviewRows}
-        onRowsPerTableChange={setGraphPreviewRows}
-        loading={graphPreviewLoading}
-        data={graphPreviewData}
-        onReload={(n) => void loadGraphPreview(n)}
-      />
     </Stack>
   );
 }

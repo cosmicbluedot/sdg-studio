@@ -1,6 +1,8 @@
-import { Alert, Badge, Button, Group, Modal, MultiSelect, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Group, Modal, Select, Stack, Text, TextInput } from '@mantine/core';
 import { AlertTriangle, Trash2 } from 'lucide-react';
-import { formatTableId, resolveProjectScope, type DialectType, type TableDef } from '../../types';
+import type { DialectType } from '../../types';
+
+export { ProjectScopeModal } from './ProjectScopeModal';
 
 export const DIALECT_OPTIONS: { value: DialectType; label: string }[] = [
   { value: 'DB2_ZOS', label: 'IBM DB2 for z/OS' },
@@ -11,80 +13,6 @@ export const DIALECT_OPTIONS: { value: DialectType; label: string }[] = [
   { value: 'ORACLE', label: 'Oracle' },
   { value: 'GENERIC', label: 'Generic SQL' },
 ];
-
-export function ProjectScopeModal({
-  opened,
-  tables,
-  scopeDraft,
-  saving,
-  onClose,
-  onChange,
-  onSave,
-}: {
-  opened: boolean;
-  tables: TableDef[];
-  scopeDraft: string[];
-  saving: boolean;
-  onClose: () => void;
-  onChange: (vals: string[]) => void;
-  onSave: () => void;
-}) {
-  const preview = scopeDraft.length > 0 ? resolveProjectScope(tables, scopeDraft) : null;
-  return (
-    <Modal opened={opened} onClose={onClose} size="lg" title="Manage Project Table Scope">
-      <Stack gap="md">
-        <Alert color="indigo" variant="light" py={8}>
-          <Text size="xs">
-            Pick the core tables your project actually uses (e.g., 30 tables out of a 1,000-table schema). <b>Schema</b>
-            , <b>Graph</b>, <b>Runs</b>, and <b>Migrate</b> will default to your project scope while letting you toggle
-            to <b>+ FK Dependencies</b> or <b>All Tables</b> anytime.
-          </Text>
-        </Alert>
-
-        <MultiSelect
-          label={`Core Project Tables (${scopeDraft.length} selected of ${tables.length})`}
-          placeholder="Leave empty to include all tables..."
-          searchable
-          clearable
-          maxDropdownHeight={280}
-          data={tables.map((t) => formatTableId(t.id))}
-          value={scopeDraft}
-          onChange={onChange}
-        />
-
-        {preview && (
-          <Group gap="xs">
-            <Badge size="sm" color="indigo" variant="filled">
-              {preview.coreIds.size} Core Project Tables
-            </Badge>
-            {preview.fkDepIds.size > 0 && (
-              <Badge size="sm" color="teal" variant="light">
-                +{preview.fkDepIds.size} Auto-Resolved FK Parent{preview.fkDepIds.size === 1 ? '' : 's'}
-              </Badge>
-            )}
-            <Badge size="sm" color="gray" variant="light">
-              {tables.length - preview.corePlusFkIds.size} Hidden by Default
-            </Badge>
-          </Group>
-        )}
-
-        <Group justify="space-between" mt="xs">
-          <Button variant="subtle" size="xs" color="gray" onClick={() => onChange([])}>
-            Clear Scope (Show All)
-          </Button>
-          <Group gap="xs">
-            <Button variant="default" size="xs" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button color="indigo" size="xs" loading={saving} onClick={onSave}>
-              Save Project Scope
-            </Button>
-          </Group>
-        </Group>
-      </Stack>
-    </Modal>
-  );
-}
 
 export function DeleteProjectModal({
   opened,

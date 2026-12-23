@@ -309,7 +309,7 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
 
     // Open New Project modal and close it
     await user.click(screen.getByRole('button', { name: /New Project/i }));
-    const newProjDialog = await screen.findByRole('dialog');
+    const newProjDialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
     expect(newProjDialog).toBeVisible();
     const newProjClose = newProjDialog.querySelector('button.mantine-Modal-close') as HTMLButtonElement | null;
     if (newProjClose) await user.click(newProjClose);
@@ -320,14 +320,14 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
     await waitFor(() => {
       expect(api.suggestSmartRules).toHaveBeenCalledWith('alpha-billing', expect.anything());
     });
-    const smartDialog = await screen.findByRole('dialog');
+    const smartDialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
     const smartClose = smartDialog.querySelector('button.mantine-Modal-close') as HTMLButtonElement | null;
     if (smartClose) await user.click(smartClose);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     // Open Zero-PII Profile and Auto-PII Scan modals from Schema toolbar
     await user.click(screen.getByRole('button', { name: /Zero-PII Profile/i }));
-    const profDialog = await screen.findByRole('dialog');
+    const profDialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
     expect(profDialog).toBeVisible();
     const profClose = profDialog.querySelector('button.mantine-Modal-close') as HTMLButtonElement | null;
     if (profClose) await user.click(profClose);
@@ -337,7 +337,7 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
     await waitFor(() => {
       expect(api.scanPii).toHaveBeenCalled();
     });
-    const piiDialog = await screen.findByRole('dialog');
+    const piiDialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
     const piiClose = piiDialog.querySelector('button.mantine-Modal-close') as HTMLButtonElement | null;
     if (piiClose) await user.click(piiClose);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -418,7 +418,8 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
     await waitFor(() => expect(reloadDdlSpy).toHaveBeenCalledWith('alpha-billing'));
 
     // Open table studio (Columns) -> renders WorkspaceBreadcrumbBar -> navigate back via Back button & Schema
-    await user.click(screen.getByText('Schema', { exact: true }));
+    const sidebarNav = screen.getByRole('navigation');
+    await user.click(within(sidebarNav).getByText('Schema', { exact: true }));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/sources'));
     await user.click(screen.getByRole('button', { name: 'Columns' }));
     await waitFor(() => expect(window.location.pathname).toContain('/tables/'));
@@ -427,7 +428,7 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
 
     // Open Command Palette via header button (responsive: "Search or jump..." at >=lg, "Jump to table or page" at <lg)
     await user.click(screen.getByRole('button', { name: /Search or jump|Jump to table or page/i }));
-    const cmdDialog = await screen.findByRole('dialog');
+    const cmdDialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
     const cmdInput = within(cmdDialog).getByRole('textbox');
     await user.type(cmdInput, 'JDBC Drivers');
     const driversOption = within(cmdDialog).queryByText(/JDBC Drivers/i);

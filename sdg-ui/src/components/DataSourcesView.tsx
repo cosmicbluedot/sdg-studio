@@ -1,12 +1,11 @@
-import { useMemo, useState } from 'react';
-import { Badge, Card, Group, Stack, Tabs } from '@mantine/core';
-import { Link2, Table2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Badge, Button, Card, Group, Paper, Stack, Switch, Tabs, Text } from '@mantine/core';
+import { FolderKanban, Link2, SlidersHorizontal, Table2, X } from 'lucide-react';
 import {
   formatTableId,
   resolveProjectScope,
   type DialectType,
   type ProjectConfig,
-  type ProjectScopeFilter,
   type SchemaResponse,
 } from '../types';
 import type { BusinessRuleSectionId } from './BusinessRulesPanel';
@@ -19,8 +18,11 @@ import {
   type TableRoleFilter,
   type TableViewMode,
 } from './sources/sourceHelpers';
+import { extractDistinctSchemas, matchesTablePattern } from './sources/tableScopeMatch';
 
 export { dataSourceColor } from './sources/sourceHelpers';
+
+type SourcesExplorerTab = 'scope' | 'all' | 'mappings';
 
 interface DataSourcesViewProps {
   workspace: string;
@@ -34,6 +36,7 @@ interface DataSourcesViewProps {
   onOpenAutoPii?: () => void;
   onOpenViewSynthesis?: () => void;
   onOpenScopeModal?: () => void;
+  onUpdateProjectScope?: (nextProjectTables: string[]) => Promise<void> | void;
   onSelectTable: (tableKey: string, focusSection?: BusinessRuleSectionId) => void;
 }
 
@@ -49,65 +52,197 @@ export function DataSourcesView({
   onOpenAutoPii,
   onOpenViewSynthesis,
   onOpenScopeModal,
+  onUpdateProjectScope,
   onSelectTable,
 }: DataSourcesViewProps) {
+  const tables = useMemo(() => schema.tables ?? [], [schema.tables]);
   const dataSources = useMemo(() => schema.dataSources ?? [], [schema.dataSources]);
   const mappings = useMemo(() => config.logicalForeignKeys ?? [], [config.logicalForeignKeys]);
-  const projectScope = useMemo(
-    () => resolveProjectScope(schema.tables ?? [], config.projectTables),
-    [schema.tables, config.projectTables]
-  );
+  const projectScope = useMemo(() => resolveProjectScope(tables, config.projectTables), [tables, config.projectTables]);
 
-  // Explorer UI state
-  const [activeTab, setActiveTab] = useState<string>('tables');
+  const [activeTab, setActiveTab] = useState<SourcesExplorerTab>(() => (projectScope.hasScope ? 'scope' : 'all'));
+  const [includeFkParents, setIncludeFkParents] = useState(true);
   const [tableSearch, setTableSearch] = useState('');
   const [dsFilter, setDsFilter] = useState<string>('ALL');
+  const [schemaFilter, setSchemaFilter] = useState<string>('ALL');
   const [roleFilter, setRoleFilter] = useState<TableRoleFilter>('all');
-  const [scopeFilter, setScopeFilter] = useState<ProjectScopeFilter>('project');
-  const [viewMode, setViewMode] = useState<TableViewMode>(() => (schema.tables.length > 24 ? 'list' : 'cards'));
+  const [viewMode, setViewMode] = useState<TableViewMode>(() => (tables.length > 24 ? 'list' : 'cards'));
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
+
+  const initialScopeRef = useRef(projectScope.hasScope);
+  initialScopeRef.current = projectScope.hasScope;
+  const tableCountRef = useRef(tables.length);
+  tableCountRef.current = tables.length;
+
+  // Reset tab, filters, pagination, and default view mode only when switching projects
+  // (never yank the user off All Tables while they are pinning tables into Project Scope)
+  useEffect(() => {
+    if (!workspace) return;
+    setActiveTab(initialScopeRef.current ? 'scope' : 'all');
+    setViewMode(tableCountRef.current > 24 ? 'list' : 'cards');
+    setPage(1);
+    setCheckedIds(new Set());
+    setSchemaFilter('ALL');
+    setDsFilter('ALL');
+    setRoleFilter('all');
+  }, [workspace]);
+
+  const schemas = useMemo(() => extractDistinctSchemas(tables), [tables]);
+
+  const scopeTabTables = useMemo(() => {
+    if (!projectScope.hasScope) return [];
+    return tables.filter((t) => {
+      const fq = formatTableId(t.id);
+      if (projectScope.coreIds.has(fq)) return true;
+      return includeFkParents && projectScope.fkDepIds.has(fq);
+    });
+  }, [tables, projectScope, includeFkParents]);
+
+  const baseTablesForTab = activeTab === 'scope' ? scopeTabTables : tables;
 
   const filteredTables = useMemo(() => {
-    const q = tableSearch.trim().toLowerCase();
-    return (schema.tables ?? []).filter((t) => {
+    const q = tableSearch.trim();
+    const qLower = q.toLowerCase();
+    return baseTablesForTab.filter((t) => {
       const fq = formatTableId(t.id);
-      if (projectScope.hasScope && scopeFilter === 'project' && !projectScope.coreIds.has(fq)) return false;
-      if (projectScope.hasScope && scopeFilter === 'with_fk' && !projectScope.corePlusFkIds.has(fq)) return false;
       if (dataSources.length > 1 && dsFilter !== 'ALL' && t.id.dataSource !== dsFilter) return false;
+      const schemaKey = t.id.schema?.trim() || '(default)';
+      if (schemaFilter !== 'ALL' && schemaKey !== schemaFilter) return false;
 
       const extFks = t.foreignKeys.filter((fk) => formatTableId(fk.targetTable) !== fq);
       const ruleBadges = getTableRuleBadges(t, config);
+      if (roleFilter === 'in_scope' && !(projectScope.hasScope && projectScope.coreIds.has(fq))) return false;
       if (roleFilter === 'rules' && ruleBadges.length === 0) return false;
       if (roleFilter === 'roots' && extFks.length > 0) return false;
       if (roleFilter === 'children' && extFks.length === 0) return false;
 
       if (!q) return true;
       return (
-        t.id.name.toLowerCase().includes(q) ||
-        (t.id.schema ?? '').toLowerCase().includes(q) ||
-        (t.id.dataSource ?? '').toLowerCase().includes(q) ||
-        ruleBadges.some((b) => b.label.toLowerCase().includes(q))
+        matchesTablePattern(fq, q) ||
+        matchesTablePattern(t.id.name, q) ||
+        (t.id.schema ?? '').toLowerCase().includes(qLower) ||
+        (t.id.dataSource ?? '').toLowerCase().includes(qLower) ||
+        ruleBadges.some((b) => b.label.toLowerCase().includes(qLower))
       );
     });
-  }, [schema.tables, projectScope, scopeFilter, dataSources.length, dsFilter, roleFilter, tableSearch, config]);
+  }, [baseTablesForTab, dataSources.length, dsFilter, schemaFilter, roleFilter, tableSearch, config, projectScope]);
 
   const tablesWithRulesCount = useMemo(
-    () => (schema.tables ?? []).filter((t) => getTableRuleBadges(t, config).length > 0).length,
-    [schema.tables, config]
+    () => baseTablesForTab.filter((t) => getTableRuleBadges(t, config).length > 0).length,
+    [baseTablesForTab, config]
   );
 
   const suggestedCrossMappings = useMemo(
-    () => computeSuggestedCrossMappings(schema.tables, dataSources.length, mappings),
-    [schema.tables, dataSources.length, mappings]
+    () => computeSuggestedCrossMappings(tables, dataSources.length, mappings),
+    [tables, dataSources.length, mappings]
   );
+
+  function handleTabChange(next: string | null) {
+    const tab = (next ?? 'all') as SourcesExplorerTab;
+    setActiveTab(tab);
+    setPage(1);
+    setCheckedIds(new Set());
+  }
+
+  function handleToggleTableScope(fq: string) {
+    if (!onUpdateProjectScope) return;
+    const current = projectScope.hasScope ? new Set(projectScope.coreIds) : new Set<string>();
+    if (current.has(fq)) current.delete(fq);
+    else current.add(fq);
+    void onUpdateProjectScope(Array.from(current).sort((a, b) => a.localeCompare(b)));
+  }
+
+  function handleBulkAddScope(ids: string[]) {
+    if (!onUpdateProjectScope || ids.length === 0) return;
+    const next = projectScope.hasScope ? new Set(projectScope.coreIds) : new Set<string>();
+    for (const id of ids) next.add(id);
+    setCheckedIds(new Set());
+    void onUpdateProjectScope(Array.from(next).sort((a, b) => a.localeCompare(b)));
+  }
+
+  function handleBulkRemoveScope(ids: string[]) {
+    if (!onUpdateProjectScope || ids.length === 0 || !projectScope.hasScope) return;
+    const next = new Set(projectScope.coreIds);
+    for (const id of ids) next.delete(id);
+    setCheckedIds(new Set());
+    void onUpdateProjectScope(Array.from(next).sort((a, b) => a.localeCompare(b)));
+  }
+
+  function handleToggleCheck(fq: string) {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(fq)) next.delete(fq);
+      else next.add(fq);
+      return next;
+    });
+  }
+
+  const explorerNode = (
+    <TableExplorerSection
+      totalTableCount={tables.length}
+      filteredTables={filteredTables}
+      dataSources={dataSources}
+      schemas={schemas}
+      config={config}
+      projectScope={projectScope}
+      canEdit={canEdit}
+      tablesWithRulesCount={tablesWithRulesCount}
+      tableSearch={tableSearch}
+      onTableSearchChange={(val) => {
+        setTableSearch(val);
+        setPage(1);
+      }}
+      dsFilter={dsFilter}
+      onDsFilterChange={(val) => {
+        setDsFilter(val);
+        setPage(1);
+      }}
+      schemaFilter={schemaFilter}
+      onSchemaFilterChange={(val) => {
+        setSchemaFilter(val);
+        setPage(1);
+      }}
+      roleFilter={roleFilter}
+      onRoleFilterChange={(val) => {
+        setRoleFilter(val);
+        setPage(1);
+      }}
+      viewMode={viewMode}
+      page={page}
+      pageSize={pageSize}
+      onPageChange={setPage}
+      onPageSizeChange={(sz) => {
+        setPageSize(sz);
+        setPage(1);
+      }}
+      checkedIds={checkedIds}
+      onToggleCheck={handleToggleCheck}
+      onSelectIds={(ids) => setCheckedIds(new Set(ids))}
+      onClearChecks={() => setCheckedIds(new Set())}
+      onBulkAddScope={onUpdateProjectScope ? handleBulkAddScope : undefined}
+      onBulkRemoveScope={onUpdateProjectScope ? handleBulkRemoveScope : undefined}
+      onToggleTableScope={onUpdateProjectScope ? handleToggleTableScope : undefined}
+      onSelectTable={onSelectTable}
+    />
+  );
+
+  const scopeTabLabel = projectScope.hasScope
+    ? `Project Scope (${projectScope.coreIds.size.toLocaleString()}${
+        projectScope.fkDepIds.size > 0 ? ` + ${projectScope.fkDepIds.size} FK` : ''
+      })`
+    : 'Project Scope (0)';
+
+  const showViewToggle = tables.length > 0 && (activeTab === 'all' || (activeTab === 'scope' && projectScope.hasScope));
 
   return (
     <Stack gap="md">
-      {/* Compact Connected Data Sources Strip + Add Data Source Modal */}
       <DataSourceCardsSection
         workspace={workspace}
         dataSources={dataSources}
-        tables={schema.tables}
-        tablesWithRulesCount={tablesWithRulesCount}
+        tables={tables}
+        tablesWithRulesCount={tables.filter((t) => getTableRuleBadges(t, config).length > 0).length}
         projectScope={projectScope}
         canEdit={canEdit}
         onRefresh={onRefresh}
@@ -119,16 +254,17 @@ export function DataSourcesView({
         onOpenScopeModal={onOpenScopeModal}
       />
 
-      {/* Main Workspace Tabs: Tables Explorer | Key Mappings */}
       <Card withBorder shadow="xs" padding="md">
-        <Tabs value={activeTab} onChange={(v) => setActiveTab(v ?? 'tables')}>
+        <Tabs value={activeTab} onChange={handleTabChange}>
           <Group justify="space-between" align="center" mb="md" wrap="wrap" gap="xs">
-            <Tabs.List>
-              <Tabs.Tab value="tables" leftSection={<Table2 size={14} />}>
-                Tables ({filteredTables.length}
-                {filteredTables.length !== schema.tables.length ? ` / ${schema.tables.length}` : ''})
+            <Tabs.List style={{ flexWrap: 'nowrap', overflowX: 'auto' }}>
+              <Tabs.Tab value="scope" leftSection={<FolderKanban size={14} aria-hidden="true" />}>
+                {scopeTabLabel}
               </Tabs.Tab>
-              <Tabs.Tab value="mappings" leftSection={<Link2 size={14} />}>
+              <Tabs.Tab value="all" leftSection={<Table2 size={14} aria-hidden="true" />}>
+                All Tables ({tables.length.toLocaleString()})
+              </Tabs.Tab>
+              <Tabs.Tab value="mappings" leftSection={<Link2 size={14} aria-hidden="true" />}>
                 Logical &amp; Cross-DB Mappings ({mappings.length})
                 {suggestedCrossMappings.length > 0 && (
                   <Badge size="xs" color="indigo" variant="filled" ml={6}>
@@ -138,38 +274,116 @@ export function DataSourcesView({
               </Tabs.Tab>
             </Tabs.List>
 
-            {activeTab === 'tables' && schema.tables.length > 0 && (
-              <TableExplorerViewToggle viewMode={viewMode} onChange={setViewMode} />
-            )}
+            {showViewToggle && <TableExplorerViewToggle viewMode={viewMode} onChange={setViewMode} />}
           </Group>
 
-          {/* TAB 1: MODERN TABLES EXPLORER */}
-          <Tabs.Panel value="tables">
-            <TableExplorerSection
-              totalTableCount={schema.tables.length}
-              filteredTables={filteredTables}
-              dataSources={dataSources}
-              config={config}
-              projectScope={projectScope}
-              tablesWithRulesCount={tablesWithRulesCount}
-              tableSearch={tableSearch}
-              onTableSearchChange={setTableSearch}
-              dsFilter={dsFilter}
-              onDsFilterChange={setDsFilter}
-              scopeFilter={scopeFilter}
-              onScopeFilterChange={setScopeFilter}
-              roleFilter={roleFilter}
-              onRoleFilterChange={setRoleFilter}
-              viewMode={viewMode}
-              onSelectTable={onSelectTable}
-            />
+          <Tabs.Panel value="scope">
+            {!projectScope.hasScope ? (
+              <Paper withBorder p="lg" radius="md" style={{ background: 'var(--sdg-surface-subtle)' }}>
+                <Stack gap="sm" align="center" ta="center" maw={560} mx="auto">
+                  <Badge size="sm" variant="light" color="gray">
+                    No Scope Filter Active
+                  </Badge>
+                  <Text size="sm" fw={700}>
+                    All {tables.length.toLocaleString()} table{tables.length === 1 ? '' : 's'} are included by default
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    Project Scope is an optional shortlist for large databases (e.g., 500–3,000 tables). Until you add
+                    tables here, <strong>Schema</strong>, <strong>Graph</strong>, <strong>Runs</strong>, and{' '}
+                    <strong>Migrate</strong> operate on every table in your data sources automatically.
+                  </Text>
+                  <Group gap="xs" justify="center" wrap="wrap" mt={4}>
+                    <Button
+                      size="xs"
+                      color="indigo"
+                      leftSection={<Table2 size={13} aria-hidden="true" />}
+                      onClick={() => handleTabChange('all')}
+                    >
+                      Browse All {tables.length.toLocaleString()} Tables
+                    </Button>
+                    {canEdit && onOpenScopeModal && tables.length > 1 && (
+                      <Button
+                        size="xs"
+                        variant="default"
+                        leftSection={<SlidersHorizontal size={13} aria-hidden="true" />}
+                        onClick={onOpenScopeModal}
+                      >
+                        Bulk Scope (Wildcard / Paste)
+                      </Button>
+                    )}
+                  </Group>
+                </Stack>
+              </Paper>
+            ) : (
+              <Stack gap="sm">
+                <Paper withBorder p="xs" radius="md" style={{ background: 'var(--sdg-surface-subtle)' }}>
+                  <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                    <Group gap="xs" wrap="wrap">
+                      <Text size="xs" fw={700}>
+                        Project Scope Focus
+                      </Text>
+                      <Badge size="xs" color="indigo" variant="filled">
+                        {projectScope.coreIds.size.toLocaleString()} Core
+                      </Badge>
+                      {projectScope.fkDepIds.size > 0 && (
+                        <Badge size="xs" color="teal" variant="light">
+                          +{projectScope.fkDepIds.size} Auto FK Parent
+                          {projectScope.fkDepIds.size === 1 ? '' : 's'}
+                        </Badge>
+                      )}
+                      <Text size="xs" c="dimmed">
+                        Schema, Graph, Runs, and Migrate default to these tables.
+                      </Text>
+                    </Group>
+
+                    <Group gap="xs" wrap="wrap">
+                      {projectScope.fkDepIds.size > 0 && (
+                        <Switch
+                          size="xs"
+                          label={`Show +${projectScope.fkDepIds.size} FK Parents`}
+                          checked={includeFkParents}
+                          onChange={(e) => {
+                            setIncludeFkParents(e.currentTarget.checked);
+                            setPage(1);
+                          }}
+                        />
+                      )}
+                      {canEdit && onOpenScopeModal && tables.length > 1 && (
+                        <Button
+                          size="compact-xs"
+                          variant="light"
+                          color="indigo"
+                          leftSection={<SlidersHorizontal size={12} aria-hidden="true" />}
+                          onClick={onOpenScopeModal}
+                        >
+                          Bulk Paste / Wildcard Scope
+                        </Button>
+                      )}
+                      {canEdit && onUpdateProjectScope && (
+                        <Button
+                          size="compact-xs"
+                          variant="subtle"
+                          color="gray"
+                          leftSection={<X size={12} aria-hidden="true" />}
+                          onClick={() => void onUpdateProjectScope([])}
+                        >
+                          Clear Scope
+                        </Button>
+                      )}
+                    </Group>
+                  </Group>
+                </Paper>
+                {activeTab === 'scope' ? explorerNode : null}
+              </Stack>
+            )}
           </Tabs.Panel>
 
-          {/* TAB 2: CROSS-DATASOURCE & LOGICAL KEY MAPPINGS */}
+          <Tabs.Panel value="all">{activeTab === 'all' ? explorerNode : null}</Tabs.Panel>
+
           <Tabs.Panel value="mappings">
             <LogicalMappingsSection
               workspace={workspace}
-              tables={schema.tables}
+              tables={tables}
               mappings={mappings}
               suggestedCrossMappings={suggestedCrossMappings}
               canEdit={canEdit}

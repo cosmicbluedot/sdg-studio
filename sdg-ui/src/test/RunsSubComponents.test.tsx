@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import {
   ArtifactPreviewModal,
-  ConnectedGraphPreviewModal,
   RunDownloadsPanel,
   RunHeaderActionButtons,
   RunRollbackPanel,
@@ -80,7 +79,6 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
     const onApplyFirst = vi.fn();
     const onTestTarget = vi.fn();
     const onStartRun = vi.fn();
-    const onOpenGraph = vi.fn();
 
     const issues: ValidationIssue[] = [
       {
@@ -164,7 +162,6 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
             testingDs={null}
             onTestTarget={onTestTarget}
             launching={false}
-            onOpenGraphPreview={onOpenGraph}
             onStartRun={onStartRun}
           />
         </MantineProvider>
@@ -193,9 +190,8 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
     fireEvent.click(screen.getAllByRole('button', { name: 'Test Connection' })[0]);
     expect(onTestTarget).toHaveBeenCalledWith(SOURCES[0]);
     fireEvent.click(screen.getByLabelText(/Allow MySQL LOCAL INFILE/i));
-    fireEvent.click(screen.getByRole('button', { name: 'Preview Graph' }));
+    expect(screen.queryByRole('button', { name: /Live Preview|Preview Graph/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Run Generator' }));
-    expect(onOpenGraph).toHaveBeenCalledTimes(1);
     expect(onStartRun).toHaveBeenCalledTimes(1);
   });
 
@@ -421,7 +417,6 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
   it('exercises RunArtifactsAndModals, ValidationIssuesBanner reload, and ErrorBoundary recovery', () => {
     const onInspect = vi.fn();
     const onRollback = vi.fn();
-    const onReloadGraph = vi.fn();
     const onReloadDdls = vi.fn();
 
     const run: RunStatusResponse = {
@@ -453,18 +448,6 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
           previewFile={{ path: 'orders.sql', content: 'INSERT INTO t VALUES (1);', truncated: true }}
           onClose={vi.fn()}
         />
-        <ConnectedGraphPreviewModal
-          workspace="shop"
-          opened
-          onClose={vi.fn()}
-          rowsPerTable={4}
-          onRowsPerTableChange={vi.fn()}
-          loading={false}
-          data={{
-            tables: [{ table: 'CORE.USERS', columns: ['ID', 'NAME'], rows: [{ ID: 1, NAME: null }] }],
-          }}
-          onReload={onReloadGraph}
-        />
         <ValidationIssuesBanner
           issues={[
             {
@@ -487,8 +470,6 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
     expect(onInspect).toHaveBeenCalledWith('run-art-1', 'orders.sql');
     fireEvent.click(screen.getByRole('button', { name: 'Rollback All Databases' }));
     expect(onRollback).toHaveBeenCalledWith(run);
-    fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
-    expect(onReloadGraph).toHaveBeenCalledWith(4);
     fireEvent.click(screen.getByRole('button', { name: 'Reload from DDLs' }));
     expect(onReloadDdls).toHaveBeenCalledTimes(1);
 

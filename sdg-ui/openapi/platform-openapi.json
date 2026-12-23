@@ -628,11 +628,20 @@
           "focusTable" : {
             "type" : [ "string", "null" ]
           },
+          "includeChildTables" : {
+            "type" : "boolean"
+          },
           "rows" : {
             "type" : [ "integer", "null" ]
           },
           "seed" : {
             "type" : [ "integer", "null" ]
+          },
+          "subsetTables" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2183,7 +2192,7 @@
     },
     "summary" : "Constraint-aware synthetic data generation, copy-and-mask migration, zero-PII profiling, TTL-leased data vending, signed webhooks, and server-side secrets.",
     "title" : "SDG Studio Platform API",
-    "version" : "0.3.0"
+    "version" : "0.4.0"
   },
   "openapi" : "3.1.0",
   "paths" : {

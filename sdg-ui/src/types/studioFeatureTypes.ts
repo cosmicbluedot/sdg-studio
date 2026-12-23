@@ -8,6 +8,8 @@ export interface LivePreviewRequest {
   focusTable?: string | null;
   seed?: number | null;
   rows?: number | null;
+  subsetTables?: string[] | null;
+  includeChildTables?: boolean | null;
 }
 
 export interface ColumnRuleHighlight {

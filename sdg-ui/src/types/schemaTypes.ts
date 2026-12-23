@@ -191,20 +191,16 @@ export function resolveProjectScope(tables: TableDef[], projectTables?: string[]
     return { hasScope: false, coreIds: all, fkDepIds: new Set(), corePlusFkIds: all };
   }
 
+  const rawLower = new Set(raw.map((r) => r.toLowerCase()));
   const byId = new Map<string, TableDef>();
-  for (const t of tables) byId.set(formatTableId(t.id), t);
-
   const coreIds = new Set<string>();
   for (const t of tables) {
     const fq = formatTableId(t.id);
+    byId.set(fq, t);
     const sql = formatSqlTableName(t.id);
-    const match = raw.some(
-      (r) =>
-        r.toLowerCase() === fq.toLowerCase() ||
-        r.toLowerCase() === sql.toLowerCase() ||
-        r.toLowerCase() === t.id.name.toLowerCase()
-    );
-    if (match) coreIds.add(fq);
+    if (rawLower.has(fq.toLowerCase()) || rawLower.has(sql.toLowerCase()) || rawLower.has(t.id.name.toLowerCase())) {
+      coreIds.add(fq);
+    }
   }
 
   const corePlusFkIds = new Set<string>(coreIds);

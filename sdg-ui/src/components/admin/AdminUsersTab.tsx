@@ -178,109 +178,125 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
             <Loader size="sm" />
           </Group>
         ) : (
-          <>
-            <Table fz="xs" highlightOnHover withTableBorder>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>User</Table.Th>
-                  <Table.Th w={110}>Teams</Table.Th>
-                  <Table.Th w={140}>Project Access</Table.Th>
-                  <Table.Th w={120}>Platform Role</Table.Th>
-                  <Table.Th w={175}>Last Login</Table.Th>
-                  <Table.Th ta="right" w={110}>
-                    Actions
-                  </Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {(userPage?.items ?? []).length === 0 ? (
+          <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+            <section
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable overflow data region (WCAG 2.1.1)
+              tabIndex={0}
+              aria-label="Users directory"
+              className="sdg-table-region"
+            >
+              <Table fz="xs" highlightOnHover className="sdg-fixed-table">
+                <Table.Thead>
                   <Table.Tr>
-                    <Table.Td colSpan={6} ta="center" c="dimmed" py="md">
-                      No matching users.
-                    </Table.Td>
+                    <Table.Th scope="col">User</Table.Th>
+                    <Table.Th scope="col" w={110}>
+                      Teams
+                    </Table.Th>
+                    <Table.Th scope="col" w={140}>
+                      Project Access
+                    </Table.Th>
+                    <Table.Th scope="col" w={120}>
+                      Platform Role
+                    </Table.Th>
+                    <Table.Th scope="col" w={175}>
+                      Last Login
+                    </Table.Th>
+                    <Table.Th scope="col" ta="right" w={110}>
+                      Actions
+                    </Table.Th>
                   </Table.Tr>
-                ) : (
-                  (userPage?.items ?? []).map((u) => {
-                    const isSelf = u.userId === currentUserId;
-                    return (
-                      <Table.Tr
-                        key={u.userId}
-                        style={{ cursor: 'pointer' }}
-                        onClick={() => void openUserDrawer(u.userId)}
-                      >
-                        <Table.Td>
-                          <Group gap={6} wrap="nowrap">
-                            <Text size="xs" fw={600}>
-                              {u.displayName}
+                </Table.Thead>
+                <Table.Tbody>
+                  {(userPage?.items ?? []).length === 0 ? (
+                    <Table.Tr>
+                      <Table.Td colSpan={6} ta="center" c="dimmed" py="md">
+                        No matching users.
+                      </Table.Td>
+                    </Table.Tr>
+                  ) : (
+                    (userPage?.items ?? []).map((u) => {
+                      const isSelf = u.userId === currentUserId;
+                      return (
+                        <Table.Tr
+                          key={u.userId}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => void openUserDrawer(u.userId)}
+                        >
+                          <Table.Td>
+                            <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                              <Text size="xs" fw={600} truncate>
+                                {u.displayName}
+                              </Text>
+                              {isSelf && (
+                                <Badge size="xs" variant="dot" color="teal" style={{ flexShrink: 0 }}>
+                                  You
+                                </Badge>
+                              )}
+                            </Group>
+                            <Text size="11px" ff="monospace" c="dimmed" truncate>
+                              {u.email}
                             </Text>
-                            {isSelf && (
-                              <Badge size="xs" variant="dot" color="teal">
-                                You
+                          </Table.Td>
+                          <Table.Td>
+                            {u.teamCount > 0 ? (
+                              <Badge size="xs" variant="light" color="gray" tt="none">
+                                {u.teamCount} {u.teamCount === 1 ? 'team' : 'teams'}
                               </Badge>
+                            ) : (
+                              <Text size="xs" c="dimmed">
+                                —
+                              </Text>
                             )}
-                          </Group>
-                          <Text size="11px" ff="monospace" c="dimmed">
-                            {u.email}
-                          </Text>
-                        </Table.Td>
-                        <Table.Td>
-                          {u.teamCount > 0 ? (
-                            <Badge size="xs" variant="light" color="gray" tt="none">
-                              {u.teamCount} {u.teamCount === 1 ? 'team' : 'teams'}
-                            </Badge>
-                          ) : (
-                            <Text size="xs" c="dimmed">
-                              —
-                            </Text>
-                          )}
-                        </Table.Td>
-                        <Table.Td>
-                          {u.appAdmin ? (
-                            <Text size="xs" fw={600} c="gray">
-                              All projects
-                            </Text>
-                          ) : u.projectCount > 0 ? (
-                            <Badge size="xs" variant="outline" color="indigo" tt="none">
-                              {u.projectCount} {u.projectCount === 1 ? 'project' : 'projects'}
-                            </Badge>
-                          ) : (
-                            <Text size="xs" c="dimmed" fs="italic">
-                              None
-                            </Text>
-                          )}
-                        </Table.Td>
-                        <Table.Td>
-                          {u.appAdmin ? (
-                            <Badge size="xs" variant="light" color="gray">
-                              APP_ADMIN
-                            </Badge>
-                          ) : (
-                            <Text size="xs" c="dimmed">
-                              Standard
-                            </Text>
-                          )}
-                        </Table.Td>
-                        <Table.Td c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-                          {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : '—'}
-                        </Table.Td>
-                        <Table.Td ta="right" onClick={(e) => e.stopPropagation()}>
-                          <Button
-                            size="compact-xs"
-                            variant="light"
-                            rightSection={<ChevronRight size={12} />}
-                            onClick={() => void openUserDrawer(u.userId)}
-                          >
-                            Inspect
-                          </Button>
-                        </Table.Td>
-                      </Table.Tr>
-                    );
-                  })
-                )}
-              </Table.Tbody>
-            </Table>
+                          </Table.Td>
+                          <Table.Td>
+                            {u.appAdmin ? (
+                              <Text size="xs" fw={600} c="gray">
+                                All projects
+                              </Text>
+                            ) : u.projectCount > 0 ? (
+                              <Badge size="xs" variant="outline" color="indigo" tt="none">
+                                {u.projectCount} {u.projectCount === 1 ? 'project' : 'projects'}
+                              </Badge>
+                            ) : (
+                              <Text size="xs" c="dimmed" fs="italic">
+                                None
+                              </Text>
+                            )}
+                          </Table.Td>
+                          <Table.Td>
+                            {u.appAdmin ? (
+                              <Badge size="xs" variant="light" color="gray">
+                                APP_ADMIN
+                              </Badge>
+                            ) : (
+                              <Text size="xs" c="dimmed">
+                                Standard
+                              </Text>
+                            )}
+                          </Table.Td>
+                          <Table.Td c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+                            {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : '—'}
+                          </Table.Td>
+                          <Table.Td ta="right" onClick={(e) => e.stopPropagation()}>
+                            <Button
+                              size="compact-xs"
+                              variant="light"
+                              rightSection={<ChevronRight size={12} />}
+                              onClick={() => void openUserDrawer(u.userId)}
+                            >
+                              Inspect
+                            </Button>
+                          </Table.Td>
+                        </Table.Tr>
+                      );
+                    })
+                  )}
+                </Table.Tbody>
+              </Table>
+            </section>
             {userPage && (
               <PaginationBar
+                anchored
                 page={userPage.page}
                 totalPages={userPage.totalPages}
                 totalElements={userPage.totalElements}
@@ -288,7 +304,7 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
                 onChange={setUserPageIdx}
               />
             )}
-          </>
+          </Paper>
         )}
       </Stack>
 

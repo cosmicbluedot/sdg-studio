@@ -38,6 +38,7 @@ COPY sdg-server ./sdg-server
 COPY sdg-spring-boot-starter ./sdg-spring-boot-starter
 COPY examples ./examples
 COPY sdg-ui/openapi ./sdg-ui/openapi
+COPY spotbugs-exclude.xml ./
 
 # Test & install all modules before overlaying UI dist so UI-only edits skip Java tests.
 # CI/release workflows that already ran `mvn verify` pass --build-arg SKIP_CONTAINER_TESTS=true.

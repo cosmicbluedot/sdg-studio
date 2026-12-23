@@ -63,7 +63,8 @@ final class PlatformOpenApiStudioPaths {
     static void registerSchemas(Map<String, Object> s) {
         s.put("PreviewRequest", obj(Map.of(
                 "draftConfig", ref("ProjectConfigDocument"), "focusTable", nullableStr(),
-                "seed", nullableInt(), "rows", nullableInt()
+                "seed", nullableInt(), "rows", nullableInt(),
+                "subsetTables", arrayOf(str()), "includeChildTables", bool()
         )));
         s.put("PreviewResult", obj(
                 List.of("seed", "durationMs", "timedOut", "warnings", "tables",
