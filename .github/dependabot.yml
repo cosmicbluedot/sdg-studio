@@ -13,6 +13,12 @@ updates:
     schedule:
       interval: "weekly"
     groups:
+      vite-vitest-toolchain:
+        patterns:
+          - "vite"
+          - "@vitejs/*"
+          - "vitest"
+          - "@vitest/*"
       ui-dependencies:
         update-types: ["minor", "patch"]
 

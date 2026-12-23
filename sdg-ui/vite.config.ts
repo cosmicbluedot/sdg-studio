@@ -19,42 +19,51 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 350,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          const normalized = id.replace(/\\/g, '/');
-          const marker = '/node_modules/';
-          const idx = normalized.lastIndexOf(marker);
-          if (idx === -1) return undefined;
-          const pkgPath = normalized.slice(idx + marker.length);
-          const pkg = pkgPath.startsWith('@')
-            ? pkgPath.split('/').slice(0, 2).join('/')
-            : pkgPath.split('/')[0];
-          if (pkg === 'react' || pkg === 'react-dom' || pkg === 'scheduler') {
-            return 'vendor-react';
-          }
-          if (pkg === '@tanstack/react-query' || pkg === '@tanstack/query-core') {
-            return 'vendor-query';
-          }
-          if (pkg === 'codemirror' || pkg.startsWith('@codemirror/') || pkg.startsWith('@lezer/')) {
-            return 'vendor-codemirror';
-          }
-          if (pkg === '@xyflow/react' || pkg === '@xyflow/system' || pkg.startsWith('d3-')) {
-            return 'vendor-xyflow';
-          }
-          if (pkg === '@mantine/dropzone' || pkg === 'react-dropzone' || pkg === 'file-selector' || pkg === 'attr-accept') {
-            return 'vendor-dropzone';
-          }
-          if (pkg.startsWith('@mantine/') || pkg.startsWith('@floating-ui/')) {
-            return 'vendor-mantine';
-          }
-          if (pkg === 'lucide-react') {
-            return 'vendor-icons';
-          }
-          if (pkg.startsWith('@fontsource-variable/')) {
-            return 'vendor-fonts';
-          }
-          return undefined;
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              priority: 40,
+              test: /\/node_modules\/(react|react-dom|scheduler)\//,
+            },
+            {
+              name: 'vendor-query',
+              priority: 35,
+              test: /\/node_modules\/@tanstack\/(react-query|query-core)\//,
+            },
+            {
+              name: 'vendor-icons',
+              priority: 30,
+              test: /\/node_modules\/lucide-react\//,
+            },
+            {
+              name: 'vendor-fonts',
+              priority: 30,
+              test: /\/node_modules\/@fontsource-variable\//,
+            },
+            {
+              name: 'vendor-mantine',
+              priority: 25,
+              test: /\/node_modules\/(@mantine\/(?!dropzone\/)|@floating-ui\/)/,
+            },
+            {
+              name: 'vendor-dropzone',
+              priority: 10,
+              test: /\/node_modules\/(@mantine\/dropzone|react-dropzone|file-selector|attr-accept)\//,
+            },
+            {
+              name: 'vendor-codemirror',
+              priority: 10,
+              test: /\/node_modules\/(codemirror|@codemirror\/|@lezer\/)/,
+            },
+            {
+              name: 'vendor-xyflow',
+              priority: 10,
+              test: /\/node_modules\/(@xyflow\/(react|system)|d3-)/,
+            },
+          ],
         },
       },
     },
