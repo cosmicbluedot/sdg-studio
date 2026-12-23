@@ -61,7 +61,7 @@
         <spotbugs.version>4.10.5</spotbugs.version>
         <findsecbugs.version>1.14.0</findsecbugs.version>
         <jqwik.version>1.10.2</jqwik.version>
-        <failsafe.version>3.5.3</failsafe.version>
+        <failsafe.version>3.7.0</failsafe.version>
     </properties>
 
     <dependencyManagement>
