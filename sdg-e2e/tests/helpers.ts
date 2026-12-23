@@ -249,7 +249,24 @@ export async function collectBlockingWcag22Violations(
   surfaceName: string,
   options?: { exclude?: string[] }
 ): Promise<string[]> {
-  // Wait briefly for modal/drawer enter transitions (opacity < 1 over backdrop) to settle so axe measures final colors
+  // Wait for any open modal/drawer CSS enter transition to reach full opacity (1.0) so axe measures final colors
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const dialogs = Array.from(
+            document.querySelectorAll<HTMLElement>('[role="dialog"], .mantine-Modal-content, .mantine-Drawer-content')
+          );
+          return dialogs.every((el) => {
+            const style = window.getComputedStyle(el);
+            return (
+              style.display === 'none' || style.visibility === 'hidden' || Number.parseFloat(style.opacity) >= 0.99
+            );
+          });
+        }),
+      { timeout: 2_000, intervals: [50, 100, 150] }
+    )
+    .toBe(true);
   await page.evaluate(async () => {
     const finite = document
       .getAnimations()
