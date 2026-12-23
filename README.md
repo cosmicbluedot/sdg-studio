@@ -8,6 +8,7 @@
 [![Security](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/security.yml/badge.svg)](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/security.yml)
 [![Docs](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/docs.yml/badge.svg)](https://github.com/cosmicbluedot/sdg-studio/actions/workflows/docs.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/cosmicbluedot/sdg-studio/badge)](https://scorecard.dev/viewer/?uri=github.com/cosmicbluedot/sdg-studio)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18615/badge)](https://www.bestpractices.dev/projects/18615)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 An open-source (Apache 2.0), container-first synthetic data generator, Copy & Mask tool, and test-data vending platform for relational databases—built on **Java 25**, **Spring Boot 4**, **React 19 / TypeScript**, and **Podman / Docker Compose**.
