@@ -6,20 +6,15 @@ import {
   CopyButton,
   Divider,
   Group,
-  Loader,
   Modal,
-  Paper,
   ScrollArea,
-  SegmentedControl,
   Stack,
   Table,
   Text,
-  ThemeIcon,
   Tooltip,
 } from '@mantine/core';
-import { Check, Copy, Download, Eye, FileArchive, GitBranch, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react';
-import { formatBytes, type GraphPreviewResponse, type RunStatusResponse } from '../../types';
-import { withStableKeys } from '../../utils/listKeys';
+import { Check, Copy, Download, Eye, FileArchive, RotateCcw, ShieldCheck } from 'lucide-react';
+import { formatBytes, type RunStatusResponse } from '../../types';
 
 const CATEGORY_ORDER: Record<string, number> = {
   SQL: 0,
@@ -245,153 +240,6 @@ export function ArtifactPreviewModal({ previewFile, onClose }: ArtifactPreviewMo
           </ScrollArea.Autosize>
         </Stack>
       )}
-    </Modal>
-  );
-}
-
-export interface ConnectedGraphPreviewModalProps {
-  workspace: string;
-  opened: boolean;
-  onClose: () => void;
-  rowsPerTable: number;
-  onRowsPerTableChange: (n: number) => void;
-  loading: boolean;
-  data: GraphPreviewResponse | null;
-  onReload: (rowsPerTable: number) => void;
-}
-
-export function ConnectedGraphPreviewModal({
-  workspace,
-  opened,
-  onClose,
-  rowsPerTable,
-  onRowsPerTableChange,
-  loading,
-  data,
-  onReload,
-}: ConnectedGraphPreviewModalProps) {
-  return (
-    <Modal
-      opened={opened}
-      onClose={onClose}
-      size="90%"
-      title={
-        <Group gap="xs">
-          <ThemeIcon size="sm" variant="light" color="gray">
-            <GitBranch size={14} />
-          </ThemeIcon>
-          <Text fw={700} size="sm">
-            Connected Multi-Table Preview — {workspace}
-          </Text>
-          <Badge size="xs" color="gray" variant="light">
-            Parent → Child FK Consistent
-          </Badge>
-        </Group>
-      }
-    >
-      <Stack gap="md">
-        <Group justify="space-between" wrap="wrap">
-          <Text size="xs" c="dimmed">
-            Generates a lightweight FK-consistent sample slice across all tables (or your active subset) in topological
-            order so you can verify parent PKs match child FKs before running a full load.
-          </Text>
-          <Group gap="xs">
-            <SegmentedControl
-              size="xs"
-              value={String(rowsPerTable)}
-              onChange={(v) => {
-                const n = Number(v);
-                onRowsPerTableChange(n);
-                onReload(n);
-              }}
-              data={[
-                { label: '3 rows/table', value: '3' },
-                { label: '4 rows/table', value: '4' },
-                { label: '8 rows/table', value: '8' },
-              ]}
-            />
-            <Button
-              size="xs"
-              variant="light"
-              leftSection={<RefreshCw size={13} />}
-              loading={loading}
-              onClick={() => onReload(rowsPerTable)}
-            >
-              Regenerate
-            </Button>
-          </Group>
-        </Group>
-
-        {loading ? (
-          <Stack align="center" justify="center" py="xl" gap="xs">
-            <Loader size="sm" color="gray" />
-            <Text size="xs" c="dimmed">
-              Generating connected parent + child preview slice...
-            </Text>
-          </Stack>
-        ) : data && data.tables.length > 0 ? (
-          <ScrollArea.Autosize mah={580}>
-            <Stack gap="md">
-              {data.tables.map((tbl, idx) => (
-                <Paper key={tbl.table} withBorder p="sm" radius="md">
-                  <Group justify="space-between" mb="xs">
-                    <Group gap="xs">
-                      <Badge size="xs" color="indigo" variant="filled">
-                        #{idx + 1}
-                      </Badge>
-                      <Text size="sm" fw={700} ff="monospace">
-                        {tbl.table}
-                      </Text>
-                    </Group>
-                    <Badge size="xs" variant="light" color="teal">
-                      {tbl.rows.length} sample row{tbl.rows.length === 1 ? '' : 's'}
-                    </Badge>
-                  </Group>
-                  <ScrollArea type="auto">
-                    <Table striped withTableBorder fz="xs" style={{ whiteSpace: 'nowrap' }}>
-                      <Table.Thead>
-                        <Table.Tr>
-                          {tbl.columns.map((c) => (
-                            <Table.Th key={c} ff="monospace">
-                              {c}
-                            </Table.Th>
-                          ))}
-                        </Table.Tr>
-                      </Table.Thead>
-                      <Table.Tbody>
-                        {withStableKeys(tbl.rows, (row) =>
-                          tbl.columns.map((c) => String(row[c] ?? '')).join('\x1f')
-                        ).map(({ item: row, key }) => (
-                          <Table.Tr key={key}>
-                            {tbl.columns.map((c) => {
-                              const val = row[c];
-                              return (
-                                <Table.Td key={c} ff="monospace">
-                                  {val === null || val === undefined ? (
-                                    <Text span c="dimmed" fs="italic" fz="xs">
-                                      NULL
-                                    </Text>
-                                  ) : (
-                                    String(val)
-                                  )}
-                                </Table.Td>
-                              );
-                            })}
-                          </Table.Tr>
-                        ))}
-                      </Table.Tbody>
-                    </Table>
-                  </ScrollArea>
-                </Paper>
-              ))}
-            </Stack>
-          </ScrollArea.Autosize>
-        ) : (
-          <Text size="sm" c="dimmed" ta="center" py="lg">
-            No preview rows generated.
-          </Text>
-        )}
-      </Stack>
     </Modal>
   );
 }

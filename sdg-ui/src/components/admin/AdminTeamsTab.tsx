@@ -9,6 +9,7 @@ import {
   Group,
   Loader,
   Modal,
+  Paper,
   Stack,
   Table,
   Tabs,
@@ -202,73 +203,103 @@ export function AdminTeamsTab({
             <Loader size="sm" />
           </Group>
         ) : (
-          <>
-            <Table fz="xs" highlightOnHover withTableBorder>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th w={210}>Team Name</Table.Th>
-                  <Table.Th>Description</Table.Th>
-                  <Table.Th w={130}>Members</Table.Th>
-                  <Table.Th w={140}>Assigned Projects</Table.Th>
-                  <Table.Th ta="right" w={140}>
-                    Actions
-                  </Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {(teamPage?.items ?? []).length === 0 ? (
+          <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+            <section
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable overflow data region (WCAG 2.1.1)
+              tabIndex={0}
+              aria-label="Teams directory"
+              className="sdg-table-region"
+            >
+              <Table fz="xs" highlightOnHover className="sdg-fixed-table">
+                <Table.Thead>
                   <Table.Tr>
-                    <Table.Td colSpan={5} ta="center" c="dimmed" py="md">
-                      No teams found.
-                    </Table.Td>
+                    <Table.Th scope="col" w={210}>
+                      Team Name
+                    </Table.Th>
+                    <Table.Th scope="col">Description</Table.Th>
+                    <Table.Th scope="col" w={130}>
+                      Members
+                    </Table.Th>
+                    <Table.Th scope="col" w={140}>
+                      Assigned Projects
+                    </Table.Th>
+                    <Table.Th scope="col" ta="right" w={140}>
+                      Actions
+                    </Table.Th>
                   </Table.Tr>
-                ) : (
-                  (teamPage?.items ?? []).map((t) => (
-                    <Table.Tr key={t.teamName} style={{ cursor: 'pointer' }} onClick={() => openTeamDrawer(t.teamName)}>
-                      <Table.Td fw={700} ff="monospace">
-                        {t.teamName}
-                      </Table.Td>
-                      <Table.Td c="dimmed">{t.description || '—'}</Table.Td>
-                      <Table.Td>
-                        <Badge size="xs" variant="light" color="indigo" tt="none">
-                          {t.memberCount.toLocaleString()} {t.memberCount === 1 ? 'member' : 'members'}
-                        </Badge>
-                      </Table.Td>
-                      <Table.Td>
-                        <Badge size="xs" variant="outline" color="gray" tt="none">
-                          {t.projectCount.toLocaleString()} {t.projectCount === 1 ? 'project' : 'projects'}
-                        </Badge>
-                      </Table.Td>
-                      <Table.Td ta="right" onClick={(e) => e.stopPropagation()}>
-                        <Group gap={6} justify="flex-end" wrap="nowrap">
-                          <Button
-                            size="compact-xs"
-                            variant="light"
-                            rightSection={<ChevronRight size={12} />}
-                            onClick={() => openTeamDrawer(t.teamName)}
-                          >
-                            Manage
-                          </Button>
-                          <Tooltip label="Delete team">
-                            <ActionIcon
-                              className="sdg-danger-hover"
-                              size="sm"
-                              variant="subtle"
-                              color="gray"
-                              onClick={() => void handleDeleteTeam(t.teamName)}
-                            >
-                              <Trash2 size={13} />
-                            </ActionIcon>
-                          </Tooltip>
-                        </Group>
+                </Table.Thead>
+                <Table.Tbody>
+                  {(teamPage?.items ?? []).length === 0 ? (
+                    <Table.Tr>
+                      <Table.Td colSpan={5} ta="center" c="dimmed" py="md">
+                        No teams found.
                       </Table.Td>
                     </Table.Tr>
-                  ))
-                )}
-              </Table.Tbody>
-            </Table>
+                  ) : (
+                    (teamPage?.items ?? []).map((t) => (
+                      <Table.Tr
+                        key={t.teamName}
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => openTeamDrawer(t.teamName)}
+                      >
+                        <Table.Td fw={700} ff="monospace">
+                          <Tooltip label={t.teamName} openDelay={250}>
+                            <span className="sdg-cell-ellipsis">{t.teamName}</span>
+                          </Tooltip>
+                        </Table.Td>
+                        <Table.Td c="dimmed">
+                          <Tooltip
+                            label={t.description || '—'}
+                            multiline
+                            maw={380}
+                            openDelay={250}
+                            disabled={!t.description}
+                          >
+                            <span className="sdg-cell-ellipsis">{t.description || '—'}</span>
+                          </Tooltip>
+                        </Table.Td>
+                        <Table.Td>
+                          <Badge size="xs" variant="light" color="indigo" tt="none">
+                            {t.memberCount.toLocaleString()} {t.memberCount === 1 ? 'member' : 'members'}
+                          </Badge>
+                        </Table.Td>
+                        <Table.Td>
+                          <Badge size="xs" variant="outline" color="gray" tt="none">
+                            {t.projectCount.toLocaleString()} {t.projectCount === 1 ? 'project' : 'projects'}
+                          </Badge>
+                        </Table.Td>
+                        <Table.Td ta="right" onClick={(e) => e.stopPropagation()}>
+                          <Group gap={6} justify="flex-end" wrap="nowrap">
+                            <Button
+                              size="compact-xs"
+                              variant="light"
+                              rightSection={<ChevronRight size={12} />}
+                              onClick={() => openTeamDrawer(t.teamName)}
+                            >
+                              Manage
+                            </Button>
+                            <Tooltip label="Delete team">
+                              <ActionIcon
+                                className="sdg-danger-hover"
+                                size="sm"
+                                variant="subtle"
+                                color="gray"
+                                onClick={() => void handleDeleteTeam(t.teamName)}
+                              >
+                                <Trash2 size={13} />
+                              </ActionIcon>
+                            </Tooltip>
+                          </Group>
+                        </Table.Td>
+                      </Table.Tr>
+                    ))
+                  )}
+                </Table.Tbody>
+              </Table>
+            </section>
             {teamPage && (
               <PaginationBar
+                anchored
                 page={teamPage.page}
                 totalPages={teamPage.totalPages}
                 totalElements={teamPage.totalElements}
@@ -276,7 +307,7 @@ export function AdminTeamsTab({
                 onChange={setTeamPageIdx}
               />
             )}
-          </>
+          </Paper>
         )}
       </Stack>
 

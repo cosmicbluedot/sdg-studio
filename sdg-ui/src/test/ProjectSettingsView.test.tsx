@@ -193,7 +193,7 @@ describe('ProjectSettingsView', () => {
     mockDefaultApi();
     const cbs = renderSettings({ isDirty: true });
 
-    expect(await screen.findByText(/Settings & Access — billing/i)).toBeVisible();
+    expect(await screen.findByRole('heading', { name: /Settings & Access\s+billing/i })).toBeVisible();
     expect(screen.getByText('Unsaved changes')).toBeVisible();
 
     await user.type(screen.getByLabelText(/Reference Date/i), '2026-06-01');
@@ -283,7 +283,7 @@ describe('ProjectSettingsView', () => {
 
     renderSettings({ globalPermissions: [] });
 
-    await screen.findByText(/Settings & Access — billing/i);
+    await screen.findByRole('heading', { name: /Settings & Access\s+billing/i });
     expect(driversSpy).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('tab', { name: /JDBC Drivers/i }));
@@ -296,7 +296,15 @@ describe('ProjectSettingsView', () => {
     await user.click(screen.getByRole('tab', { name: /Audit Log/i }));
     expect(await screen.findByText('COPY_MASK_RUN')).toBeVisible();
     expect(screen.getByText('ACCESS_DENIED')).toBeVisible();
-    expect(screen.getByText('{"rows":500}')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Project audit log entries' })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByText('rows: 500')).toBeVisible();
+    expect(screen.getByText(/Showing/i)).toHaveTextContent('Showing 1–2 of 2');
+
+    // Click row to inspect full JSON metadata modal
+    await user.click(screen.getByText('rows: 500'));
+    expect(await screen.findByText('Audit Event Details')).toBeVisible();
+    expect(screen.getByText(/"rows": 500/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
   });
 
   it('hides Audit Log and Danger Zone when user lacks manage permission', async () => {
@@ -306,7 +314,7 @@ describe('ProjectSettingsView', () => {
     });
     renderSettings({ canManage: false, canEdit: false, canCreateProject: false });
 
-    await screen.findByText(/Settings & Access — billing/i);
+    await screen.findByRole('heading', { name: /Settings & Access\s+billing/i });
     expect(screen.queryByRole('tab', { name: /Audit Log/i })).not.toBeInTheDocument();
     expect(screen.queryByText('Danger Zone')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Rename' })).not.toBeInTheDocument();

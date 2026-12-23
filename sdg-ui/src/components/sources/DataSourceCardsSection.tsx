@@ -112,11 +112,17 @@ export function DataSourceCardsSection({
             <Group gap="xs">
               <Title order={4}>Data Sources &amp; Tables</Title>
               <Badge size="sm" variant="light" color="indigo">
-                {tables.length} table{tables.length === 1 ? '' : 's'}
+                {tables.length.toLocaleString()} table{tables.length === 1 ? '' : 's'}
               </Badge>
+              {projectScope.hasScope && (
+                <Badge size="sm" variant="filled" color="indigo">
+                  {projectScope.coreIds.size.toLocaleString()} in Project Scope
+                  {projectScope.fkDepIds.size > 0 ? ` (+${projectScope.fkDepIds.size} FK)` : ''}
+                </Badge>
+              )}
               {tablesWithRulesCount > 0 && (
                 <Badge size="sm" variant="light" color="teal">
-                  {tablesWithRulesCount} with business rules
+                  {tablesWithRulesCount.toLocaleString()} with business rules
                 </Badge>
               )}
             </Group>
@@ -158,14 +164,18 @@ export function DataSourceCardsSection({
               </Tooltip>
             )}
             {canEdit && onOpenScopeModal && tables.length > 1 && (
-              <Tooltip label="Choose which core tables belong to your project scope">
+              <Tooltip label="Open Bulk Project Table Scope manager (Dual-Pane Catalog, Wildcards, Bulk Paste)">
                 <Button
                   size="xs"
-                  variant="default"
-                  leftSection={<SlidersHorizontal size={13} />}
+                  variant={projectScope.hasScope ? 'light' : 'default'}
+                  color={projectScope.hasScope ? 'indigo' : undefined}
+                  leftSection={<SlidersHorizontal size={13} aria-hidden="true" />}
                   onClick={onOpenScopeModal}
                 >
-                  Table Scope{projectScope.hasScope ? ` (${projectScope.coreIds.size}/${tables.length})` : ''}
+                  Bulk Scope
+                  {projectScope.hasScope
+                    ? ` (${projectScope.coreIds.size.toLocaleString()}/${tables.length.toLocaleString()})`
+                    : ''}
                 </Button>
               </Tooltip>
             )}

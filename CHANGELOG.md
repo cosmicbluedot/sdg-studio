@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+### Added
+- **Unified Live Data Preview (`Tabs` & `Parent → Child Flow` + Run Slice Support):**
+  - Extended `InMemoryPreviewRunner` and `POST /api/v1/projects/{project}/preview/live` (OpenAPI 3.1 + generated TypeScript types) with optional `subsetTables` and `includeChildTables` parameters so Run **Custom Slices** preview in exact topological insert order alongside unsaved drafts.
+  - Added a **`Tabs` | `Parent → Child Flow`** layout switcher (remembering the user's preferred layout) to `LivePreviewDrawer` and consolidated onto a single context-aware top-bar **Live Preview** button (automatically inheriting the active **Column Rules** focus table or **Runs** seed + **Custom Slice**, while retiring `ConnectedGraphPreviewModal` and duplicate section preview buttons).
+- **Enterprise-Scale 3,000-Table Schema Explorer & Dual-Pane Bulk Scope Manager:**
+  - Replaced the 2-tab Schema explorer with dedicated **`Project Scope`**, **`All Tables`** (paginated `15 / 25 / 50 / 100` per page, auto-switching to `List` view above 24 tables), and **`Logical & Cross-DB Mappings`** tabs, adding schema filtering, wildcard search (`BILLING.*`), inline **`+ Scope` / `✓ In Scope`** buttons on every row and card, bulk row checkboxes, and an $O(N + M)$ `resolveProjectScope` optimization.
+  - Replaced the flat `<MultiSelect>` scope dropdown with a lazy-loaded **Dual-Pane Catalog & Bulk Paste Scope Manager** (`ProjectScopeModal`) featuring paginated 50/page catalog browsing, wildcard/schema/data-source filters, live **Auto FK Parent** resolution, and bulk-paste matching.
+- **2-Mode SQL View Synthesis Modal (`Paste SQL Definition` vs `Import View from Live DB`):**
+  - Separated `ViewSynthesisModal` into an explicit 2-mode input switcher so Live DB mode hides the empty SQL textarea until a view is fetched and chosen from a searchable, scrollable view catalog with Data Source presets and an optional **Edit SQL manually** transition.
+- **High-Contrast Project Page Headers (`ProjectNamePill`):**
+  - Replaced plain em-dash headers on **Settings & Access**, **Generate Data**, and **Copy & Mask Migration** with a shared accessible indigo-tinted monospace **Project Name Pill** (`> 11:1` Light & Dark contrast), graduating both `AdminProjectsTab.tsx` and `RunPanel.tsx` out of the code-hygiene ratchet (`34 → 32` ratcheted files).
+
+### Fixed
+- **Project Settings & Admin Portal Audit Log Clipping and Pagination Stability:**
+  - Fixed the clipped unscrollable `<ScrollArea mah={420}>` bug in **Settings → Audit Log** (`ProjectAuditTab`), expanding fetch capacity to 500 events and adding search, category filtering, anchored pagination (`10 / 15 / 25 / 50`), and a click-to-inspect **Audit Event Details** modal.
+  - Stabilized all paginated **Admin Portal** tables (`Global Audit Log`, `All Projects`, `Teams & Groups`, `Users & App Admins`) with `table-layout: fixed`, sticky headers, single-line ellipsis truncation keeping full text in the DOM, anchored pagination footers with selectable page sizes (`15 / 25 / 50`), and accessible `aria-label` pagination controls (resolving axe-core WCAG 2.2 AA findings).
+- **Containerfile Local SpotBugs Build:** Added missing `COPY spotbugs-exclude.xml ./` to the `java-builder` stage of `Containerfile` so local `podman build` / `podman compose up --build` executes SpotBugs cleanly without `--build-arg SKIP_CONTAINER_TESTS=true`.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
@@ -105,7 +125,8 @@ Initial open-source SemVer baseline of **SDG Studio** (Apache License 2.0) — a
 - **Sandboxed SpEL, SQL & Vault Guards:** Bounded 1,024-entry SpEL compilation cache inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; `SqlSafetyGuard` blocks `\'`, `$$`, `#`, and `SELECT` subqueries; `SecretReferenceResolver` confines `file:` via `toRealPath()`, allowlists `env:` prefixes, and rejects encoded traversal/query tokens in Vault paths.
 - **Static Analysis, Coverage & Supply-Chain Gates:** `maven-enforcer-plugin`, `spotbugs-maven-plugin`, script-only Maven Wrapper (`./mvnw`), ArchUnit bytecode boundary rules, per-module & per-package JaCoCo Line+Branch gates, optional PITest mutation profile (`-Pmutation`), strict Biome & TypeScript checks, full-UI Vitest coverage, least-privilege SHA-pinned GitHub Actions, Trivy `CRITICAL` image gates, CodeQL SAST, CycloneDX SBOMs, and keyless Sigstore provenance & SBOM attestations.
 
-[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.1...v0.2.2

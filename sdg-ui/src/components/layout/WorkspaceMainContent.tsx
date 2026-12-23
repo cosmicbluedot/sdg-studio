@@ -15,6 +15,7 @@ import type { NavSection } from '../../utils/routing';
 import type { BusinessRuleSectionId } from '../BusinessRulesPanel';
 import type { SettingsViewTab } from '../ProjectSettingsView';
 import type { YamlViewTab } from '../YamlCiCdView';
+import type { LivePreviewLaunchContext } from '../preview/LivePreviewDrawer';
 
 const AdminPortalView = lazy(() => import('../AdminPortalView').then((m) => ({ default: m.AdminPortalView })));
 const BusinessRulesOverview = lazy(() =>
@@ -77,7 +78,9 @@ interface WorkspaceMainContentProps {
   onOpenProfiler: () => void;
   onOpenPii: () => void;
   onOpenViewSynthesis: () => void;
+  onRunPreviewContextChange?: (ctx: LivePreviewLaunchContext | null) => void;
   onOpenScopeModal: () => void;
+  onUpdateProjectScope?: (nextTables: string[]) => Promise<void>;
   onOpenNewProject: () => void;
   onRequestDeleteProject: () => void;
   onConfigDraftChange: (next: ProjectConfig) => void;
@@ -129,7 +132,9 @@ export function WorkspaceMainContent({
   onOpenProfiler,
   onOpenPii,
   onOpenViewSynthesis,
+  onRunPreviewContextChange,
   onOpenScopeModal,
+  onUpdateProjectScope,
   onOpenNewProject,
   onRequestDeleteProject,
   onConfigDraftChange,
@@ -220,6 +225,7 @@ export function WorkspaceMainContent({
                 onOpenAutoPii={onOpenPii}
                 onOpenViewSynthesis={onOpenViewSynthesis}
                 onOpenScopeModal={onOpenScopeModal}
+                onUpdateProjectScope={onUpdateProjectScope}
                 onSelectTable={(fq, focusSec) =>
                   onNavigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })
                 }
@@ -337,6 +343,7 @@ export function WorkspaceMainContent({
               onSaveDraft={() => onSaveConfig(config)}
               validationIssues={liveValidationIssues}
               onApplyFix={onApplyValidationFix}
+              onPreviewContextChange={onRunPreviewContextChange}
             />
           )}
 

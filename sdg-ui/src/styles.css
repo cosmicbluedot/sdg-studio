@@ -511,7 +511,8 @@ kbd {
   .mantine-Card-root[data-with-border="true"],
   .mantine-Paper-root[data-with-border="true"],
   .sdg-er-node,
-  .sdg-chip {
+  .sdg-chip,
+  .sdg-project-pill {
     border: 1px solid CanvasText;
     box-shadow: none;
   }
@@ -519,4 +520,77 @@ kbd {
   :focus-visible {
     outline: 2px solid Highlight;
   }
+}
+
+/* Fixed-layout scrollable tables with sticky headers & single-line ellipsis cells */
+.sdg-table-region {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(560px, 62vh);
+  overscroll-behavior: contain;
+}
+.sdg-table-region:focus-visible {
+  outline: 2px solid var(--mantine-color-indigo-6);
+  outline-offset: -2px;
+}
+.sdg-fixed-table {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.sdg-fixed-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background-color: var(--sdg-surface-subtle);
+  border-bottom: 1px solid var(--sdg-border);
+}
+.sdg-cell-ellipsis {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* High-contrast project identifier chip inside project-scoped page headers */
+.sdg-page-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sdg-project-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px 2px 8px;
+  border-radius: 7px;
+  border: 1px solid #c7d2fe;
+  background-color: #eef2ff;
+  color: #312e81;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  vertical-align: middle;
+  max-width: 100%;
+}
+.sdg-project-pill-icon {
+  color: #4f46e5;
+  flex-shrink: 0;
+}
+.sdg-project-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-mantine-color-scheme="dark"] .sdg-project-pill {
+  border-color: rgba(129, 140, 248, 0.36);
+  background-color: rgba(99, 102, 241, 0.16);
+  color: #e0e7ff;
+}
+[data-mantine-color-scheme="dark"] .sdg-project-pill-icon {
+  color: #818cf8;
 }

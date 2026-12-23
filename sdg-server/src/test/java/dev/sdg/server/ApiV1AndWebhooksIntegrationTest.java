@@ -135,7 +135,7 @@ class ApiV1AndWebhooksIntegrationTest {
         mvc.perform(get("/api/v1/openapi.json"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.openapi").value("3.1.0"))
-                .andExpect(jsonPath("$.info.version").value("0.3.0"))
+                .andExpect(jsonPath("$.info.version").value("0.4.0"))
                 .andExpect(jsonPath("$.paths['/api/v1/projects']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/projects/{project}/webhooks/{webhookId}/deliveries'].get").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/projects/{project}/config'].get.responses['200'].content['application/json'].schema['$ref']")

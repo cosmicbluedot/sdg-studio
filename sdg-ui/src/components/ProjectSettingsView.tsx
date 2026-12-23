@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Card, FileButton, Group, Stack, Tabs, Text, Title } from '@mantine/core';
+import { Badge, Button, Card, FileButton, Group, Stack, Tabs, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Copy, Download, Edit3, History, PlugZap, Settings, Upload, Users } from 'lucide-react';
 import { api } from '../api';
@@ -16,6 +16,7 @@ import { ProjectAccessTab } from './settings/ProjectAccessTab';
 import { ProjectAuditTab } from './settings/ProjectAuditTab';
 import { ProjectDriversTab } from './settings/ProjectDriversTab';
 import { ProjectGeneralTab } from './settings/ProjectGeneralTab';
+import { ProjectPageTitle } from './ui/ProjectNamePill';
 import { ProjectWorkspaceModals } from './settings/ProjectWorkspaceModals';
 
 export type SettingsViewTab = 'general' | 'access' | 'drivers' | 'audit';
@@ -84,7 +85,7 @@ export function ProjectSettingsView({
         api.listMemberships(workspace),
         canManage ? api.listUsers().catch(() => []) : Promise.resolve([]),
         canManage ? api.listTeams().catch(() => []) : Promise.resolve([]),
-        canManage ? api.listWorkspaceAudit(workspace, 40).catch(() => []) : Promise.resolve([]),
+        canManage ? api.listWorkspaceAudit(workspace, 500).catch(() => []) : Promise.resolve([]),
       ]);
       setMemberships(mRes.memberships);
       setRoleCapabilities(mRes.roleCapabilities ?? []);
@@ -147,15 +148,15 @@ export function ProjectSettingsView({
       <Card withBorder shadow="xs" padding="md">
         <Group justify="space-between" align="center" wrap="wrap" gap="sm">
           <div>
-            <Group gap="xs">
-              <Title order={4}>Settings &amp; Access — {workspace}</Title>
-              <Badge size="xs" variant="light" color={roleBadgeColor(myRole)}>
+            <Group gap="xs" align="center" wrap="wrap">
+              <ProjectPageTitle title="Settings & Access" workspace={workspace} />
+              <Badge size="xs" variant="dot" color={roleBadgeColor(myRole)}>
                 {myRole}
               </Badge>
             </Group>
-            <Text size="xs" c="dimmed" mt={2}>
-              Configure project generation defaults, manage workspace actions, control project access, and review
-              security audit events.
+            <Text size="xs" c="dimmed" mt={4}>
+              Configure project generation defaults, manage project actions, control project access, and review security
+              audit events.
             </Text>
           </div>
           <Group gap="xs" wrap="wrap">

@@ -30,7 +30,7 @@ export function summarizeJdbcUrl(url?: string): string | null {
   return cleaned.length > 54 ? cleaned.slice(0, 51) + '...' : cleaned;
 }
 
-export type TableRoleFilter = 'all' | 'rules' | 'roots' | 'children';
+export type TableRoleFilter = 'all' | 'in_scope' | 'rules' | 'roots' | 'children';
 export type TableViewMode = 'cards' | 'list';
 
 export interface TableRuleBadge {

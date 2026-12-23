@@ -271,6 +271,13 @@ describe('LivePreviewDrawer', () => {
     fireEvent.click(screen.getByRole('tab', { name: /CORE\.CUSTOMERS/i }));
     expect(await screen.findByText('MASKED')).toBeVisible();
 
+    // Switch to Parent -> Child Flow layout to view stacked topological tables
+    fireEvent.click(screen.getByText('Parent → Child Flow'));
+    expect(screen.getByText(/Topological Parent → Child insert order/i)).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Parent-to-child preview rows for CORE.CUSTOMERS' })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Parent-to-child preview rows for CORE.ORDERS' })).toBeVisible();
+    fireEvent.click(screen.getByText('Tabs'));
+
     // Toggle scope to All Project Tables
     fireEvent.click(screen.getByText('All Project Tables'));
     await waitFor(() =>
@@ -292,6 +299,74 @@ describe('LivePreviewDrawer', () => {
     previewSpy.mockRejectedValueOnce(new Error('Preview engine failed'));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await screen.findByText('Preview engine failed')).toBeVisible();
+  });
+
+  it('launches in Parent -> Child Flow pre-scoped to a Run Custom Slice launchContext', async () => {
+    const previewSpy = vi.spyOn(api, 'livePreview').mockResolvedValue({
+      seed: 99,
+      durationMs: 12,
+      timedOut: false,
+      warnings: [],
+      totalInvariantsChecked: 1,
+      totalInvariantViolations: 0,
+      assertions: [],
+      tables: [
+        {
+          table: 'CORE.CUSTOMERS',
+          mode: 'GENERATE',
+          columns: ['ID'],
+          columnHighlights: [],
+          rows: [{ ID: 1 }],
+          totalGenerated: 1,
+          truncated: false,
+        },
+        {
+          table: 'CORE.ORDERS',
+          mode: 'GENERATE',
+          columns: ['ORDER_ID'],
+          columnHighlights: [],
+          rows: [{ ORDER_ID: 10 }],
+          totalGenerated: 1,
+          truncated: false,
+        },
+      ],
+    });
+
+    render(
+      <MantineProvider env="test">
+        <LivePreviewDrawer
+          opened
+          workspace="shop"
+          config={CONFIG}
+          isConfigDirty={false}
+          focusTable={null}
+          launchContext={{
+            subsetTables: ['CORE.ORDERS'],
+            includeChildTables: true,
+            seed: 99,
+            layout: 'flow',
+            scopeLabel: 'Custom Slice (1 table)',
+          }}
+          onClose={vi.fn()}
+        />
+      </MantineProvider>
+    );
+
+    await waitFor(() =>
+      expect(previewSpy).toHaveBeenCalledWith(
+        'shop',
+        expect.objectContaining({
+          subsetTables: ['CORE.ORDERS'],
+          includeChildTables: true,
+          seed: 99,
+          focusTable: null,
+        }),
+        expect.any(AbortSignal)
+      )
+    );
+    expect(await screen.findByText(/Topological Parent → Child insert order/i)).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Parent-to-child preview rows for CORE.CUSTOMERS' })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Parent-to-child preview rows for CORE.ORDERS' })).toBeVisible();
   });
 });
 
@@ -585,12 +660,20 @@ describe('ViewSynthesisModal', () => {
     const sqlBox = within(dialog).getByLabelText('SQL View Definition') as HTMLTextAreaElement;
     expect(sqlBox.value).toContain('JOIN CORE.CUSTOMERS p ON c.CUSTOMER_ID = p.ID');
 
-    // Expand Live DB view importer and import a discovered view
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Import View from Live DB' }));
+    // Switch to Live DB view importer -> hides the SQL textarea until a discovered view is selected
+    fireEvent.click(within(dialog).getByText('Import View from Live DB'));
+    expect(within(dialog).queryByLabelText('SQL View Definition')).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Fetch Views' }));
     await waitFor(() => expect(introspectSpy).toHaveBeenCalledTimes(1));
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'core.v_vip_orders' }));
-    expect(sqlBox.value).toContain('CREATE VIEW core.v_vip_orders AS');
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Use view core\.v_vip_orders/i }));
+    expect(within(dialog).getByText('Selected View')).toBeVisible();
+    expect(within(dialog).getByText(/CREATE VIEW core\.v_vip_orders AS/i)).toBeVisible();
+
+    // Edit SQL manually switches cleanly back to Paste SQL Definition with the imported view loaded
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit SQL manually' }));
+    expect((within(dialog).getByLabelText('SQL View Definition') as HTMLTextAreaElement).value).toContain(
+      'CREATE VIEW core.v_vip_orders AS'
+    );
 
     // Switch to Save as Named Scenario mode
     fireEvent.click(within(dialog).getByText('Save as Named Scenario'));
@@ -695,7 +778,6 @@ describe('Direct JDBC and Copy & Mask Target Schema Integrations', () => {
             testingDs={null}
             onTestTarget={vi.fn()}
             launching={false}
-            onOpenGraphPreview={vi.fn()}
             onStartRun={vi.fn()}
           />
         </MantineProvider>

@@ -3,7 +3,7 @@
 // Do not edit by hand — run `npm run gen:api-types` after changing PlatformOpenApiBuilder.java.
 
 export const OPENAPI_SPEC_VERSION = '3.1.0' as const;
-export const OPENAPI_API_VERSION = '0.3.0' as const;
+export const OPENAPI_API_VERSION = '0.4.0' as const;
 export const OPENAPI_SCHEMA_COUNT = 47 as const;
 
 export interface CursorPage<T = Record<string, unknown>> {
@@ -233,8 +233,10 @@ export interface ApiSchemas {
   PreviewRequest: {
     draftConfig?: ApiSchemas['ProjectConfigDocument'];
     focusTable?: string | null;
+    includeChildTables?: boolean;
     rows?: number | null;
     seed?: number | null;
+    subsetTables?: string[];
   };
   PreviewResult: {
     assertions: ({

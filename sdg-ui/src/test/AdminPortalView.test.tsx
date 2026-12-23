@@ -261,14 +261,20 @@ describe('AdminPortalView', () => {
     expect(screen.getByText('bob@example.com')).toBeVisible();
     expect(spies.listAdminUsersPage).toHaveBeenCalledTimes(1);
 
-    // Tab 4: Audit Log
+    // Tab 4: Audit Log (fixed-layout table region + click row for metadata detail modal)
     await user.click(auditTab);
     expect(await screen.findByText('PROJECT_CONFIG_SAVED')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Audit log entries' })).toHaveAttribute('tabindex', '0');
     expect(screen.getByText('ledger-oracle')).toBeVisible();
     expect(screen.getByText('auditor@example.com')).toBeVisible();
     expect(screen.getByText('ACCESS_DENIED')).toBeVisible();
     expect(screen.getByText('reason: missing_role')).toBeVisible();
     expect(spies.listAdminAuditPage).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByText('ledger-oracle'));
+    expect(await screen.findByText('Audit Event Details')).toBeVisible();
+    expect(screen.getByText(/"revision": 7/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
 
     // Tab 5: API Tokens
     await user.click(tokensTab);

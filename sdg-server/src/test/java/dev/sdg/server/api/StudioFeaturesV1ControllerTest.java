@@ -244,6 +244,22 @@ class StudioFeaturesV1ControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"focusTable\":\"studio_app.does_not_exist\"}"))
                 .andExpect(status().isBadRequest());
+
+        // 5. Explicit subsetTables + includeChildTables slices preview in topological Parent -> Child order
+        mvc.perform(post("/api/v1/projects/" + PROJECT + "/preview/live")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"subsetTables\":[\"studio_app.customers\"],\"includeChildTables\":true,\"rows\":3,\"seed\":99}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tables.length()").value(2))
+                .andExpect(jsonPath("$.tables[0].table").value("studio_app.customers"))
+                .andExpect(jsonPath("$.tables[1].table").value("studio_app.orders"));
+
+        mvc.perform(post("/api/v1/projects/" + PROJECT + "/preview/live")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"subsetTables\":[\"studio_app.missing_tbl\"],\"rows\":3}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

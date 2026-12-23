@@ -122,7 +122,6 @@ describe('Layout Components', () => {
     const onSources = vi.fn();
     const onSwitch = vi.fn();
     const onRules = vi.fn();
-    const onPreview = vi.fn();
 
     render(
       <MantineProvider env="test">
@@ -137,20 +136,17 @@ describe('Layout Components', () => {
           onGoSources={onSources}
           onSwitchTable={onSwitch}
           onOpenBusinessRules={onRules}
-          onOpenLivePreview={onPreview}
         />
       </MantineProvider>
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Back to Schema/i }));
     fireEvent.click(screen.getByText('Tables'));
-    fireEvent.click(screen.getByRole('button', { name: 'Preview Rows' }));
     fireEvent.click(screen.getByRole('button', { name: 'All Business Rules' }));
     fireEvent.click(screen.getByRole('textbox', { name: 'Switch active table' }));
     fireEvent.click(screen.getByRole('option', { name: 'CORE.USERS' }));
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(onSources).toHaveBeenCalledTimes(1);
-    expect(onPreview).toHaveBeenCalledTimes(1);
     expect(onRules).toHaveBeenCalledTimes(1);
     expect(onSwitch).toHaveBeenCalledWith('CORE.USERS');
   });

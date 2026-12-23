@@ -27,8 +27,15 @@ public final class StudioFeaturesDtos {
             Long seed,
             @Min(value = 1, message = "must be >= 1")
             @Max(value = 50, message = "must be <= 50")
-            Integer rows
-    ) {}
+            Integer rows,
+            @Size(max = 500, message = "must contain at most 500 tables")
+            List<String> subsetTables,
+            Boolean includeChildTables
+    ) {
+        public PreviewRequest(ProjectConfig draftConfig, String focusTable, Long seed, Integer rows) {
+            this(draftConfig, focusTable, seed, rows, null, null);
+        }
+    }
 
     /** Request body for {@code POST /api/v1/projects/{project}/views/analyze}. */
     public record ViewAnalyzeRequest(

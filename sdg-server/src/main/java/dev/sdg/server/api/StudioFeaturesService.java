@@ -100,7 +100,9 @@ public class StudioFeaturesService {
         int rows = (req != null && req.rows() != null) ? req.rows() : DEFAULT_PREVIEW_ROWS;
         InMemoryPreviewRunner.PreviewOptions opts = new InMemoryPreviewRunner.PreviewOptions(
                 req != null ? req.focusTable() : null, req != null ? req.seed() : null,
-                rows, DEFAULT_PREVIEW_TIMEOUT_MS);
+                rows, DEFAULT_PREVIEW_TIMEOUT_MS,
+                req != null ? req.subsetTables() : List.of(),
+                req != null && Boolean.TRUE.equals(req.includeChildTables()));
         Path wsDir = workspaceService.resolveWorkspaceDir(ctx.safeName());
         return previewRunner.preview(ctx.schema(), ctx.effectiveConfig(), opts, wsDir);
     }

@@ -41,17 +41,30 @@ public final class InMemoryPreviewRunner {
     private final DependencyPlanner planner = new DependencyPlanner();
 
     /** Execution controls for an in-memory preview run. */
-    public record PreviewOptions(String focusTable, Long seedOverride, int maxRowsPerTable, long timeoutMillis) {
+    public record PreviewOptions(
+            String focusTable,
+            Long seedOverride,
+            int maxRowsPerTable,
+            long timeoutMillis,
+            List<String> subsetTables,
+            boolean includeChildTables
+    ) {
         public PreviewOptions {
             focusTable = (focusTable == null || focusTable.isBlank()) ? null : focusTable.trim();
             maxRowsPerTable = maxRowsPerTable <= 0
                     ? DEFAULT_MAX_ROWS : Math.clamp(maxRowsPerTable, MIN_MAX_ROWS, MAX_MAX_ROWS);
             timeoutMillis = timeoutMillis <= 0L
                     ? DEFAULT_TIMEOUT_MILLIS : Math.clamp(timeoutMillis, MIN_TIMEOUT_MILLIS, MAX_TIMEOUT_MILLIS);
+            subsetTables = subsetTables == null ? List.of() : subsetTables.stream()
+                    .filter(Objects::nonNull).map(String::trim).filter(s -> !s.isBlank()).toList();
+        }
+
+        public PreviewOptions(String focusTable, Long seedOverride, int maxRowsPerTable, long timeoutMillis) {
+            this(focusTable, seedOverride, maxRowsPerTable, timeoutMillis, List.of(), false);
         }
 
         public static PreviewOptions defaults() {
-            return new PreviewOptions(null, null, DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_MILLIS);
+            return new PreviewOptions(null, null, DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_MILLIS, List.of(), false);
         }
     }
 
@@ -113,9 +126,13 @@ public final class InMemoryPreviewRunner {
         if (opts.seedOverride() != null) previewConfig.setSeed(opts.seedOverride());
 
         TableDef focusDef = resolveFocusTable(schema, opts.focusTable());
+        boolean hasExplicitSlice = focusDef == null && !opts.subsetTables().isEmpty();
         if (focusDef != null) {
             previewConfig.setSubsetTables(List.of(focusDef.id().qualifiedName()));
             previewConfig.setIncludeChildTables(false);
+        } else if (hasExplicitSlice) {
+            previewConfig.setSubsetTables(resolveSubsetTables(schema, opts.subsetTables()));
+            previewConfig.setIncludeChildTables(opts.includeChildTables());
         }
 
         SchemaModel enrichedSchema = DependencyPlanner.enrichWithLogicalForeignKeys(schema, previewConfig);
@@ -125,7 +142,7 @@ public final class InMemoryPreviewRunner {
 
         List<String> warnings = new ArrayList<>();
         clampAndPrepareConfig(previewConfig, plan, opts.maxRowsPerTable(), warnings);
-        if (focusDef != null) filterChecksToPlannedTables(enrichedSchema, previewConfig, plannedIds);
+        if (focusDef != null || hasExplicitSlice) filterChecksToPlannedTables(enrichedSchema, previewConfig, plannedIds);
 
         long timeoutNanos = TimeUnit.MILLISECONDS.toNanos(opts.timeoutMillis());
         BooleanSupplier deadlineExceeded = extraCancel == null
@@ -171,6 +188,16 @@ public final class InMemoryPreviewRunner {
         TableDef matched = SubsetGraphPlanner.findTable(schema.allTables(), focusTable);
         if (matched == null) throw new IllegalArgumentException("Focus table not found in schema: " + focusTable);
         return matched;
+    }
+
+    private static List<String> resolveSubsetTables(SchemaModel schema, List<String> subsetTables) {
+        List<String> resolved = new ArrayList<>(subsetTables.size());
+        for (String name : subsetTables) {
+            TableDef matched = SubsetGraphPlanner.findTable(schema.allTables(), name);
+            if (matched == null) throw new IllegalArgumentException("Subset table not found in schema: " + name);
+            resolved.add(matched.id().qualifiedName());
+        }
+        return resolved;
     }
 
     private static void clampAndPrepareConfig(

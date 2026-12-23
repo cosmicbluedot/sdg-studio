@@ -15,10 +15,9 @@ import {
   Stack,
   Switch,
   Text,
-  Title,
   Tooltip,
 } from '@mantine/core';
-import { GitBranch, Play, Users } from 'lucide-react';
+import { Play, Users } from 'lucide-react';
 import {
   formatTableId,
   type DataSourceConfig,
@@ -32,6 +31,7 @@ import {
 import { dataSourceColor } from '../DataSourcesView';
 import { RuleExamplePopover } from '../RuleExamplePopover';
 import { ValidationIssuesBanner } from '../ValidationIssuesBanner';
+import { ProjectPageTitle } from '../ui/ProjectNamePill';
 import { JdbcTargetCard } from './JdbcTargetCard';
 import { isSecretReference } from './runTargetStorage';
 
@@ -79,7 +79,6 @@ export interface RunLauncherCardProps {
   testingDs: string | null;
   onTestTarget: (ds: DataSourceConfig) => void;
   launching: boolean;
-  onOpenGraphPreview: () => void;
   onStartRun: () => void;
 }
 
@@ -114,7 +113,6 @@ export function RunLauncherCard({
   testingDs,
   onTestTarget,
   launching,
-  onOpenGraphPreview,
   onStartRun,
 }: RunLauncherCardProps) {
   const [savingDraft, setSavingDraft] = useState(false);
@@ -183,8 +181,8 @@ export function RunLauncherCard({
       <Stack gap="md">
         <Group justify="space-between" align="center" wrap="wrap" gap="md">
           <div style={{ flex: '1 1 280px', minWidth: 240 }}>
-            <Title order={4}>Generate Data for {workspace}</Title>
-            <Text size="xs" c="dimmed">
+            <ProjectPageTitle title="Generate Data" workspace={workspace} />
+            <Text size="xs" c="dimmed" mt={2}>
               Choose output formats and optionally scope this run to a subset of tables + their FK dependencies.
             </Text>
           </div>
@@ -203,15 +201,6 @@ export function RunLauncherCard({
               value={seedOverride}
               onChange={(v) => onSeedOverrideChange(typeof v === 'number' ? v : undefined)}
             />
-            <Button
-              size="sm"
-              variant="light"
-              color="gray"
-              leftSection={<GitBranch size={15} />}
-              onClick={onOpenGraphPreview}
-            >
-              Preview Graph
-            </Button>
             <Tooltip
               label={
                 !canRun

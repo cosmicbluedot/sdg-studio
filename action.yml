@@ -46,7 +46,7 @@ inputs:
     required: false
     default: ""
   sdg-version:
-    description: "SDG Studio CLI container tag (e.g. latest, v0.3.0) used when cli-image is omitted."
+    description: "SDG Studio CLI container tag (e.g. latest, v0.4.0) used when cli-image is omitted."
     required: false
     default: "latest"
   cli-image:

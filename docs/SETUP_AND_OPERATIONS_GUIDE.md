@@ -564,7 +564,7 @@ cp -R sdg-ui/dist sdg-server/src/main/resources/static
 
 # 3a. Run in local Filesystem + Open mode (binds 127.0.0.1 by default, zero DB needed)
 SDG_STORAGE_MODE=filesystem SDG_AUTH_MODE=none \
-  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-0.3.0.jar
+  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-0.4.0.jar
 
 # 3b. Run against PostgreSQL 19 / DB2 / SQL Server with external boot drivers
 SDG_STORAGE_MODE=database \
@@ -572,7 +572,7 @@ SDG_META_DB_URL="jdbc:postgresql://localhost:5432/sdg_meta" \
 SDG_META_DB_USER="sdg" SDG_META_DB_PASSWORD="sdg_dev_password" \
 SDG_AUTH_MODE=dev \
   java -XX:+UseCompactObjectHeaders -Dloader.path=./ext-drivers \
-  -jar sdg-server/target/sdg-server-0.3.0.jar
+  -jar sdg-server/target/sdg-server-0.4.0.jar
 
 # Optional frontend hot-reload dev server (:5173 proxies /api & /oauth2 to :8080)
 cd sdg-ui && npm run dev
@@ -582,7 +582,7 @@ cd sdg-ui && npm run dev
 * **Reusable GitHub Action ([`action.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/action.yml)):** Drop SDG Studio's rule validation, breaking DDL schema-drift detection, and synthetic generation quality gates directly into any repository workflow (posts Markdown findings & Quality Reports to `$GITHUB_STEP_SUMMARY`):
   ```yaml
   - name: SDG Schema Drift & Quality Gate
-    uses: cosmicbluedot/sdg-studio@v0.3.0
+    uses: cosmicbluedot/sdg-studio@v0.4.0
     with:
       project: examples/enterprise-invariants/sdg-project.yaml
       command: validate-and-generate      # validate | diff | generate | validate-and-generate
@@ -601,7 +601,7 @@ cd sdg-ui && npm run dev
 
 ```bash
 # Verify multi-arch GHCR container image with Cosign
-cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.3.0 \
+cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.4.0 \
   --certificate-identity-regexp "^https://github\.com/cosmicbluedot/sdg-studio/" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
@@ -626,7 +626,7 @@ SDG Studio ships a hardened, production-ready Helm 3 chart ([`charts/sdg-studio/
 ```bash
 # Install from GHCR OCI registry
 helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
-  --version 0.3.0 \
+  --version 0.4.0 \
   --namespace sdg-studio --create-namespace \
   -f values-prod.yaml
 
@@ -642,7 +642,7 @@ Example hardened `values-prod.yaml` (Entra ID OIDC + DBA `validate` mode + S3 ar
 replicaCount: 2
 image:
   repository: ghcr.io/cosmicbluedot/sdg-server
-  tag: "v0.3.0"
+  tag: "v0.4.0"
 
 config:
   logFormat: "ecs"
@@ -757,7 +757,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sdg-server
-          image: ghcr.io/cosmicbluedot/sdg-server:v0.3.0
+          image: ghcr.io/cosmicbluedot/sdg-server:v0.4.0
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

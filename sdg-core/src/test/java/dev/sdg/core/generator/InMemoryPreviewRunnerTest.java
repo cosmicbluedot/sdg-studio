@@ -496,6 +496,36 @@ class InMemoryPreviewRunnerTest {
         assertThat(partial.totalInvariantsChecked()).isZero();
     }
 
+    @Test
+    void scopesPreviewToExplicitSubsetSliceWithOptionalChildExpansionAndTopologicalOrder() {
+        SchemaModel schema = parser.parse("""
+                CREATE TABLE customers (id INT PRIMARY KEY, name VARCHAR(40) NOT NULL);
+                CREATE TABLE orders (id INT PRIMARY KEY, customer_id INT NOT NULL REFERENCES customers(id));
+                CREATE TABLE standalone_audit (id INT PRIMARY KEY, note VARCHAR(40) NOT NULL);
+                """, DialectType.POSTGRESQL);
+
+        ProjectConfig cfg = new ProjectConfig();
+        cfg.setDialect(DialectType.POSTGRESQL);
+        cfg.setDefaultRows(5);
+
+        // Slice on parent without children => only customers (excludes orders and standalone_audit)
+        PreviewResult parentOnly = runner.preview(
+                schema, cfg, new PreviewOptions(null, 42L, 5, 5_000L, List.of("customers"), false));
+        assertThat(parentOnly.tables()).extracting(TablePreviewData::table).containsExactly("public.customers");
+
+        // Slice on parent WITH includeChildTables=true => topological Parent -> Child order
+        PreviewResult withChildren = runner.preview(
+                schema, cfg, new PreviewOptions(null, 42L, 5, 5_000L, List.of("customers"), true));
+        assertThat(withChildren.tables()).extracting(TablePreviewData::table)
+                .containsExactly("public.customers", "public.orders");
+
+        // Unknown table in subsetTables fails fast with clear IllegalArgumentException
+        assertThatThrownBy(() -> runner.preview(
+                schema, cfg, new PreviewOptions(null, 42L, 5, 5_000L, List.of("no_such_table"), false)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Subset table not found");
+    }
+
     private static TableConfig.ScenarioConfig scenario(String name, int count, String tagValue) {
         TableConfig.ScenarioConfig sc = new TableConfig.ScenarioConfig();
         sc.setName(name);

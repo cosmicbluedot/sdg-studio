@@ -200,12 +200,14 @@ test.describe('Project Lifecycle, Schema Hub & Revision History', () => {
     await expect(page.getByRole('button', { name: /^Columns$/i }).first()).toBeVisible();
 
     // 2. Search filter narrows visible tables and clearing restores full list
-    const searchInput = page.getByPlaceholder(/Search tables, schemas, or rules/i);
+    const searchInput = page.getByPlaceholder(/Search tables/i);
     await expect(searchInput).toBeVisible();
     await searchInput.fill('organizations');
-    await expect(page.getByRole('tab', { name: /Tables \(1 \/ \d+\)/i })).toBeVisible();
+    await expect(page.getByText('organizations', { exact: true })).toBeVisible();
+    await expect(page.getByText('bank_accounts', { exact: true })).toBeHidden();
     await searchInput.fill('');
-    await expect(page.getByRole('tab', { name: /Tables \(\d+\)/i })).toBeVisible();
+    await expect(page.getByText('bank_accounts', { exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /All Tables \(\d+\)/i })).toBeVisible();
 
     // 3. Role filters (Root Tables / Child Tables / With Rules / All)
     await page.getByText('Root Tables', { exact: true }).click();

@@ -8,6 +8,8 @@ import {
   Group,
   Loader,
   NumberInput,
+  Paper,
+  ScrollArea,
   SegmentedControl,
   Stack,
   Switch,
@@ -15,12 +17,31 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core';
-import { AlertTriangle, Clock, Dices, Eye, PanelBottom, PanelRight, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  AlertTriangle,
+  Clock,
+  Dices,
+  Eye,
+  GitBranch,
+  LayoutList,
+  PanelBottom,
+  PanelRight,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import { api } from '../../api';
 import type { LivePreviewResult, ProjectConfig, TablePreviewData } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { nextRandomSeed } from '../../utils/previewTableHelpers';
 import { PreviewDataTable } from './PreviewDataTable';
+
+export interface LivePreviewLaunchContext {
+  subsetTables?: string[];
+  includeChildTables?: boolean;
+  seed?: number;
+  layout?: 'tabs' | 'flow';
+  scopeLabel?: string;
+}
 
 export interface LivePreviewDrawerProps {
   opened: boolean;
@@ -28,6 +49,9 @@ export interface LivePreviewDrawerProps {
   config: ProjectConfig | null;
   isConfigDirty: boolean;
   focusTable: string | null;
+  launchContext?: LivePreviewLaunchContext | null;
+  layout?: 'tabs' | 'flow';
+  onLayoutChange?: (layout: 'tabs' | 'flow') => void;
   onClose: () => void;
 }
 
@@ -46,12 +70,27 @@ export function LivePreviewDrawer({
   config,
   isConfigDirty,
   focusTable,
+  launchContext = null,
+  layout: controlledLayout,
+  onLayoutChange,
   onClose,
 }: LivePreviewDrawerProps) {
+  const hasRunSlice = (launchContext?.subsetTables?.length ?? 0) > 0;
   const [dock, setDock] = useState<'bottom' | 'right'>('bottom');
-  const [seed, setSeed] = useState<number>(() => config?.seed ?? 42);
+  const [internalLayout, setInternalLayout] = useState<'tabs' | 'flow'>(() => launchContext?.layout ?? 'tabs');
+  const layout = controlledLayout ?? internalLayout;
+  const handleLayoutChange = useCallback(
+    (next: 'tabs' | 'flow') => {
+      setInternalLayout(next);
+      onLayoutChange?.(next);
+    },
+    [onLayoutChange]
+  );
+  const [seed, setSeed] = useState<number>(() => launchContext?.seed ?? config?.seed ?? 42);
   const [rows, setRows] = useState<string>('25');
-  const [scopeMode, setScopeMode] = useState<'focus' | 'all'>(() => (focusTable ? 'focus' : 'all'));
+  const [scopeMode, setScopeMode] = useState<'focus' | 'slice' | 'all'>(() =>
+    hasRunSlice ? 'slice' : focusTable ? 'focus' : 'all'
+  );
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,8 +116,16 @@ export function LivePreviewDrawer({
   }, [workspace]);
 
   useEffect(() => {
-    setScopeMode(focusTable ? 'focus' : 'all');
-  }, [focusTable]);
+    if (!opened) return;
+    const sliceActive = (launchContext?.subsetTables?.length ?? 0) > 0;
+    setScopeMode(sliceActive ? 'slice' : focusTable ? 'focus' : 'all');
+    if (launchContext?.layout) {
+      handleLayoutChange(launchContext.layout);
+    }
+    if (launchContext?.seed != null) {
+      setSeed(launchContext.seed);
+    }
+  }, [opened, focusTable, launchContext, handleLayoutChange]);
 
   const runPreview = useCallback(
     async (overrideSeed?: number) => {
@@ -89,12 +136,15 @@ export function LivePreviewDrawer({
       setLoading(true);
       setError(null);
       try {
-        const effectiveFocus = focusTable && scopeMode === 'focus' ? focusTable : null;
+        const useSlice = scopeMode === 'slice' && (launchContext?.subsetTables?.length ?? 0) > 0;
+        const effectiveFocus = !useSlice && focusTable && scopeMode === 'focus' ? focusTable : null;
         const res = await api.livePreview(
           workspace,
           {
             draftConfig: configRef.current,
             focusTable: effectiveFocus,
+            subsetTables: useSlice ? launchContext?.subsetTables : undefined,
+            includeChildTables: useSlice ? Boolean(launchContext?.includeChildTables) : undefined,
             seed: overrideSeed ?? seed,
             rows: Number(rows) || 25,
           },
@@ -111,7 +161,7 @@ export function LivePreviewDrawer({
         }
       }
     },
-    [workspace, focusTable, scopeMode, seed, rows]
+    [workspace, focusTable, launchContext, scopeMode, seed, rows]
   );
 
   useEffect(() => {
@@ -138,34 +188,37 @@ export function LivePreviewDrawer({
     return () => window.clearTimeout(timer);
   }, [opened, autoRefresh, configSignature, runPreview]);
 
-  const orderedTables = useMemo<TablePreviewData[]>(() => {
-    const list = result?.tables ?? [];
-    if (!focusTable) return list;
+  const topologicalTables = useMemo<TablePreviewData[]>(() => result?.tables ?? [], [result]);
+
+  const orderedTabTables = useMemo<TablePreviewData[]>(() => {
+    if (!focusTable || scopeMode !== 'focus') return topologicalTables;
     const pinned: TablePreviewData[] = [];
     const rest: TablePreviewData[] = [];
-    for (const tbl of list) {
+    for (const tbl of topologicalTables) {
       if (normalizeTableMatch(tbl.table, focusTable)) pinned.push(tbl);
       else rest.push(tbl);
     }
     return [...pinned, ...rest];
-  }, [result, focusTable]);
+  }, [topologicalTables, focusTable, scopeMode]);
 
   useEffect(() => {
-    if (orderedTables.length === 0) {
+    if (orderedTabTables.length === 0) {
       setActiveTable(null);
       return;
     }
-    setActiveTable((prev) => (prev && orderedTables.some((t) => t.table === prev) ? prev : orderedTables[0].table));
-  }, [orderedTables]);
+    setActiveTable((prev) =>
+      prev && orderedTabTables.some((t) => t.table === prev) ? prev : orderedTabTables[0].table
+    );
+  }, [orderedTabTables]);
 
-  const currentTable = orderedTables.find((t) => t.table === activeTable) ?? orderedTables[0] ?? null;
+  const currentTable = orderedTabTables.find((t) => t.table === activeTable) ?? orderedTabTables[0] ?? null;
 
   return (
     <Drawer
       opened={opened}
       onClose={onClose}
       position={dock}
-      size={dock === 'bottom' ? '56%' : 'min(780px, 94vw)'}
+      size={dock === 'bottom' ? '60%' : 'min(820px, 94vw)'}
       padding="md"
       closeButtonProps={{ 'aria-label': 'Close Live Data Preview' }}
       title={
@@ -177,6 +230,11 @@ export function LivePreviewDrawer({
           {isConfigDirty && (
             <Badge size="xs" color="orange" variant="light">
               Unsaved draft
+            </Badge>
+          )}
+          {scopeMode === 'slice' && launchContext?.scopeLabel && (
+            <Badge size="xs" color="indigo" variant="light">
+              {launchContext.scopeLabel}
             </Badge>
           )}
           {result && (
@@ -230,18 +288,56 @@ export function LivePreviewDrawer({
               ]}
             />
 
-            {focusTable && (
+            <SegmentedControl
+              size="xs"
+              aria-label="Preview layout mode"
+              value={layout}
+              onChange={(v) => handleLayoutChange(v as 'tabs' | 'flow')}
+              data={[
+                {
+                  value: 'tabs',
+                  label: (
+                    <Group gap={4} wrap="nowrap">
+                      <LayoutList size={12} aria-hidden="true" />
+                      <span>Tabs</span>
+                    </Group>
+                  ),
+                },
+                {
+                  value: 'flow',
+                  label: (
+                    <Group gap={4} wrap="nowrap">
+                      <GitBranch size={12} aria-hidden="true" />
+                      <span>Parent → Child Flow</span>
+                    </Group>
+                  ),
+                },
+              ]}
+            />
+
+            {hasRunSlice ? (
               <SegmentedControl
                 size="xs"
                 aria-label="Preview table scope"
-                value={scopeMode}
+                value={scopeMode === 'slice' ? 'slice' : 'all'}
+                onChange={(v) => setScopeMode(v as 'slice' | 'all')}
+                data={[
+                  { value: 'slice', label: launchContext?.scopeLabel || 'Run Slice' },
+                  { value: 'all', label: 'All Project Tables' },
+                ]}
+              />
+            ) : focusTable ? (
+              <SegmentedControl
+                size="xs"
+                aria-label="Preview table scope"
+                value={scopeMode === 'focus' ? 'focus' : 'all'}
                 onChange={(v) => setScopeMode(v as 'focus' | 'all')}
                 data={[
                   { value: 'focus', label: 'Focused Table (+ FK Parents)' },
                   { value: 'all', label: 'All Project Tables' },
                 ]}
               />
-            )}
+            ) : null}
           </Group>
 
           <Group gap="xs" wrap="nowrap">
@@ -318,6 +414,11 @@ export function LivePreviewDrawer({
                 {result.totalInvariantsChecked} invariant{result.totalInvariantsChecked === 1 ? '' : 's'} ·{' '}
                 {result.totalInvariantViolations} violation{result.totalInvariantViolations === 1 ? '' : 's'}
               </Badge>
+              {layout === 'flow' && topologicalTables.length > 1 && (
+                <Badge size="xs" color="gray" variant="light">
+                  Topological Parent → Child insert order ({topologicalTables.length} tables)
+                </Badge>
+              )}
               {result.assertions.map((a) => (
                 <Tooltip key={`${a.table ?? ''}.${a.name}`} label={a.detail || a.name} multiline maw={260}>
                   <Badge size="xs" color={a.passed ? 'teal' : 'red'} variant="outline">
@@ -336,40 +437,77 @@ export function LivePreviewDrawer({
               Synthesizing bounded in-memory preview rows...
             </Text>
           </Group>
-        ) : orderedTables.length > 0 && currentTable ? (
-          <Stack gap="xs">
-            <Tabs value={currentTable.table} onChange={setActiveTable}>
-              <Tabs.List>
-                {orderedTables.map((t) => (
-                  <Tabs.Tab key={t.table} value={t.table} fz="xs">
-                    <Group gap={6} wrap="nowrap">
-                      <Text span ff="monospace" fz="xs" fw={600}>
-                        {t.table}
-                      </Text>
-                      <Badge size="xs" variant="light" color="indigo">
-                        {t.rows.length}
+        ) : topologicalTables.length > 0 ? (
+          layout === 'flow' ? (
+            <ScrollArea.Autosize mah={dock === 'bottom' ? '40vh' : '72vh'} offsetScrollbars>
+              <Stack gap="sm">
+                {topologicalTables.map((t, idx) => (
+                  <Paper key={t.table} withBorder p="xs" radius="md">
+                    <Group justify="space-between" align="center" wrap="wrap" gap="xs" mb="xs">
+                      <Group gap="xs" wrap="nowrap">
+                        <Badge size="xs" color="indigo" variant="filled">
+                          #{idx + 1}
+                        </Badge>
+                        <Text size="xs" fw={700} ff="monospace">
+                          {t.table}
+                        </Text>
+                        <Badge size="xs" color="gray" variant="light">
+                          {t.mode}
+                        </Badge>
+                      </Group>
+                      <Badge size="xs" variant="light" color="teal">
+                        {t.rows.length} row{t.rows.length === 1 ? '' : 's'}
+                        {t.truncated ? ` of ${t.totalGenerated}` : ''}
                       </Badge>
                     </Group>
-                  </Tabs.Tab>
-                ))}
-              </Tabs.List>
-              {orderedTables.map((t) => (
-                <Tabs.Panel key={t.table} value={t.table} pt="xs">
-                  {t.table === currentTable.table && (
                     <PreviewDataTable
-                      ariaLabel={`Live preview rows for ${t.table}`}
+                      ariaLabel={`Parent-to-child preview rows for ${t.table}`}
                       columns={t.columns}
                       rows={t.rows}
                       highlights={t.columnHighlights}
                       emptyMessage={`No rows generated for ${t.table} (mode: ${t.mode}).`}
-                      maxHeight={dock === 'bottom' ? '30vh' : '60vh'}
+                      maxHeight={200}
                       showCopyActions
                     />
-                  )}
-                </Tabs.Panel>
-              ))}
-            </Tabs>
-          </Stack>
+                  </Paper>
+                ))}
+              </Stack>
+            </ScrollArea.Autosize>
+          ) : currentTable ? (
+            <Stack gap="xs">
+              <Tabs value={currentTable.table} onChange={setActiveTable}>
+                <Tabs.List style={{ flexWrap: 'nowrap', overflowX: 'auto' }}>
+                  {orderedTabTables.map((t) => (
+                    <Tabs.Tab key={t.table} value={t.table} fz="xs">
+                      <Group gap={6} wrap="nowrap">
+                        <Text span ff="monospace" fz="xs" fw={600}>
+                          {t.table}
+                        </Text>
+                        <Badge size="xs" variant="light" color="indigo">
+                          {t.rows.length}
+                        </Badge>
+                      </Group>
+                    </Tabs.Tab>
+                  ))}
+                </Tabs.List>
+                {orderedTabTables.map((t) => (
+                  <Tabs.Panel key={t.table} value={t.table} pt="xs">
+                    {t.table === currentTable.table && (
+                      <PreviewDataTable
+                        ariaLabel={`Live preview rows for ${t.table}`}
+                        columns={t.columns}
+                        rows={t.rows}
+                        highlights={t.columnHighlights}
+                        emptyMessage={`No rows generated for ${t.table} (mode: ${t.mode}).`}
+                        maxHeight={dock === 'bottom' ? '34vh' : '64vh'}
+                        showCopyActions
+                      />
+                    )}
+                  </Tabs.Panel>
+                ))}
+              </Tabs>
+            </Stack>
+          ) : null
         ) : (
           !loading && (
             <Text size="xs" c="dimmed" ta="center" py="lg">

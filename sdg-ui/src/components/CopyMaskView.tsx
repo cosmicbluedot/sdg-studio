@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Card, Group, Stack, Stepper, Text, ThemeIcon, Title } from '@mantine/core';
+import { Badge, Button, Card, Group, Stack, Stepper, Text, ThemeIcon } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Lock, RotateCcw, Save, ShieldAlert } from 'lucide-react';
 import { api } from '../api';
@@ -30,6 +30,7 @@ import { CopyMaskStep2PiiPolicy } from './copyMask/CopyMaskStep2PiiPolicy';
 import { CopyMaskStep3DryRun } from './copyMask/CopyMaskStep3DryRun';
 import { CopyMaskStep4Execution } from './copyMask/CopyMaskStep4Execution';
 import { isSecretReference } from './runs/runTargetStorage';
+import { ProjectPageTitle } from './ui/ProjectNamePill';
 
 const TargetSchemaProvisionModal = lazy(() =>
   import('./modals/TargetSchemaProvisionModal').then((m) => ({ default: m.TargetSchemaProvisionModal }))
@@ -538,7 +539,7 @@ export function CopyMaskView({
               <ThemeIcon size="md" variant="light" color="indigo">
                 <ShieldAlert size={16} />
               </ThemeIcon>
-              <Title order={4}>Copy &amp; Mask Migration — {workspace}</Title>
+              <ProjectPageTitle title="Copy & Mask Migration" workspace={workspace} />
               <Badge size="xs" color="teal" variant="light" leftSection={<Lock size={10} />}>
                 HMAC-SHA256 &amp; FPE · Read-Only Source · Zero Saved Passwords
               </Badge>
@@ -578,7 +579,6 @@ export function CopyMaskView({
           )}
         </Group>
       </Card>
-
       {!canRun ? (
         <CopyMaskReadOnlyPolicyCard
           workspace={workspace}
