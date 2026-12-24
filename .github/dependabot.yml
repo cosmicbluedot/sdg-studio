@@ -13,6 +13,10 @@ updates:
     schedule:
       interval: "weekly"
     groups:
+      mantine-suite:
+        patterns:
+          - "@mantine/*"
+          - "postcss-preset-mantine"
       vite-vitest-toolchain:
         patterns:
           - "vite"

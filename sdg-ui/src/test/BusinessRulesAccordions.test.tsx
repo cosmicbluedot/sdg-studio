@@ -107,7 +107,7 @@ describe('Business Rules Accordions, Pattern Catalog & Wizard', () => {
     // Click all 8 wizard cards + 4 drawer cards
     const cards = document.querySelectorAll('.mantine-Card-root');
     expect(cards.length).toBe(12);
-    cards.forEach((c) => fireEvent.click(c));
+    for (const c of cards) fireEvent.click(c);
     expect(onOpenWizard).toHaveBeenCalledTimes(8);
     expect(onOpenDrawer).toHaveBeenCalledTimes(4);
   });
