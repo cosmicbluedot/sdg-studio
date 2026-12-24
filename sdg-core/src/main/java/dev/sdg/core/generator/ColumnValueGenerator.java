@@ -34,6 +34,7 @@ public final class ColumnValueGenerator {
 
     private final SpelExpressionEvaluator spelEvaluator = SpelExpressionEvaluator.SHARED;
     private final Map<GeneratorType, ValueGeneratorStrategy> strategies = new EnumMap<>(GeneratorType.class);
+    private final Set<GeneratorType> customStrategies = EnumSet.noneOf(GeneratorType.class);
 
     public record GeneratedValue(Object value, boolean edgeCase) {}
 
@@ -43,7 +44,13 @@ public final class ColumnValueGenerator {
 
     /** Allows registering or overriding a strategy for a specific {@link GeneratorType}. */
     public void registerStrategy(GeneratorType type, ValueGeneratorStrategy strategy) {
-        strategies.put(Objects.requireNonNull(type), Objects.requireNonNull(strategy));
+        GeneratorType nonNullType = Objects.requireNonNull(type);
+        strategies.put(nonNullType, Objects.requireNonNull(strategy));
+        customStrategies.add(nonNullType);
+    }
+
+    boolean hasCustomStrategy(GeneratorType type) {
+        return customStrategies.contains(type);
     }
 
     private void registerDefaultStrategies() {

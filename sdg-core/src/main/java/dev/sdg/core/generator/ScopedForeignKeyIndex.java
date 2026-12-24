@@ -27,10 +27,10 @@ final class ScopedForeignKeyIndex {
             Map<String, List<Map<String, Object>>> byOwnerKey
     ) {}
 
-    private final Map<String, IndexedScope> scopesByFkKey;
+    private final Map<ForeignKeyDef, IndexedScope> scopesByFk;
 
-    private ScopedForeignKeyIndex(Map<String, IndexedScope> scopesByFkKey) {
-        this.scopesByFkKey = scopesByFkKey;
+    private ScopedForeignKeyIndex(Map<ForeignKeyDef, IndexedScope> scopesByFk) {
+        this.scopesByFk = scopesByFk;
     }
 
     static ScopedForeignKeyIndex build(
@@ -41,7 +41,7 @@ final class ScopedForeignKeyIndex {
         if (tc == null || tc.getScopedForeignKeys().isEmpty() || tp.activeForeignKeys().isEmpty()) {
             return EMPTY;
         }
-        Map<String, IndexedScope> map = new HashMap<>();
+        Map<ForeignKeyDef, IndexedScope> map = new HashMap<>();
         for (ScopedForeignKeyConfig sfk : tc.getScopedForeignKeys()) {
             ForeignKeyDef matchedFk = findMatchingFk(tp.activeForeignKeys(), sfk.getFkColumns());
             if (matchedFk == null) continue;
@@ -55,13 +55,17 @@ final class ScopedForeignKeyIndex {
                     partitioned.computeIfAbsent(normalizeKey(ownerVal), _ -> new ArrayList<>()).add(parentRow);
                 }
             }
-            map.put(fkKey(matchedFk), new IndexedScope(sfk, filteredPool, partitioned));
+            map.put(matchedFk, new IndexedScope(sfk, filteredPool, partitioned));
         }
         return map.isEmpty() ? EMPTY : new ScopedForeignKeyIndex(map);
     }
 
+    boolean isEmpty() {
+        return scopesByFk.isEmpty();
+    }
+
     boolean isScoped(ForeignKeyDef fk) {
-        return scopesByFkKey.containsKey(fkKey(fk));
+        return !scopesByFk.isEmpty() && scopesByFk.containsKey(fk);
     }
 
     /**
@@ -76,7 +80,7 @@ final class ScopedForeignKeyIndex {
             Map<String, Object> rowValues,
             RandomGenerator rng
     ) {
-        IndexedScope scope = scopesByFkKey.get(fkKey(fk));
+        IndexedScope scope = scopesByFk.get(fk);
         if (scope == null) return null;
 
         Object localOwner = CaseInsensitiveRowView.getCI(rowValues, scope.config().getLocalColumn());
@@ -129,10 +133,6 @@ final class ScopedForeignKeyIndex {
                 ? Math.min(pool.size() - 1, (int) Math.floor(Math.pow(rng.nextDouble(), 2.2) * pool.size()))
                 : rng.nextInt(pool.size());
         return pool.get(idx);
-    }
-
-    private static String fkKey(ForeignKeyDef fk) {
-        return fk.targetTable().canonicalKey() + "::" + String.join(",", fk.sourceColumns()).toUpperCase(Locale.ROOT);
     }
 
     static String normalizeKey(Object val) {

@@ -21,13 +21,26 @@ final class IntervalSchedulePlanner {
 
     static final IntervalSchedulePlanner EMPTY = new IntervalSchedulePlanner(List.of());
 
-    private record CompiledRule(
-            NonOverlappingRangeConfig config,
-            ColumnDef startCol,
-            ColumnDef endCol,
-            Set<LocalDate> blackouts,
-            Map<String, PriorityQueue<LocalDate>> slotHeapsByPartition
-    ) {}
+    private static final class CompiledRule {
+        final NonOverlappingRangeConfig config;
+        final ColumnDef startCol;
+        final ColumnDef endCol;
+        final Set<LocalDate> blackouts;
+        final Map<String, PriorityQueue<LocalDate>> slotHeapsByPartition;
+
+        CompiledRule(
+                NonOverlappingRangeConfig config,
+                ColumnDef startCol,
+                ColumnDef endCol,
+                Set<LocalDate> blackouts
+        ) {
+            this.config = config;
+            this.startCol = startCol;
+            this.endCol = endCol;
+            this.blackouts = blackouts;
+            this.slotHeapsByPartition = new HashMap<>();
+        }
+    }
 
     private final List<CompiledRule> rules;
 
@@ -50,7 +63,7 @@ final class IntervalSchedulePlanner {
                     } catch (Exception ignored) {}
                 }
             }
-            compiled.add(new CompiledRule(cfg, sCol, eCol, blackouts, new HashMap<>()));
+            compiled.add(new CompiledRule(cfg, sCol, eCol, blackouts));
         }
         return compiled.isEmpty() ? EMPTY : new IntervalSchedulePlanner(compiled);
     }
@@ -66,15 +79,21 @@ final class IntervalSchedulePlanner {
      */
     record ScheduledSlot(String partitionKey, LocalDate start, LocalDate end, LocalDate replacedSlotEnd) {}
 
-    record PendingSlots(Map<CompiledRule, ScheduledSlot> slots) {
-        static final PendingSlots EMPTY = new PendingSlots(Map.of());
+    static final class PendingSlots {
+        static final PendingSlots EMPTY = new PendingSlots(new ScheduledSlot[0]);
+        final ScheduledSlot[] slots;
+
+        PendingSlots(ScheduledSlot[] slots) {
+            this.slots = slots;
+        }
     }
 
     Set<String> requiredPartitionColumnsUpper() {
         if (rules.isEmpty()) return Set.of();
         Set<String> cols = new LinkedHashSet<>();
-        for (CompiledRule r : rules) {
-            for (String col : r.config().getPartitionColumns()) {
+        for (int i = 0; i < rules.size(); i++) {
+            CompiledRule r = rules.get(i);
+            for (String col : r.config.getPartitionColumns()) {
                 if (col != null && !col.isBlank()) {
                     cols.add(col.toUpperCase(Locale.ROOT));
                 }
@@ -90,13 +109,15 @@ final class IntervalSchedulePlanner {
             RandomGenerator rng
     ) {
         if (rules.isEmpty()) return PendingSlots.EMPTY;
-        Map<CompiledRule, ScheduledSlot> slots = new LinkedHashMap<>();
+        int n = rules.size();
+        ScheduledSlot[] slots = new ScheduledSlot[n];
         LocalDate defaultAnchor = runReferenceTime.toLocalDate().minusYears(1);
 
-        for (CompiledRule rule : rules) {
-            NonOverlappingRangeConfig cfg = rule.config();
+        for (int i = 0; i < n; i++) {
+            CompiledRule rule = rules.get(i);
+            NonOverlappingRangeConfig cfg = rule.config;
             String partKey = buildPartitionKey(cfg, rowValues, parentCtx);
-            PriorityQueue<LocalDate> heap = rule.slotHeapsByPartition()
+            PriorityQueue<LocalDate> heap = rule.slotHeapsByPartition
                     .computeIfAbsent(partKey, _ -> new PriorityQueue<>());
 
             int maxConc = cfg.getMaxConcurrent();
@@ -122,7 +143,7 @@ final class IntervalSchedulePlanner {
                 }
             }
 
-            start = advancePastConstraints(start, cfg.isBusinessDaysOnly(), rule.blackouts());
+            start = advancePastConstraints(start, cfg.isBusinessDaysOnly(), rule.blackouts);
 
             int dMin = cfg.getMinDurationDays();
             int dMax = cfg.getMaxDurationDays();
@@ -131,10 +152,10 @@ final class IntervalSchedulePlanner {
             if (cfg.isBusinessDaysOnly()) {
                 end = RowAssignmentPlanner.snapForwardToBusinessDay(end);
             }
-            if (!rule.blackouts().isEmpty()) {
+            if (!rule.blackouts.isEmpty()) {
                 int guard = 0;
-                while (guard++ < 366 && overlapsBlackout(start, end, rule.blackouts())) {
-                    start = advancePastConstraints(start.plusDays(1), cfg.isBusinessDaysOnly(), rule.blackouts());
+                while (guard++ < 366 && overlapsBlackout(start, end, rule.blackouts)) {
+                    start = advancePastConstraints(start.plusDays(1), cfg.isBusinessDaysOnly(), rule.blackouts);
                     end = start.plusDays(duration);
                     if (cfg.isBusinessDaysOnly()) {
                         end = RowAssignmentPlanner.snapForwardToBusinessDay(end);
@@ -145,22 +166,23 @@ final class IntervalSchedulePlanner {
                 end = start;
             }
 
-            rowValues.put(rule.startCol().name(), RowAssignmentPlanner.coerceDateOrTimestamp(start, rule.startCol(), rng));
-            rowValues.put(rule.endCol().name(), RowAssignmentPlanner.coerceDateOrTimestamp(end, rule.endCol(), rng));
-            slots.put(rule, new ScheduledSlot(partKey, start, end, replacedEnd));
+            rowValues.put(rule.startCol.name(), RowAssignmentPlanner.coerceDateOrTimestamp(start, rule.startCol, rng));
+            rowValues.put(rule.endCol.name(), RowAssignmentPlanner.coerceDateOrTimestamp(end, rule.endCol, rng));
+            slots[i] = new ScheduledSlot(partKey, start, end, replacedEnd);
         }
         return new PendingSlots(slots);
     }
 
     /** Commits the chosen slots once the row passes unique/invariant validation. */
     void commit(PendingSlots pending) {
-        if (pending == null || pending.slots().isEmpty()) return;
-        for (Map.Entry<CompiledRule, ScheduledSlot> entry : pending.slots().entrySet()) {
-            CompiledRule rule = entry.getKey();
-            ScheduledSlot slot = entry.getValue();
-            PriorityQueue<LocalDate> heap = rule.slotHeapsByPartition()
+        if (pending == null || pending.slots.length == 0) return;
+        for (int i = 0; i < pending.slots.length; i++) {
+            ScheduledSlot slot = pending.slots[i];
+            if (slot == null) continue;
+            CompiledRule rule = rules.get(i);
+            PriorityQueue<LocalDate> heap = rule.slotHeapsByPartition
                     .computeIfAbsent(slot.partitionKey(), _ -> new PriorityQueue<>());
-            if (heap.size() >= rule.config().getMaxConcurrent()) {
+            if (heap.size() >= rule.config.getMaxConcurrent()) {
                 heap.poll();
             }
             heap.offer(slot.end());

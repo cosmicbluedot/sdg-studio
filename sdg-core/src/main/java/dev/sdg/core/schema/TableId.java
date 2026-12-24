@@ -1,5 +1,9 @@
 package dev.sdg.core.schema;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -11,21 +15,50 @@ import java.util.Objects;
  * </ul>
  * Comparisons are case-insensitive using canonical upper-case keys while preserving display names.
  */
-public record TableId(String dataSource, String schema, String name) implements Comparable<TableId> {
+@JsonIgnoreProperties(ignoreUnknown = true)
+public final class TableId implements Comparable<TableId> {
+
+    private final String dataSource;
+    private final String schema;
+    private final String name;
+    private final String sqlName;
+    private final String qualifiedName;
+    private final String canonicalKey;
+    private final int hash;
 
     public TableId(String schema, String name) {
         this(null, schema, name);
     }
 
-    public TableId {
+    @JsonCreator
+    public TableId(
+            @JsonProperty("dataSource") String dataSource,
+            @JsonProperty("schema") String schema,
+            @JsonProperty("name") String name) {
         Objects.requireNonNull(name, "Table name must not be null");
-        dataSource = (dataSource == null || dataSource.isBlank()) ? null : stripQuotes(dataSource.trim());
-        schema = (schema == null || schema.isBlank()) ? null : stripQuotes(schema.trim());
-        name = stripQuotes(name.trim());
-        if (name.isEmpty()) {
+        String normDs = (dataSource == null || dataSource.isBlank()) ? null : stripQuotes(dataSource.trim());
+        String normSchema = (schema == null || schema.isBlank()) ? null : stripQuotes(schema.trim());
+        String normName = stripQuotes(name.trim());
+        if (normName.isEmpty()) {
             throw new IllegalArgumentException("Table name must not be blank");
         }
+        this.dataSource = normDs;
+        this.schema = normSchema;
+        this.name = normName;
+        this.sqlName = normSchema == null ? normName : normSchema + "." + normName;
+        this.qualifiedName = normDs == null ? this.sqlName : normDs + "::" + this.sqlName;
+        this.canonicalKey = this.qualifiedName.toUpperCase(Locale.ROOT);
+        this.hash = this.canonicalKey.hashCode();
     }
+
+    @JsonProperty("dataSource")
+    public String dataSource() { return dataSource; }
+
+    @JsonProperty("schema")
+    public String schema() { return schema; }
+
+    @JsonProperty("name")
+    public String name() { return name; }
 
     public static TableId of(String name) {
         return parse(name, null);
@@ -64,43 +97,46 @@ public record TableId(String dataSource, String schema, String name) implements 
     }
 
     /** Schema-qualified SQL table name without data source prefix (e.g. {@code CORE.MEMBER}). */
+    @JsonIgnore
     public String sqlName() {
-        return schema == null ? name : schema + "." + name;
+        return sqlName;
     }
 
     /** Full qualified name including data source prefix when present (e.g. {@code core-db2::CORE.MEMBER}). */
+    @JsonIgnore
     public String qualifiedName() {
-        return dataSource == null ? sqlName() : dataSource + "::" + sqlName();
+        return qualifiedName;
     }
 
+    @JsonIgnore
     public String canonicalKey() {
-        return qualifiedName().toUpperCase(Locale.ROOT);
+        return canonicalKey;
     }
 
     public boolean matchesIgnoreCase(TableId other) {
-        return other != null && canonicalKey().equals(other.canonicalKey());
+        return other != null && canonicalKey.equals(other.canonicalKey);
     }
 
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof TableId other)) return false;
-        return canonicalKey().equals(other.canonicalKey());
+        return hash == other.hash && canonicalKey.equals(other.canonicalKey);
     }
 
     @Override
     public int hashCode() {
-        return canonicalKey().hashCode();
+        return hash;
     }
 
     @Override
     public int compareTo(TableId other) {
-        return this.canonicalKey().compareTo(other.canonicalKey());
+        return this.canonicalKey.compareTo(other.canonicalKey);
     }
 
     @Override
     public String toString() {
-        return qualifiedName();
+        return qualifiedName;
     }
 
     private static String stripQuotes(String value) {

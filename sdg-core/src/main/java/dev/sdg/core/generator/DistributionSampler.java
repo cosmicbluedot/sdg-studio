@@ -218,7 +218,7 @@ public final class DistributionSampler {
     }
 
     static Object coerceValue(Object val, ColumnDef column) {
-        return coerceValue(val, column, LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
+        return coerceValue(val, column, null);
     }
 
     static Object coerceValue(Object val, ColumnDef column, LocalDateTime refTime) {
@@ -233,10 +233,16 @@ public final class DistributionSampler {
             }
             case DOUBLE -> val instanceof Number n ? n.doubleValue() : Double.parseDouble(val.toString().trim());
             case BOOLEAN -> val instanceof Boolean b ? b : Boolean.parseBoolean(val.toString().trim());
-            case DATE -> val instanceof LocalDate d ? d : DynamicDateParser.parseDate(val.toString().trim(), refTime.toLocalDate());
-            case TIMESTAMP -> val instanceof LocalDateTime dt
-                    ? dt
-                    : DynamicDateParser.parseDateTime(val.toString().trim(), refTime, LocalTime.MIDNIGHT);
+            case DATE -> {
+                if (val instanceof LocalDate d) yield d;
+                LocalDateTime rt = refTime != null ? refTime : LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+                yield DynamicDateParser.parseDate(val.toString().trim(), rt.toLocalDate());
+            }
+            case TIMESTAMP -> {
+                if (val instanceof LocalDateTime dt) yield dt;
+                LocalDateTime rt = refTime != null ? refTime : LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+                yield DynamicDateParser.parseDateTime(val.toString().trim(), rt, LocalTime.MIDNIGHT);
+            }
             default -> fitLength(val.toString(), column);
         };
     }

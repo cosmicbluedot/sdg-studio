@@ -9,26 +9,31 @@ import java.util.*;
  */
 public final class CaseInsensitiveRowView extends AbstractMap<String, Object> {
 
-    public static final CaseInsensitiveRowView EMPTY = new CaseInsensitiveRowView(Map.of(), Map.of());
+    public static final CaseInsensitiveRowView EMPTY = new CaseInsensitiveRowView(Map.of(), Map.of(), false);
 
     private final Map<String, Object> backing;
     private final Map<String, Object> lowerIndex;
+    private final boolean nativeCi;
 
-    private CaseInsensitiveRowView(Map<String, Object> backing, Map<String, Object> lowerIndex) {
+    private CaseInsensitiveRowView(Map<String, Object> backing, Map<String, Object> lowerIndex, boolean nativeCi) {
         this.backing = backing;
         this.lowerIndex = lowerIndex;
+        this.nativeCi = nativeCi;
     }
 
     public static CaseInsensitiveRowView of(Map<String, Object> source) {
         if (source == null || source.isEmpty()) return EMPTY;
         if (source instanceof CaseInsensitiveRowView existing) return existing;
+        if (source instanceof CaseInsensitiveLookup) {
+            return new CaseInsensitiveRowView(source, Map.of(), true);
+        }
         Map<String, Object> idx = HashMap.newHashMap(source.size());
         for (Map.Entry<String, Object> e : source.entrySet()) {
             if (e.getKey() != null) {
                 idx.put(e.getKey().toLowerCase(Locale.ROOT), e.getValue());
             }
         }
-        return new CaseInsensitiveRowView(source, idx);
+        return new CaseInsensitiveRowView(source, idx, false);
     }
 
     /**
@@ -36,6 +41,9 @@ public final class CaseInsensitiveRowView extends AbstractMap<String, Object> {
      */
     public static Object getCI(Map<String, Object> map, String key) {
         if (map == null || key == null) return null;
+        if (map instanceof CaseInsensitiveLookup ci) {
+            return ci.getIgnoreCase(key);
+        }
         if (map instanceof CaseInsensitiveRowView ci) {
             return ci.get(key);
         }
@@ -52,6 +60,9 @@ public final class CaseInsensitiveRowView extends AbstractMap<String, Object> {
     @Override
     public Object get(Object key) {
         if (key == null) return null;
+        if (nativeCi) {
+            return ((CaseInsensitiveLookup) backing).getIgnoreCase(key.toString());
+        }
         Object direct = backing.get(key);
         if (direct != null || backing.containsKey(key)) return direct;
         return lowerIndex.get(key.toString().toLowerCase(Locale.ROOT));
@@ -60,6 +71,9 @@ public final class CaseInsensitiveRowView extends AbstractMap<String, Object> {
     @Override
     public boolean containsKey(Object key) {
         if (key == null) return false;
+        if (nativeCi) {
+            return ((CaseInsensitiveLookup) backing).containsKeyIgnoreCase(key.toString());
+        }
         return backing.containsKey(key) || lowerIndex.containsKey(key.toString().toLowerCase(Locale.ROOT));
     }
 

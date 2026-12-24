@@ -42,6 +42,14 @@ final class FastSpelCompiler {
     private FastSpelCompiler() {}
 
     static FastEvaluator tryCompile(String expressionText) {
+        return tryCompileForLayout(expressionText, null);
+    }
+
+    /**
+     * Compiles a strictly table-scoped ordinal-bound evaluator against {@code layout}.
+     * Callers MUST NOT store layout-bound evaluators in any global expression-text cache.
+     */
+    static FastEvaluator tryCompileForLayout(String expressionText, TableColumnLayout layout) {
         if (expressionText == null) return null;
         String expr = expressionText.trim();
         if (expr.isEmpty()) return null;
@@ -55,46 +63,48 @@ final class FastSpelCompiler {
             String op = hasAnd ? "&&" : "||";
             List<String> parts = splitOutsideQuotes(expr, op);
             if (parts.size() < 2) return null;
-            List<FastEvaluator> compiled = new ArrayList<>(parts.size());
-            for (String part : parts) {
-                FastEvaluator sub = compileAtom(part.trim());
+            FastEvaluator[] compiled = new FastEvaluator[parts.size()];
+            for (int i = 0; i < parts.size(); i++) {
+                FastEvaluator sub = compileAtom(parts.get(i).trim(), layout);
                 if (sub == null) return null;
-                compiled.add(sub);
+                compiled[i] = sub;
             }
             if (hasAnd) {
                 return (row, pCtx) -> {
-                    for (int i = 0; i < compiled.size(); i++) {
-                        if (!toBool(compiled.get(i).eval(row, pCtx))) return Boolean.FALSE;
+                    for (int i = 0; i < compiled.length; i++) {
+                        if (!toBool(compiled[i].eval(row, pCtx))) return Boolean.FALSE;
                     }
                     return Boolean.TRUE;
                 };
             }
             return (row, pCtx) -> {
-                for (int i = 0; i < compiled.size(); i++) {
-                    if (toBool(compiled.get(i).eval(row, pCtx))) return Boolean.TRUE;
+                for (int i = 0; i < compiled.length; i++) {
+                    if (toBool(compiled[i].eval(row, pCtx))) return Boolean.TRUE;
                 }
                 return Boolean.FALSE;
             };
         }
-        return compileAtom(expr);
+        return compileAtom(expr, layout);
     }
 
-    private static FastEvaluator compileAtom(String expr) {
+    private static FastEvaluator compileAtom(String expr, TableColumnLayout layout) {
         Matcher m = SINGLE_REF.matcher(expr);
         if (m.matches()) {
             boolean fromParent = "parent".equals(m.group(1));
             String col = m.group(2);
-            return (row, pCtx) -> readCol(fromParent, col, row, pCtx);
+            int idx = (!fromParent && layout != null) ? layout.indexOf(col) : -1;
+            return (row, pCtx) -> readCol(fromParent, col, idx, row, pCtx);
         }
 
         m = CMP_REF_STR.matcher(expr);
         if (m.matches()) {
             boolean fromParent = "parent".equals(m.group(1));
             String col = m.group(2);
+            int idx = (!fromParent && layout != null) ? layout.indexOf(col) : -1;
             boolean eq = "==".equals(m.group(3));
             String lit = m.group(4);
             return (row, pCtx) -> {
-                Object val = readCol(fromParent, col, row, pCtx);
+                Object val = readCol(fromParent, col, idx, row, pCtx);
                 boolean matched = lit.equals(val);
                 return eq ? matched : !matched;
             };
@@ -104,9 +114,10 @@ final class FastSpelCompiler {
         if (m.matches()) {
             boolean fromParent = "parent".equals(m.group(1));
             String col = m.group(2);
+            int idx = (!fromParent && layout != null) ? layout.indexOf(col) : -1;
             boolean eq = "==".equals(m.group(3));
             return (row, pCtx) -> {
-                Object val = readCol(fromParent, col, row, pCtx);
+                Object val = readCol(fromParent, col, idx, row, pCtx);
                 return eq ? (val == null) : (val != null);
             };
         }
@@ -115,21 +126,24 @@ final class FastSpelCompiler {
         if (m.matches()) {
             boolean fromParent = "parent".equals(m.group(1));
             String col = m.group(2);
+            int idx = (!fromParent && layout != null) ? layout.indexOf(col) : -1;
             String op = m.group(3);
             BigDecimal rhs = new BigDecimal(m.group(4));
-            return (row, pCtx) -> compareWithOp(readCol(fromParent, col, row, pCtx), rhs, op);
+            return (row, pCtx) -> compareWithOp(readCol(fromParent, col, idx, row, pCtx), rhs, op);
         }
 
         m = CMP_REF_REF.matcher(expr);
         if (m.matches()) {
             boolean lhsParent = "parent".equals(m.group(1));
             String lhsCol = m.group(2);
+            int lhsIdx = (!lhsParent && layout != null) ? layout.indexOf(lhsCol) : -1;
             String op = m.group(3);
             boolean rhsParent = "parent".equals(m.group(4));
             String rhsCol = m.group(5);
+            int rhsIdx = (!rhsParent && layout != null) ? layout.indexOf(rhsCol) : -1;
             return (row, pCtx) -> compareWithOp(
-                    readCol(lhsParent, lhsCol, row, pCtx),
-                    readCol(rhsParent, rhsCol, row, pCtx),
+                    readCol(lhsParent, lhsCol, lhsIdx, row, pCtx),
+                    readCol(rhsParent, rhsCol, rhsIdx, row, pCtx),
                     op
             );
         }
@@ -138,12 +152,14 @@ final class FastSpelCompiler {
         if (m.matches()) {
             boolean lhsParent = "parent".equals(m.group(1));
             String lhsCol = m.group(2);
+            int lhsIdx = (!lhsParent && layout != null) ? layout.indexOf(lhsCol) : -1;
             char op = m.group(3).charAt(0);
             boolean rhsParent = "parent".equals(m.group(4));
             String rhsCol = m.group(5);
+            int rhsIdx = (!rhsParent && layout != null) ? layout.indexOf(rhsCol) : -1;
             return (row, pCtx) -> computeArithmetic(
-                    readCol(lhsParent, lhsCol, row, pCtx),
-                    readCol(rhsParent, rhsCol, row, pCtx),
+                    readCol(lhsParent, lhsCol, lhsIdx, row, pCtx),
+                    readCol(rhsParent, rhsCol, rhsIdx, row, pCtx),
                     op
             );
         }
@@ -152,16 +168,27 @@ final class FastSpelCompiler {
         if (m.matches()) {
             boolean lhsParent = "parent".equals(m.group(1));
             String lhsCol = m.group(2);
+            int lhsIdx = (!lhsParent && layout != null) ? layout.indexOf(lhsCol) : -1;
             char op = m.group(3).charAt(0);
             String numText = m.group(4);
             Number rhs = numText.contains(".") ? Double.valueOf(numText) : parseIntOrLong(numText);
-            return (row, pCtx) -> computeArithmetic(readCol(lhsParent, lhsCol, row, pCtx), rhs, op);
+            return (row, pCtx) -> computeArithmetic(readCol(lhsParent, lhsCol, lhsIdx, row, pCtx), rhs, op);
         }
 
         return null;
     }
 
-    private static Object readCol(boolean fromParent, String col, Map<String, Object> row, ParentContext pCtx) {
+    private static Object readCol(
+            boolean fromParent, String col, int colIdx, Map<String, Object> row, ParentContext pCtx
+    ) {
+        if (!fromParent && colIdx >= 0) {
+            if (row instanceof IndexedRow ir) {
+                return ir.getByIndex(colIdx);
+            }
+            if (row instanceof FrozenIndexedRow fr) {
+                return fr.getByIndex(colIdx);
+            }
+        }
         Map<String, Object> target = fromParent
                 ? (pCtx != null ? pCtx.drivingParent() : Map.of())
                 : row;
@@ -186,7 +213,13 @@ final class FastSpelCompiler {
     private static boolean valuesEqual(Object a, Object b) {
         if (a == b) return true;
         if (a == null || b == null) return false;
-        if (a instanceof Number && b instanceof Number) {
+        if (a instanceof Number na && b instanceof Number nb) {
+            if (isIntegral(a) && isIntegral(b)) {
+                return na.longValue() == nb.longValue();
+            }
+            if ((a instanceof Double || a instanceof Float) && (b instanceof Double || b instanceof Float)) {
+                return Double.compare(na.doubleValue(), nb.doubleValue()) == 0;
+            }
             BigDecimal da = toBigDecimal(a);
             BigDecimal db = toBigDecimal(b);
             if (da != null && db != null) return da.compareTo(db) == 0;
@@ -196,7 +229,13 @@ final class FastSpelCompiler {
 
     @SuppressWarnings("unchecked")
     private static Integer compareNonNull(Object a, Object b) {
-        if (a instanceof Number && b instanceof Number) {
+        if (a instanceof Number na && b instanceof Number nb) {
+            if (isIntegral(a) && isIntegral(b)) {
+                return Long.compare(na.longValue(), nb.longValue());
+            }
+            if ((a instanceof Double || a instanceof Float) && (b instanceof Double || b instanceof Float)) {
+                return Double.compare(na.doubleValue(), nb.doubleValue());
+            }
             BigDecimal da = toBigDecimal(a);
             BigDecimal db = toBigDecimal(b);
             if (da != null && db != null) return da.compareTo(db);
@@ -211,6 +250,10 @@ final class FastSpelCompiler {
             return ((Comparable<Object>) ca).compareTo(b);
         }
         return null;
+    }
+
+    private static boolean isIntegral(Object val) {
+        return val instanceof Integer || val instanceof Long || val instanceof Short || val instanceof Byte;
     }
 
     private static Object computeArithmetic(Object a, Object b, char op) {

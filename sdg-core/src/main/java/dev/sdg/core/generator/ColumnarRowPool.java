@@ -26,17 +26,20 @@ public final class ColumnarRowPool extends AbstractList<Map<String, Object>> imp
 
     private final String[] columnNames;
     private final Map<String, Integer> nameToIndex;
+    private final Map<String, Integer> lowerNameToIndex;
     private final ColumnBuffer[] columns;
     private int rowCount;
 
     public ColumnarRowPool(TableDef table, Collection<String> retainedColumns) {
         List<String> ordered = new ArrayList<>(new LinkedHashSet<>(retainedColumns));
         this.columnNames = ordered.toArray(String[]::new);
-        Map<String, Integer> idx = new HashMap<>(Math.max(4, ordered.size() * 2));
+        Map<String, Integer> idx = HashMap.newHashMap(Math.max(4, ordered.size()));
+        Map<String, Integer> lowerIdx = HashMap.newHashMap(Math.max(4, ordered.size()));
         this.columns = new ColumnBuffer[ordered.size()];
         for (int i = 0; i < ordered.size(); i++) {
             String name = ordered.get(i);
             idx.put(name, i);
+            lowerIdx.putIfAbsent(name.toLowerCase(Locale.ROOT), i);
             Kind initialKind = Kind.OBJECT;
             if (table != null) {
                 Optional<ColumnDef> def = table.findColumn(name);
@@ -47,6 +50,7 @@ public final class ColumnarRowPool extends AbstractList<Map<String, Object>> imp
             this.columns[i] = new ColumnBuffer(initialKind);
         }
         this.nameToIndex = idx;
+        this.lowerNameToIndex = lowerIdx;
     }
 
     private static Kind mapLogicalType(LogicalType lt) {
@@ -89,6 +93,44 @@ public final class ColumnarRowPool extends AbstractList<Map<String, Object>> imp
         add(fullRow);
     }
 
+    /**
+     * Builds a mapping from this pool's column ordinals to a {@link TableColumnLayout}'s slot indices
+     * so {@link #addProjected(IndexedRow, int[])} copies directly without hash lookups.
+     */
+    int[] mapLayoutIndices(TableColumnLayout layout) {
+        int[] indices = new int[columnNames.length];
+        for (int c = 0; c < columnNames.length; c++) {
+            indices[c] = layout.indexOf(columnNames[c]);
+        }
+        return indices;
+    }
+
+    void addProjected(IndexedRow row, int[] layoutIndices) {
+        int r = rowCount;
+        int chunkIdx = r / CHUNK_SIZE;
+        int offset = r % CHUNK_SIZE;
+        if (offset == 0) {
+            for (ColumnBuffer col : columns) {
+                col.allocateChunk();
+            }
+        }
+        for (int c = 0; c < columnNames.length; c++) {
+            int srcIdx = layoutIndices[c];
+            Object val = srcIdx >= 0 ? row.getByIndex(srcIdx) : row.getIgnoreCase(columnNames[c]);
+            columns[c].set(chunkIdx, offset, val, r);
+        }
+        rowCount = r + 1;
+    }
+
+    /** Case-insensitive O(1) column ordinal lookup, or {@code -1} if absent. */
+    public int columnIndex(String name) {
+        if (name == null) return -1;
+        Integer idx = nameToIndex.get(name);
+        if (idx != null) return idx;
+        Integer low = lowerNameToIndex.get(name.toLowerCase(Locale.ROOT));
+        return low != null ? low : -1;
+    }
+
     @Override
     public Map<String, Object> get(int index) {
         if (index < 0 || index >= rowCount) {
@@ -115,7 +157,7 @@ public final class ColumnarRowPool extends AbstractList<Map<String, Object>> imp
         return columns[idx].kind;
     }
 
-    private final class RowView extends AbstractMap<String, Object> {
+    private final class RowView extends AbstractMap<String, Object> implements CaseInsensitiveLookup {
         private final int rowIndex;
         private final int chunkIdx;
         private final int offset;
@@ -141,6 +183,17 @@ public final class ColumnarRowPool extends AbstractList<Map<String, Object>> imp
             if (!(key instanceof String s)) return null;
             Integer idx = nameToIndex.get(s);
             return idx != null ? columns[idx].get(chunkIdx, offset) : null;
+        }
+
+        @Override
+        public Object getIgnoreCase(String key) {
+            int idx = columnIndex(key);
+            return idx >= 0 ? columns[idx].get(chunkIdx, offset) : null;
+        }
+
+        @Override
+        public boolean containsKeyIgnoreCase(String key) {
+            return columnIndex(key) >= 0;
         }
 
         @Override
