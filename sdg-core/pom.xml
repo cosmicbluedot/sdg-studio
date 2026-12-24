@@ -19,7 +19,7 @@
         <jacoco.min.branch.ratio>0.76</jacoco.min.branch.ratio>
         <bouncycastle.version>1.87</bouncycastle.version>
         <jmh.version>1.37</jmh.version>
-        <jazzer.version>0.24.0</jazzer.version>
+        <jazzer.version>0.30.0</jazzer.version>
         <exec-maven-plugin.version>3.8.0</exec-maven-plugin.version>
     </properties>
 
@@ -130,7 +130,7 @@
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>build-helper-maven-plugin</artifactId>
-                <version>3.6.0</version>
+                <version>3.9.0</version>
                 <executions>
                     <execution>
                         <id>add-fuzz-test-sources</id>
