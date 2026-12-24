@@ -1,6 +1,8 @@
 package dev.sdg.core.profiler;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.sdg.core.config.*;
 import dev.sdg.core.profiler.StatisticalProfile.*;
 import dev.sdg.core.schema.*;
@@ -37,6 +39,24 @@ public final class ProfileApplier {
             boolean applyMaskingPolicy,
             boolean overwriteExisting
     ) {
+        @JsonCreator
+        public static ApplyOptions fromJson(
+                @JsonProperty("applyCurves") Boolean applyCurves, @JsonProperty("applyCategories") Boolean applyCategories,
+                @JsonProperty("applyNullRates") Boolean applyNullRates, @JsonProperty("applySeasonality") Boolean applySeasonality,
+                @JsonProperty("applyCorrelations") Boolean applyCorrelations, @JsonProperty("applyNullGroups") Boolean applyNullGroups,
+                @JsonProperty("applyCardinalities") Boolean applyCardinalities, @JsonProperty("applyCategoricalDeps") Boolean applyCategoricalDeps,
+                @JsonProperty("applyTimeSeries") Boolean applyTimeSeries, @JsonProperty("applyAutoPii") Boolean applyAutoPii,
+                @JsonProperty("applyMaskingPolicy") Boolean applyMaskingPolicy, @JsonProperty("overwriteExisting") Boolean overwriteExisting
+        ) {
+            return new ApplyOptions(
+                    applyCurves == null || applyCurves, applyCategories == null || applyCategories,
+                    applyNullRates == null || applyNullRates, applySeasonality == null || applySeasonality,
+                    applyCorrelations == null || applyCorrelations, applyNullGroups == null || applyNullGroups,
+                    applyCardinalities == null || applyCardinalities, applyCategoricalDeps == null || applyCategoricalDeps,
+                    applyTimeSeries == null || applyTimeSeries, applyAutoPii == null || applyAutoPii,
+                    Boolean.TRUE.equals(applyMaskingPolicy), Boolean.TRUE.equals(overwriteExisting));
+        }
+
         public static ApplyOptions defaults() {
             return new ApplyOptions(true, true, true, true, true, true, true, true, true, true, false, false);
         }
@@ -113,14 +133,10 @@ public final class ProfileApplier {
                     rule = buildCategoryRule(cp);
                     if (rule != null) kind = "categories";
                 } else if (opts.applySeasonality() && isTemporal(col.logicalType())
-                        && cp.minDate() != null && cp.maxDate() != null) {
-                    boolean hasSeason = cp.dayOfWeekWeights() != null
-                            || cp.monthOfYearWeights() != null
-                            || cp.hourOfDayWeights() != null;
-                    if (hasSeason) {
-                        rule = buildSeasonalRule(cp);
-                        kind = "seasonality";
-                    }
+                        && cp.minDate() != null && cp.maxDate() != null
+                        && (cp.dayOfWeekWeights() != null || cp.monthOfYearWeights() != null || cp.hourOfDayWeights() != null)) {
+                    rule = buildSeasonalRule(cp);
+                    kind = "seasonality";
                 }
 
                 if (rule != null) {
@@ -139,7 +155,7 @@ public final class ProfileApplier {
                 }
             }
 
-            // 2. Correlations → connected components as LinkedColumnsConfig
+            // 2. Correlations, 3. Correlated nullability groups
             if (opts.applyCorrelations() && !tp.correlations().isEmpty()) {
                 int added = applyCorrelations(tc, table, tp.correlations(), opts.overwriteExisting());
                 if (added > 0) {
@@ -147,8 +163,6 @@ public final class ProfileApplier {
                     summaries.add(tableKey + " → added " + added + " linked-column correlation group(s)");
                 }
             }
-
-            // 3. Correlated nullability groups
             if (opts.applyNullGroups() && !tp.nullGroups().isEmpty()) {
                 int added = applyNullGroups(tc, table, tp.nullGroups(), opts.overwriteExisting());
                 if (added > 0) {
@@ -182,7 +196,7 @@ public final class ProfileApplier {
                 }
             }
 
-            // 5. Conditional categorical dependencies (acyclic DAG, max 1 CPT per target)
+            // 5. Conditional categorical dependencies, 6. Time-series AR(1) lag-1 drift
             if (opts.applyCategoricalDeps() && !tp.categoricalDeps().isEmpty()) {
                 int added = applyCategoricalDeps(tc, table, tp.categoricalDeps(), opts.overwriteExisting());
                 if (added > 0) {
@@ -190,8 +204,6 @@ public final class ProfileApplier {
                     summaries.add(tableKey + " → added " + added + " categorical dependency CPT(s)");
                 }
             }
-
-            // 6. Time-series AR(1) lag-1 drift
             if (opts.applyTimeSeries() && !tp.timeSeries().isEmpty()) {
                 int added = applyTimeSeries(tc, table, tp.timeSeries(), opts.overwriteExisting());
                 if (added > 0) {
@@ -570,9 +582,7 @@ public final class ProfileApplier {
 
     private static Optional<String> findExistingTableKey(ProjectConfig cfg, TableId id) {
         for (String key : cfg.getTables().keySet()) {
-            if (key.equalsIgnoreCase(id.qualifiedName())
-                    || key.equalsIgnoreCase(id.sqlName())
-                    || key.equalsIgnoreCase(id.name())) {
+            if (key.equalsIgnoreCase(id.qualifiedName()) || key.equalsIgnoreCase(id.sqlName()) || key.equalsIgnoreCase(id.name())) {
                 return Optional.of(key);
             }
         }
@@ -587,8 +597,7 @@ public final class ProfileApplier {
     }
 
     private static boolean isNumeric(LogicalType lt) {
-        return lt == LogicalType.INTEGER || lt == LogicalType.BIGINT
-                || lt == LogicalType.DECIMAL || lt == LogicalType.DOUBLE;
+        return lt == LogicalType.INTEGER || lt == LogicalType.BIGINT || lt == LogicalType.DECIMAL || lt == LogicalType.DOUBLE;
     }
 
     private static boolean isTemporal(LogicalType lt) {
@@ -596,8 +605,7 @@ public final class ProfileApplier {
     }
 
     private static void clampStatFields(ColumnRuleConfig rule) {
-        BigDecimal min = rule.getMin();
-        BigDecimal max = rule.getMax();
+        BigDecimal min = rule.getMin(), max = rule.getMax();
         if (min == null || max == null) return;
         if (rule.getMedian() != null) rule.setMedian(clampBd(rule.getMedian(), min, max));
         if (rule.getMean() != null) rule.setMean(clampBd(rule.getMean(), min, max));
@@ -610,32 +618,24 @@ public final class ProfileApplier {
     }
 
     private static BigDecimal clampBd(BigDecimal v, BigDecimal lo, BigDecimal hi) {
-        if (v.compareTo(lo) < 0) return lo;
-        if (v.compareTo(hi) > 0) return hi;
-        return v;
+        return v.compareTo(lo) < 0 ? lo : (v.compareTo(hi) > 0 ? hi : v);
     }
 
     private static BigDecimal toBd(double v, boolean integer) {
-        if (integer) return BigDecimal.valueOf(Math.round(v));
-        return BigDecimal.valueOf(Math.round(v * 100.0) / 100.0).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros();
+        return integer
+                ? BigDecimal.valueOf(Math.round(v))
+                : BigDecimal.valueOf(Math.round(v * 100.0) / 100.0).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros();
     }
 
     private static String normKey(String table, String col) {
-        return (table == null ? "" : table.trim().toUpperCase(Locale.ROOT))
-                + "::" + (col == null ? "" : col.trim().toUpperCase(Locale.ROOT));
+        return (table == null ? "" : table.trim().toUpperCase(Locale.ROOT)) + "::" + (col == null ? "" : col.trim().toUpperCase(Locale.ROOT));
     }
 
     private static String describeRule(ColumnRuleConfig r) {
-        if (r.getType() == GeneratorType.CODE_SET) {
-            int n = r.getValues() != null ? r.getValues().size() : 0;
-            return "CODE_SET (" + n + " values)";
-        }
+        if (r.getType() == GeneratorType.CODE_SET) return "CODE_SET (" + (r.getValues() != null ? r.getValues().size() : 0) + " values)";
         if (r.getType() == GeneratorType.RANGE) {
-            if ("SEASONAL".equals(r.getDistribution())) {
-                return "SEASONAL (" + r.getStartDate() + " .. " + r.getEndDate() + ")";
-            }
-            return (r.getDistribution() != null ? r.getDistribution() : "RANGE")
-                    + " [" + r.getMin() + ", " + r.getMax() + "]";
+            if ("SEASONAL".equals(r.getDistribution())) return "SEASONAL (" + r.getStartDate() + " .. " + r.getEndDate() + ")";
+            return (r.getDistribution() != null ? r.getDistribution() : "RANGE") + " [" + r.getMin() + ", " + r.getMax() + "]";
         }
         return r.getType() != null ? r.getType().name() : "AUTO";
     }

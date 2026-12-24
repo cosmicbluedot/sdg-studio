@@ -689,4 +689,60 @@ class SqlViewSynthesisTest {
             return results;
         }
     }
+
+    @Test
+    void unwrapsParenthesizedJoinTreesFromLivePostgresAndMySqlViews() {
+        String ddl = """
+                CREATE TABLE erp_core.tenants (
+                    tenant_id BIGINT PRIMARY KEY,
+                    tenant_slug VARCHAR(64) NOT NULL
+                );
+                CREATE TABLE erp_billing.customers (
+                    customer_id BIGINT PRIMARY KEY,
+                    tenant_id BIGINT NOT NULL REFERENCES erp_core.tenants(tenant_id),
+                    company_name VARCHAR(120) NOT NULL,
+                    segment VARCHAR(20) NOT NULL
+                );
+                CREATE TABLE erp_billing.invoices (
+                    invoice_id BIGINT PRIMARY KEY,
+                    tenant_id BIGINT NOT NULL REFERENCES erp_core.tenants(tenant_id),
+                    customer_id BIGINT NOT NULL REFERENCES erp_billing.customers(customer_id),
+                    status VARCHAR(20) NOT NULL,
+                    total_amount NUMERIC(15, 2) NOT NULL
+                );
+                """;
+        SchemaModel schema = new DdlSchemaParser().parse(ddl, DialectType.POSTGRESQL);
+
+        String pgCanonicalView = """
+                CREATE VIEW erp_billing.v_active_vip_invoices AS
+                SELECT t.tenant_slug, c.company_name, c.segment, i.status, i.total_amount
+                FROM ((erp_billing.invoices i
+                  JOIN erp_billing.customers c ON ((i.customer_id = c.customer_id)))
+                  JOIN erp_core.tenants t ON ((i.tenant_id = t.tenant_id)))
+                WHERE ((c.segment = 'VIP') AND (i.status = 'PAID') AND (i.total_amount >= 500));
+                """;
+        var analysis = analyzer.analyze(pgCanonicalView, schema);
+        assertThat(analysis.warnings()).isEmpty();
+        assertThat(analysis.referencedTables()).containsExactlyInAnyOrder(
+                "erp_billing.invoices", "erp_billing.customers", "erp_core.tenants");
+        assertThat(analysis.joins()).hasSize(2);
+
+        ProjectConfig baseCfg = new ProjectConfig();
+        baseCfg.setDialect(DialectType.POSTGRESQL);
+        var plan = new ViewConstraintCompiler().compile(
+                pgCanonicalView, schema, baseCfg, ViewSynthesisModels.ViewSynthesisOptions.defaults());
+        assertThat(plan.matchedRows()).isPositive();
+
+        String pgAntiJoinView = """
+                CREATE VIEW erp_billing.v_customers_without_invoices AS
+                SELECT c.customer_id, c.company_name
+                FROM (erp_billing.customers c
+                  LEFT JOIN erp_billing.invoices i ON ((c.customer_id = i.customer_id)))
+                WHERE (i.invoice_id IS NULL);
+                """;
+        var antiAnalysis = analyzer.analyze(pgAntiJoinView, schema);
+        assertThat(antiAnalysis.warnings()).isEmpty();
+        assertThat(antiAnalysis.referencedTables()).containsExactlyInAnyOrder(
+                "erp_billing.customers", "erp_billing.invoices");
+    }
 }

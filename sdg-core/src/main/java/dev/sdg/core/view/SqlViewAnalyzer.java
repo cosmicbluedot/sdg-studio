@@ -29,6 +29,7 @@ import net.sf.jsqlparser.statement.select.AllTableColumns;
 import net.sf.jsqlparser.statement.select.FromItem;
 import net.sf.jsqlparser.statement.select.GroupByElement;
 import net.sf.jsqlparser.statement.select.Join;
+import net.sf.jsqlparser.statement.select.ParenthesedFromItem;
 import net.sf.jsqlparser.statement.select.ParenthesedSelect;
 import net.sf.jsqlparser.statement.select.PlainSelect;
 import net.sf.jsqlparser.statement.select.Select;
@@ -182,7 +183,7 @@ public final class SqlViewAnalyzer {
     private QueryResult analyzePlainSelect(PlainSelect ps, SchemaModel schema, Map<String, CteInfo> cteMap) {
         ViewQueryScope scope = new ViewQueryScope(schema, cteMap, sub -> analyzePlainSelect(sub, schema, cteMap));
         if (ps.getFromItem() != null) {
-            scope.registerFromItem(ps.getFromItem());
+            registerFromItemTree(ps.getFromItem(), scope);
         }
         List<Join> joins = ps.getJoins();
         if (joins != null) {
@@ -225,10 +226,23 @@ public final class SqlViewAnalyzer {
         );
     }
 
+    private static String registerFromItemTree(FromItem item, ViewQueryScope scope) {
+        if (item instanceof ParenthesedFromItem pfi && pfi.getFromItem() != null) {
+            String primary = registerFromItemTree(pfi.getFromItem(), scope);
+            if (pfi.getJoins() != null) {
+                for (Join nested : pfi.getJoins()) {
+                    processJoin(nested, scope);
+                }
+            }
+            return primary;
+        }
+        return scope.registerFromItem(item);
+    }
+
     private static void processJoin(Join join, ViewQueryScope scope) {
         FromItem rightItem = join.getFromItem() != null ? join.getFromItem() : join.getRightItem();
         String prevPrimary = scope.primaryTableName();
-        String rightTableName = scope.registerFromItem(rightItem);
+        String rightTableName = registerFromItemTree(rightItem, scope);
         ViewJoinKind kind = resolveJoinKind(join);
         if (kind == ViewJoinKind.LEFT && rightTableName != null) {
             scope.leftJoinedTables.add(rightTableName);

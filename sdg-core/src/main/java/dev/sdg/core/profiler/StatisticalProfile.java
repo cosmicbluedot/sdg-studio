@@ -1,7 +1,10 @@
 package dev.sdg.core.profiler;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.sdg.core.config.ColumnRuleConfig;
 import dev.sdg.core.generator.DataMasker;
 import tools.jackson.databind.json.JsonMapper;
@@ -65,6 +68,30 @@ public record StatisticalProfile(
             kAnonymityThreshold = Math.clamp(kAnonymityThreshold <= 0 ? 5 : kAnonymityThreshold, 1, 10_000);
             maxEnumCardinality = Math.clamp(maxEnumCardinality <= 0 ? 25 : maxEnumCardinality, 2, 100);
             maxSampleRowsPerTable = Math.clamp(maxSampleRowsPerTable <= 0 ? 5_000 : maxSampleRowsPerTable, 50, 25_000);
+        }
+
+        @JsonCreator
+        public static PrivacySettings fromJson(
+                @JsonProperty("differentialPrivacyEnabled") Boolean differentialPrivacyEnabled,
+                @JsonProperty("epsilon") @JsonAlias("differentialPrivacyEpsilon") Double epsilon,
+                @JsonProperty("kAnonymityThreshold") Integer kAnonymityThreshold,
+                @JsonProperty("maxEnumCardinality") @JsonAlias("maxCategoriesPerColumn") Integer maxEnumCardinality,
+                @JsonProperty("maxSampleRowsPerTable") Integer maxSampleRowsPerTable,
+                @JsonProperty("suppressPiiHistograms") Boolean suppressPiiHistograms,
+                @JsonProperty("seed") Long seed
+        ) {
+            boolean dpEnabled = differentialPrivacyEnabled != null
+                    ? differentialPrivacyEnabled
+                    : (epsilon != null && Double.isFinite(epsilon) && epsilon > 0.0);
+            return new PrivacySettings(
+                    dpEnabled,
+                    epsilon,
+                    kAnonymityThreshold != null ? kAnonymityThreshold : 5,
+                    maxEnumCardinality != null ? maxEnumCardinality : 25,
+                    maxSampleRowsPerTable != null ? maxSampleRowsPerTable : 5_000,
+                    suppressPiiHistograms == null || suppressPiiHistograms,
+                    seed != null ? seed : 42L
+            );
         }
 
         public static PrivacySettings defaults() {

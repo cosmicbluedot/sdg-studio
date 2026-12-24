@@ -132,13 +132,15 @@ public final class DependencyPlanner {
     }
 
     private Set<TableId> resolveIncludedTables(SchemaModel schema, ProjectConfig config) {
-        if (config.getSubsetTables() == null || config.getSubsetTables().isEmpty()) {
-            return new LinkedHashSet<>(schema.tables().keySet());
+        Set<TableId> projectScope = resolveProjectScopeWithAncestors(schema, config);
+        List<String> subsetNames = config != null ? config.getSubsetTables() : null;
+        if (subsetNames == null || subsetNames.isEmpty()) {
+            return projectScope != null ? projectScope : new LinkedHashSet<>(schema.tables().keySet());
         }
         Set<TableId> selected = new LinkedHashSet<>();
         Deque<TableId> queue = new ArrayDeque<>();
 
-        for (String name : config.getSubsetTables()) {
+        for (String name : subsetNames) {
             TableDef table = schema.findTable(name)
                     .orElseThrow(() -> new IllegalArgumentException("Subset table not found: " + name));
             if (selected.add(table.id())) {
@@ -146,15 +148,53 @@ public final class DependencyPlanner {
             }
         }
 
-        // Always pull in transitive parent ancestors needed to satisfy FKs
+        // Always pull in transitive parent ancestors needed to satisfy FKs; bound optional child expansion to projectScope
         while (!queue.isEmpty()) {
             TableId cur = queue.poll();
-            TableDef table = schema.requireTable(cur);
-            for (ForeignKeyDef fk : table.foreignKeys()) {
-                if (schema.findTable(fk.targetTable()).isPresent() && selected.add(fk.targetTable())) {
-                    queue.add(fk.targetTable());
+            addParentAncestors(schema, config, cur, selected, queue);
+            if (config.isIncludeChildTables()) {
+                for (ForeignKeyDef incoming : schema.incomingForeignKeys(cur)) {
+                    TableId childId = incoming.sourceTable();
+                    if ((projectScope == null || projectScope.contains(childId)) && selected.add(childId)) {
+                        queue.add(childId);
+                    }
                 }
             }
+        }
+        return selected;
+    }
+
+    private Set<TableId> resolveProjectScopeWithAncestors(SchemaModel schema, ProjectConfig config) {
+        if (config == null || config.getProjectTables() == null || config.getProjectTables().isEmpty()) {
+            return null;
+        }
+        Set<TableId> scoped = new LinkedHashSet<>();
+        Deque<TableId> queue = new ArrayDeque<>();
+        for (String raw : config.getProjectTables()) {
+            if (raw == null || raw.isBlank()) continue;
+            schema.findTable(raw.trim()).ifPresent(t -> {
+                if (scoped.add(t.id())) queue.add(t.id());
+            });
+        }
+        if (scoped.isEmpty()) {
+            return null;
+        }
+        while (!queue.isEmpty()) {
+            addParentAncestors(schema, config, queue.poll(), scoped, queue);
+        }
+        return scoped;
+    }
+
+    private void addParentAncestors(
+            SchemaModel schema, ProjectConfig config, TableId cur, Set<TableId> selected, Deque<TableId> queue
+    ) {
+        TableDef table = schema.requireTable(cur);
+        for (ForeignKeyDef fk : table.foreignKeys()) {
+            if (schema.findTable(fk.targetTable()).isPresent() && selected.add(fk.targetTable())) {
+                queue.add(fk.targetTable());
+            }
+        }
+        if (config != null) {
             config.findTableConfig(cur).ifPresent(tc -> {
                 for (TableConfig.PolymorphicForeignKeyConfig pfk : tc.getPolymorphicForeignKeys()) {
                     for (TableConfig.PolymorphicTarget pt : pfk.getTargets().values()) {
@@ -164,15 +204,7 @@ public final class DependencyPlanner {
                     }
                 }
             });
-            if (config.isIncludeChildTables()) {
-                for (ForeignKeyDef incoming : schema.incomingForeignKeys(cur)) {
-                    if (selected.add(incoming.sourceTable())) {
-                        queue.add(incoming.sourceTable());
-                    }
-                }
-            }
         }
-        return selected;
     }
 
     private void breakCycles(

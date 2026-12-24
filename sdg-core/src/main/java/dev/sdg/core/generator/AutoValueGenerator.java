@@ -32,9 +32,11 @@ final class AutoValueGenerator {
         var rng = ctx.rng();
         var faker = ctx.faker();
 
-        // 1. Honor parsed SQL CHECK constraints automatically
+        // 1. Honor parsed SQL CHECK constraints automatically (including one-sided bounds)
         if (table != null) {
             List<CheckConstraintDef> checks = table.checkConstraintsForColumn(column.name());
+            BigDecimal mergedMin = null;
+            BigDecimal mergedMax = null;
             for (CheckConstraintDef ck : checks) {
                 if (ck.hasAllowedValues()) {
                     String picked = ck.allowedValues().get(rng.nextInt(ck.allowedValues().size()));
@@ -45,16 +47,40 @@ final class AutoValueGenerator {
                     Object relative = DistributionSampler.generateRelativeToColumn(column, baseVal, ck.comparisonOp(), rng);
                     if (relative != null) return relative;
                 }
-                if (ck.hasNumericRange() && (column.logicalType() == LogicalType.INTEGER
-                        || column.logicalType() == LogicalType.BIGINT
-                        || column.logicalType() == LogicalType.DECIMAL
-                        || column.logicalType() == LogicalType.DOUBLE)) {
-                    ColumnRuleConfig syntheticRange = new ColumnRuleConfig();
-                    syntheticRange.setType(GeneratorType.RANGE);
-                    syntheticRange.setMin(ck.minValue() != null ? ck.minValue() : BigDecimal.ZERO);
-                    syntheticRange.setMax(ck.maxValue() != null ? ck.maxValue() : BigDecimal.valueOf(10000));
-                    return rangeStrategy.generate(ctx.withRule(syntheticRange));
+                if (ck.hasNumericRange()) {
+                    if (ck.minValue() != null) {
+                        mergedMin = mergedMin == null ? ck.minValue() : mergedMin.max(ck.minValue());
+                    }
+                    if (ck.maxValue() != null) {
+                        mergedMax = mergedMax == null ? ck.maxValue() : mergedMax.min(ck.maxValue());
+                    }
                 }
+            }
+            if ((mergedMin != null || mergedMax != null) && (column.logicalType() == LogicalType.INTEGER
+                    || column.logicalType() == LogicalType.BIGINT
+                    || column.logicalType() == LogicalType.DECIMAL
+                    || column.logicalType() == LogicalType.DOUBLE)) {
+                BigDecimal typeCap = maxRepresentableMagnitude(column);
+                BigDecimal defaultSpan = BigDecimal.valueOf(10_000);
+                BigDecimal effectiveMin;
+                BigDecimal effectiveMax;
+                if (mergedMin != null && mergedMax != null) {
+                    effectiveMin = mergedMin;
+                    effectiveMax = mergedMax.max(mergedMin);
+                } else if (mergedMin != null) {
+                    effectiveMin = mergedMin;
+                    effectiveMax = mergedMin.add(defaultSpan).min(typeCap).max(mergedMin);
+                } else {
+                    effectiveMax = mergedMax.min(typeCap);
+                    effectiveMin = effectiveMax.compareTo(BigDecimal.ZERO) >= 0
+                            ? BigDecimal.ZERO
+                            : effectiveMax.subtract(defaultSpan).max(typeCap.negate());
+                }
+                ColumnRuleConfig syntheticRange = new ColumnRuleConfig();
+                syntheticRange.setType(GeneratorType.RANGE);
+                syntheticRange.setMin(effectiveMin);
+                syntheticRange.setMax(effectiveMax);
+                return rangeStrategy.generate(ctx.withRule(syntheticRange));
             }
         }
 
@@ -111,6 +137,21 @@ final class AutoValueGenerator {
                 int len = Math.max(1, Math.min(maxLen, 8));
                 yield DistributionSampler.randomChars(ALPHANUM, len, rng);
             }
+        };
+    }
+
+    private static BigDecimal maxRepresentableMagnitude(ColumnDef column) {
+        return switch (column.logicalType()) {
+            case INTEGER -> BigDecimal.valueOf(Integer.MAX_VALUE);
+            case BIGINT -> BigDecimal.valueOf(1_000_000_000_000L);
+            case DECIMAL -> {
+                int scale = DistributionSampler.resolveScale(column, null);
+                int intDigits = column.precision() != null ? Math.max(1, Math.min(12, column.precision() - scale)) : 9;
+                BigDecimal power = BigDecimal.TEN.pow(intDigits);
+                BigDecimal step = scale > 0 ? BigDecimal.ONE.movePointLeft(scale) : BigDecimal.ONE;
+                yield power.subtract(step);
+            }
+            default -> BigDecimal.valueOf(1_000_000_000L);
         };
     }
 }

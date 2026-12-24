@@ -322,7 +322,10 @@ class DatabaseDialectsTest {
                 .doesNotContain("ENABLE NOVALIDATE")
                 .doesNotContain("TABLESPACE USERS");
 
-        assertThat(oracle.catalogCheckConstraintQuery()).hasValueSatisfying(s -> assertThat(s).contains("ALL_CONSTRAINTS"));
+        assertThat(oracle.catalogCheckConstraintQuery()).hasValueSatisfying(s -> assertThat(s)
+                .contains("ALL_CONSTRAINTS")
+                .contains("SEARCH_CONDITION_VC IS NOT NULL")
+                .doesNotContain("GENERATED = 'USER NAME'"));
     }
 
     // ---------------------------------------------------------------------

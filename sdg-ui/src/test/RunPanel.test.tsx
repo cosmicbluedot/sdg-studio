@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
+import type { LivePreviewLaunchContext } from '../components/preview/LivePreviewDrawer';
 import { RunPanel } from '../components/RunPanel';
 import { queryKeys } from '../queryClient';
 import type { RunStatusResponse, TableDef, ValidationIssue } from '../types';
@@ -213,5 +215,42 @@ describe('RunPanel with React Query and SSE run streaming', () => {
 
     expect(cancelSpy).toHaveBeenCalledWith('run-active-3');
     expect(await screen.findByText('Cancelling run...')).toBeVisible();
+  });
+
+  it('syncs active Project Scope preview context to a stateful parent without infinite re-renders', async () => {
+    vi.spyOn(api, 'listWorkspaceRuns').mockResolvedValue([]);
+    let renderCount = 0;
+    let latestCtx: LivePreviewLaunchContext | null = null;
+
+    function StatefulHost() {
+      renderCount += 1;
+      const [ctx, setCtx] = useState<LivePreviewLaunchContext | null>(null);
+      latestCtx = ctx;
+      return (
+        <RunPanel
+          workspace="orders-demo"
+          defaultSeed={2026}
+          dataSources={[]}
+          tables={[SAMPLE_TABLE]}
+          projectTables={['CORE.ORDERS']}
+          onPreviewContextChange={setCtx}
+        />
+      );
+    }
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MantineProvider env="test">
+          <StatefulHost />
+        </MantineProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(latestCtx?.subsetTables).toEqual(['CORE.ORDERS']);
+      expect(latestCtx?.seed).toBe(2026);
+    });
+    expect(renderCount).toBeLessThan(10);
   });
 });

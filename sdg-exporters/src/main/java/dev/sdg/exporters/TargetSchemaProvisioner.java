@@ -374,6 +374,7 @@ public final class TargetSchemaProvisioner {
             }
             if (applyForeignKeysNow) {
                 for (String sql : plan.foreignKeyStatements()) {
+                    TargetSchemaProvisionSupport.applyOracleCrossSchemaGrantIfNeeded(st, plan.dialect(), sql);
                     st.execute(sql);
                     executed.add(sql);
                     foreignKeysAdded++;
@@ -401,6 +402,7 @@ public final class TargetSchemaProvisioner {
             try (Statement st = targetConn.createStatement()) {
                 st.setQueryTimeout(DDL_QUERY_TIMEOUT_SECONDS);
                 for (String sql : plan.foreignKeyStatements()) {
+                    TargetSchemaProvisionSupport.applyOracleCrossSchemaGrantIfNeeded(st, plan.dialect(), sql);
                     st.execute(sql);
                     executed.add(sql);
                     added++;

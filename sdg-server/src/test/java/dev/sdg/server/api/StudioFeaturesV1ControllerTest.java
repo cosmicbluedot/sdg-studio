@@ -663,6 +663,22 @@ class StudioFeaturesV1ControllerTest {
         }
     }
 
+    @Test
+    void resolvesDialectNativeViewDefinitionCatalogQueries() {
+        assertThat(StudioFeaturesService.resolveViewDefinitionQuery(dev.sdg.core.dialect.DialectType.ORACLE, true))
+                .contains("ALL_VIEWS");
+        assertThat(StudioFeaturesService.resolveViewDefinitionQuery(dev.sdg.core.dialect.DialectType.ORACLE, false))
+                .contains("USER_VIEWS");
+        assertThat(StudioFeaturesService.resolveViewDefinitionQuery(dev.sdg.core.dialect.DialectType.DB2_LUW, true))
+                .contains("SYSCAT.VIEWS");
+        assertThat(StudioFeaturesService.resolveViewDefinitionQuery(dev.sdg.core.dialect.DialectType.DB2_ZOS, true))
+                .contains("SYSIBM.SYSVIEWS");
+        assertThat(StudioFeaturesService.resolveViewDefinitionQuery(dev.sdg.core.dialect.DialectType.SQL_SERVER, true))
+                .contains("sys.sql_modules");
+        assertThat(StudioFeaturesService.resolveViewDefinitionQuery(dev.sdg.core.dialect.DialectType.POSTGRESQL, true))
+                .contains("INFORMATION_SCHEMA.VIEWS");
+    }
+
     private static String freshDbName(String tag) {
         return "h2studio_" + tag + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     }
