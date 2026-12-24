@@ -83,6 +83,8 @@ public final class SyntheticDataGenerator {
         long totalRows = 0;
 
         List<TablePlan> insertOrder = plan.insertOrder();
+        Map<Integer, List<ForeignKeyDef>> deferredCyclesByReadyStep = indexDeferredCyclesByReadyStep(plan);
+        Map<TableId, Integer> remainingDeferredCountBySource = countDeferredBySource(plan);
         List<DagWavePlanner.Wave> waves = DagWavePlanner.partition(insertOrder, config);
         for (DagWavePlanner.Wave wave : waves) {
             if (isCancelled.getAsBoolean()) {
@@ -126,14 +128,31 @@ public final class SyntheticDataGenerator {
                                 rollupTracker, invariantEvaluator, fidelityMonitor, sink, acc, isCancelled);
                     }
 
-                    // Free parent pools whose final consumer table has now completed (bounded RAM on 50–1,000+ tables)
-                    evictFinishedParentPools(parentPools, projectionPlan, wave.startStepIndex() + i);
+                    // Finalize per-table column distinct buffers, flush ready rollups & deferred cycles,
+                    // and retire completed invariant monitors immediately for O(1)-per-pod peak heap.
+                    int completedStepIdx = wave.startStepIndex() + i;
+                    acc.sealColumns();
+                    flushDeferredCyclesAtStep(
+                            completedStepIdx, deferredCyclesByReadyStep, remainingDeferredCountBySource,
+                            config, parentPools, deferredRowsByTable, sink, reportAccumulators);
+                    rollupTracker.onTableComplete(table.id(), sink, reportAccumulators, invariantEvaluator);
+                    invariantEvaluator.onStepComplete(completedStepIdx);
+
+                    // Free parent pools & copula marginals whose final consumer table has now completed (bounded RAM on 50–3,000+ tables)
+                    evictFinishedParentPools(parentPools, marginalsByTable, projectionPlan, completedStepIdx);
                 }
             }
-            evictFinishedParentPools(parentPools, projectionPlan, wave.startStepIndex() + wave.tables().size() - 1);
+            evictFinishedParentPools(parentPools, marginalsByTable, projectionPlan, wave.startStepIndex() + wave.tables().size() - 1);
         }
 
-        applyDeferredCycleUpdates(plan, config, parentPools, deferredRowsByTable, sink, reportAccumulators);
+        // Safety sweep for any deferred cycle or rollup not already flushed incrementally
+        for (List<ForeignKeyDef> remaining : deferredCyclesByReadyStep.values()) {
+            for (ForeignKeyDef defFk : remaining) {
+                emitSingleDeferredCycleUpdate(defFk, config, parentPools, deferredRowsByTable, sink, reportAccumulators);
+            }
+        }
+        deferredCyclesByReadyStep.clear();
+        deferredRowsByTable.clear();
         rollupTracker.emitDeferredUpdates(sink, reportAccumulators, invariantEvaluator);
 
         long durationMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
@@ -284,6 +303,7 @@ public final class SyntheticDataGenerator {
             long waveTotal = 0;
             for (ParallelTableResult res : results) {
                 TableDef table = res.plan().table();
+                res.accumulator().sealColumns();
                 reportAccumulators.put(table.id(), res.accumulator());
                 parentPools.put(table.id(), res.ownPool());
                 marginalsByTable.put(table.id(), res.marginals());
@@ -300,11 +320,19 @@ public final class SyntheticDataGenerator {
 
     private static void evictFinishedParentPools(
             Map<TableId, List<Map<String, Object>>> parentPools,
+            Map<TableId, Map<String, ConditionalGaussianCopula.MarginalAdapter>> marginalsByTable,
             ParentProjectionAnalyzer.ProjectionPlan projectionPlan,
             int completedStepIdx
     ) {
         if (parentPools.isEmpty()) return;
-        parentPools.keySet().removeIf(parentId -> projectionPlan.shouldEvictAfterStep(parentId, completedStepIdx));
+        Iterator<TableId> it = parentPools.keySet().iterator();
+        while (it.hasNext()) {
+            TableId parentId = it.next();
+            if (projectionPlan.shouldEvictAfterStep(parentId, completedStepIdx)) {
+                it.remove();
+                marginalsByTable.remove(parentId);
+            }
+        }
     }
 
     private long streamSeedFileTable(
@@ -345,31 +373,73 @@ public final class SyntheticDataGenerator {
         return idx;
     }
 
-    private void applyDeferredCycleUpdates(
-            GenerationPlan plan,
+    private static Map<Integer, List<ForeignKeyDef>> indexDeferredCyclesByReadyStep(GenerationPlan plan) {
+        if (plan.deferredCycleUpdates().isEmpty()) return new HashMap<>();
+        Map<TableId, Integer> stepById = new HashMap<>(plan.insertOrder().size() * 2);
+        for (int i = 0; i < plan.insertOrder().size(); i++) {
+            stepById.put(plan.insertOrder().get(i).table().id(), i);
+        }
+        Map<Integer, List<ForeignKeyDef>> byStep = new LinkedHashMap<>();
+        for (ForeignKeyDef fk : plan.deferredCycleUpdates()) {
+            int sStep = stepById.getOrDefault(fk.sourceTable(), Integer.MAX_VALUE);
+            int tStep = stepById.getOrDefault(fk.targetTable(), Integer.MAX_VALUE);
+            byStep.computeIfAbsent(Math.max(sStep, tStep), _ -> new ArrayList<>(2)).add(fk);
+        }
+        return byStep;
+    }
+
+    private static Map<TableId, Integer> countDeferredBySource(GenerationPlan plan) {
+        Map<TableId, Integer> counts = new HashMap<>();
+        for (ForeignKeyDef fk : plan.deferredCycleUpdates()) {
+            counts.merge(fk.sourceTable(), 1, Integer::sum);
+        }
+        return counts;
+    }
+
+    private void flushDeferredCyclesAtStep(
+            int completedStepIdx,
+            Map<Integer, List<ForeignKeyDef>> deferredCyclesByReadyStep,
+            Map<TableId, Integer> remainingDeferredCountBySource,
             ProjectConfig config,
             Map<TableId, List<Map<String, Object>>> parentPools,
             Map<TableId, List<RowGenerationPipeline.DeferredRowRef>> deferredRowsByTable,
             RowSink sink,
             Map<TableId, QualityReport.Accumulator> reportAccumulators
     ) {
-        for (ForeignKeyDef defFk : plan.deferredCycleUpdates()) {
-            List<RowGenerationPipeline.DeferredRowRef> childRows = deferredRowsByTable.getOrDefault(defFk.sourceTable(), List.of());
-            List<Map<String, Object>> targetPool = parentPools.getOrDefault(defFk.targetTable(), List.of());
-            if (targetPool.isEmpty() || childRows.isEmpty()) continue;
-
-            RandomGenerator updateRng = new SplittableRandom(
-                    TableGenerationPlanner.deriveSeed(config.getSeed(), "DEFERRED::" + defFk.name()));
-            QualityReport.Accumulator acc = reportAccumulators.get(defFk.sourceTable());
-            for (RowGenerationPipeline.DeferredRowRef ref : childRows) {
-                Map<String, Object> parentRow = targetPool.get(updateRng.nextInt(targetPool.size()));
-                Map<String, Object> fkUpdates = new LinkedHashMap<>();
-                for (int i = 0; i < defFk.sourceColumns().size(); i++) {
-                    fkUpdates.put(defFk.sourceColumns().get(i), CaseInsensitiveRowView.getCI(parentRow, defFk.targetColumns().get(i)));
-                }
-                sink.onDeferredUpdate(defFk.sourceTable(), ref.pkValues(), fkUpdates);
-                if (acc != null) acc.incrementDeferredUpdates();
+        List<ForeignKeyDef> ready = deferredCyclesByReadyStep.remove(completedStepIdx);
+        if (ready == null) return;
+        for (ForeignKeyDef defFk : ready) {
+            emitSingleDeferredCycleUpdate(defFk, config, parentPools, deferredRowsByTable, sink, reportAccumulators);
+            int left = remainingDeferredCountBySource.merge(defFk.sourceTable(), -1, Integer::sum);
+            if (left <= 0) {
+                deferredRowsByTable.remove(defFk.sourceTable());
             }
+        }
+    }
+
+    private void emitSingleDeferredCycleUpdate(
+            ForeignKeyDef defFk,
+            ProjectConfig config,
+            Map<TableId, List<Map<String, Object>>> parentPools,
+            Map<TableId, List<RowGenerationPipeline.DeferredRowRef>> deferredRowsByTable,
+            RowSink sink,
+            Map<TableId, QualityReport.Accumulator> reportAccumulators
+    ) {
+        List<RowGenerationPipeline.DeferredRowRef> childRows = deferredRowsByTable.getOrDefault(defFk.sourceTable(), List.of());
+        List<Map<String, Object>> targetPool = parentPools.getOrDefault(defFk.targetTable(), List.of());
+        if (targetPool.isEmpty() || childRows.isEmpty()) return;
+
+        RandomGenerator updateRng = new SplittableRandom(
+                TableGenerationPlanner.deriveSeed(config.getSeed(), "DEFERRED::" + defFk.name()));
+        QualityReport.Accumulator acc = reportAccumulators.get(defFk.sourceTable());
+        for (RowGenerationPipeline.DeferredRowRef ref : childRows) {
+            Map<String, Object> parentRow = targetPool.get(updateRng.nextInt(targetPool.size()));
+            Map<String, Object> fkUpdates = new LinkedHashMap<>();
+            for (int i = 0; i < defFk.sourceColumns().size(); i++) {
+                fkUpdates.put(defFk.sourceColumns().get(i), CaseInsensitiveRowView.getCI(parentRow, defFk.targetColumns().get(i)));
+            }
+            sink.onDeferredUpdate(defFk.sourceTable(), ref.pkValues(), fkUpdates);
+            if (acc != null) acc.incrementDeferredUpdates();
         }
     }
 }

@@ -37,10 +37,15 @@ final class RollupTracker {
     private final List<TableId> reverseTopoOrder;
     private final Map<TableId, List<ActiveRollup>> byChild = new HashMap<>();
     private final Map<TableId, List<ActiveRollup>> byParent = new LinkedHashMap<>();
+    private final Map<TableId, Set<TableId>> pendingChildrenByParent = new HashMap<>();
+    private final Map<TableId, Set<TableId>> parentsByChild = new HashMap<>();
+    private final Map<TableId, Set<String>> neededMidLevelCols = new HashMap<>();
+    private final Set<TableId> completedTables = new HashSet<>();
+    private final Set<TableId> emittedParents = new HashSet<>();
     private final Map<TableId, Map<List<Object>, Map<String, Object>>> parentPkIndex = new HashMap<>();
     private final Map<TableId, Map<List<Object>, Map<String, Object>>> parentPkValues = new LinkedHashMap<>();
     private final Map<TableId, Map<List<Object>, Map<String, Accumulator>>> stats = new LinkedHashMap<>();
-    // For multi-level cascading rollups: retain minimal row snapshots for mid-level rows whose rollup target feeds an ancestor
+    // For multi-level cascading rollups: retain minimal projected row snapshots for mid-level rows whose rollup target feeds an ancestor
     private final Map<TableId, Map<List<Object>, Map<String, Object>>> cascadingMidLevelRows = new HashMap<>();
 
     RollupTracker(GenerationPlan plan, ProjectConfig config, Map<TableId, Set<String>> retainedColumnsByTable) {
@@ -49,6 +54,18 @@ final class RollupTracker {
         for (ActiveRollup ar : resolved) {
             byChild.computeIfAbsent(ar.childTable(), _ -> new ArrayList<>()).add(ar);
             byParent.computeIfAbsent(ar.parentTable(), _ -> new ArrayList<>()).add(ar);
+            pendingChildrenByParent.computeIfAbsent(ar.parentTable(), _ -> new HashSet<>()).add(ar.childTable());
+            parentsByChild.computeIfAbsent(ar.childTable(), _ -> new LinkedHashSet<>()).add(ar.parentTable());
+            if (ar.childColumnIsRollupTarget()) {
+                Set<String> cols = neededMidLevelCols.computeIfAbsent(ar.childTable(), _ -> new LinkedHashSet<>());
+                cols.addAll(ar.childFk().sourceColumns());
+                if (ar.childColumn() != null) cols.add(ar.childColumn());
+                if (ar.orderByColumn() != null && !ar.orderByColumn().isBlank()) cols.add(ar.orderByColumn());
+                if (ar.wherePredicate() != null && !ar.wherePredicate().isBlank()) {
+                    // Preserve full row only when a custom where predicate references arbitrary columns
+                    cols.clear();
+                }
+            }
             retainedColumnsByTable.computeIfAbsent(ar.parentTable(), _ -> new HashSet<>())
                     .addAll(ar.parentDef().primaryKeyColumns());
             retainedColumnsByTable.computeIfAbsent(ar.parentTable(), _ -> new HashSet<>())
@@ -88,9 +105,79 @@ final class RollupTracker {
             }
             if (needsMidLevelCascade && !table.primaryKeyColumns().isEmpty()) {
                 List<Object> pkKey = extractKeyTuple(rowValues, table.primaryKeyColumns());
+                Set<String> colsToProject = neededMidLevelCols.get(table.id());
+                Map<String, Object> snapshot = (colsToProject != null && !colsToProject.isEmpty())
+                        ? projectColumns(rowValues, new ArrayList<>(colsToProject))
+                        : new LinkedHashMap<>(rowValues);
                 cascadingMidLevelRows
                         .computeIfAbsent(table.id(), _ -> new LinkedHashMap<>())
-                        .put(pkKey, new LinkedHashMap<>(rowValues));
+                        .put(pkKey, snapshot);
+            }
+        }
+    }
+
+    /**
+     * Incrementally flushes and frees any parent table rollups whose feeding child tables have all
+     * completed, cascading upward to grandparents immediately so rollup state stays O(1) across pods.
+     */
+    void onTableComplete(
+            TableId tableId,
+            RowSink sink,
+            Map<TableId, QualityReport.Accumulator> reportAccumulators,
+            InvariantEvaluator invariantEvaluator
+    ) {
+        completedTables.add(tableId);
+        if (byParent.isEmpty()) return;
+
+        // If this table is itself a rollup parent with no pending children remaining, flush it
+        tryFlushParentAndCascade(tableId, sink, reportAccumulators, invariantEvaluator);
+
+        // Notify any parent waiting on this completed child table
+        Set<TableId> waitingParents = parentsByChild.get(tableId);
+        if (waitingParents != null) {
+            for (TableId parentId : waitingParents) {
+                Set<TableId> pending = pendingChildrenByParent.get(parentId);
+                if (pending != null) {
+                    // Only remove leaf/non-cascading child on table completion; cascading children
+                    // release their parent when the cascading child itself flushes its own rollups.
+                    boolean hasCascadingEdge = false;
+                    for (ActiveRollup ar : byChild.getOrDefault(tableId, List.of())) {
+                        if (ar.parentTable().equals(parentId) && ar.childColumnIsRollupTarget()) {
+                            hasCascadingEdge = true;
+                            break;
+                        }
+                    }
+                    if (!hasCascadingEdge) {
+                        pending.remove(tableId);
+                        tryFlushParentAndCascade(parentId, sink, reportAccumulators, invariantEvaluator);
+                    }
+                }
+            }
+        }
+    }
+
+    private void tryFlushParentAndCascade(
+            TableId parentId,
+            RowSink sink,
+            Map<TableId, QualityReport.Accumulator> reportAccumulators,
+            InvariantEvaluator invariantEvaluator
+    ) {
+        if (emittedParents.contains(parentId) || !completedTables.contains(parentId)) return;
+        if (!byParent.containsKey(parentId)) return;
+        Set<TableId> pending = pendingChildrenByParent.get(parentId);
+        if (pending != null && !pending.isEmpty()) return;
+
+        emitParentRollups(parentId, sink, reportAccumulators, invariantEvaluator);
+
+        // Release any grandparent waiting on this mid-level cascading table
+        Set<TableId> grandparents = parentsByChild.get(parentId);
+        if (grandparents != null) {
+            for (TableId gp : grandparents) {
+                Set<TableId> gpPending = pendingChildrenByParent.get(gp);
+                if (gpPending != null) {
+                    gpPending.remove(parentId);
+                    tryFlushParentAndCascade(gp, sink, reportAccumulators, invariantEvaluator);
+                }
             }
         }
     }
@@ -102,52 +189,73 @@ final class RollupTracker {
     ) {
         if (byParent.isEmpty()) return;
 
-        // Iterate strictly bottom-up (reverse topological order: deepest child -> mid-level -> root parent)
+        // Safety sweep in reverse topological order for any parent not already flushed incrementally
         for (TableId parentId : reverseTopoOrder) {
-            List<ActiveRollup> parentRollups = byParent.get(parentId);
-            if (parentRollups == null || parentRollups.isEmpty()) continue;
+            if (!emittedParents.contains(parentId) && byParent.containsKey(parentId)) {
+                emitParentRollups(parentId, sink, reportAccumulators, invariantEvaluator);
+            }
+        }
+    }
 
-            Map<List<Object>, Map<String, Object>> pkMapByKey = parentPkValues.getOrDefault(parentId, Map.of());
-            Map<List<Object>, Map<String, Accumulator>> statsByPk = stats.getOrDefault(parentId, Map.of());
-            QualityReport.Accumulator acc = reportAccumulators.get(parentId);
-            Map<List<Object>, Map<String, Object>> midRows = cascadingMidLevelRows.get(parentId);
-            List<ActiveRollup> upwardRollups = byChild.get(parentId);
+    private void emitParentRollups(
+            TableId parentId,
+            RowSink sink,
+            Map<TableId, QualityReport.Accumulator> reportAccumulators,
+            InvariantEvaluator invariantEvaluator
+    ) {
+        emittedParents.add(parentId);
+        List<ActiveRollup> parentRollups = byParent.get(parentId);
+        Map<List<Object>, Map<String, Object>> pkMapByKey = parentPkValues.remove(parentId);
+        Map<List<Object>, Map<String, Accumulator>> statsByPk = stats.remove(parentId);
+        parentPkIndex.remove(parentId);
+        Map<List<Object>, Map<String, Object>> midRows = cascadingMidLevelRows.remove(parentId);
+        if (parentRollups == null || parentRollups.isEmpty() || pkMapByKey == null || pkMapByKey.isEmpty()) {
+            if (invariantEvaluator != null) {
+                invariantEvaluator.onDeferredParentFlushed(parentId);
+            }
+            return;
+        }
+        if (statsByPk == null) statsByPk = Map.of();
+        QualityReport.Accumulator acc = reportAccumulators.get(parentId);
+        List<ActiveRollup> upwardRollups = byChild.get(parentId);
 
-            for (Map.Entry<List<Object>, Map<String, Object>> pkEntry : pkMapByKey.entrySet()) {
-                List<Object> pkKey = pkEntry.getKey();
-                Map<String, Accumulator> colBuckets = statsByPk.getOrDefault(pkKey, Map.of());
-                Map<String, Object> rollupUpdates = new LinkedHashMap<>();
+        for (Map.Entry<List<Object>, Map<String, Object>> pkEntry : pkMapByKey.entrySet()) {
+            List<Object> pkKey = pkEntry.getKey();
+            Map<String, Accumulator> colBuckets = statsByPk.getOrDefault(pkKey, Map.of());
+            Map<String, Object> rollupUpdates = new LinkedHashMap<>();
 
-                for (ActiveRollup ar : parentRollups) {
-                    Accumulator bucket = colBuckets.get(ar.targetColumn().name());
-                    if (bucket == null) continue;
-                    Object aggVal = bucket.compute(ar.function(), ar.targetColumn());
-                    if (aggVal != null) {
-                        rollupUpdates.put(ar.targetColumn().name(), aggVal);
-                    }
+            for (ActiveRollup ar : parentRollups) {
+                Accumulator bucket = colBuckets.get(ar.targetColumn().name());
+                if (bucket == null) continue;
+                Object aggVal = bucket.compute(ar.function(), ar.targetColumn());
+                if (aggVal != null) {
+                    rollupUpdates.put(ar.targetColumn().name(), aggVal);
                 }
+            }
 
-                if (!rollupUpdates.isEmpty()) {
-                    sink.onDeferredUpdate(parentId, pkEntry.getValue(), rollupUpdates);
-                    if (acc != null) acc.incrementDeferredUpdates();
-                    if (invariantEvaluator != null) {
-                        invariantEvaluator.recordDeferredUpdate(parentId, pkEntry.getValue(), rollupUpdates);
-                    }
+            if (!rollupUpdates.isEmpty()) {
+                sink.onDeferredUpdate(parentId, pkEntry.getValue(), rollupUpdates);
+                if (acc != null) acc.incrementDeferredUpdates();
+                if (invariantEvaluator != null) {
+                    invariantEvaluator.recordDeferredUpdate(parentId, pkEntry.getValue(), rollupUpdates);
                 }
+            }
 
-                // Cascade updated mid-level row upward into any grandparent rollups
-                if (midRows != null && upwardRollups != null) {
-                    Map<String, Object> midRow = midRows.get(pkKey);
-                    if (midRow != null) {
-                        midRow.putAll(rollupUpdates);
-                        for (ActiveRollup up : upwardRollups) {
-                            if (up.childColumnIsRollupTarget()) {
-                                feedChildIntoParent(up, midRow);
-                            }
+            // Cascade updated mid-level row upward into any grandparent rollups
+            if (midRows != null && upwardRollups != null) {
+                Map<String, Object> midRow = midRows.get(pkKey);
+                if (midRow != null) {
+                    midRow.putAll(rollupUpdates);
+                    for (ActiveRollup up : upwardRollups) {
+                        if (up.childColumnIsRollupTarget()) {
+                            feedChildIntoParent(up, midRow);
                         }
                     }
                 }
             }
+        }
+        if (invariantEvaluator != null) {
+            invariantEvaluator.onDeferredParentFlushed(parentId);
         }
     }
 
@@ -174,14 +282,18 @@ final class RollupTracker {
     }
 
     private static List<ActiveRollup> resolveActiveRollups(GenerationPlan plan, ProjectConfig config) {
-        Map<TableId, TablePlan> planByTable = new LinkedHashMap<>();
-        for (TablePlan tp : plan.insertOrder()) {
-            planByTable.put(tp.table().id(), tp);
+        List<TablePlan> order = plan.insertOrder();
+        Map<String, TablePlan> planByName = new HashMap<>(order.size() * 4);
+        for (TablePlan tp : order) {
+            TableId id = tp.table().id();
+            planByName.putIfAbsent(id.qualifiedName().toUpperCase(Locale.ROOT), tp);
+            planByName.putIfAbsent(id.sqlName().toUpperCase(Locale.ROOT), tp);
+            planByName.putIfAbsent(id.name().toUpperCase(Locale.ROOT), tp);
         }
 
         // First collect all (table, targetCol) pairs that are themselves rollup targets for cascade detection
         Set<String> rollupTargets = new HashSet<>();
-        for (TablePlan parentPlan : plan.insertOrder()) {
+        for (TablePlan parentPlan : order) {
             TableConfig tc = config.findTableConfig(parentPlan.table().id()).orElse(null);
             if (tc == null) continue;
             for (TableConfig.RollupRuleConfig r : tc.getRollups()) {
@@ -192,7 +304,7 @@ final class RollupTracker {
         }
 
         List<ActiveRollup> resolved = new ArrayList<>();
-        for (TablePlan parentPlan : plan.insertOrder()) {
+        for (TablePlan parentPlan : order) {
             TableDef parentDef = parentPlan.table();
             TableConfig tc = config.findTableConfig(parentDef.id()).orElse(null);
             if (tc == null || tc.getRollups().isEmpty()) continue;
@@ -202,12 +314,7 @@ final class RollupTracker {
                 ColumnDef targetCol = parentDef.findColumn(r.getTargetColumn()).orElse(null);
                 if (targetCol == null) continue;
 
-                TablePlan childPlan = planByTable.values().stream()
-                        .filter(tp -> tp.table().id().qualifiedName().equalsIgnoreCase(r.getChildTable())
-                                || tp.table().id().sqlName().equalsIgnoreCase(r.getChildTable())
-                                || tp.table().id().name().equalsIgnoreCase(r.getChildTable()))
-                        .findFirst()
-                        .orElse(null);
+                TablePlan childPlan = planByName.get(r.getChildTable().trim().toUpperCase(Locale.ROOT));
                 if (childPlan == null) continue;
 
                 ForeignKeyDef fk = childPlan.table().foreignKeys().stream()

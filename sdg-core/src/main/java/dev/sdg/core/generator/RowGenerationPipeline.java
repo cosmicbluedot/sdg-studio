@@ -88,9 +88,21 @@ final class RowGenerationPipeline {
 
         List<ColumnDef> orderedCols = TableGenerationPlanner.orderColumnsForGeneration(table, config, catDepSampler);
         Set<String> fkBoundCols = TableGenerationPlanner.collectFkColumns(tp, tc);
+        Map<String, ColumnRuleConfig> baseRules = new HashMap<>(orderedCols.size() * 2);
+        ColumnRuleConfig[] orderedBaseRules = new ColumnRuleConfig[orderedCols.size()];
+        boolean[] orderedIsFkBound = new boolean[orderedCols.size()];
+        for (int ci = 0; ci < orderedCols.size(); ci++) {
+            ColumnDef col = orderedCols.get(ci);
+            ColumnRuleConfig resolved = config.resolveColumnRule(table.id(), col.name()).orElse(null);
+            orderedBaseRules[ci] = resolved;
+            if (resolved != null) baseRules.put(col.name(), resolved);
+            orderedIsFkBound[ci] = fkBoundCols.contains(col.name().toUpperCase(Locale.ROOT));
+        }
+        Map<ForeignKeyDef, List<Map<String, Object>>> filteredFkPools =
+                ForeignKeyRowPopulator.precomputeFilteredFkPools(tp, tc, parentPools);
         List<LookupGroupSampler> lookupGroups = LookupGroupSampler.loadForTable(tc, table, workspaceDir);
         Scd2PlanManager scd2Manager = Scd2PlanManager.createIfConfigured(
-                tc.getScd2(), table, totalTargetRows, runReferenceTime.toLocalDate(), tableRng);
+                tc.getScd2(), table, totalTargetRows, assignments, runReferenceTime.toLocalDate(), tableRng);
 
         int maxRetries = resolveMaxRetries(tc);
 
@@ -170,8 +182,8 @@ final class RowGenerationPipeline {
                             }
                             continue;
                         }
-                        Map<String, Object> chosenParent = populateForeignKey(
-                                table, fk, tc, assignment, parentPools, attemptRng, rowValues);
+                        Map<String, Object> chosenParent = ForeignKeyRowPopulator.populateForeignKey(
+                                table, fk, tc, assignment, parentPools, filteredFkPools, attemptRng, rowValues);
                         if (chosenParent != null) {
                             parentCtxBuilder.registerFkParent(fk, chosenParent);
                         }
@@ -187,7 +199,7 @@ final class RowGenerationPipeline {
                             if (!rowValues.containsKey(canon) && !fkBoundCols.contains(canon.toUpperCase(Locale.ROOT))) {
                                 ColumnDef localColDef = table.findColumn(canon).orElse(null);
                                 if (localColDef != null) {
-                                    ColumnRuleConfig rule = resolveEffectiveRule(table, localColDef, config, assignment, activeScenario);
+                                    ColumnRuleConfig rule = resolveEffectiveRule(localColDef, baseRules.get(localColDef.name()), assignment, activeScenario);
                                     ColumnValueGenerator.GeneratedValue gv = valueGenerator.generate(
                                             table, localColDef, rule, r + (long) attempt * Math.max(1, totalTargetRows),
                                             attemptRng, tableFaker, rowValues, config.getEdgeCaseRate(),
@@ -230,10 +242,10 @@ final class RowGenerationPipeline {
                         rowValues.put(TableGenerationPlanner.canonicalName(table, pfk.getTargetColumn()), null);
                         continue;
                     }
-                    populatePolymorphicFk(table, pfk, parentPools, attemptRng, rowValues);
+                    ForeignKeyRowPopulator.populatePolymorphicFk(table, pfk, parentPools, attemptRng, rowValues);
                 }
                 for (ForeignKeyDef selfFk : tp.selfReferencingForeignKeys()) {
-                    chosenSelfParentIdx = populateSelfRefFk(
+                    chosenSelfParentIdx = ForeignKeyRowPopulator.populateSelfRefFk(
                             table, selfFk, ownPool, hierarchyTracker, r, attemptRng, rowValues);
                 }
                 for (ForeignKeyDef defFk : tp.deferredForeignKeys()) {
@@ -256,11 +268,12 @@ final class RowGenerationPipeline {
 
                 // 4b. Pre-generate any non-FK partition columns needed for Non-Overlapping Date Intervals, then schedule
                 if (!intervalPlanner.isEmpty()) {
-                    for (ColumnDef col : orderedCols) {
-                        if (intervalPartitionColsUpper.contains(col.name().toUpperCase(Locale.ROOT))
-                                && !rowValues.containsKey(col.name())
-                                && !fkBoundCols.contains(col.name().toUpperCase(Locale.ROOT))) {
-                            ColumnRuleConfig rule = resolveEffectiveRule(table, col, config, assignment, activeScenario);
+                    for (int ci = 0; ci < orderedCols.size(); ci++) {
+                        ColumnDef col = orderedCols.get(ci);
+                        if (!orderedIsFkBound[ci]
+                                && intervalPartitionColsUpper.contains(col.name().toUpperCase(Locale.ROOT))
+                                && !rowValues.containsKey(col.name())) {
+                            ColumnRuleConfig rule = resolveEffectiveRule(col, orderedBaseRules[ci], assignment, activeScenario);
                             ColumnValueGenerator.GeneratedValue gv = valueGenerator.generate(
                                     table, col, rule, r + (long) attempt * Math.max(1, totalTargetRows),
                                     attemptRng, tableFaker, rowValues, config.getEdgeCaseRate(),
@@ -282,11 +295,12 @@ final class RowGenerationPipeline {
 
                 // 4d. Sequential AR(1) / Random-Walk time-series drift (committed only after row passes checks)
                 if (!driftTracker.isEmpty()) {
-                    for (ColumnDef col : orderedCols) {
-                        if (driftPartitionColsUpper.contains(col.name().toUpperCase(Locale.ROOT))
-                                && !rowValues.containsKey(col.name())
-                                && !fkBoundCols.contains(col.name().toUpperCase(Locale.ROOT))) {
-                            ColumnRuleConfig rule = resolveEffectiveRule(table, col, config, assignment, activeScenario);
+                    for (int ci = 0; ci < orderedCols.size(); ci++) {
+                        ColumnDef col = orderedCols.get(ci);
+                        if (!orderedIsFkBound[ci]
+                                && driftPartitionColsUpper.contains(col.name().toUpperCase(Locale.ROOT))
+                                && !rowValues.containsKey(col.name())) {
+                            ColumnRuleConfig rule = resolveEffectiveRule(col, orderedBaseRules[ci], assignment, activeScenario);
                             ColumnValueGenerator.GeneratedValue gv = valueGenerator.generate(
                                     table, col, rule, r + (long) attempt * Math.max(1, totalTargetRows),
                                     attemptRng, tableFaker, rowValues, config.getEdgeCaseRate(),
@@ -300,20 +314,19 @@ final class RowGenerationPipeline {
                 }
 
                 // 5. Generate remaining columns in dependency order (including topologically sorted CPT rules)
-                for (ColumnDef col : orderedCols) {
-                    if (rowValues.containsKey(col.name()) || fkBoundCols.contains(col.name().toUpperCase(Locale.ROOT))) {
-                        continue;
-                    }
+                for (int ci = 0; ci < orderedCols.size(); ci++) {
+                    if (orderedIsFkBound[ci]) continue;
+                    ColumnDef col = orderedCols.get(ci);
+                    if (rowValues.containsKey(col.name())) continue;
                     if (!catDepSampler.isEmpty()
                             && catDepSampler.tryPopulateColumn(col, rowValues, parentCtx, runReferenceTime, attemptRng)) {
                         continue;
                     }
-                    ColumnRuleConfig rule = resolveEffectiveRule(table, col, config, assignment, activeScenario);
-                    boolean forceNonNull = xorSelection.isRequiredNonNull(col.name());
+                    ColumnRuleConfig rule = resolveEffectiveRule(col, orderedBaseRules[ci], assignment, activeScenario);
                     ColumnValueGenerator.GeneratedValue gv = valueGenerator.generate(
                             table, col, rule, r + (long) attempt * Math.max(1, totalTargetRows),
                             attemptRng, tableFaker, rowValues, config.getEdgeCaseRate(),
-                            runReferenceTime, parentCtx, forceNonNull
+                            runReferenceTime, parentCtx, xorSelection.isRequiredNonNull(col.name())
                     );
                     rowValues.put(col.name(), gv.value());
                     if (gv.edgeCase()) edgeCols.add(col.name());
@@ -330,7 +343,7 @@ final class RowGenerationPipeline {
                             Object picked = rowValues.get(col.name());
                             if (picked != null) return picked;
                         }
-                        ColumnRuleConfig rule = resolveEffectiveRule(table, col, config, assignment, activeScenario);
+                        ColumnRuleConfig rule = resolveEffectiveRule(col, baseRules.get(col.name()), assignment, activeScenario);
                         return valueGenerator.generate(
                                 table, col, rule, rowIdxForNull, rngForNull, tableFaker, rowValues,
                                 config.getEdgeCaseRate(), runReferenceTime, pCtxForNull, true
@@ -395,7 +408,7 @@ final class RowGenerationPipeline {
 
         xorSummary.emitTo(table.id().qualifiedName(), fidelityMonitor);
 
-        parentPools.put(table.id(), ownPool != null ? ownPool : List.of());
+        parentPools.put(table.id(), (!retained.isEmpty() && ownPool != null) ? ownPool : List.of());
         if (!ownDeferred.isEmpty()) {
             deferredRowsByTable.put(table.id(), ownDeferred);
         }
@@ -440,102 +453,11 @@ final class RowGenerationPipeline {
         return null;
     }
 
-    private Map<String, Object> populateForeignKey(
-            TableDef table,
-            ForeignKeyDef fk,
-            TableConfig tc,
-            RowAssignmentPlanner.RowAssignment assignment,
-            Map<TableId, List<Map<String, Object>>> parentPools,
-            RandomGenerator rng,
-            Map<String, Object> rowValues
-    ) {
-        Map<String, Object> chosenParent;
-        if (assignment != null && assignment.drivingFk() != null && assignment.drivingFk().equals(fk)
-                && assignment.drivingParentRow() != null) {
-            chosenParent = assignment.drivingParentRow();
-        } else {
-            List<Map<String, Object>> pool = RowAssignmentPlanner.filterParentPool(
-                    fk, tc, parentPools.getOrDefault(fk.targetTable(), List.of()));
-            if (pool.isEmpty()) {
-                if (table.isForeignKeyNullable(fk)) {
-                    for (String col : fk.sourceColumns()) {
-                        rowValues.put(TableGenerationPlanner.canonicalName(table, col), null);
-                    }
-                    return null;
-                }
-                throw new IllegalStateException("Parent pool empty for FK " + fk.name()
-                        + " (" + table.id() + " -> " + fk.targetTable() + ")");
-            }
-            int pickedIdx = (tc != null && "ZIPF".equalsIgnoreCase(tc.getFkDistribution()) && pool.size() > 1)
-                    ? Math.min(pool.size() - 1, (int) Math.floor(Math.pow(rng.nextDouble(), 2.2) * pool.size()))
-                    : rng.nextInt(pool.size());
-            chosenParent = pool.get(pickedIdx);
-        }
-
-        for (int i = 0; i < fk.sourceColumns().size(); i++) {
-            String srcCol = TableGenerationPlanner.canonicalName(table, fk.sourceColumns().get(i));
-            rowValues.put(srcCol, CaseInsensitiveRowView.getCI(chosenParent, fk.targetColumns().get(i)));
-        }
-        return chosenParent;
-    }
-
-    private void populatePolymorphicFk(
-            TableDef table, TableConfig.PolymorphicForeignKeyConfig pfk,
-            Map<TableId, List<Map<String, Object>>> parentPools, RandomGenerator rng, Map<String, Object> rowValues
-    ) {
-        List<Map.Entry<String, TableConfig.PolymorphicTarget>> available = new ArrayList<>();
-        for (Map.Entry<String, TableConfig.PolymorphicTarget> entry : pfk.getTargets().entrySet()) {
-            TableId targetId = TableId.parse(entry.getValue().getTable(), table.id().dataSource(), table.id().schema());
-            if (!parentPools.getOrDefault(targetId, List.of()).isEmpty()) available.add(entry);
-        }
-        if (available.isEmpty()) return;
-
-        Map.Entry<String, TableConfig.PolymorphicTarget> chosen = available.get(rng.nextInt(available.size()));
-        TableId targetId = TableId.parse(chosen.getValue().getTable(), table.id().dataSource(), table.id().schema());
-        List<Map<String, Object>> pool = parentPools.get(targetId);
-        Map<String, Object> parentRow = pool.get(rng.nextInt(pool.size()));
-
-        rowValues.put(TableGenerationPlanner.canonicalName(table, pfk.getDiscriminatorColumn()), chosen.getKey());
-        rowValues.put(TableGenerationPlanner.canonicalName(table, pfk.getTargetColumn()),
-                CaseInsensitiveRowView.getCI(parentRow, chosen.getValue().getColumn()));
-    }
-
-    private int populateSelfRefFk(
-            TableDef table,
-            ForeignKeyDef selfFk,
-            List<Map<String, Object>> ownPool,
-            SelfReferenceHierarchyTracker hierarchyTracker,
-            int rowIndex,
-            RandomGenerator rng,
-            Map<String, Object> rowValues
-    ) {
-        boolean nullable = table.isForeignKeyNullable(selfFk);
-        int parentIdx = hierarchyTracker.pickParentIndex(rowIndex, nullable, rng);
-        if (parentIdx < 0 || parentIdx >= ownPool.size()) {
-            if (nullable) {
-                for (String col : selfFk.sourceColumns()) {
-                    rowValues.put(TableGenerationPlanner.canonicalName(table, col), null);
-                }
-            }
-            return -1;
-        }
-        Map<String, Object> parentRow = ownPool.get(parentIdx);
-        for (int i = 0; i < selfFk.sourceColumns().size(); i++) {
-            String canonical = TableGenerationPlanner.canonicalName(table, selfFk.sourceColumns().get(i));
-            rowValues.put(canonical, CaseInsensitiveRowView.getCI(parentRow, selfFk.targetColumns().get(i)));
-        }
-        return parentIdx;
-    }
-
     private ColumnRuleConfig resolveEffectiveRule(
-            TableDef table,
-            ColumnDef col,
-            ProjectConfig config,
-            RowAssignmentPlanner.RowAssignment assignment,
-            TableConfig.ScenarioConfig activeScenario
+            ColumnDef col, ColumnRuleConfig baseRule,
+            RowAssignmentPlanner.RowAssignment assignment, TableConfig.ScenarioConfig activeScenario
     ) {
-        ColumnRuleConfig rule = config.resolveColumnRule(table.id(), col.name()).orElse(null);
-
+        ColumnRuleConfig rule = baseRule;
         if (assignment != null && !assignment.ruleOverrides().isEmpty()) {
             for (Map.Entry<String, ColumnRuleConfig> e : assignment.ruleOverrides().entrySet()) {
                 if (e.getKey().equalsIgnoreCase(col.name())) {

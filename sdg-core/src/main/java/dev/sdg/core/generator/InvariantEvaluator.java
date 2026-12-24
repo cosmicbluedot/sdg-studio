@@ -37,79 +37,194 @@ final class InvariantEvaluator {
         QualityReport.AssertionResult finish();
     }
 
+    private record RegisteredMonitor(int slot, Monitor monitor, List<TableId> observedTables) {}
+
     private final List<Monitor> monitors = new ArrayList<>();
+    private final List<QualityReport.AssertionResult> finalizedResults = new ArrayList<>();
+    private final Map<TableId, List<Monitor>> monitorsByTable = new HashMap<>();
+    private final Map<TableId, List<Monitor>> deferredMonitorsByTable = new HashMap<>();
+    private final Map<Integer, List<RegisteredMonitor>> retireAtStep = new HashMap<>();
+    private final Map<TableId, List<RegisteredMonitor>> retireOnDeferredParent = new HashMap<>();
     private final Map<String, Long> rowInvariantViolations = new LinkedHashMap<>();
 
     InvariantEvaluator(GenerationPlan plan, ProjectConfig config) {
         if (config.getInvariants().isEmpty()) return;
 
-        Map<TableId, TablePlan> byId = new LinkedHashMap<>();
-        for (TablePlan tp : plan.insertOrder()) {
-            byId.put(tp.table().id(), tp);
+        List<TablePlan> insertOrder = plan.insertOrder();
+        Map<TableId, TablePlan> byId = new HashMap<>(insertOrder.size() * 2);
+        Map<TableId, Integer> stepById = new HashMap<>(insertOrder.size() * 2);
+        Map<String, TablePlan> byNameUpper = new HashMap<>(insertOrder.size() * 4);
+        for (int i = 0; i < insertOrder.size(); i++) {
+            TablePlan tp = insertOrder.get(i);
+            TableId id = tp.table().id();
+            byId.put(id, tp);
+            stepById.put(id, i);
+            byNameUpper.putIfAbsent(id.qualifiedName().toUpperCase(Locale.ROOT), tp);
+            byNameUpper.putIfAbsent(id.sqlName().toUpperCase(Locale.ROOT), tp);
+            byNameUpper.putIfAbsent(id.name().toUpperCase(Locale.ROOT), tp);
         }
 
         for (BusinessInvariantConfig inv : config.getInvariants()) {
-            TablePlan primaryTp = findTablePlan(plan.insertOrder(), inv.getTable());
+            TablePlan primaryTp = lookupTablePlan(byNameUpper, inv.getTable());
             if (primaryTp == null) {
-                monitors.add(new MissingTableMonitor(inv));
+                addStaticMonitor(new MissingTableMonitor(inv));
                 continue;
             }
+            TableId primaryId = primaryTp.table().id();
             switch (inv.getType()) {
-                case ROW_PREDICATE -> monitors.add(
-                        RowAndLifecycleInvariantEvaluator.rowPredicate(inv, primaryTp.table()));
+                case ROW_PREDICATE -> registerMonitor(
+                        RowAndLifecycleInvariantEvaluator.rowPredicate(inv, primaryTp.table()),
+                        stepById, false, primaryId);
                 case PARENT_CHILD_CARDINALITY -> {
-                    TablePlan childTp = findTablePlan(plan.insertOrder(), inv.getChildTable());
+                    TablePlan childTp = lookupTablePlan(byNameUpper, inv.getChildTable());
                     if (childTp == null) {
-                        monitors.add(new MissingTableMonitor(inv));
+                        addStaticMonitor(new MissingTableMonitor(inv));
                     } else {
-                        ForeignKeyDef fk = resolveFk(childTp.table(), primaryTp.table().id(), inv.getFkColumns());
-                        monitors.add(RelationalAndRangeInvariantEvaluator.parentChildCardinality(
-                                inv, primaryTp.table(), childTp.table(), fk));
+                        ForeignKeyDef fk = resolveFk(childTp.table(), primaryId, inv.getFkColumns());
+                        Monitor m = RelationalAndRangeInvariantEvaluator.parentChildCardinality(
+                                inv, primaryTp.table(), childTp.table(), fk);
+                        if (childTp.table().id().equals(primaryId)) {
+                            registerMonitor(m, stepById, false, primaryId);
+                        } else {
+                            registerMonitor(m, stepById, false, primaryId, childTp.table().id());
+                        }
                     }
                 }
                 case LIFECYCLE_ORDER -> {
                     ForeignKeyDef fk = resolveChildDrivingFk(primaryTp, inv.getFkColumns());
-                    monitors.add(RowAndLifecycleInvariantEvaluator.lifecycleOrder(inv, primaryTp.table(), fk));
+                    registerMonitor(RowAndLifecycleInvariantEvaluator.lifecycleOrder(inv, primaryTp.table(), fk),
+                            stepById, false, primaryId);
                 }
                 case SIBLING_SUM -> {
                     ForeignKeyDef fk = resolveChildDrivingFk(primaryTp, inv.getFkColumns());
                     TableDef parentDef = (fk != null && byId.containsKey(fk.targetTable()))
                             ? byId.get(fk.targetTable()).table() : null;
-                    monitors.add(RelationalAndRangeInvariantEvaluator.siblingSum(
-                            inv, primaryTp.table(), parentDef, fk));
+                    Monitor m = RelationalAndRangeInvariantEvaluator.siblingSum(
+                            inv, primaryTp.table(), parentDef, fk);
+                    boolean needsDeferred = parentDef != null
+                            && inv.getExpectedTotalExpression() != null
+                            && !inv.getExpectedTotalExpression().isBlank();
+                    if (parentDef != null && !parentDef.id().equals(primaryId)) {
+                        RegisteredMonitor rm = registerMonitor(m, stepById, needsDeferred, primaryId, parentDef.id());
+                        if (needsDeferred) {
+                            deferredMonitorsByTable.computeIfAbsent(parentDef.id(), _ -> new ArrayList<>(2)).add(m);
+                            retireOnDeferredParent.computeIfAbsent(parentDef.id(), _ -> new ArrayList<>(2)).add(rm);
+                        }
+                    } else {
+                        RegisteredMonitor rm = registerMonitor(m, stepById, needsDeferred, primaryId);
+                        if (needsDeferred) {
+                            deferredMonitorsByTable.computeIfAbsent(parentDef.id(), _ -> new ArrayList<>(2)).add(m);
+                            retireOnDeferredParent.computeIfAbsent(parentDef.id(), _ -> new ArrayList<>(2)).add(rm);
+                        }
+                    }
                 }
-                case LOGICAL_UNIQUE -> monitors.add(
-                        RowAndLifecycleInvariantEvaluator.logicalUnique(inv, primaryTp.table()));
-                case EXCLUSIVE_GROUP -> monitors.add(
-                        RowAndLifecycleInvariantEvaluator.exclusiveGroup(inv, primaryTp.table()));
+                case LOGICAL_UNIQUE -> registerMonitor(
+                        RowAndLifecycleInvariantEvaluator.logicalUnique(inv, primaryTp.table()),
+                        stepById, false, primaryId);
+                case EXCLUSIVE_GROUP -> registerMonitor(
+                        RowAndLifecycleInvariantEvaluator.exclusiveGroup(inv, primaryTp.table()),
+                        stepById, false, primaryId);
                 case SCOPED_FK -> {
                     ForeignKeyDef fk = resolveChildDrivingFk(primaryTp, inv.getFkColumns());
-                    monitors.add(RelationalAndRangeInvariantEvaluator.scopedFk(inv, primaryTp.table(), fk));
+                    registerMonitor(RelationalAndRangeInvariantEvaluator.scopedFk(inv, primaryTp.table(), fk),
+                            stepById, false, primaryId);
                 }
                 case STATE_MACHINE -> {
                     ForeignKeyDef fk = resolveChildDrivingFk(primaryTp, inv.getFkColumns());
-                    StateMachineConfig sm = config.findTableConfig(primaryTp.table().id())
+                    StateMachineConfig sm = config.findTableConfig(primaryId)
                             .map(TableConfig::getStateMachine)
                             .orElse(null);
-                    monitors.add(RowAndLifecycleInvariantEvaluator.stateMachine(inv, primaryTp.table(), fk, sm));
+                    registerMonitor(RowAndLifecycleInvariantEvaluator.stateMachine(inv, primaryTp.table(), fk, sm),
+                            stepById, false, primaryId);
                 }
                 case NON_OVERLAPPING_RANGE -> {
                     ForeignKeyDef fk = resolveChildDrivingFk(primaryTp, inv.getFkColumns());
-                    monitors.add(RelationalAndRangeInvariantEvaluator.nonOverlappingRange(inv, primaryTp.table(), fk));
+                    registerMonitor(RelationalAndRangeInvariantEvaluator.nonOverlappingRange(inv, primaryTp.table(), fk),
+                            stepById, false, primaryId);
+                }
+            }
+        }
+    }
+
+    private void addStaticMonitor(Monitor monitor) {
+        monitors.add(monitor);
+        finalizedResults.add(null);
+    }
+
+    private RegisteredMonitor registerMonitor(
+            Monitor monitor,
+            Map<TableId, Integer> stepById,
+            boolean keepUntilDeferredUpdates,
+            TableId... observedTables
+    ) {
+        int slot = monitors.size();
+        monitors.add(monitor);
+        finalizedResults.add(null);
+        List<TableId> tableList = List.of(observedTables);
+        RegisteredMonitor rm = new RegisteredMonitor(slot, monitor, tableList);
+        int lastStep = -1;
+        for (TableId id : tableList) {
+            monitorsByTable.computeIfAbsent(id, _ -> new ArrayList<>(2)).add(monitor);
+            Integer step = stepById.get(id);
+            if (step != null && step > lastStep) {
+                lastStep = step;
+            }
+        }
+        if (!keepUntilDeferredUpdates && lastStep >= 0) {
+            retireAtStep.computeIfAbsent(lastStep, _ -> new ArrayList<>(2)).add(rm);
+        }
+        return rm;
+    }
+
+    /**
+     * Finalizes and releases monitors whose last observed table has completed, keeping heap bounded
+     * across 3,000+ table runs with hundreds of streaming invariants.
+     */
+    void onStepComplete(int completedStepIdx) {
+        retireAll(retireAtStep.remove(completedStepIdx));
+    }
+
+    /**
+     * Finalizes and releases deferred-update monitors (e.g. rollup-backed {@code SIBLING_SUM})
+     * as soon as their parent table's deferred updates have been emitted.
+     */
+    void onDeferredParentFlushed(TableId parentId) {
+        List<RegisteredMonitor> retiring = retireOnDeferredParent.remove(parentId);
+        if (retiring != null) {
+            deferredMonitorsByTable.remove(parentId);
+            retireAll(retiring);
+        }
+    }
+
+    private void retireAll(List<RegisteredMonitor> retiring) {
+        if (retiring == null) return;
+        for (RegisteredMonitor rm : retiring) {
+            if (monitors.get(rm.slot()) == null) continue;
+            finalizedResults.set(rm.slot(), rm.monitor().finish());
+            monitors.set(rm.slot(), null);
+            for (TableId tid : rm.observedTables()) {
+                List<Monitor> list = monitorsByTable.get(tid);
+                if (list != null) {
+                    list.remove(rm.monitor());
+                    if (list.isEmpty()) monitorsByTable.remove(tid);
                 }
             }
         }
     }
 
     void recordRow(TableDef table, Map<String, Object> row, ParentContext parentCtx) {
-        for (Monitor m : monitors) {
-            m.onRow(table, row, parentCtx);
+        List<Monitor> tableMonitors = monitorsByTable.get(table.id());
+        if (tableMonitors == null) return;
+        for (int i = 0; i < tableMonitors.size(); i++) {
+            tableMonitors.get(i).onRow(table, row, parentCtx);
         }
     }
 
     void recordDeferredUpdate(TableId tableId, Map<String, Object> pkValues, Map<String, Object> updates) {
-        for (Monitor m : monitors) {
-            m.onDeferredUpdate(tableId, pkValues, updates);
+        List<Monitor> tableMonitors = deferredMonitorsByTable.get(tableId);
+        if (tableMonitors == null) return;
+        for (int i = 0; i < tableMonitors.size(); i++) {
+            tableMonitors.get(i).onDeferredUpdate(tableId, pkValues, updates);
         }
     }
 
@@ -120,8 +235,16 @@ final class InvariantEvaluator {
 
     List<QualityReport.AssertionResult> evaluate() {
         List<QualityReport.AssertionResult> results = new ArrayList<>(monitors.size() + rowInvariantViolations.size());
-        for (Monitor m : monitors) {
-            results.add(m.finish());
+        for (int i = 0; i < monitors.size(); i++) {
+            QualityReport.AssertionResult precomputed = finalizedResults.get(i);
+            if (precomputed != null) {
+                results.add(precomputed);
+            } else {
+                Monitor m = monitors.get(i);
+                if (m != null) {
+                    results.add(m.finish());
+                }
+            }
         }
         for (Map.Entry<String, Long> e : rowInvariantViolations.entrySet()) {
             String[] parts = e.getKey().split(" :: ", 2);
@@ -160,16 +283,9 @@ final class InvariantEvaluator {
                 : inv.getType() + " on " + inv.getTable();
     }
 
-    private static TablePlan findTablePlan(List<TablePlan> order, String name) {
+    private static TablePlan lookupTablePlan(Map<String, TablePlan> byNameUpper, String name) {
         if (name == null || name.isBlank()) return null;
-        for (TablePlan tp : order) {
-            if (tp.table().id().qualifiedName().equalsIgnoreCase(name)
-                    || tp.table().id().sqlName().equalsIgnoreCase(name)
-                    || tp.table().id().name().equalsIgnoreCase(name)) {
-                return tp;
-            }
-        }
-        return null;
+        return byNameUpper.get(name.trim().toUpperCase(Locale.ROOT));
     }
 
     private static ForeignKeyDef resolveFk(TableDef child, TableId parentId, List<String> fkCols) {

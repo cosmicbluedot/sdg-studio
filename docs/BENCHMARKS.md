@@ -79,11 +79,51 @@ Measured with `CoreJmhBenchmarks` (`-wi 2 -i 3 -w 500ms -r 500ms -f 1`, OpenJDK 
 | `SpelExpressionEvaluator` (cached expression) | **3.94 µs/op** | Bounded-cache read-only `SimpleEvaluationContext` |
 | `FormatPreservingCipher` (**NIST SP 800-38G FF1**) | **14.83 µs/op** | BouncyCastle `FPEFF1Engine` (AES-256, CAVP-verified) |
 
+## 7. Enterprise Chaos Benchmark (3,000 Tables · 3,000 Active Rules · 700 Invariants · 5.63M Rows)
+
+Reproducible via `sdg benchmark --profile enterprise` (see `benchmarks/run-enterprise-chaos-benchmark.sh`). Unlike simple 2-table micro-benchmarks, this workload stress-tests the full relational and business-rule engine simultaneously across **12 schemas** (`erp_core`, `erp_finance`, `erp_billing`, `erp_hr`, `erp_supply`, `erp_risk`, `erp_crm`, `erp_ledger`, `erp_claims`, `erp_ops`, `erp_audit`, `erp_analytics`), **200 15-table domain pods**, **200 broken 3-node FK cycles**, **100+ instances of all 20 business rule families** (3-tier cascading rollups, composite PK/FKs, diamond tenant-scoped FKs, filtered & polymorphic FKs, self-ref depth-bounded trees, SCD Type 2, ordered lifecycles, branching state machines, non-overlapping date intervals, exact sibling splits, exclusive XOR groups, correlated null groups, Gaussian copulas, AR(1) time-series drifts, chained CPTs, FPE, SpEL formulas, logical unique keys, row invariants, and QA scenarios), and **700 streaming invariants**.
+
+### 7.1 Scale Engineering Impact (Before vs. After Algorithmic & Memory Optimizations)
+
+Stress-testing at 3,000 tables × 5.63M rows exposed and led directly to eight architectural fixes: $O(1)$ `ProjectConfig`/`SchemaModel` table indexing, $O(1)$ per-table `InvariantEvaluator` dispatch & streaming monitor retirement, zero-allocation read-only `FastSpelCompiler` + 8,192-entry LRU cache, multi-SCC single-pass cycle breaking & component-grouped topological ordering in `DependencyPlanner`, streaming `QualityReport.Accumulator.sealColumns()` distinct-buffer release, incremental per-pod `RollupTracker` and deferred-cycle flushing, programmatic composite PK enforcement in `UniqueConstraintGuard`, and driving-parent-aligned `Scd2PlanManager` version chains.
+
+| Workload (`seed=20260401`) | Metric | Unoptimized Baseline | Optimized Engine | Improvement |
+|---|---|---:|---:|---|
+| **3,000 tables · 3,000 rules · 700 invariants** | `validate` phase | 4,293 ms | **1,115–1,157 ms** | **3.7× faster** |
+| **3,000 tables · 200 broken 3-node FK cycles** | `plan` phase | 2,124 ms | **319–531 ms** | **4.0–6.7× faster** |
+| **300 tables · 600 rules · 140 invariants** (`-Xmx1g`) | `[IN_MEMORY]` / `[CSV]` throughput | 10,251 rows/s (318 GC) | **33,252–37,752 rows/s** (10–18 GC) | **3.7× faster · 30× fewer GCs** |
+| **3,000 tables · 5.63M rows · 700 invariants** (`-Xmx1g`) | Full run completion | Timed out (> 272 s) / OOM | **138.1 s** (`40,752 rows/s`, **700/700** pass) | **Zero OOM · 100% legal** |
+| **3,000 tables · 5.63M rows · 700 invariants** (`-Xmx512m`) | Strict half-GB heap cap | OOM | **80.1 s** (**70,281 rows/s**, `391/512 MB` peak, **700/700** pass) | **Runs in 512 MB RAM** |
+
+### 7.2 Measured Multi-Tier Enterprise Results
+
+| Tier & Heap Cap | Sink | Rows Generated | Duration | Throughput | Peak Heap | Invariants Passed |
+|---|---|---:|---:|---:|---:|---:|
+| **3,000 tables · 3,000 rules** (`-Xmx512m`) | `IN_MEMORY` | **5,629,477** | 80,099 ms | **70,281 rows/s** | 391 / 512 MB | **700 / 700** |
+| **3,000 tables · 3,000 rules** (`-Xmx1g`) | `CSV` (3,000 files) | **5,629,477** | 172,119 ms | **32,707 rows/s** | 946 / 1024 MB | **700 / 700** |
+| **300 tables · 600 rules** (`-Xmx1g`) | `IN_MEMORY` | 360,951 | 10,855 ms | **33,252 rows/s** | 363 / 1024 MB | **140 / 140** |
+| **300 tables · 600 rules** (`-Xmx1g`) | `CSV` | 360,951 | 9,561 ms | **37,752 rows/s** | 521 / 1024 MB | **140 / 140** |
+| **300 tables · 600 rules** (`-Xmx1g`) | `SQL` | 360,951 | 12,910 ms | **27,959 rows/s** | 482 / 1024 MB | **140 / 140** |
+| **300 tables · 600 rules** (`-Xmx1g`) | `NDJSON` | 360,951 | 15,290 ms | **23,607 rows/s** | 603 / 1024 MB | **140 / 140** |
+| **300 tables · 600 rules** (`-Xmx1g`) | `PARQUET` | 360,951 | 14,638 ms | **24,658 rows/s** | 537 / 1024 MB | **140 / 140** |
+| **150 tables · 300 rules** (Live PG 19) | `LIVE JDBC` (`PG_COPY`) | **180,685** | 34,089 ms | **5,300 rows/s** | 186 / 512 MB | **70 / 70** (150 tables + 150 FKs provisioned, 0 DB errors) |
+
 ## Reproduce Locally
 
 ```bash
 # Re-run multi-scale generation, FPE, and live PostgreSQL 19 COPY vs JDBC_BATCH benchmarks
 ./benchmarks/run-scale-benchmark.sh --with-postgres
+
+# Re-run the 3,000-table / 3,000-rule / 700-invariant / 5M+ row Enterprise Chaos Benchmark under -Xmx512m
+./benchmarks/run-enterprise-chaos-benchmark.sh --tables 3000 --rules-per-type 100 --rows 5000000 --formats IN_MEMORY --heap 512m
+
+# Re-run live PostgreSQL 19 auto-provision + PG_COPY enterprise chaos ingestion (150 tables, 10 broken FK cycles)
+./benchmarks/run-enterprise-chaos-benchmark.sh --tables 150 --rules-per-type 10 --rows 150000 --formats IN_MEMORY --with-postgres
+
+# Or invoke sdg-cli directly against any dialect (POSTGRESQL, MYSQL, SQL_SERVER, ORACLE, DB2_LUW)
+java -Xmx512m -jar sdg-cli/target/sdg-cli.jar benchmark \
+  --profile enterprise --tables 3000 --rules-per-type 100 --rows 5000000 \
+  --formats IN_MEMORY,CSV --dialect POSTGRESQL
 
 # Run the bounded-heap 10M-row streaming scale proof under -Xmx512m
 MAVEN_OPTS="-Xmx512m" ./mvnw -B -pl sdg-core test \

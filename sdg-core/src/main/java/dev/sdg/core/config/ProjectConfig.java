@@ -1,13 +1,16 @@
 package dev.sdg.core.config;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.schema.TableId;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -40,6 +43,93 @@ public class ProjectConfig {
     private List<BusinessInvariantConfig> invariants = new ArrayList<>();
     private MaskingConfig masking;
     private Map<String, TableConfig> tables = new LinkedHashMap<>();
+
+    @JsonIgnore
+    private transient TableKeyIndex tableKeyIndex;
+
+    private record IndexedKey(int order, String rawKey) {}
+
+    private static final class TableKeyIndex {
+        final Map<String, TableConfig> sourceMap;
+        final int size;
+        final Map<String, IndexedKey> byFullCanonical;
+        final Map<String, IndexedKey> byDsAndBare;
+        final Map<String, IndexedKey> bySqlOnly;
+        final Map<String, IndexedKey> byBareOnly;
+        final Map<String, IndexedKey> byRawUpper;
+
+        TableKeyIndex(Map<String, TableConfig> sourceMap) {
+            this.sourceMap = sourceMap;
+            this.size = sourceMap.size();
+            int cap = Math.max(16, size * 2);
+            this.byFullCanonical = new HashMap<>(cap);
+            this.byDsAndBare = new HashMap<>();
+            this.bySqlOnly = new HashMap<>(cap);
+            this.byBareOnly = new HashMap<>(cap);
+            this.byRawUpper = new HashMap<>(cap);
+
+            int pos = 0;
+            for (String rawKey : sourceMap.keySet()) {
+                if (rawKey == null) {
+                    pos++;
+                    continue;
+                }
+                IndexedKey entry = new IndexedKey(pos++, rawKey);
+                byRawUpper.putIfAbsent(rawKey.toUpperCase(Locale.ROOT), entry);
+
+                String trimmed = rawKey.trim();
+                String ds = null;
+                int sep = trimmed.indexOf("::");
+                if (sep > 0 && sep < trimmed.length() - 2) {
+                    ds = trimmed.substring(0, sep).trim();
+                    trimmed = trimmed.substring(sep + 2).trim();
+                }
+                int dot = trimmed.indexOf('.');
+                boolean hasSchema = dot > 0 && dot < trimmed.length() - 1;
+                TableId parsed = TableId.parse(rawKey, null, null);
+                if (ds != null && hasSchema) {
+                    byFullCanonical.putIfAbsent(parsed.canonicalKey(), entry);
+                } else if (ds != null) {
+                    String dsBare = (parsed.dataSource() + "::" + parsed.name()).toUpperCase(Locale.ROOT);
+                    byDsAndBare.putIfAbsent(dsBare, entry);
+                } else if (hasSchema) {
+                    bySqlOnly.putIfAbsent(parsed.sqlName().toUpperCase(Locale.ROOT), entry);
+                } else {
+                    byBareOnly.putIfAbsent(parsed.name().toUpperCase(Locale.ROOT), entry);
+                }
+            }
+        }
+
+        String resolveRawKey(TableId tableId) {
+            IndexedKey best = null;
+            if (tableId.dataSource() != null && tableId.schema() != null) {
+                best = earlier(best, byFullCanonical.get(tableId.canonicalKey()));
+            }
+            if (tableId.dataSource() != null) {
+                String dsBare = (tableId.dataSource() + "::" + tableId.name()).toUpperCase(Locale.ROOT);
+                best = earlier(best, byDsAndBare.get(dsBare));
+            }
+            if (tableId.schema() != null) {
+                best = earlier(best, bySqlOnly.get(tableId.sqlName().toUpperCase(Locale.ROOT)));
+            }
+            best = earlier(best, byBareOnly.get(tableId.name().toUpperCase(Locale.ROOT)));
+            if (best != null) {
+                return best.rawKey();
+            }
+
+            IndexedKey fb = earlier(
+                    byRawUpper.get(tableId.sqlName().toUpperCase(Locale.ROOT)),
+                    byRawUpper.get(tableId.name().toUpperCase(Locale.ROOT))
+            );
+            return fb != null ? fb.rawKey() : null;
+        }
+
+        private static IndexedKey earlier(IndexedKey a, IndexedKey b) {
+            if (a == null) return b;
+            if (b == null) return a;
+            return a.order() <= b.order() ? a : b;
+        }
+    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class AssertionConfig {
@@ -87,22 +177,41 @@ public class ProjectConfig {
     }
 
     public Optional<TableConfig> findTableConfig(TableId tableId) {
-        if (tables == null || tableId == null) return Optional.empty();
-        // 1. Exact qualified match (including dataSource if present)
-        for (Map.Entry<String, TableConfig> entry : tables.entrySet()) {
-            TableId cfgId = TableId.parse(entry.getKey(), tableId.dataSource(), tableId.schema());
-            if (cfgId.equals(tableId)) {
-                return Optional.ofNullable(entry.getValue());
+        if (tables == null || tableId == null || tables.isEmpty()) return Optional.empty();
+        TableKeyIndex idx = getOrBuildTableKeyIndex();
+        String rawKey = idx.resolveRawKey(tableId);
+        if (rawKey != null) {
+            if (tables.containsKey(rawKey)) {
+                return Optional.ofNullable(tables.get(rawKey));
             }
+            // Key was replaced in-place at identical map size; rebuild once and retry
+            idx = rebuildTableKeyIndex();
+            rawKey = idx.resolveRawKey(tableId);
+            return rawKey != null ? Optional.ofNullable(tables.get(rawKey)) : Optional.empty();
         }
-        // 2. Fallback to schema.table or bare table name when single-source or unprefixed
-        for (Map.Entry<String, TableConfig> entry : tables.entrySet()) {
-            if (entry.getKey().equalsIgnoreCase(tableId.sqlName())
-                    || entry.getKey().equalsIgnoreCase(tableId.name())) {
-                return Optional.ofNullable(entry.getValue());
-            }
+        // Fast guard for same-size key swap where new key matches directly
+        if (tables.containsKey(tableId.qualifiedName())
+                || tables.containsKey(tableId.sqlName())
+                || tables.containsKey(tableId.name())) {
+            idx = rebuildTableKeyIndex();
+            rawKey = idx.resolveRawKey(tableId);
+            return rawKey != null ? Optional.ofNullable(tables.get(rawKey)) : Optional.empty();
         }
         return Optional.empty();
+    }
+
+    private TableKeyIndex getOrBuildTableKeyIndex() {
+        TableKeyIndex idx = this.tableKeyIndex;
+        if (idx != null && idx.sourceMap == this.tables && idx.size == this.tables.size()) {
+            return idx;
+        }
+        return rebuildTableKeyIndex();
+    }
+
+    private TableKeyIndex rebuildTableKeyIndex() {
+        TableKeyIndex built = new TableKeyIndex(this.tables);
+        this.tableKeyIndex = built;
+        return built;
     }
 
     public boolean isMultiDataSource() {
@@ -143,7 +252,9 @@ public class ProjectConfig {
     }
 
     private static ColumnRuleConfig findColumnCaseInsensitive(Map<String, ColumnRuleConfig> cols, String name) {
-        if (cols == null) return null;
+        if (cols == null || cols.isEmpty() || name == null) return null;
+        ColumnRuleConfig exact = cols.get(name);
+        if (exact != null) return exact;
         for (Map.Entry<String, ColumnRuleConfig> e : cols.entrySet()) {
             if (e.getKey().equalsIgnoreCase(name)) return e.getValue();
         }
@@ -220,5 +331,8 @@ public class ProjectConfig {
     public MaskingConfig getMasking() { return masking; }
     public void setMasking(MaskingConfig masking) { this.masking = masking; }
     public Map<String, TableConfig> getTables() { return tables; }
-    public void setTables(Map<String, TableConfig> tables) { this.tables = tables; }
+    public void setTables(Map<String, TableConfig> tables) {
+        this.tables = tables;
+        this.tableKeyIndex = null;
+    }
 }

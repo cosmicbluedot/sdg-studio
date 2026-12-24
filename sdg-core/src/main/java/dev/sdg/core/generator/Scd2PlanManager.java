@@ -47,6 +47,17 @@ final class Scd2PlanManager {
             LocalDate refDate,
             RandomGenerator rng
     ) {
+        return createIfConfigured(scd2, table, totalRows, List.of(), refDate, rng);
+    }
+
+    static Scd2PlanManager createIfConfigured(
+            TableConfig.Scd2Config scd2,
+            TableDef table,
+            int totalRows,
+            List<RowAssignmentPlanner.RowAssignment> assignments,
+            LocalDate refDate,
+            RandomGenerator rng
+    ) {
         if (scd2 == null || totalRows <= 0) return null;
         if (scd2.getEffectiveDateColumn() == null || table.findColumn(scd2.getEffectiveDateColumn()).isEmpty()) return null;
         if (scd2.getExpirationDateColumn() == null || table.findColumn(scd2.getExpirationDateColumn()).isEmpty()) return null;
@@ -58,34 +69,61 @@ final class Scd2PlanManager {
 
         List<Slot> plan = new ArrayList<>(totalRows);
         int entityIdx = 0;
-        int remaining = totalRows;
-        while (remaining > 0) {
-            int versions = (minV == maxV) ? minV : rng.nextInt(minV, maxV + 1);
-            versions = Math.min(versions, remaining);
-            long minWindowDays = Math.max(30L, versions * 25L);
-            LocalDate latestStart = refDate.minusDays(minWindowDays);
-            LocalDate start = earliestStart.isBefore(latestStart)
-                    ? earliestStart.plusDays(rng.nextLong(Math.max(1L, ChronoUnit.DAYS.between(earliestStart, latestStart) + 1L)))
-                    : latestStart;
+        int rowCursor = 0;
+        while (rowCursor < totalRows) {
+            // Respect contiguous driving-parent row slices so SCD2 entity versions never cross
+            // parent boundaries and overwrite a different parent's FK values.
+            int sliceEnd = computeDrivingParentSliceEnd(assignments, rowCursor, totalRows);
+            int sliceRemaining = sliceEnd - rowCursor;
+            while (sliceRemaining > 0) {
+                int versions = (minV == maxV) ? minV : rng.nextInt(minV, maxV + 1);
+                versions = Math.min(versions, sliceRemaining);
+                long minWindowDays = Math.max(30L, versions * 25L);
+                LocalDate latestStart = refDate.minusDays(minWindowDays);
+                LocalDate start = earliestStart.isBefore(latestStart)
+                        ? earliestStart.plusDays(rng.nextLong(Math.max(1L, ChronoUnit.DAYS.between(earliestStart, latestStart) + 1L)))
+                        : latestStart;
 
-            LocalDate curEff = start;
-            for (int v = 0; v < versions; v++) {
-                boolean current = (v == versions - 1);
-                LocalDate curExp;
-                if (current) {
-                    curExp = openEnd;
-                } else {
-                    long maxStep = Math.max(5L, ChronoUnit.DAYS.between(curEff, refDate.minusDays((versions - 1 - v) * 2L)));
-                    long dur = maxStep <= 10L ? Math.max(1L, maxStep) : rng.nextLong(10L, Math.min(120L, maxStep) + 1L);
-                    curExp = curEff.plusDays(dur);
+                LocalDate curEff = start;
+                for (int v = 0; v < versions; v++) {
+                    boolean current = (v == versions - 1);
+                    LocalDate curExp;
+                    if (current) {
+                        curExp = openEnd;
+                    } else {
+                        long maxStep = Math.max(5L, ChronoUnit.DAYS.between(curEff, refDate.minusDays((versions - 1 - v) * 2L)));
+                        long dur = maxStep <= 10L ? Math.max(1L, maxStep) : rng.nextLong(10L, Math.min(120L, maxStep) + 1L);
+                        curExp = curEff.plusDays(dur);
+                    }
+                    plan.add(new Slot(entityIdx, v == 0, curEff, curExp, current));
+                    curEff = curExp.plusDays(1);
                 }
-                plan.add(new Slot(entityIdx, v == 0, curEff, curExp, current));
-                curEff = curExp.plusDays(1);
+                entityIdx++;
+                sliceRemaining -= versions;
             }
-            entityIdx++;
-            remaining -= versions;
+            rowCursor = sliceEnd;
         }
         return new Scd2PlanManager(scd2, table, plan);
+    }
+
+    private static int computeDrivingParentSliceEnd(
+            List<RowAssignmentPlanner.RowAssignment> assignments,
+            int startIdx,
+            int totalRows
+    ) {
+        if (assignments == null || startIdx >= assignments.size()) {
+            return totalRows;
+        }
+        Map<String, Object> drivingParent = assignments.get(startIdx).drivingParentRow();
+        if (drivingParent == null) {
+            return totalRows;
+        }
+        int end = startIdx + 1;
+        while (end < totalRows && end < assignments.size()
+                && assignments.get(end).drivingParentRow() == drivingParent) {
+            end++;
+        }
+        return end;
     }
 
     Slot slotForRow(int rowIndex) {

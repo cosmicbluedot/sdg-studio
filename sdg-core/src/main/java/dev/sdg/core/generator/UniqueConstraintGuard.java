@@ -175,8 +175,15 @@ final class UniqueConstraintGuard {
 
     UniqueConstraintGuard(TableDef table, List<LogicalUniqueKeyConfig> logicalUniqueKeys) {
         List<Tracker> all = new ArrayList<>();
+        boolean hasPrimaryKeyTracker = false;
         for (UniqueConstraintDef uc : table.uniqueConstraints()) {
+            if (uc.primaryKey()) {
+                hasPrimaryKeyTracker = true;
+            }
             all.add(new Tracker(uc.columns(), uc.primaryKey(), null));
+        }
+        if (!hasPrimaryKeyTracker && !table.primaryKeyColumns().isEmpty()) {
+            all.add(new Tracker(table.primaryKeyColumns(), true, null));
         }
         if (logicalUniqueKeys != null) {
             for (LogicalUniqueKeyConfig luk : logicalUniqueKeys) {

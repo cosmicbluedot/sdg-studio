@@ -31,15 +31,24 @@ public record TableDef(
 
     public Optional<ColumnDef> findColumn(String columnName) {
         if (columnName == null) return Optional.empty();
-        String target = columnName.trim().toUpperCase(Locale.ROOT);
-        return columns.stream()
-                .filter(c -> c.name().toUpperCase(Locale.ROOT).equals(target))
-                .findFirst();
+        String trimmed = columnName.trim();
+        for (int i = 0; i < columns.size(); i++) {
+            ColumnDef c = columns.get(i);
+            if (c.name().equalsIgnoreCase(trimmed)) {
+                return Optional.of(c);
+            }
+        }
+        return Optional.empty();
     }
 
     public boolean isPrimaryKeyColumn(String columnName) {
-        String target = columnName.toUpperCase(Locale.ROOT);
-        return primaryKeyColumns.stream().anyMatch(pk -> pk.toUpperCase(Locale.ROOT).equals(target));
+        if (columnName == null) return false;
+        for (int i = 0; i < primaryKeyColumns.size(); i++) {
+            if (primaryKeyColumns.get(i).equalsIgnoreCase(columnName)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean isCompositePrimaryKey() {
@@ -50,28 +59,50 @@ public record TableDef(
      * Columns that should be generated (excludes DB-computed and system-temporal columns).
      */
     public List<ColumnDef> generatableColumns() {
-        return columns.stream().filter(c -> !c.isSystemManaged()).toList();
+        List<ColumnDef> result = new ArrayList<>(columns.size());
+        for (int i = 0; i < columns.size(); i++) {
+            ColumnDef c = columns.get(i);
+            if (!c.isSystemManaged()) result.add(c);
+        }
+        return result;
     }
 
     /**
      * Columns suitable for direct JDBC INSERT when identity values are delegated to the database.
      */
     public List<ColumnDef> directInsertColumns(boolean includeIdentity) {
-        return columns.stream()
-                .filter(c -> !c.isSystemManaged() && (includeIdentity || !c.identity()))
-                .toList();
+        List<ColumnDef> result = new ArrayList<>(columns.size());
+        for (int i = 0; i < columns.size(); i++) {
+            ColumnDef c = columns.get(i);
+            if (!c.isSystemManaged() && (includeIdentity || !c.identity())) {
+                result.add(c);
+            }
+        }
+        return result;
     }
 
     public List<CheckConstraintDef> checkConstraintsForColumn(String columnName) {
-        String target = columnName.toUpperCase(Locale.ROOT);
-        return checkConstraints.stream()
-                .filter(ck -> ck.columnName() != null && ck.columnName().toUpperCase(Locale.ROOT).equals(target))
-                .toList();
+        if (columnName == null || checkConstraints.isEmpty()) return List.of();
+        List<CheckConstraintDef> result = null;
+        for (int i = 0; i < checkConstraints.size(); i++) {
+            CheckConstraintDef ck = checkConstraints.get(i);
+            if (ck.columnName() != null && ck.columnName().equalsIgnoreCase(columnName)) {
+                if (result == null) result = new ArrayList<>(2);
+                result.add(ck);
+            }
+        }
+        return result == null ? List.of() : result;
     }
 
     public boolean isForeignKeyNullable(ForeignKeyDef fk) {
-        return fk.sourceColumns().stream()
-                .allMatch(col -> findColumn(col).map(ColumnDef::nullable).orElse(false));
+        List<String> srcCols = fk.sourceColumns();
+        for (int i = 0; i < srcCols.size(); i++) {
+            Optional<ColumnDef> col = findColumn(srcCols.get(i));
+            if (col.isEmpty() || !col.get().nullable()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public TableDef withAdditionalForeignKey(ForeignKeyDef fk) {

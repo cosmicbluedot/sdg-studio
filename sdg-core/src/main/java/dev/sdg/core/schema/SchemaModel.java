@@ -6,8 +6,10 @@ import dev.sdg.core.dialect.DialectType;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -21,6 +23,9 @@ public final class SchemaModel {
     private final DialectType dialect;
     private final Map<TableId, TableDef> tables;
     private final Map<String, DialectType> dataSourceDialects;
+    private final Map<String, TableDef> bySqlNameUpper;
+    private final Map<String, TableDef> byBareNameUpper;
+    private final Map<String, Map<String, TableDef>> byDataSourceAndBareUpper;
 
     public SchemaModel(DialectType dialect, Collection<TableDef> tableDefs) {
         this(dialect, tableDefs, Map.of());
@@ -34,6 +39,22 @@ public final class SchemaModel {
         }
         this.tables = Collections.unmodifiableMap(map);
         this.dataSourceDialects = Collections.unmodifiableMap(new LinkedHashMap<>(dataSourceDialects));
+
+        Map<String, TableDef> sqlIdx = new HashMap<>(map.size() * 2);
+        Map<String, TableDef> bareIdx = new HashMap<>(map.size() * 2);
+        Map<String, Map<String, TableDef>> dsBareIdx = new HashMap<>();
+        for (TableDef table : map.values()) {
+            sqlIdx.putIfAbsent(table.id().sqlName().toUpperCase(Locale.ROOT), table);
+            String bareUpper = table.id().name().toUpperCase(Locale.ROOT);
+            bareIdx.putIfAbsent(bareUpper, table);
+            if (table.id().dataSource() != null) {
+                dsBareIdx.computeIfAbsent(table.id().dataSource().toUpperCase(Locale.ROOT), _ -> new HashMap<>())
+                        .putIfAbsent(bareUpper, table);
+            }
+        }
+        this.bySqlNameUpper = sqlIdx;
+        this.byBareNameUpper = bareIdx;
+        this.byDataSourceAndBareUpper = dsBareIdx;
     }
 
     public Map<String, DialectType> dataSourceDialects() {
@@ -104,16 +125,16 @@ public final class SchemaModel {
         TableDef exact = tables.get(id);
         if (exact != null) return Optional.of(exact);
         if (id.dataSource() == null) {
-            Optional<TableDef> bySql = tables.values().stream()
-                    .filter(t -> t.id().sqlName().equalsIgnoreCase(id.sqlName()))
-                    .findFirst();
-            if (bySql.isPresent()) return bySql;
+            TableDef bySql = bySqlNameUpper.get(id.sqlName().toUpperCase(Locale.ROOT));
+            if (bySql != null) return Optional.of(bySql);
         }
         if (id.schema() == null) {
-            return tables.values().stream()
-                    .filter(t -> (id.dataSource() == null || id.dataSource().equalsIgnoreCase(t.id().dataSource()))
-                            && t.id().name().equalsIgnoreCase(id.name()))
-                    .findFirst();
+            String bareUpper = id.name().toUpperCase(Locale.ROOT);
+            if (id.dataSource() == null) {
+                return Optional.ofNullable(byBareNameUpper.get(bareUpper));
+            }
+            Map<String, TableDef> dsMap = byDataSourceAndBareUpper.get(id.dataSource().toUpperCase(Locale.ROOT));
+            return dsMap != null ? Optional.ofNullable(dsMap.get(bareUpper)) : Optional.empty();
         }
         return Optional.empty();
     }

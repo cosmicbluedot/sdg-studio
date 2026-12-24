@@ -5,8 +5,7 @@ import org.springframework.expression.ExpressionParser;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.expression.spel.support.SimpleEvaluationContext;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,12 +20,13 @@ import java.util.regex.Pattern;
  * and {@code MethodResolver}, preventing type lookups, constructor calls, and arbitrary method
  * invocation regardless of syntax). {@code FORBIDDEN_SPEL} is an early-validation ergonomic check
  * that produces clearer error messages for obvious unsafe constructs and is not relied upon as a
- * standalone sandbox. Expressions are cached in a bounded, lock-free-read cache (default 1,024
- * entries) with a 4,096-character expression cap.
+ * standalone sandbox. Expressions are cached in a bounded LRU cache (default 8,192 entries) with a
+ * 4,096-character expression cap, and pure read-only {@code #row}/{@code #parent} predicates and
+ * arithmetic compile to zero-allocation fast evaluators.
  */
 public final class SpelExpressionEvaluator {
 
-    public static final int DEFAULT_MAX_CACHE_ENTRIES = 1_024;
+    public static final int DEFAULT_MAX_CACHE_ENTRIES = 8_192;
     public static final int MAX_EXPRESSION_LENGTH = 4_096;
 
     public static final SpelExpressionEvaluator SHARED = new SpelExpressionEvaluator(DEFAULT_MAX_CACHE_ENTRIES);
@@ -35,10 +35,12 @@ public final class SpelExpressionEvaluator {
             "(?i)(?:\\bT\\s*\\(|\\bnew\\s+|\\bgetClass\\s*\\(|\\bclassLoader\\b|\\bRuntime\\b|\\bProcessBuilder\\b|\\bSystem\\s*\\.)"
     );
 
+    private record CompiledEntry(Expression spel, FastSpelCompiler.FastEvaluator fast) {}
+
     private final ExpressionParser parser = new SpelExpressionParser();
     private final int maxCacheEntries;
-    private final Map<String, Expression> cache = new ConcurrentHashMap<>();
-    private final Deque<String> insertionOrder = new ArrayDeque<>();
+    private final Map<String, CompiledEntry> cache = new ConcurrentHashMap<>();
+    private final LinkedHashMap<String, Boolean> lruOrder = new LinkedHashMap<>(64, 0.75f, true);
     private final Object evictionLock = new Object();
 
     public SpelExpressionEvaluator() {
@@ -62,14 +64,17 @@ public final class SpelExpressionEvaluator {
 
     public Object evaluate(String expressionText, Map<String, Object> currentRow, ParentContext parentContext) {
         if (expressionText == null || expressionText.isBlank()) return null;
-        Expression expr = compileSafe(expressionText);
+        CompiledEntry entry = compileSafe(expressionText);
+        ParentContext pCtx = parentContext != null ? parentContext : ParentContext.EMPTY;
+        if (entry.fast() != null) {
+            return entry.fast().eval(currentRow, pCtx);
+        }
         SimpleEvaluationContext ctx = SimpleEvaluationContext.forReadOnlyDataBinding().build();
         ctx.setVariable("row", CaseInsensitiveRowView.of(currentRow));
-        ParentContext pCtx = parentContext != null ? parentContext : ParentContext.EMPTY;
         ctx.setVariable("parent", pCtx.drivingParent());
         ctx.setVariable("fk", pCtx.fkParentsView());
         ctx.setVariable("step", pCtx.stepMetadata());
-        return expr.getValue(ctx);
+        return entry.spel().getValue(ctx);
     }
 
     public boolean evaluateBoolean(String expressionText, Map<String, Object> currentRow, ParentContext parentContext) {
@@ -123,8 +128,8 @@ public final class SpelExpressionEvaluator {
         return validateParseOnly(expressionText);
     }
 
-    private Expression compileSafe(String expressionText) {
-        Expression existing = cache.get(expressionText);
+    private CompiledEntry compileSafe(String expressionText) {
+        CompiledEntry existing = cache.get(expressionText);
         if (existing != null) {
             return existing;
         }
@@ -135,19 +140,22 @@ public final class SpelExpressionEvaluator {
             throw new SecurityException("Forbidden SpEL construct (type/reflection/constructor calls are not allowed)");
         }
         Expression parsed = parser.parseExpression(expressionText);
+        FastSpelCompiler.FastEvaluator fast = FastSpelCompiler.tryCompile(expressionText);
+        CompiledEntry created = new CompiledEntry(parsed, fast);
         synchronized (evictionLock) {
-            Expression raced = cache.putIfAbsent(expressionText, parsed);
+            CompiledEntry raced = cache.putIfAbsent(expressionText, created);
             if (raced != null) {
+                lruOrder.get(expressionText);
                 return raced;
             }
-            insertionOrder.addLast(expressionText);
-            while (cache.size() > maxCacheEntries && !insertionOrder.isEmpty()) {
-                String oldest = insertionOrder.pollFirst();
-                if (oldest != null) {
-                    cache.remove(oldest);
-                }
+            lruOrder.put(expressionText, Boolean.TRUE);
+            while (cache.size() > maxCacheEntries && !lruOrder.isEmpty()) {
+                var it = lruOrder.keySet().iterator();
+                String oldest = it.next();
+                it.remove();
+                cache.remove(oldest);
             }
         }
-        return parsed;
+        return created;
     }
 }

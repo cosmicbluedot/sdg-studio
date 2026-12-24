@@ -25,12 +25,11 @@
     }
   },
   "ratchetBaseline": {
-    "sdg-cli/src/main/java/dev/sdg/cli/cmd/BenchmarkCommand.java": 584,
+    "sdg-cli/src/main/java/dev/sdg/cli/cmd/BenchmarkCommand.java": 559,
     "sdg-core/src/main/java/dev/sdg/core/config/ProjectConfigLoader.java": 663,
     "sdg-core/src/main/java/dev/sdg/core/generator/RowAssignmentPlanner.java": 704,
-    "sdg-core/src/main/java/dev/sdg/core/generator/RowGenerationPipeline.java": 557,
     "sdg-core/src/main/java/dev/sdg/core/generator/TableCopulaRuntime.java": 556,
-    "sdg-core/src/main/java/dev/sdg/core/parser/JdbcSchemaIntrospector.java": 707,
+    "sdg-core/src/main/java/dev/sdg/core/parser/JdbcSchemaIntrospector.java": 703,
     "sdg-core/src/main/java/dev/sdg/core/profiler/ProfileApplier.java": 642,
     "sdg-core/src/main/java/dev/sdg/core/schema/SchemaDriftAnalyzer.java": 602,
     "sdg-exporters/src/main/java/dev/sdg/exporters/JdbcBatchExporter.java": 647,

@@ -211,6 +211,7 @@ public record QualityReport(
         private long deferredUpdates;
         private final Map<String, Long> scenarioCounts = new LinkedHashMap<>();
         private final Map<String, ColAcc> columns = new LinkedHashMap<>();
+        private List<ColumnQualityStats> sealedColumns;
 
         Accumulator(TableId tableId, TableMode mode) {
             this.tableId = tableId;
@@ -232,10 +233,26 @@ public record QualityReport(
             deferredUpdates++;
         }
 
+        /**
+         * Finalizes column statistics and releases per-column {@code distinct} HashSet buffers
+         * immediately after a table completes, preventing O(tables * columns * DISTINCT_CAP) heap growth.
+         */
+        void sealColumns() {
+            if (sealedColumns != null) return;
+            List<ColumnQualityStats> colStats = new ArrayList<>(columns.size());
+            for (Map.Entry<String, ColAcc> e : columns.entrySet()) {
+                colStats.add(e.getValue().build(e.getKey()));
+            }
+            sealedColumns = List.copyOf(colStats);
+            columns.clear();
+        }
+
         TableQualityStats build() {
-            List<ColumnQualityStats> colStats = columns.entrySet().stream()
-                    .map(e -> e.getValue().build(e.getKey()))
-                    .toList();
+            List<ColumnQualityStats> colStats = sealedColumns != null
+                    ? sealedColumns
+                    : columns.entrySet().stream()
+                            .map(e -> e.getValue().build(e.getKey()))
+                            .toList();
             return new TableQualityStats(
                     tableId.qualifiedName(), mode, rows, deferredUpdates,
                     Map.copyOf(scenarioCounts), colStats
