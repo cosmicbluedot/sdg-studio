@@ -416,4 +416,25 @@ class ProfileApplierBehaviorTest {
                 quantiles, recDist, 95.0, null, null, null, null, null, null, null, false
         );
     }
+
+    @Test
+    void deserializesPartialPrivacySettingsAndApplyOptionsWithDefaults() {
+        tools.jackson.databind.json.JsonMapper mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+
+        StatisticalProfile.PrivacySettings privacy = mapper.readValue(
+                "{\"kAnonymityThreshold\":7,\"maxCategoriesPerColumn\":30,\"differentialPrivacyEpsilon\":1.5}",
+                StatisticalProfile.PrivacySettings.class);
+        assertThat(privacy.differentialPrivacyEnabled()).isTrue();
+        assertThat(privacy.epsilon()).isEqualTo(1.5);
+        assertThat(privacy.kAnonymityThreshold()).isEqualTo(7);
+        assertThat(privacy.maxEnumCardinality()).isEqualTo(30);
+        assertThat(privacy.suppressPiiHistograms()).isTrue();
+
+        ProfileApplier.ApplyOptions opts = mapper.readValue(
+                "{\"applyNullRates\":false,\"overwriteExisting\":true}",
+                ProfileApplier.ApplyOptions.class);
+        assertThat(opts.applyNullRates()).isFalse();
+        assertThat(opts.applyCurves()).isTrue();
+        assertThat(opts.overwriteExisting()).isTrue();
+    }
 }

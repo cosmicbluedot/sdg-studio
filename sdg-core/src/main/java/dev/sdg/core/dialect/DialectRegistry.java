@@ -449,7 +449,7 @@ public final class DialectRegistry {
                     SELECT OWNER AS TABLE_SCHEMA, TABLE_NAME, CONSTRAINT_NAME, SEARCH_CONDITION_VC AS CHECK_CLAUSE
                     FROM ALL_CONSTRAINTS
                     WHERE CONSTRAINT_TYPE = 'C'
-                      AND GENERATED = 'USER NAME'
+                      AND SEARCH_CONDITION_VC IS NOT NULL
                       AND OWNER NOT IN ('SYS', 'SYSTEM', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS', 'OUTLN', 'DBSNMP')
                     """);
         }

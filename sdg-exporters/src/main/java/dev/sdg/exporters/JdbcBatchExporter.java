@@ -275,9 +275,9 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
 
             boolean overrideSystemValue = explicitIdentityInsert && dialect.type() == DialectType.POSTGRESQL;
             String sql = buildInsertSql(table, currentInsertCols, overrideSystemValue);
-            currentPs = (currentIdentityPkCol != null)
-                    ? connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)
-                    : connection.prepareStatement(sql);
+            currentPs = currentIdentityPkCol == null ? connection.prepareStatement(sql)
+                    : dialect.type() == DialectType.ORACLE ? connection.prepareStatement(sql, new String[]{dialect.quoteIdentifier(currentIdentityPkCol.name())})
+                    : connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
         } catch (SQLException e) {
             throw new IllegalStateException("Failed preparing INSERT for " + table.id() + ": " + e.getMessage(), e);
         }

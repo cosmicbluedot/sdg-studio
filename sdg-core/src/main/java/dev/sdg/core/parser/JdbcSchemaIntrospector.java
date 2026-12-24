@@ -302,25 +302,28 @@ public final class JdbcSchemaIntrospector {
         Map<TableId, TableBuilder> builders = new LinkedHashMap<>();
         String defaultCatalog = connection.getCatalog();
         boolean isMySql = (dialectType == DialectType.MYSQL);
+        String omitCatalog = (isMySql && defaultCatalog != null && !defaultCatalog.isBlank()
+                && patterns.size() == 1 && (patterns.getFirst() == null || patterns.getFirst().equalsIgnoreCase(defaultCatalog)))
+                ? defaultCatalog : null;
         Set<String> historyTables = loadHistoryTables(connection, dialect);
 
         for (String schemaPattern : patterns) {
             int before = builders.size();
-            collectTables(meta, defaultCatalog, isMySql, schemaPattern, tableFilter, historyTables, builders);
+            collectTables(meta, defaultCatalog, isMySql, omitCatalog, schemaPattern, tableFilter, historyTables, builders);
             if (builders.size() == before && schemaPattern != null && isUppercaseCatalogDialect(dialectType)) {
                 String upper = schemaPattern.toUpperCase(Locale.ROOT);
                 if (!upper.equals(schemaPattern)) {
-                    collectTables(meta, defaultCatalog, isMySql, upper, tableFilter, historyTables, builders);
+                    collectTables(meta, defaultCatalog, isMySql, omitCatalog, upper, tableFilter, historyTables, builders);
                 }
             }
         }
 
         for (TableBuilder tb : builders.values()) {
-            String tblCatalog = isMySql ? tb.id.schema() : defaultCatalog;
+            String tblCatalog = isMySql ? (tb.id.schema() != null ? tb.id.schema() : defaultCatalog) : defaultCatalog;
             String tblSchema = isMySql ? null : tb.id.schema();
             loadColumns(meta, tblCatalog, tblSchema, tb, dialect);
             loadPrimaryKey(meta, tblCatalog, tblSchema, tb);
-            loadForeignKeys(meta, tblCatalog, tblSchema, tb, isMySql);
+            loadForeignKeys(meta, tblCatalog, tblSchema, tb, isMySql, omitCatalog);
             loadUniqueIndexes(meta, tblCatalog, tblSchema, tb);
         }
 
@@ -365,13 +368,8 @@ public final class JdbcSchemaIntrospector {
     }
 
     private void collectTables(
-            DatabaseMetaData meta,
-            String defaultCatalog,
-            boolean isMySql,
-            String schemaPattern,
-            Set<String> tableFilter,
-            Set<String> historyTables,
-            Map<TableId, TableBuilder> builders
+            DatabaseMetaData meta, String defaultCatalog, boolean isMySql, String omitCatalog,
+            String schemaPattern, Set<String> tableFilter, Set<String> historyTables, Map<TableId, TableBuilder> builders
     ) throws SQLException {
         String queryCatalog = isMySql
                 ? (schemaPattern != null && !schemaPattern.isBlank() ? schemaPattern : defaultCatalog)
@@ -385,10 +383,10 @@ public final class JdbcSchemaIntrospector {
                     tableSchema = rs.getString("TABLE_CAT");
                 }
                 String tableName = rs.getString("TABLE_NAME");
-                if (isSystemSchema(tableSchema)) continue;
-                if (isHistoryTable(historyTables, tableSchema, tableName)) continue;
-                TableId id = TableId.of(tableSchema, tableName);
-                if (!matchesTableFilter(id, tableFilter)) continue;
+                if (isSystemSchema(tableSchema) || isHistoryTable(historyTables, tableSchema, tableName)) continue;
+                String idSchema = (omitCatalog != null && omitCatalog.equalsIgnoreCase(tableSchema)) ? null : tableSchema;
+                TableId id = TableId.of(idSchema, tableName);
+                if (!matchesTableFilter(id, tableFilter) && !matchesTableFilter(TableId.of(tableSchema, tableName), tableFilter)) continue;
                 builders.computeIfAbsent(id, TableBuilder::new);
             }
         }
@@ -475,20 +473,18 @@ public final class JdbcSchemaIntrospector {
     }
 
     private void loadForeignKeys(
-            DatabaseMetaData meta,
-            String catalog,
-            String schema,
-            TableBuilder tb,
-            boolean isMySql
+            DatabaseMetaData meta, String catalog, String schema, TableBuilder tb, boolean isMySql, String omitCatalog
     ) throws SQLException {
         Map<String, FkAccumulator> grouped = new LinkedHashMap<>();
         try (ResultSet rs = meta.getImportedKeys(catalog, schema, tb.id.name())) {
             while (rs.next()) {
                 String fkName = rs.getString("FK_NAME");
                 String rawPkSchema = rs.getString("PKTABLE_SCHEM");
-                String pkSchema = ((rawPkSchema == null || rawPkSchema.isBlank()) && isMySql)
+                String candidatePkSchema = ((rawPkSchema == null || rawPkSchema.isBlank()) && isMySql)
                         ? rs.getString("PKTABLE_CAT")
                         : rawPkSchema;
+                String pkSchema = (omitCatalog != null && omitCatalog.equalsIgnoreCase(candidatePkSchema))
+                        ? null : candidatePkSchema;
                 String pkTable = rs.getString("PKTABLE_NAME");
                 String pkCol = rs.getString("PKCOLUMN_NAME");
                 String fkCol = rs.getString("FKCOLUMN_NAME");
@@ -505,7 +501,8 @@ public final class JdbcSchemaIntrospector {
 
     private void loadUniqueIndexes(DatabaseMetaData meta, String catalog, String schema, TableBuilder tb) throws SQLException {
         Map<String, TreeMap<Short, String>> indexes = new LinkedHashMap<>();
-        try (ResultSet rs = meta.getIndexInfo(catalog, schema, tb.id.name(), true, false)) {
+        // approximate=true avoids Oracle ojdbc11 invoking SYS.DBMS_STATS (which fails with ORA-20000 on quoted mixed-case tables and read-only users)
+        try (ResultSet rs = meta.getIndexInfo(catalog, schema, tb.id.name(), true, true)) {
             while (rs.next()) {
                 String idxName = rs.getString("INDEX_NAME");
                 String colName = rs.getString("COLUMN_NAME");
@@ -617,12 +614,11 @@ public final class JdbcSchemaIntrospector {
         if (table == null) return null;
         TableBuilder exact = builders.get(TableId.of(schema, table));
         if (exact != null) return exact;
+        TableBuilder unqualified = builders.get(TableId.of(null, table));
+        if (unqualified != null) return unqualified;
         for (TableBuilder tb : builders.values()) {
-            boolean schemaMatch = (schema == null && tb.id.schema() == null)
-                    || (schema != null && schema.equalsIgnoreCase(tb.id.schema()));
-            if (schemaMatch && table.equalsIgnoreCase(tb.id.name())) {
-                return tb;
-            }
+            boolean schemaMatch = (schema == null || tb.id.schema() == null) || schema.equalsIgnoreCase(tb.id.schema());
+            if (schemaMatch && table.equalsIgnoreCase(tb.id.name())) return tb;
         }
         return null;
     }

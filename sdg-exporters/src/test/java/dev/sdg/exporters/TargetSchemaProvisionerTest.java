@@ -616,4 +616,40 @@ class TargetSchemaProvisionerTest {
             }
         }
     }
+
+    @Test
+    void mysqlUnqualifiedTableInspectionIgnoresOtherCatalogsOnSameServer() throws Exception {
+        TableDef unqualified = new TableDef(
+                dev.sdg.core.schema.TableId.of(null, "merchants"),
+                List.of(dev.sdg.core.schema.ColumnDef.builder("merchant_id", dev.sdg.core.schema.LogicalType.BIGINT)
+                        .nullable(false).build()),
+                List.of("merchant_id"), List.of(), List.of(), List.of());
+
+        try (Connection conn = DriverManager.getConnection(freshH2MysqlUrl("my_staging_empty"), "sa", "")) {
+            try (Statement st = conn.createStatement()) {
+                st.execute("CREATE SCHEMA other_source_db");
+                st.execute("CREATE TABLE other_source_db.merchants (merchant_id BIGINT PRIMARY KEY)");
+            }
+            ProvisionPlan plan = TargetSchemaProvisioner.plan(
+                    conn, DialectType.MYSQL, List.of(unqualified), ProvisionOptions.safeAdditive(false), MYSQL_DEV_URL);
+            assertThat(plan.tables()).hasSize(1);
+            assertThat(plan.tables().getFirst().status()).isEqualTo(TableProvisionStatus.MISSING);
+            assertThat(plan.createTableStatements()).hasSize(1);
+        }
+    }
+
+    @Test
+    void buildsOracleCrossSchemaReferencesGrantOnlyForDifferentSchemas() {
+        String crossSchemaFk = "ALTER TABLE \"ERP_BILLING\".\"CUSTOMERS\" "
+                + "ADD CONSTRAINT \"FK_CUST_TENANT\" FOREIGN KEY (\"TENANT_ID\") "
+                + "REFERENCES \"ERP_CORE\".\"TENANTS\" (\"TENANT_ID\")";
+        assertThat(TargetSchemaProvisionSupport.buildOracleCrossSchemaGrant(crossSchemaFk))
+                .contains("GRANT REFERENCES ON \"ERP_CORE\".\"TENANTS\" TO \"ERP_BILLING\"");
+
+        String sameSchemaFk = "ALTER TABLE \"ERP_CORE\".\"DEPARTMENTS\" "
+                + "ADD CONSTRAINT \"FK_DEPT_TENANT\" FOREIGN KEY (\"TENANT_ID\") "
+                + "REFERENCES \"ERP_CORE\".\"TENANTS\" (\"TENANT_ID\")";
+        assertThat(TargetSchemaProvisionSupport.buildOracleCrossSchemaGrant(sameSchemaFk)).isEmpty();
+        assertThat(TargetSchemaProvisionSupport.buildOracleCrossSchemaGrant(null)).isEmpty();
+    }
 }

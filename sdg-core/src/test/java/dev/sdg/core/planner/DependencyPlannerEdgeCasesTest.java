@@ -241,4 +241,39 @@ class DependencyPlannerEdgeCasesTest {
 
         assertThat(k1).isEqualTo(k2).isNotEqualTo(k3).isNotEqualTo("other");
     }
+
+    @Test
+    void dependencyPlannerHonorsProjectTablesAndBoundsChildExpansionToProjectScope() {
+        String ddl = """
+                CREATE TABLE tenants (tenant_id BIGINT PRIMARY KEY);
+                CREATE TABLE customers (
+                    customer_id BIGINT PRIMARY KEY,
+                    tenant_id BIGINT NOT NULL REFERENCES tenants(tenant_id)
+                );
+                CREATE TABLE invoices (
+                    invoice_id BIGINT PRIMARY KEY,
+                    customer_id BIGINT NOT NULL REFERENCES customers(customer_id)
+                );
+                CREATE TABLE unscoped_audit_001 (
+                    audit_id BIGINT PRIMARY KEY,
+                    tenant_id BIGINT NOT NULL REFERENCES tenants(tenant_id)
+                );
+                """;
+        SchemaModel schema = new dev.sdg.core.parser.DdlSchemaParser().parse(ddl, DialectType.POSTGRESQL);
+        ProjectConfig cfg = new ProjectConfig();
+        cfg.setDialect(DialectType.POSTGRESQL);
+        cfg.setProjectTables(List.of("customers", "invoices"));
+
+        GenerationPlan scopedPlan = new DependencyPlanner().plan(schema, cfg);
+        assertThat(scopedPlan.insertOrder())
+                .extracting(tp -> tp.table().id().name())
+                .containsExactly("tenants", "customers", "invoices");
+
+        cfg.setSubsetTables(List.of("tenants"));
+        cfg.setIncludeChildTables(true);
+        GenerationPlan childBoundedPlan = new DependencyPlanner().plan(schema, cfg);
+        assertThat(childBoundedPlan.insertOrder())
+                .extracting(tp -> tp.table().id().name())
+                .containsExactly("tenants", "customers", "invoices");
+    }
 }

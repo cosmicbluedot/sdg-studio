@@ -78,12 +78,15 @@ export function RunPanel({
     setScopeMode(projectScope.hasScope ? 'project' : 'all');
   }, [workspace, projectScope.hasScope]);
 
-  const effectiveSubsetTables =
-    scopeMode === 'project' && projectScope.hasScope
-      ? Array.from(projectScope.coreIds)
-      : scopeMode === 'subset' && subsetTables.length > 0
-        ? subsetTables
-        : undefined;
+  const effectiveSubsetTables = useMemo(
+    () =>
+      scopeMode === 'project' && projectScope.hasScope
+        ? Array.from(projectScope.coreIds)
+        : scopeMode === 'subset' && subsetTables.length > 0
+          ? subsetTables
+          : undefined,
+    [scopeMode, projectScope.hasScope, projectScope.coreIds, subsetTables]
+  );
   const [targets, setTargets] = useState<Record<string, JdbcTargetSpec>>(() =>
     buildInitialTargets(workspace, dataSources)
   );
@@ -129,25 +132,31 @@ export function RunPanel({
   }, [runs, onRunCountChange]);
 
   // Sync the Runs card's active seed & table slice to the single top-bar Live Preview button
+  // Deduplicated by serialized value signature so parent re-renders or fresh array props never loop.
+  const onPreviewContextChangeRef = useRef(onPreviewContextChange);
+  onPreviewContextChangeRef.current = onPreviewContextChange;
+  const lastPreviewSigRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!onPreviewContextChange) return;
+    const cb = onPreviewContextChangeRef.current;
+    if (!cb) return;
     const isCustomSlice = scopeMode === 'subset' && subsetTables.length > 0;
     const scopeLabel = isCustomSlice
       ? `Custom Slice (${subsetTables.length} table${subsetTables.length === 1 ? '' : 's'})`
       : scopeMode === 'project' && projectScope.hasScope
         ? `Project Scope (${projectScope.corePlusFkIds.size} tables)`
         : undefined;
-    onPreviewContextChange({
+    const nextCtx: LivePreviewLaunchContext = {
       subsetTables: effectiveSubsetTables,
       includeChildTables: isCustomSlice ? includeChildTables : false,
       seed: seedOverride,
       scopeLabel,
-    });
-    return () => {
-      onPreviewContextChange(null);
     };
+    const sig = JSON.stringify(nextCtx);
+    if (lastPreviewSigRef.current === sig) return;
+    lastPreviewSigRef.current = sig;
+    cb(nextCtx);
   }, [
-    onPreviewContextChange,
     scopeMode,
     subsetTables,
     includeChildTables,
@@ -156,6 +165,13 @@ export function RunPanel({
     projectScope.hasScope,
     projectScope.corePlusFkIds.size,
   ]);
+
+  useEffect(() => {
+    return () => {
+      lastPreviewSigRef.current = null;
+      onPreviewContextChangeRef.current?.(null);
+    };
+  }, []);
 
   function updateTarget(dsId: string, patch: Partial<JdbcTargetSpec>) {
     setTargets((prev) => {

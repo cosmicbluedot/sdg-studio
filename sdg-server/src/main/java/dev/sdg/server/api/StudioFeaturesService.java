@@ -66,10 +66,30 @@ public class StudioFeaturesService {
                     + "WHERE LOWER(TABLE_SCHEMA) = ? AND LOWER(TABLE_NAME) = ?";
     private static final String SQL_VIEW_DEF_BY_NAME =
             "SELECT VIEW_DEFINITION FROM INFORMATION_SCHEMA.VIEWS WHERE LOWER(TABLE_NAME) = ?";
+    private static final String SQL_VIEW_DEF_ORACLE_SCHEMA =
+            "SELECT TEXT FROM ALL_VIEWS WHERE UPPER(OWNER) = UPPER(?) AND UPPER(VIEW_NAME) = UPPER(?)";
+    private static final String SQL_VIEW_DEF_ORACLE_USER =
+            "SELECT TEXT FROM USER_VIEWS WHERE UPPER(VIEW_NAME) = UPPER(?)";
+    private static final String SQL_VIEW_DEF_DB2_LUW_SCHEMA =
+            "SELECT TEXT FROM SYSCAT.VIEWS WHERE UPPER(RTRIM(VIEWSCHEMA)) = UPPER(?) AND UPPER(VIEWNAME) = UPPER(?)";
+    private static final String SQL_VIEW_DEF_DB2_LUW_NAME =
+            "SELECT TEXT FROM SYSCAT.VIEWS WHERE UPPER(VIEWNAME) = UPPER(?)";
+    private static final String SQL_VIEW_DEF_DB2_ZOS_SCHEMA =
+            "SELECT TEXT FROM SYSIBM.SYSVIEWS WHERE UPPER(RTRIM(CREATOR)) = UPPER(?) AND UPPER(NAME) = UPPER(?)";
+    private static final String SQL_VIEW_DEF_DB2_ZOS_NAME =
+            "SELECT TEXT FROM SYSIBM.SYSVIEWS WHERE UPPER(NAME) = UPPER(?)";
+    private static final String SQL_VIEW_DEF_MSSQL_SCHEMA =
+            "SELECT m.definition FROM sys.sql_modules m JOIN sys.views v ON m.object_id = v.object_id "
+                    + "JOIN sys.schemas s ON v.schema_id = s.schema_id WHERE LOWER(s.name) = ? AND LOWER(v.name) = ?";
+    private static final String SQL_VIEW_DEF_MSSQL_NAME =
+            "SELECT m.definition FROM sys.sql_modules m JOIN sys.views v ON m.object_id = v.object_id "
+                    + "WHERE LOWER(v.name) = ?";
 
     private static final Set<String> SYSTEM_SCHEMAS_UPPER = Set.of(
-            "INFORMATION_SCHEMA", "PG_CATALOG", "PG_TOAST", "SYS", "MYSQL",
-            "PERFORMANCE_SCHEMA", "SYSCAT", "SYSIBM", "SYSSTAT", "SYSTOOLS"
+            "INFORMATION_SCHEMA", "PG_CATALOG", "PG_TOAST", "SYS", "SYSTEM", "MYSQL",
+            "PERFORMANCE_SCHEMA", "SYSCAT", "SYSIBM", "SYSIBMADM", "SYSSTAT", "SYSTOOLS", "SQLJ", "NULLID",
+            "XDB", "CTXSYS", "MDSYS", "ORDDATA", "ORDSYS", "OUTLN", "DBSNMP", "DVSYS", "LBACSYS",
+            "WMSYS", "OJVMSYS", "GSMADMIN_INTERNAL", "AUDSYS", "ANONYMOUS", "APPQOSSYS", "GGSYS"
     );
 
     private final WorkspaceService workspaceService;
@@ -147,9 +167,10 @@ public class StudioFeaturesService {
         try (Connection conn = openConnection(resolvedUrl, resolvedUser, resolvedPass, true)) {
             DatabaseMetaData meta = conn.getMetaData();
             String catalog = (dialect == DialectType.MYSQL && filter != null) ? filter : null;
+            String schemaPattern = (dialect != DialectType.MYSQL && filter != null) ? filter : null;
             boolean defWarned = false;
             boolean truncated = false;
-            try (ResultSet rs = meta.getTables(catalog, null, "%", new String[]{"VIEW"})) {
+            try (ResultSet rs = meta.getTables(catalog, schemaPattern, "%", new String[]{"VIEW"})) {
                 while (rs.next()) {
                     String viewSchema = extractViewSchema(rs, dialect);
                     String viewName = rs.getString("TABLE_NAME");
@@ -160,7 +181,7 @@ public class StudioFeaturesService {
                     }
                     String definitionSql = null;
                     try {
-                        definitionSql = lookupViewDefinition(conn, viewSchema, viewName);
+                        definitionSql = lookupViewDefinition(conn, dialect, viewSchema, viewName);
                     } catch (SQLException ex) {
                         if (!defWarned) {
                             defWarned = true;
@@ -306,9 +327,12 @@ public class StudioFeaturesService {
         planCfg.setDialect(cfg.getDialect());
         planCfg.setLogicalForeignKeys(cfg.getLogicalForeignKeys());
         planCfg.setTables(cfg.getTables());
+        planCfg.setProjectTables(cfg.getProjectTables());
 
         List<String> effectiveSubset = selectEffectiveSubset(subsetTables, cfg);
-        if (!effectiveSubset.isEmpty()) {
+        boolean isProjectScopeDefault = (subsetTables == null || subsetTables.isEmpty())
+                && (cfg.getSubsetTables() == null || cfg.getSubsetTables().isEmpty());
+        if (!effectiveSubset.isEmpty() && !isProjectScopeDefault) {
             planCfg.setSubsetTables(effectiveSubset);
             planCfg.setIncludeChildTables(includeChildTables != null ? includeChildTables : cfg.isIncludeChildTables());
         }
@@ -386,9 +410,35 @@ public class StudioFeaturesService {
         return viewSchema == null || !SYSTEM_SCHEMAS_UPPER.contains(viewSchema.toUpperCase(Locale.ROOT));
     }
 
-    private static String lookupViewDefinition(Connection conn, String viewSchema, String viewName) throws SQLException {
+    static String resolveViewDefinitionQuery(DialectType dialect, boolean hasSchema) {
+        return switch (dialect == null ? DialectType.GENERIC : dialect) {
+            case ORACLE -> hasSchema ? SQL_VIEW_DEF_ORACLE_SCHEMA : SQL_VIEW_DEF_ORACLE_USER;
+            case DB2_LUW -> hasSchema ? SQL_VIEW_DEF_DB2_LUW_SCHEMA : SQL_VIEW_DEF_DB2_LUW_NAME;
+            case DB2_ZOS -> hasSchema ? SQL_VIEW_DEF_DB2_ZOS_SCHEMA : SQL_VIEW_DEF_DB2_ZOS_NAME;
+            case SQL_SERVER -> hasSchema ? SQL_VIEW_DEF_MSSQL_SCHEMA : SQL_VIEW_DEF_MSSQL_NAME;
+            case POSTGRESQL, MYSQL, GENERIC -> hasSchema ? SQL_VIEW_DEF_WITH_SCHEMA : SQL_VIEW_DEF_BY_NAME;
+        };
+    }
+
+    private static String lookupViewDefinition(
+            Connection conn, DialectType dialect, String viewSchema, String viewName
+    ) throws SQLException {
         boolean hasSchema = viewSchema != null && !viewSchema.isBlank();
-        String sql = hasSchema ? SQL_VIEW_DEF_WITH_SCHEMA : SQL_VIEW_DEF_BY_NAME;
+        String sql = resolveViewDefinitionQuery(dialect, hasSchema);
+        String fallbackSql = hasSchema ? SQL_VIEW_DEF_WITH_SCHEMA : SQL_VIEW_DEF_BY_NAME;
+        try {
+            return querySingleViewDefinition(conn, sql, hasSchema, viewSchema, viewName);
+        } catch (SQLException ex) {
+            if (!sql.equals(fallbackSql)) {
+                return querySingleViewDefinition(conn, fallbackSql, hasSchema, viewSchema, viewName);
+            }
+            throw ex;
+        }
+    }
+
+    private static String querySingleViewDefinition(
+            Connection conn, String sql, boolean hasSchema, String viewSchema, String viewName
+    ) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setQueryTimeout(METADATA_QUERY_TIMEOUT_SECONDS);
             if (hasSchema) {

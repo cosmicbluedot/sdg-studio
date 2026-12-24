@@ -464,6 +464,38 @@ class ColumnGeneratorAndPoolBehaviorTest {
         );
     }
 
+    @Test
+    void autoValueGeneratorHonorsOneSidedCheckBoundsAndDecimalPrecision() throws Exception {
+        String ddl = """
+                CREATE TABLE employees (
+                    employee_id BIGINT PRIMARY KEY,
+                    salary_usd NUMERIC(12, 2) NOT NULL CHECK (salary_usd >= 30000.00),
+                    tax_rate NUMERIC(5, 4) NOT NULL CHECK (tax_rate >= 0),
+                    freezer_temp_c INTEGER NOT NULL CHECK (freezer_temp_c <= -15)
+                );
+                """;
+        dev.sdg.core.schema.SchemaModel schema = new dev.sdg.core.parser.DdlSchemaParser()
+                .parse(ddl, dev.sdg.core.dialect.DialectType.POSTGRESQL);
+        ProjectConfig cfg = new ProjectConfig();
+        cfg.setDialect(dev.sdg.core.dialect.DialectType.POSTGRESQL);
+        cfg.setSeed(2026L);
+        cfg.setDefaultRows(50);
+
+        RowSink.InMemory sink = new RowSink.InMemory();
+        new SyntheticDataGenerator().generate(schema, cfg, sink);
+
+        var rows = sink.rowsFor(schema.findTable("employees").orElseThrow().id());
+        assertThat(rows).hasSize(50);
+        for (var row : rows) {
+            BigDecimal salary = new BigDecimal(row.values().get("salary_usd").toString());
+            BigDecimal taxRate = new BigDecimal(row.values().get("tax_rate").toString());
+            int temp = ((Number) row.values().get("freezer_temp_c")).intValue();
+            assertThat(salary).isGreaterThanOrEqualTo(new BigDecimal("30000.00"));
+            assertThat(taxRate).isBetween(BigDecimal.ZERO, new BigDecimal("9.9999"));
+            assertThat(temp).isLessThanOrEqualTo(-15);
+        }
+    }
+
     private static TableDef buildPoolTable() {
         return new TableDef(
                 TableId.of("POOL_T"),

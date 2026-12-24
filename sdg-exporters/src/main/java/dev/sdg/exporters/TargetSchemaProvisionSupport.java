@@ -9,7 +9,9 @@ import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -20,7 +22,47 @@ final class TargetSchemaProvisionSupport {
 
     static final String DEFAULT_TARGET_TOKEN = "TARGET";
 
+    private static final Pattern ORACLE_CROSS_SCHEMA_FK = Pattern.compile(
+            "^ALTER\\s+TABLE\\s+\"([^\"]+)\"\\.\"[^\"]+\"\\s+.*?\\s+REFERENCES\\s+(\"(?<tgtSchema>[^\"]+)\"\\.\"[^\"]+\")\\s*\\(",
+            Pattern.CASE_INSENSITIVE
+    );
+
     private TargetSchemaProvisionSupport() {}
+
+    /**
+     * Oracle requires the child table's owner schema to hold explicit {@code REFERENCES} privilege
+     * on the parent table before adding a cross-schema foreign key. Best-effort executes the grant
+     * (and ignores insufficient-privilege errors when the caller is non-DBA and grants already exist).
+     */
+    static Optional<String> buildOracleCrossSchemaGrant(String fkSql) {
+        if (fkSql == null) {
+            return Optional.empty();
+        }
+        Matcher m = ORACLE_CROSS_SCHEMA_FK.matcher(fkSql.trim());
+        if (!m.find()) {
+            return Optional.empty();
+        }
+        String srcSchema = m.group(1);
+        String tgtQualified = m.group(2);
+        String tgtSchema = m.group("tgtSchema");
+        if (srcSchema.equalsIgnoreCase(tgtSchema)) {
+            return Optional.empty();
+        }
+        return Optional.of("GRANT REFERENCES ON " + tgtQualified + " TO \"" + srcSchema.replace("\"", "\"\"") + "\"");
+    }
+
+    static void applyOracleCrossSchemaGrantIfNeeded(Statement st, DialectType dialect, String fkSql) {
+        if (dialect != DialectType.ORACLE) {
+            return;
+        }
+        buildOracleCrossSchemaGrant(fkSql).ifPresent(grantSql -> {
+            try {
+                st.execute(grantSql);
+            } catch (SQLException ignored) {
+                // Non-DBA callers may already have pre-granted REFERENCES; let the subsequent ALTER TABLE decide.
+            }
+        });
+    }
 
     static Set<String> loadExistingSchemasUpper(
             Connection targetConn, DialectType dialectType
@@ -53,34 +95,48 @@ final class TargetSchemaProvisionSupport {
     ) throws SQLException {
         DatabaseMetaData md = targetConn.getMetaData();
         String defaultCatalog = targetConn.getCatalog();
+        String defaultSchema = safeGetSchema(targetConn);
         String schema = table.id().schema();
         String name = table.id().name();
         boolean isMySql = dialectType == DialectType.MYSQL;
         Set<String> cols = new HashSet<>();
 
         if (isMySql && schema != null) {
-            collectColumns(md, schema, null, name, schema, name, true, cols);
+            collectColumns(md, schema, null, name, schema, defaultSchema, name, true, cols);
         }
         if (cols.isEmpty()) {
-            collectColumns(md, defaultCatalog, schema, name, schema, name, isMySql, cols);
+            collectColumns(md, defaultCatalog, schema != null ? schema : defaultSchema, name,
+                    schema, defaultSchema, name, isMySql, cols);
         }
         if (cols.isEmpty() && schema != null) {
-            collectColumns(md, null, schema.toUpperCase(Locale.ROOT), name.toUpperCase(Locale.ROOT),
-                    schema, name, isMySql, cols);
+            collectColumns(md, isMySql ? schema : null, schema.toUpperCase(Locale.ROOT), name.toUpperCase(Locale.ROOT),
+                    schema, defaultSchema, name, isMySql, cols);
         }
         if (cols.isEmpty()) {
-            collectColumns(md, null, schema != null ? schema.toLowerCase(Locale.ROOT) : null,
-                    name.toLowerCase(Locale.ROOT), schema, name, isMySql, cols);
+            String lowerSch = schema != null ? schema.toLowerCase(Locale.ROOT)
+                    : (defaultSchema != null ? defaultSchema.toLowerCase(Locale.ROOT) : null);
+            collectColumns(md, isMySql ? (schema != null ? schema : defaultCatalog) : null, lowerSch,
+                    name.toLowerCase(Locale.ROOT), schema, defaultSchema, name, isMySql, cols);
         }
         if (cols.isEmpty() && schema == null) {
-            collectColumns(md, defaultCatalog, null, name.toUpperCase(Locale.ROOT), null, name, isMySql, cols);
+            collectColumns(md, defaultCatalog, defaultSchema, name.toUpperCase(Locale.ROOT),
+                    null, defaultSchema, name, isMySql, cols);
         }
         return cols;
     }
 
+    private static String safeGetSchema(Connection conn) {
+        try {
+            String s = conn.getSchema();
+            return (s == null || s.isBlank()) ? null : s;
+        } catch (SQLException | AbstractMethodError | RuntimeException e) {
+            return null;
+        }
+    }
+
     private static void collectColumns(
             DatabaseMetaData md, String catalog, String schemaPattern, String tablePattern,
-            String expectedSchema, String expectedTable, boolean isMySql, Set<String> out
+            String expectedSchema, String connDefaultSchema, String expectedTable, boolean isMySql, Set<String> out
     ) throws SQLException {
         try (ResultSet rs = md.getColumns(catalog, schemaPattern, tablePattern, "%")) {
             while (rs.next()) {
@@ -93,6 +149,19 @@ final class TargetSchemaProvisionSupport {
                             || (isMySql && expectedSchema.equalsIgnoreCase(rs.getString("TABLE_CAT")));
                     if (!matches) {
                         continue;
+                    }
+                } else {
+                    if (isMySql && catalog != null && !catalog.isBlank()) {
+                        String rowCat = rs.getString("TABLE_CAT");
+                        if (rowCat != null && !rowCat.isBlank() && !catalog.equalsIgnoreCase(rowCat)) {
+                            continue;
+                        }
+                    }
+                    if (connDefaultSchema != null) {
+                        String rowSchem = rs.getString("TABLE_SCHEM");
+                        if (rowSchem != null && !rowSchem.isBlank() && !connDefaultSchema.equalsIgnoreCase(rowSchem)) {
+                            continue;
+                        }
                     }
                 }
                 String colName = rs.getString("COLUMN_NAME");
