@@ -80,12 +80,14 @@ public final class DependencyPlanner {
         // 3. Detect & break multi-table cycles via nullable foreign keys
         breakCycles(graph, schema, activeFksByTable, deferredFksByTable, allDeferred);
 
-        // 4. Topological sort (deterministic tie-breaking by canonical TableId)
-        TopologicalOrderIterator<TableId, DefaultEdge> topo = new TopologicalOrderIterator<>(graph, Comparator.naturalOrder());
-        List<TablePlan> insertOrder = new ArrayList<>();
+        // 4. Component-grouped deterministic topological sort:
+        //    Finish each weakly connected component completely before starting the next so parent pools,
+        //    rollups, and deferred cycle buffers are evicted per component (O(1) peak heap across pods).
+        //    For single-component schemas, this produces the exact same order as a global min-heap topo sort.
+        List<TableId> orderedIds = componentGroupedTopologicalOrder(graph);
+        List<TablePlan> insertOrder = new ArrayList<>(orderedIds.size());
 
-        while (topo.hasNext()) {
-            TableId tableId = topo.next();
+        for (TableId tableId : orderedIds) {
             TableDef table = schema.requireTable(tableId);
             TableConfig tc = config.findTableConfig(tableId).orElse(null);
             TableMode mode = tc != null ? tc.getMode() : TableMode.GENERATE;
@@ -105,6 +107,69 @@ public final class DependencyPlanner {
 
         List<TableId> deleteOrder = GenerationPlan.reverseOf(insertOrder);
         return new GenerationPlan(insertOrder, deleteOrder, allDeferred);
+    }
+
+    private static List<TableId> componentGroupedTopologicalOrder(Graph<TableId, DefaultEdge> graph) {
+        Set<TableId> vertices = graph.vertexSet();
+        if (vertices.isEmpty()) return List.of();
+
+        // Discover weakly connected components via BFS over incoming + outgoing edges
+        Set<TableId> visited = new HashSet<>(vertices.size() * 2);
+        List<Set<TableId>> components = new ArrayList<>();
+        Deque<TableId> bfs = new ArrayDeque<>();
+        for (TableId start : vertices) {
+            if (!visited.add(start)) continue;
+            Set<TableId> comp = new LinkedHashSet<>();
+            bfs.add(start);
+            while (!bfs.isEmpty()) {
+                TableId cur = bfs.poll();
+                comp.add(cur);
+                for (DefaultEdge e : graph.outgoingEdgesOf(cur)) {
+                    TableId next = graph.getEdgeTarget(e);
+                    if (visited.add(next)) bfs.add(next);
+                }
+                for (DefaultEdge e : graph.incomingEdgesOf(cur)) {
+                    TableId prev = graph.getEdgeSource(e);
+                    if (visited.add(prev)) bfs.add(prev);
+                }
+            }
+            components.add(comp);
+        }
+
+        if (components.size() <= 1) {
+            List<TableId> ordered = new ArrayList<>(vertices.size());
+            TopologicalOrderIterator<TableId, DefaultEdge> topo =
+                    new TopologicalOrderIterator<>(graph, Comparator.naturalOrder());
+            while (topo.hasNext()) ordered.add(topo.next());
+            return ordered;
+        }
+
+        // Deterministically sort components by minimum canonical TableId and Kahn-sort each component
+        components.sort(Comparator.comparing(Collections::min));
+        List<TableId> ordered = new ArrayList<>(vertices.size());
+        for (Set<TableId> comp : components) {
+            Map<TableId, Integer> inDegree = new HashMap<>(comp.size() * 2);
+            PriorityQueue<TableId> ready = new PriorityQueue<>(Comparator.naturalOrder());
+            for (TableId v : comp) {
+                int deg = graph.inDegreeOf(v);
+                inDegree.put(v, deg);
+                if (deg == 0) ready.add(v);
+            }
+            while (!ready.isEmpty()) {
+                TableId cur = ready.poll();
+                ordered.add(cur);
+                for (DefaultEdge e : graph.outgoingEdgesOf(cur)) {
+                    TableId child = graph.getEdgeTarget(e);
+                    Integer rem = inDegree.get(child);
+                    if (rem != null) {
+                        int nextDeg = rem - 1;
+                        inDegree.put(child, nextDeg);
+                        if (nextDeg == 0) ready.add(child);
+                    }
+                }
+            }
+        }
+        return ordered;
     }
 
     public static SchemaModel enrichWithLogicalForeignKeys(SchemaModel schema, ProjectConfig config) {
@@ -217,31 +282,38 @@ public final class DependencyPlanner {
         while (true) {
             KosarajuStrongConnectivityInspector<TableId, DefaultEdge> scc =
                     new KosarajuStrongConnectivityInspector<>(graph);
-            List<Set<TableId>> cyclicComponents = scc.stronglyConnectedSets().stream()
-                    .filter(set -> set.size() > 1)
-                    .toList();
+            List<Set<TableId>> cyclicComponents = new ArrayList<>();
+            for (Set<TableId> set : scc.stronglyConnectedSets()) {
+                if (set.size() > 1) {
+                    cyclicComponents.add(set);
+                }
+            }
             if (cyclicComponents.isEmpty()) {
                 return;
             }
 
-            Set<TableId> cycle = cyclicComponents.getFirst();
-            ForeignKeyDef nullableEdgeToDefer = findNullableCycleEdge(cycle, schema, activeFksByTable);
-            if (nullableEdgeToDefer == null) {
-                throw new IllegalStateException(
-                        "Unbreakable cyclic foreign key dependency among tables " + cycle
-                                + ": at least one FK edge in the cycle must be nullable.");
-            }
+            // Sort disjoint strongly connected components deterministically by min TableId and break
+            // one nullable edge per component in the same pass (2 passes instead of K+1 for K disjoint cycles)
+            cyclicComponents.sort(Comparator.comparing(c -> Collections.min(c)));
+            for (Set<TableId> cycle : cyclicComponents) {
+                ForeignKeyDef nullableEdgeToDefer = findNullableCycleEdge(cycle, schema, activeFksByTable);
+                if (nullableEdgeToDefer == null) {
+                    throw new IllegalStateException(
+                            "Unbreakable cyclic foreign key dependency among tables " + cycle
+                                    + ": at least one FK edge in the cycle must be nullable.");
+                }
 
-            // Defer this nullable FK to post-insert UPDATE and remove the graph edge
-            TableId child = nullableEdgeToDefer.sourceTable();
-            activeFksByTable.get(child).remove(nullableEdgeToDefer);
-            deferredFksByTable.get(child).add(nullableEdgeToDefer);
-            allDeferred.add(nullableEdgeToDefer);
+                // Defer this nullable FK to post-insert UPDATE and remove the graph edge
+                TableId child = nullableEdgeToDefer.sourceTable();
+                activeFksByTable.get(child).remove(nullableEdgeToDefer);
+                deferredFksByTable.get(child).add(nullableEdgeToDefer);
+                allDeferred.add(nullableEdgeToDefer);
 
-            boolean stillHasOtherEdge = activeFksByTable.get(child).stream()
-                    .anyMatch(fk -> fk.targetTable().equals(nullableEdgeToDefer.targetTable()));
-            if (!stillHasOtherEdge) {
-                graph.removeEdge(nullableEdgeToDefer.targetTable(), child);
+                boolean stillHasOtherEdge = activeFksByTable.get(child).stream()
+                        .anyMatch(fk -> fk.targetTable().equals(nullableEdgeToDefer.targetTable()));
+                if (!stillHasOtherEdge) {
+                    graph.removeEdge(nullableEdgeToDefer.targetTable(), child);
+                }
             }
         }
     }

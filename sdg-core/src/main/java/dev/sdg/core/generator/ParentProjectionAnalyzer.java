@@ -53,6 +53,10 @@ final class ParentProjectionAnalyzer {
         Map<TableId, Set<String>> retained = new HashMap<>();
         Map<TableId, Integer> lastConsumer = new HashMap<>();
         List<TablePlan> order = plan.insertOrder();
+        Map<TableId, Integer> stepByTableId = new HashMap<>(order.size() * 2);
+        for (int i = 0; i < order.size(); i++) {
+            stepByTableId.put(order.get(i).table().id(), i);
+        }
 
         for (int idx = 0; idx < order.size(); idx++) {
             final int stepIdx = idx;
@@ -67,8 +71,10 @@ final class ParentProjectionAnalyzer {
             }
             for (ForeignKeyDef fk : tp.deferredForeignKeys()) {
                 addRetained(retained, fk.targetTable(), fk.targetColumns());
-                // Needed after the main loop for deferred cycle updates
-                markConsumer(lastConsumer, fk.targetTable(), Integer.MAX_VALUE);
+                // Retain target pool only until both source & target tables complete so deferred
+                // cycle updates can flush incrementally per component instead of holding until end-of-run.
+                int targetStep = stepByTableId.getOrDefault(fk.targetTable(), Integer.MAX_VALUE);
+                markConsumer(lastConsumer, fk.targetTable(), Math.max(stepIdx, targetStep));
             }
 
             if (tc == null) continue;
@@ -212,32 +218,44 @@ final class ParentProjectionAnalyzer {
         }
 
         // 10. Project-level cross-table invariants (ensure parent PK/FK/referenced cols are retained)
-        for (BusinessInvariantConfig inv : config.getInvariants()) {
-            if (inv.getType() == BusinessInvariantConfig.InvariantType.PARENT_CHILD_CARDINALITY
-                    || inv.getType() == BusinessInvariantConfig.InvariantType.SIBLING_SUM) {
-                TablePlan parentTp = findTablePlan(order, inv.getTable());
-                if (parentTp != null) {
-                    addRetained(retained, parentTp.table().id(), parentTp.table().primaryKeyColumns());
-                    extractBracketRefs(inv.getWhen()).forEach(c ->
-                            addRetained(retained, parentTp.table().id(), List.of(c)));
-                    extractBracketRefs(inv.getExpectedTotalExpression()).forEach(c ->
-                            addRetained(retained, parentTp.table().id(), List.of(c)));
-                }
-            } else if (inv.getType() == BusinessInvariantConfig.InvariantType.SCOPED_FK
-                    && inv.getMatchColumn() != null && !inv.getMatchColumn().isBlank()) {
-                TablePlan childTp = findTablePlan(order, inv.getTable());
-                if (childTp != null) {
-                    int childIdx = order.indexOf(childTp);
-                    childTp.activeForeignKeys().stream()
-                            .filter(fk -> inv.getFkColumns().isEmpty()
-                                    || matchesColumns(fk.sourceColumns(), inv.getFkColumns()))
-                            .findFirst()
-                            .ifPresent(fk -> {
-                                addRetained(retained, fk.targetTable(), List.of(inv.getMatchColumn()));
-                                if (childIdx >= 0) {
-                                    markConsumer(lastConsumer, fk.targetTable(), childIdx);
-                                }
-                            });
+        if (!config.getInvariants().isEmpty()) {
+            Map<String, TablePlan> planByName = new HashMap<>(order.size() * 4);
+            Map<TableId, Integer> stepIndexByTableId = new HashMap<>(order.size() * 2);
+            for (int i = 0; i < order.size(); i++) {
+                TablePlan tp = order.get(i);
+                TableId id = tp.table().id();
+                stepIndexByTableId.put(id, i);
+                planByName.putIfAbsent(id.qualifiedName().toUpperCase(Locale.ROOT), tp);
+                planByName.putIfAbsent(id.sqlName().toUpperCase(Locale.ROOT), tp);
+                planByName.putIfAbsent(id.name().toUpperCase(Locale.ROOT), tp);
+            }
+            for (BusinessInvariantConfig inv : config.getInvariants()) {
+                if (inv.getType() == BusinessInvariantConfig.InvariantType.PARENT_CHILD_CARDINALITY
+                        || inv.getType() == BusinessInvariantConfig.InvariantType.SIBLING_SUM) {
+                    TablePlan parentTp = lookupPlan(planByName, inv.getTable());
+                    if (parentTp != null) {
+                        addRetained(retained, parentTp.table().id(), parentTp.table().primaryKeyColumns());
+                        extractBracketRefs(inv.getWhen()).forEach(c ->
+                                addRetained(retained, parentTp.table().id(), List.of(c)));
+                        extractBracketRefs(inv.getExpectedTotalExpression()).forEach(c ->
+                                addRetained(retained, parentTp.table().id(), List.of(c)));
+                    }
+                } else if (inv.getType() == BusinessInvariantConfig.InvariantType.SCOPED_FK
+                        && inv.getMatchColumn() != null && !inv.getMatchColumn().isBlank()) {
+                    TablePlan childTp = lookupPlan(planByName, inv.getTable());
+                    if (childTp != null) {
+                        Integer childIdx = stepIndexByTableId.get(childTp.table().id());
+                        childTp.activeForeignKeys().stream()
+                                .filter(fk -> inv.getFkColumns().isEmpty()
+                                        || matchesColumns(fk.sourceColumns(), inv.getFkColumns()))
+                                .findFirst()
+                                .ifPresent(fk -> {
+                                    addRetained(retained, fk.targetTable(), List.of(inv.getMatchColumn()));
+                                    if (childIdx != null && childIdx >= 0) {
+                                        markConsumer(lastConsumer, fk.targetTable(), childIdx);
+                                    }
+                                });
+                    }
                 }
             }
         }
@@ -383,16 +401,9 @@ final class ParentProjectionAnalyzer {
         return cols;
     }
 
-    private static TablePlan findTablePlan(List<TablePlan> order, String name) {
+    private static TablePlan lookupPlan(Map<String, TablePlan> planByName, String name) {
         if (name == null || name.isBlank()) return null;
-        for (TablePlan tp : order) {
-            if (tp.table().id().qualifiedName().equalsIgnoreCase(name)
-                    || tp.table().id().sqlName().equalsIgnoreCase(name)
-                    || tp.table().id().name().equalsIgnoreCase(name)) {
-                return tp;
-            }
-        }
-        return null;
+        return planByName.get(name.trim().toUpperCase(Locale.ROOT));
     }
 
     private static void addRetained(Map<TableId, Set<String>> retained, TableId id, Collection<String> cols) {
