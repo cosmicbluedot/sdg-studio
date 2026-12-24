@@ -26,12 +26,7 @@ export interface AnomalyWindowConfig {
 }
 
 export type SeasonalPreset =
-  | 'CUSTOM'
-  | 'BUSINESS_HOURS'
-  | 'MONTH_END_SURGE'
-  | 'Q4_RETAIL'
-  | 'WEEKEND_HEAVY'
-  | 'GROWTH_TREND';
+  'CUSTOM' | 'BUSINESS_HOURS' | 'MONTH_END_SURGE' | 'Q4_RETAIL' | 'WEEKEND_HEAVY' | 'GROWTH_TREND';
 
 export interface SeasonalPatternConfig {
   preset?: SeasonalPreset;

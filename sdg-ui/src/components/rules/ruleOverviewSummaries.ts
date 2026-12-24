@@ -11,14 +11,7 @@ import { RULE_GUIDE_META } from '../RuleExamplePopover';
 import { formatSpelToPlainEnglish } from '../VisualConditionBuilder';
 
 export type WizardRuleKind =
-  | 'cardinality'
-  | 'lifecycle'
-  | 'state-machine'
-  | 'split'
-  | 'scoped-fk'
-  | 'intervals'
-  | 'xor'
-  | 'unique';
+  'cardinality' | 'lifecycle' | 'state-machine' | 'split' | 'scoped-fk' | 'intervals' | 'xor' | 'unique';
 
 export interface RuleRowSummary {
   id: string;

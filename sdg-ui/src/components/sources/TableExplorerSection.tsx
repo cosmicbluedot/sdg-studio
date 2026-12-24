@@ -115,7 +115,7 @@ export function TableExplorerSection({
 }: TableExplorerSectionProps) {
   const dsIndexById = useMemo(() => {
     const map = new Map<string, number>();
-    dataSources.forEach((d, i) => map.set(d.id, i));
+    for (const [i, d] of dataSources.entries()) map.set(d.id, i);
     return map;
   }, [dataSources]);
 

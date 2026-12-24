@@ -99,8 +99,13 @@ kbd {
 
 /* Tactile Linear/Stripe button polish */
 .mantine-Button-root[data-variant="filled"] {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(9, 9, 11, 0.12);
-  transition: transform 110ms ease, box-shadow 120ms ease, background-color 120ms ease;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 1px 2px rgba(9, 9, 11, 0.12);
+  transition:
+    transform 110ms ease,
+    box-shadow 120ms ease,
+    background-color 120ms ease;
 }
 
 .mantine-Button-root[data-variant="filled"]:active:not(:disabled) {
@@ -122,11 +127,17 @@ kbd {
   --fade-end-pos: 100%;
   mask:
     linear-gradient(black, black) no-clip subtract,
-    linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
-    linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
-  animation: sdg-fade-start linear both, sdg-fade-end linear both;
+    linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat
+    no-clip,
+    linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat
+    no-clip;
+  animation:
+    sdg-fade-start linear both,
+    sdg-fade-end linear both;
   animation-timeline: scroll(self inline);
-  animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  animation-range:
+    0 var(--fade-size),
+    calc(100% - var(--fade-size)) 100%;
 }
 
 .sdg-tabs-strip::-webkit-scrollbar {
@@ -246,7 +257,9 @@ kbd {
 /* Hover-only destructive tint for routine row delete icons */
 .sdg-danger-hover {
   color: var(--sdg-muted);
-  transition: color 120ms ease, background-color 120ms ease;
+  transition:
+    color 120ms ease,
+    background-color 120ms ease;
 }
 
 .sdg-danger-hover:hover,
@@ -320,7 +333,11 @@ kbd {
   border: 1px solid var(--sdg-border-strong);
   box-shadow: var(--sdg-shadow-sm);
   overflow: visible;
-  transition: box-shadow 140ms ease, border-color 140ms ease, opacity 160ms ease, transform 140ms ease;
+  transition:
+    box-shadow 140ms ease,
+    border-color 140ms ease,
+    opacity 160ms ease,
+    transform 140ms ease;
 }
 
 .sdg-er-node:hover {
@@ -381,8 +398,12 @@ kbd {
   border: 1.5px solid var(--sdg-surface-bg) !important;
   opacity: 0.6;
   cursor: crosshair !important;
-  transition: width 120ms ease, height 120ms ease, opacity 120ms ease, background-color 120ms ease, box-shadow 120ms
-    ease;
+  transition:
+    width 120ms ease,
+    height 120ms ease,
+    opacity 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
 }
 
 .sdg-col-handle--active {
@@ -403,8 +424,8 @@ kbd {
 }
 
 .sdg-code-editor {
-  font-family: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    monospace;
+  font-family:
+    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12.5px;
   line-height: 1.55;
 }
@@ -416,6 +437,8 @@ kbd {
   right: -3px;
   width: 6px;
   height: 100%;
+  margin: 0;
+  border: 0;
   cursor: col-resize;
   z-index: 20;
   transition: background-color 120ms ease;

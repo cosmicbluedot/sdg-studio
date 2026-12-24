@@ -50,7 +50,9 @@ export function AppSidebar({
 
   return (
     <AppShell.Navbar p="sm">
-      <div
+      <hr
+        aria-orientation="vertical"
+        aria-label="Resize sidebar"
         className={`sdg-sidebar-resizer${resizingSidebar ? ' sdg-sidebar-resizer--active' : ''}`}
         title="Drag to resize sidebar"
         onMouseDown={onStartSidebarResize}

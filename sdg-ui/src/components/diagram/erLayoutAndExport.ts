@@ -223,8 +223,8 @@ export function computeTableGraphMaps(tables: TableDef[]): {
       neighbors.get(child)!.add(parent);
       if (!neighbors.has(parent)) neighbors.set(parent, new Set([parent]));
       neighbors.get(parent)!.add(child);
-      fk.sourceColumns.forEach((c) => addCol(child, c));
-      fk.targetColumns.forEach((c) => addCol(parent, c));
+      for (const c of fk.sourceColumns) addCol(child, c);
+      for (const c of fk.targetColumns) addCol(parent, c);
     }
   }
   return { neighborsByTable: neighbors, connectedColsByTable: cols };
@@ -463,10 +463,10 @@ export function applyNodeHighlightState(
     const hl = new Set<string>();
     if (edgeFocus) {
       if (n.id === edgeFocus.parentTable) {
-        edgeFocus.parentCols.forEach((c) => hl.add(c.toUpperCase()));
+        for (const c of edgeFocus.parentCols) hl.add(c.toUpperCase());
       }
       if (n.id === edgeFocus.childTable) {
-        edgeFocus.childCols.forEach((c) => hl.add(c.toUpperCase()));
+        for (const c of edgeFocus.childCols) hl.add(c.toUpperCase());
       }
     }
     return {

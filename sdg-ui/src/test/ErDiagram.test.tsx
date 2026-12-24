@@ -67,6 +67,7 @@ vi.mock('@xyflow/react', () => {
       return (
         <div data-testid="rf-canvas">
           {nodes.map((n) => (
+            // biome-ignore lint/a11y/noStaticElementInteractions: ReactFlow test mock wrapper containing nested TableNode buttons
             <div
               key={n.id}
               data-testid={`node-${n.id}`}

@@ -145,13 +145,17 @@ function ErDiagramCanvas({
 
   const dsIndexMap = useMemo(() => {
     const m = new Map<string, number>();
-    dataSources.forEach((ds, i) => m.set(ds.id, i));
+    dataSources.forEach((ds, i) => {
+      m.set(ds.id, i);
+    });
     return m;
   }, [dataSources]);
 
   const tableById = useMemo(() => {
     const m = new Map<string, TableDef>();
-    schema.tables.forEach((t) => m.set(formatTableId(t.id), t));
+    schema.tables.forEach((t) => {
+      m.set(formatTableId(t.id), t);
+    });
     return m;
   }, [schema.tables]);
 

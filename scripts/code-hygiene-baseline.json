@@ -54,7 +54,7 @@
     "sdg-ui/src/components/rules/RuleWizardModal.tsx": 658,
     "sdg-ui/src/components/rules/SplitsAndIntervalsAccordions.tsx": 831,
     "sdg-ui/src/components/rules/StateMachineRuleAccordion.tsx": 602,
-    "sdg-ui/src/components/rules/ruleOverviewSummaries.ts": 560,
+    "sdg-ui/src/components/rules/ruleOverviewSummaries.ts": 553,
     "sdg-ui/src/components/runs/RunQualityReport.tsx": 675,
     "sdg-ui/src/components/tables/ColumnGeneratorControls.tsx": 863
   },

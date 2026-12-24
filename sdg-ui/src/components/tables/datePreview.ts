@@ -308,10 +308,10 @@ export function buildCorrelatedColMap(
 ): Map<string, string> {
   const m = new Map<string, string>();
   for (const g of correlatedGroups ?? []) {
-    Object.values(g.columns ?? {}).forEach((c) => m.set(c.toUpperCase(), g.type));
+    for (const c of Object.values(g.columns ?? {})) m.set(c.toUpperCase(), g.type);
   }
   for (const lg of lookupGroups ?? []) {
-    Object.keys(lg.columnMapping ?? {}).forEach((c) => m.set(c.toUpperCase(), `Lookup CSV (${lg.csvFile})`));
+    for (const c of Object.keys(lg.columnMapping ?? {})) m.set(c.toUpperCase(), `Lookup CSV (${lg.csvFile})`);
   }
   return m;
 }
