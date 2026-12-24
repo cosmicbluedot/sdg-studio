@@ -19,6 +19,7 @@ import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.security.JdbcSecurityValidator;
 import dev.sdg.exporters.*;
 import dev.sdg.exporters.parquet.ParquetExporter;
+import org.apache.parquet.hadoop.metadata.CompressionCodecName;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.ParentCommand;
@@ -53,6 +54,11 @@ public final class GenerateCommand implements Callable<Integer> {
     @Option(names = "--allow-local-infile", defaultValue = "false", description = "Opt-in to MySQL in-memory LOAD DATA LOCAL INFILE streaming") boolean allowLocalInfile;
     @Option(names = "--bulk-scripts", defaultValue = "false", description = "Emit offline native bulk-loader scripts alongside CSV export") boolean generateBulkScripts;
     @Option(names = "--manifest-dir", defaultValue = "./runs", description = "Directory for JDBC rollback manifests") Path manifestDir;
+    @Option(names = "--no-manifest", defaultValue = "false", description = "Skip per-row JDBC rollback manifest creation for high-volume bulk loads") boolean noManifest;
+    @Option(names = "--parquet-compression", defaultValue = "UNCOMPRESSED",
+            description = "Parquet compression codec: UNCOMPRESSED, SNAPPY, GZIP, ZSTD") CompressionCodecName parquetCompression;
+    @Option(names = "--parquet-logical-types", defaultValue = "false",
+            description = "Emit native Parquet DECIMAL/DATE/TIME/TIMESTAMP logical types for Snowflake/BigQuery/DuckDB/Spark") boolean parquetLogicalTypes;
     @Option(names = "--drivers-dir", description = "Directory containing external JDBC driver JARs") Path driversDir;
     @Option(names = "--allow-prod-override", description = "Explicitly allow writing to protected production host patterns") boolean allowProdOverride;
     @Option(names = "--report-json", description = "Path to write Quality Report JSON") Path reportJson;
@@ -105,7 +111,8 @@ public final class GenerateCommand implements Callable<Integer> {
                 switch (fmt) {
                     case JDBC -> {
                         jdbcExporter = new JdbcBatchExporter(
-                                jdbcConn, effectiveJdbcUrl, cfg, plan, loadMode, allowProdOverride, manifestDir);
+                                jdbcConn, effectiveJdbcUrl, cfg, plan, loadMode, allowProdOverride,
+                                noManifest ? null : manifestDir);
                         jdbcExporter.setBulkLoadOptions(bulkOpts);
                         sinks.add(jdbcExporter);
                     }
@@ -118,7 +125,12 @@ public final class GenerateCommand implements Callable<Integer> {
                     case CSV -> sinks.add(new CsvExporter(outputDir.resolve("csv")));
                     case JSON -> sinks.add(new JsonExporter(outputDir.resolve("json"), false));
                     case NDJSON -> sinks.add(new JsonExporter(outputDir.resolve("ndjson"), true));
-                    case PARQUET -> sinks.add(new ParquetExporter(outputDir.resolve("parquet")));
+                    case PARQUET -> sinks.add(new ParquetExporter(
+                            outputDir.resolve("parquet"),
+                            parquetCompression,
+                            parquetLogicalTypes
+                                    ? ParquetExporter.ParquetTypeMode.NATIVE_LOGICAL
+                                    : ParquetExporter.ParquetTypeMode.STRING_COMPAT));
                 }
             }
             RowSink progress = ctx.progressSink(expectedRows);

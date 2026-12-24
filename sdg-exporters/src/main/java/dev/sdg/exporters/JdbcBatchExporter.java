@@ -65,6 +65,7 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
     // Maps (table, UPPER_COLUMN_NAME) -> (syntheticValue -> actual DB value)
     // Handles single identity PKs, composite PK/FK chains, and multi-hop identifying relationships.
     private final Map<TableId, Map<String, Map<Object, Object>>> colValueRemap = new HashMap<>();
+    private final DeferredUpdateBatcher deferredBatcher;
 
     private TableDef currentTable;
     private List<ColumnDef> currentInsertCols;
@@ -153,6 +154,15 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
         if (loadMode == LoadMode.CLEAN_AND_LOAD) {
             cleanTargetTables(scopedDeleteOrder);
         }
+        this.deferredBatcher = new DeferredUpdateBatcher(
+                connection,
+                dialect,
+                this.chunkCommitSize,
+                this::setTypedParameter,
+                (tbl, col, rawVal, isPk) -> isPk
+                        ? lookupRemappedValue(tbl.id(), col, rawVal)
+                        : remapSingleDeferredFkValue(tbl, col, rawVal)
+        );
     }
 
     public String runId() {
@@ -218,6 +228,7 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
 
     @Override
     public void onTableStart(TableDef table, TableMode mode) {
+        deferredBatcher.flush();
         tableLookup.put(table.id(), table);
         if (mode == TableMode.SKIP || mode == TableMode.EXISTING_DB) {
             currentTable = null;
@@ -392,45 +403,19 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
     @Override
     public void onDeferredUpdate(TableId tableId, Map<String, Object> pkValues, Map<String, Object> fkUpdates) {
         TableDef table = tableLookup.get(tableId);
-        if (table == null || pkValues.isEmpty() || fkUpdates.isEmpty()) return;
+        if (table == null) return;
+        deferredBatcher.enqueue(table, pkValues, fkUpdates);
+    }
 
-        List<String> setCols = new ArrayList<>(fkUpdates.keySet());
-        List<String> pkCols = new ArrayList<>(pkValues.keySet());
-
-        StringBuilder sql = new StringBuilder("UPDATE ")
-                .append(dialect.formatTableName(tableId))
-                .append(" SET ");
-        for (int i = 0; i < setCols.size(); i++) {
-            if (i > 0) sql.append(", ");
-            sql.append(dialect.quoteIdentifier(setCols.get(i))).append(" = ?");
-        }
-        sql.append(" WHERE ");
-        for (int i = 0; i < pkCols.size(); i++) {
-            if (i > 0) sql.append(" AND ");
-            sql.append(dialect.quoteIdentifier(pkCols.get(i))).append(" = ?");
-        }
-
-        try (PreparedStatement ps = connection.prepareStatement(sql.toString())) {
-            int idx = 1;
-            for (String col : setCols) {
-                Object val = remapSingleDeferredFkValue(table, col, fkUpdates.get(col));
-                setTypedParameter(ps, idx++, val, table.findColumn(col).orElse(null));
-            }
-            for (String pkCol : pkCols) {
-                Object pkVal = lookupRemappedValue(tableId, pkCol, pkValues.get(pkCol));
-                setTypedParameter(ps, idx++, pkVal, table.findColumn(pkCol).orElse(null));
-            }
-            ps.executeUpdate();
-            connection.commit();
-        } catch (SQLException e) {
-            rollbackQuietly();
-            throw new IllegalStateException("Failed deferred FK update on " + tableId + ": " + e.getMessage(), e);
-        }
+    @Override
+    public void flush() {
+        deferredBatcher.flush();
     }
 
     @Override
     public void close() throws Exception {
         try {
+            deferredBatcher.flush();
             if (activeBulkWriter != null) {
                 activeBulkWriter.releaseResources();
                 activeBulkWriter = null;

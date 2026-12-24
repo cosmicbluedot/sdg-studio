@@ -41,6 +41,11 @@ public final class CompositeRowSink implements RowSink, AutoCloseable {
     }
 
     @Override
+    public void flush() {
+        for (RowSink sink : delegates) sink.flush();
+    }
+
+    @Override
     public void close() throws Exception {
         Exception first = null;
         for (RowSink sink : delegates) {

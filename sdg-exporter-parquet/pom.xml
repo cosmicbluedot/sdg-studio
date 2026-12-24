@@ -26,11 +26,7 @@
         </dependency>
         <dependency>
             <groupId>org.apache.parquet</groupId>
-            <artifactId>parquet-avro</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.apache.avro</groupId>
-            <artifactId>avro</artifactId>
+            <artifactId>parquet-hadoop</artifactId>
         </dependency>
         <!-- Minimal shaded Hadoop API for ParquetWriter builder signatures (runtime uses pure NIO LocalOutputFile) -->
         <dependency>
@@ -39,7 +35,17 @@
             <version>3.5.0</version>
         </dependency>
 
-        <!-- Tests -->
+        <!-- Tests (AvroParquetReader kept in test scope to verify 100% Avro reader compatibility) -->
+        <dependency>
+            <groupId>org.apache.parquet</groupId>
+            <artifactId>parquet-avro</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.avro</groupId>
+            <artifactId>avro</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
