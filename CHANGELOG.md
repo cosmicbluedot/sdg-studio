@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
+### Added
+- **Zero-Avro Direct Apache Parquet Writer & Streaming Exporters (`sdg-exporter-parquet`, `sdg-exporters`):**
+  - Replaced `AvroParquetWriter` with a direct zero-Avro `GeneratedRowWriteSupport` + pure-Java `PureJavaCodecFactory` (`UNCOMPRESSED`, `SNAPPY`, `GZIP`, `ZSTD` via JDK + `aircompressor`, zero Avro/Jackson 2/`commons-compress` runtime bloat) and added `--parquet-compression` and `--parquet-logical-types` (native `DECIMAL`/`DATE`/`TIME`/`TIMESTAMP` logical types for Snowflake, BigQuery, DuckDB, and Spark).
+  - Added `DeferredUpdateBatcher` + `RowSink.flush()` for batched cyclic-FK deferred updates (4.75× faster live PostgreSQL 19 `PG_COPY` loads with 0 FK errors), reused Jackson 3 NDJSON `JsonGenerator` and CSV row buffers, raised SnakeYAML code-point limit to 64 MB for 3,000–10,000-table configs, added `--no-manifest` for high-volume bulk loads, and registered GraalVM `PGConnection` reflection config.
+- **Zero-Allocation Core Pipeline & C2 Mechanical Sympathy (`sdg-core`):**
+  - Added `TableColumnLayout`, `IndexedRow`, `FrozenIndexedRow`, `CompiledColumnPlan`, `ColumnPlanCompiler`, `TableExecutionContext`, ordinal-indexed `FastSpelCompiler`, and cached `TableId` (with Jackson 3 `@JsonCreator`/`@JsonProperty` parity), slashing 3,000-table / 5.63M-row `-Xmx512m` runtime from `80.1 s` to `10.4 s` (`541,556 rows/s`, −41% heap).
+- **Multi-Core Component Parallelism, `VirtualSequencePool` & 10K-Table / 100M-Row Scale (`sdg-core`, `sdg-cli`):**
+  - Added `--workers` (`ComponentParallelExecutor`) for deterministic parallel execution of disjoint schema components (verified bit-for-bit SHA-256 identical between 1 and 4 workers), O(1)-memory `VirtualSequencePool` for monotonic PK sequences, and streaming `RowAssignmentStream` — scaling to **10,000 tables / 666 broken cycles / 10.71M rows in `8.83 s` (`1,213,288 rows/s`, 356 MB heap)** and **100,000,000 relational rows in `72.87 s` (`1,372,232 rows/s`) within `-Xmx512m`**.
+- **Stateless Horizontal Sharding & Kubernetes `batch/v1` Indexed Job (`ShardPlanner`, Helm Chart):**
+  - Added zero-coordinator horizontal sharding (`COMPONENT` LPT bin-packing, `FACT_RANGE` striped slicing, `ROOT_RANGE` modular-stride partitioning, and two-phase `REPLICATED`/`SHARDED` modes) via `--shard-index` (auto-reading `JOB_COMPLETION_INDEX`), `--shard-count`, `--shard-mode`, `--shard-root`, and `--shard-phase`, plus an opt-in `shardedJob` Kubernetes `Indexed` Job template (`charts/sdg-studio/templates/sharded-job.yaml`).
+- **3,000-Table Enterprise Chaos Benchmark Harness (`sdg-core`, `sdg-cli`):**
+  - Added reproducible multi-thousand-table chaos benchmark suite (700 invariants, cyclic FKs, multi-dialect stress) and O(1)-per-pod planning optimizations (`docs/BENCHMARKS.md`).
+- **OpenSSF Best Practices Passing Badge:** Earned and published the OpenSSF Best Practices Passing badge (`bestpractices.dev/projects/18615`).
+
+### Fixed & Changed
+- **Multi-Database Dialect, Scoping, View & UI Run Hardening:** Hardened DB2 LUW, SQL Server, Oracle, PostgreSQL, and MySQL dialect edge cases, project table scoping, SQL view synthesis, and UI run execution flows (`#41`).
+- **Toolchain & Supply-Chain Upgrades:** Upgraded Vite 8, Vitest 5, Biome 2.6, TypeScript 7.1, `@xyflow/react` 13.1, and migrated SBOM attestation to `actions/attest`.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added
@@ -125,7 +145,8 @@ Initial open-source SemVer baseline of **SDG Studio** (Apache License 2.0) — a
 - **Sandboxed SpEL, SQL & Vault Guards:** Bounded 1,024-entry SpEL compilation cache inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; `SqlSafetyGuard` blocks `\'`, `$$`, `#`, and `SELECT` subqueries; `SecretReferenceResolver` confines `file:` via `toRealPath()`, allowlists `env:` prefixes, and rejects encoded traversal/query tokens in Vault paths.
 - **Static Analysis, Coverage & Supply-Chain Gates:** `maven-enforcer-plugin`, `spotbugs-maven-plugin`, script-only Maven Wrapper (`./mvnw`), ArchUnit bytecode boundary rules, per-module & per-package JaCoCo Line+Branch gates, optional PITest mutation profile (`-Pmutation`), strict Biome & TypeScript checks, full-UI Vitest coverage, least-privilege SHA-pinned GitHub Actions, Trivy `CRITICAL` image gates, CodeQL SAST, CycloneDX SBOMs, and keyless Sigstore provenance & SBOM attestations.
 
-[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.2...v0.2.3

@@ -4,7 +4,7 @@
 
 # SDG Studio — The Complete User Guide & Field Reference
 
-> **Version:** 0.4.0 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, and Spring Boot 4 Starter.
+> **Version:** 0.5.0 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, and Spring Boot 4 Starter.
 >
 > **Companion Guides:** For deployment, Kubernetes Helm Chart, OIDC SSO setup, S3/Vault/Redis/AES-GCM configuration, and DBA-governed database migrations, see [Setup & Operations Guide](SETUP_AND_OPERATIONS_GUIDE.md). For measured scale performance, see [Benchmarks](BENCHMARKS.md).
 
@@ -694,7 +694,7 @@ Available as a standard JVM container (`sdg-cli`) or an instant-start **GraalVM 
 | `sdg doctor` | `sdg doctor --json` | Audits local JVM/native runtime, bundled/external JDBC drivers, and `SDG_URL` server readiness. |
 | `sdg validate` | `sdg validate -p sdg-project.yaml --fix --json` | Runs full DDL parsing + `RuleConflictAnalyzer`; `--fix` applies deterministic quick-fixes. |
 | `sdg diff` | `sdg diff --baseline v1.sql --current v2.sql --dialect DB2_ZOS --fail-on-breaking` | Detects schema drift and exits non-zero on breaking changes in PR CI. |
-| `sdg generate` | `sdg generate -p sdg-project.yaml -f SQL,CSV,PARQUET -o ./out --seed 2026 --report-md ./out/report.md` | Generates synthetic data + Quality & Statistical Fidelity reports (or loads via `-f JDBC` using `--password-env` / `--password-stdin` / `env:VAR`). |
+| `sdg generate` | `sdg generate -p sdg-project.yaml -f SQL,CSV,PARQUET --parquet-compression SNAPPY --parquet-logical-types --workers 0 -o ./out --seed 2026 --report-md ./out/report.md` | Generates deterministic synthetic data + Quality & Statistical Fidelity reports. Supports multi-core `--workers` (`0` = auto), zero-Avro Parquet (`--parquet-compression UNCOMPRESSED\|SNAPPY\|GZIP\|ZSTD`, `--parquet-logical-types`), high-volume `--no-manifest`, and stateless horizontal sharding (`--shard-count`, `--shard-index`, `--shard-mode COMPONENT\|FACT_RANGE\|ROOT_RANGE`, `--shard-root`, `--shard-phase ALL\|REPLICATED\|SHARDED`), or Direct DB loading via `-f JDBC` using `--password-env` / `--password-stdin` / `env:VAR`. |
 | `sdg copy-mask` | `sdg copy-mask -p sdg-project.yaml --source-url ... --target-url ... --fk-mode FK_COHERENT` | Executes Copy & Mask migration with HMAC-SHA256 / FPE masking and Smart Subsetting. |
 | `sdg rollback` | `sdg rollback --manifest ./runs/<id>.manifest.jsonl.gz --jdbc-url ... --user sdg --password-env DB_PASS` | Surgically deletes only the exact PKs inserted by a prior JDBC run. |
 | `sdg vend` / `checkout` / `release` | `sdg checkout -p ecommerce-postgres -s active-customer --holder ci-1` | Calls a running SDG Studio server (`SDG_URL` + `SDG_API_KEY`) to vend or lease test data slices. |
@@ -714,7 +714,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./ # or cosmicbluedot/sdg-studio@v0.4.0
+      - uses: ./ # or cosmicbluedot/sdg-studio@v0.5.0
         with:
           project: examples/enterprise-invariants/sdg-project.yaml
           command: validate-and-generate
