@@ -94,7 +94,7 @@ describe('ColumnGeneratorControls', () => {
     // FAKER
     rerender(<Harness key="faker" col={strCol} initialRule={{ type: 'FAKER', provider: 'name.fullName' }} />);
     fireEvent.click(screen.getByRole('textbox', { name: 'Datafaker Provider' }));
-    fireEvent.click(screen.getByRole('option', { name: 'address.city' }));
+    fireEvent.click(screen.getByRole('option', { name: /address\.city/i }));
     expect(screen.getByTestId('rule-json').textContent).toContain('address.city');
 
     // COMPUTED with column badge insert

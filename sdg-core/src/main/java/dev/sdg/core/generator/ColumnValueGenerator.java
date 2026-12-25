@@ -356,35 +356,7 @@ public final class ColumnValueGenerator {
     }
 
     private Object generateFaker(ValueGenerationContext ctx) {
-        String provider = ctx.rule().getProvider() != null ? ctx.rule().getProvider().trim() : "lorem.word";
-        Faker faker = ctx.faker();
-        RandomGenerator rng = ctx.rng();
-        String val = switch (provider.toLowerCase(Locale.ROOT)) {
-            case "name.firstname", "person.firstname" -> faker.name().firstName();
-            case "name.lastname", "person.lastname" -> faker.name().lastName();
-            case "name.fullname", "person.fullname" -> faker.name().fullName();
-            case "internet.emailaddress", "internet.email" -> faker.internet().emailAddress();
-            case "company.name" -> faker.company().name();
-            case "commerce.productname" -> faker.commerce().productName();
-            case "address.city" -> faker.address().city();
-            case "address.stateabbr", "address.state" -> faker.address().stateAbbr();
-            case "address.zipcode" -> faker.address().zipCode();
-            case "phone.phonenumber", "phonenumber.phonenumber" -> faker.phoneNumber().phoneNumber();
-            case "lorem.sentence" -> faker.lorem().sentence(6);
-            case "lorem.word" -> faker.lorem().word();
-            case "finance.iban" -> faker.finance().iban();
-            case "finance.validiban" -> RegulatoryIdGenerator.generateValidIban(rng);
-            case "finance.luhncard" -> RegulatoryIdGenerator.generateLuhnTestCard(rng);
-            case "finance.routingnumber" -> RegulatoryIdGenerator.generateAbaRoutingNumber(rng);
-            case "finance.cusip" -> RegulatoryIdGenerator.generateCusip(rng);
-            case "finance.isin" -> RegulatoryIdGenerator.generateIsin(rng);
-            case "healthcare.npi" -> RegulatoryIdGenerator.generateNpi(rng);
-            case "auto.vin" -> RegulatoryIdGenerator.generateVin(rng);
-            case "id.validssn" -> RegulatoryIdGenerator.generateValidSsn(rng);
-            case "id.testssn" -> String.format("9%02d-%02d-%04d", rng.nextInt(100), rng.nextInt(1, 99), rng.nextInt(1, 9999));
-            case "id.testein" -> String.format("99-%07d", rng.nextInt(1_000_000, 9_999_999));
-            default -> faker.expression("#{" + provider + "}");
-        };
+        String val = FakerProviderRegistry.generate(ctx.rule().getProvider(), ctx.faker(), ctx.rng());
         return DistributionSampler.coerceValue(DistributionSampler.fitLength(val, ctx.column()), ctx.column());
     }
 

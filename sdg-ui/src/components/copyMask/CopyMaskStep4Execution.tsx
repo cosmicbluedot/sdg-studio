@@ -28,8 +28,9 @@ import {
   RotateCcw,
   XCircle,
 } from 'lucide-react';
-import { formatDurationBoth, type RunStatusResponse } from '../../types';
+import { formatBytes, formatDurationBoth, type RunStatusResponse } from '../../types';
 import { BulkLoadReportCard } from '../BulkLoadReportCard';
+import type { FetchedArtifactPreview } from './copyMaskPolicyBuilders';
 
 interface CopyMaskStep4ExecutionProps {
   sourceUrl: string;
@@ -42,7 +43,7 @@ interface CopyMaskStep4ExecutionProps {
   canRun?: boolean;
   activeRun: RunStatusResponse | null;
   cliSnippet: string;
-  inspectArtifact: { path: string; content: string; truncated: boolean } | null;
+  inspectArtifact: FetchedArtifactPreview | null;
   inspectLoading: string | null;
   onJumpToStep: (step: number) => void;
   onStartMigration: () => void;
@@ -486,7 +487,9 @@ export function CopyMaskStep4Execution({
               </Text>
               {inspectArtifact.truncated && (
                 <Badge size="xs" color="gray" variant="light">
-                  First 250 lines
+                  {inspectArtifact.serverTruncated && inspectArtifact.totalBytes
+                    ? `Preview · first 64 KB of ${formatBytes(inspectArtifact.totalBytes)}`
+                    : `First ${inspectArtifact.shownLines ?? 250} lines`}
                 </Badge>
               )}
             </Group>

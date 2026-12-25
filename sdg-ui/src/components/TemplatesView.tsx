@@ -1,4 +1,4 @@
-import { Stack } from '@mantine/core';
+import { Divider, Stack } from '@mantine/core';
 import { useState } from 'react';
 import type { ProjectConfig, SchemaResponse } from '../types';
 import { ColumnTemplatesSection } from './templates/ColumnTemplatesSection';
@@ -48,6 +48,8 @@ export function TemplatesView({
           onSave={handleSave}
           onRevertConfig={onRevertConfig}
         />
+
+        <Divider />
 
         <QualityGatesSection
           schema={schema}

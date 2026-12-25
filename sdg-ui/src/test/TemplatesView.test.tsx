@@ -203,9 +203,19 @@ describe('TemplatesView', () => {
 
   it('renders empty read-only view cleanly without edit actions', () => {
     render(<Harness initialConfig={{ ...INITIAL_CONFIG, invariants: [] }} canEdit={false} />);
-    expect(screen.getByText('No reusable column templates yet')).toBeVisible();
-    expect(screen.getByText('No quality-gate assertions configured')).toBeVisible();
-    expect(screen.getByText('No business-rule verification checks attached')).toBeVisible();
+    expect(screen.getByText(/No reusable column templates yet/i)).toBeVisible();
+    expect(screen.getByText(/No quality-gate assertions configured/i)).toBeVisible();
+    expect(screen.getByText(/No business-rule verification checks attached/i)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument();
+  });
+
+  it('quick-adds starter templates and quality-gate assertions in one click', () => {
+    render(<Harness initialConfig={{ ...INITIAL_CONFIG, invariants: [] }} canEdit={true} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Luhn Test Card' }));
+    expect(screen.getAllByText('luhn_card')[0]).toBeVisible();
+    expect(screen.getByText('*_CARD_NUM → luhn_card')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: /Require rows on ORDERS/i }));
+    expect(screen.getByText('Non-empty CORE.ORDERS')).toBeVisible();
   });
 });

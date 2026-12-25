@@ -52,30 +52,7 @@ export const END_DATE_PRESETS = [
   { label: 'End of Year', value: 'END_OF_YEAR' },
 ];
 
-export const FAKER_PRESETS = [
-  'name.firstName',
-  'name.lastName',
-  'name.fullName',
-  'internet.emailAddress',
-  'company.name',
-  'commerce.productName',
-  'address.city',
-  'address.stateAbbr',
-  'address.zipCode',
-  'phone.phoneNumber',
-  'lorem.sentence',
-  'finance.iban',
-  'finance.validIban',
-  'finance.luhnCard',
-  'finance.routingNumber',
-  'finance.cusip',
-  'finance.isin',
-  'healthcare.npi',
-  'auto.vin',
-  'id.validSsn',
-  'id.testSsn',
-  'id.testEin',
-];
+export { buildFakerSelectData, FAKER_PRESET_GROUPS as FAKER_PRESETS } from './fakerPresets';
 
 export const PATTERN_PRESETS = ['CUST-#####', 'ORD-######', 'ACC-####-????', '###-###-####', '#########'];
 export const CHARSET_OPTIONS = ['ALPHANUMERIC', 'ALPHANUMERIC_UPPER', 'NUMERIC', 'ALPHA', 'UPPERCASE', 'LOWERCASE'];

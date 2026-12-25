@@ -28,10 +28,10 @@ import { NumericCurveEditor, SeasonalDateEditor } from '../StatisticalRangeEdito
 import { VisualConditionBuilder } from '../VisualConditionBuilder';
 import {
   BRANCH_SUBRULE_OPTIONS,
+  buildFakerSelectData,
   CHARSET_OPTIONS,
   CONSTANT_DATE_PRESETS,
   END_DATE_PRESETS,
-  FAKER_PRESETS,
   LAG_CURVE_OPTIONS,
   MIX_SUBRULE_OPTIONS,
   PATTERN_PRESETS,
@@ -174,7 +174,7 @@ function SubRuleFields({
       <Select
         size="xs"
         searchable
-        data={FAKER_PRESETS}
+        data={buildFakerSelectData(rule.provider)}
         value={rule.provider ?? 'internet.emailAddress'}
         onChange={(val) => onUpdate({ ...rule, provider: val ?? 'internet.emailAddress' })}
       />
@@ -578,7 +578,7 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
         <Select
           label="Datafaker Provider"
           searchable
-          data={FAKER_PRESETS}
+          data={buildFakerSelectData(rule.provider)}
           value={rule.provider ?? 'name.fullName'}
           onChange={(v) => onPatch({ provider: v ?? 'name.fullName' })}
         />
