@@ -175,9 +175,8 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
     expect(screen.getByText('+1 auto-included parent')).toBeVisible();
     expect(screen.getByText('+1 auto-included child')).toBeVisible();
 
-    // Unsaved changes & validation quick fixes
-    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-    await waitFor(() => expect(onSaveDraft).toHaveBeenCalledTimes(1));
+    // Atomic Save & Run CTA when unsaved changes exist (enabled when no blocking errors)
+    expect(screen.getByRole('button', { name: 'Save & Run' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Fix Bounds' }));
     fireEvent.click(screen.getByRole('button', { name: 'Clear Rule' }));
     await waitFor(() => expect(onApplyFix).toHaveBeenCalledTimes(2));
@@ -191,8 +190,11 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
     expect(onTestTarget).toHaveBeenCalledWith(SOURCES[0]);
     fireEvent.click(screen.getByLabelText(/Allow MySQL LOCAL INFILE/i));
     expect(screen.queryByRole('button', { name: /Live Preview|Preview Graph/i })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Run Generator' }));
-    expect(onStartRun).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Run' }));
+    await waitFor(() => {
+      expect(onSaveDraft).toHaveBeenCalledTimes(1);
+      expect(onStartRun).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('renders RunQualityReport across full Statistical Fidelity, CopyMaskAudit, and pending state', () => {

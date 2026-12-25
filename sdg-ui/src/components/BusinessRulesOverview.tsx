@@ -38,6 +38,7 @@ interface BusinessRulesOverviewProps {
   config: ProjectConfig;
   isDirty: boolean;
   canEdit?: boolean;
+  hideInlineSaveActions?: boolean;
   onConfigChange: (updated: ProjectConfig) => void;
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
   onRevertConfig: () => void;
@@ -52,6 +53,7 @@ export function BusinessRulesOverview({
   config,
   isDirty,
   canEdit = true,
+  hideInlineSaveActions = false,
   onConfigChange,
   onSaveConfig,
   onRevertConfig,
@@ -165,7 +167,7 @@ export function BusinessRulesOverview({
               on the first pass and automatically verifies <strong>0 violations</strong> in every Quality Report.
             </Text>
           </div>
-          {canEdit && (
+          {canEdit && !hideInlineSaveActions && (
             <Group gap="xs">
               {isDirty && (
                 <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} onClick={onRevertConfig}>

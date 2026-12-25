@@ -23,6 +23,7 @@ interface CopyMaskViewProps {
   savedMaskingTables?: Record<string, Record<string, MaskStrategy>>;
   isDirty: boolean;
   canEditPolicy?: boolean;
+  hideInlineSaveActions?: boolean;
   canRun?: boolean;
   onConfigChange: (updated: ProjectConfig) => void;
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
@@ -38,6 +39,7 @@ export function CopyMaskView({
   savedMaskingTables = {},
   isDirty,
   canEditPolicy = true,
+  hideInlineSaveActions = false,
   canRun = true,
   onConfigChange,
   onSaveConfig,
@@ -77,7 +79,7 @@ export function CopyMaskView({
             deterministically masking PII columns — with FK-coherent subsetting or target FK suspension.
           </Text>
         </div>
-        {canEditPolicy && (
+        {canEditPolicy && !hideInlineSaveActions && (
           <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
             <Button
               size="xs"

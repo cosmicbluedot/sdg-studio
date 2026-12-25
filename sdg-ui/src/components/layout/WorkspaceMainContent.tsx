@@ -221,6 +221,7 @@ export function WorkspaceMainContent({
               config={config}
               isDirty={isConfigDirty}
               canEdit={canEditActive}
+              hideInlineSaveActions
               activeTab={section === 'templates' ? 'templates' : rulesTab}
               onTabChange={onRulesTabChange}
               onConfigChange={onConfigDraftChange}
@@ -242,6 +243,7 @@ export function WorkspaceMainContent({
                 config={config}
                 isDirty={isConfigDirty}
                 canEdit={canEditActive}
+                hideInlineSaveActions
                 focusRuleSection={focusRuleSection}
                 focusColumn={focusColumn}
                 validationIssues={liveValidationIssues}
@@ -275,6 +277,7 @@ export function WorkspaceMainContent({
               yamlText={yamlText}
               isYamlDirty={isYamlDirty}
               canEdit={canEditActive}
+              hideInlineSaveActions
               currentVersion={projectVersion}
               storageMode={storageMode}
               storageEngine={storageEngine}
@@ -316,6 +319,7 @@ export function WorkspaceMainContent({
               savedMaskingTables={savedConfig?.masking?.tables ?? {}}
               isDirty={isConfigDirty}
               canEditPolicy={canEditActive}
+              hideInlineSaveActions
               canRun={canRunActive}
               onConfigChange={onConfigDraftChange}
               onSaveConfig={onSaveConfig}
@@ -330,6 +334,7 @@ export function WorkspaceMainContent({
               config={config}
               isDirty={isConfigDirty}
               canEdit={canEditActive}
+              hideInlineSaveActions
               myRole={activeUserRole}
               canManage={canManageActive}
               canCreateProject={canCreateProjects}

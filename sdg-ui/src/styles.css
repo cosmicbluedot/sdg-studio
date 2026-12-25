@@ -761,3 +761,61 @@ kbd {
 [data-mantine-color-scheme="dark"] .sdg-project-pill-icon {
   color: #818cf8;
 }
+
+/* 5-Surface Studio Design System Primitives */
+.sdg-drawer-content {
+  background-color: var(--sdg-surface-bg);
+  border-left: 1px solid var(--sdg-border);
+}
+.sdg-drawer-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.sdg-drawer-header {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--sdg-border);
+  background-color: var(--sdg-surface-bg);
+  flex-shrink: 0;
+}
+.sdg-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sdg-drawer-footer {
+  padding: 12px 18px;
+  border-top: 1px solid var(--sdg-border);
+  background-color: var(--sdg-surface-bg);
+  flex-shrink: 0;
+}
+
+.sdg-disclosure-band {
+  background-color: var(--sdg-surface-subtle);
+  border: 1px solid var(--sdg-border);
+  overflow: hidden;
+}
+.sdg-disclosure-body {
+  padding: 12px 14px;
+  border-top: 1px solid var(--sdg-border);
+  background-color: var(--sdg-surface-bg);
+}
+
+.sdg-ledger-empty {
+  background-color: var(--sdg-surface-subtle);
+  border: 1px solid var(--sdg-border);
+}
+.sdg-ledger-frame {
+  border: 1px solid var(--sdg-border);
+  border-radius: var(--mantine-radius-md);
+  background-color: var(--sdg-surface-bg);
+}
+
+.sdg-source-strip {
+  background-color: var(--sdg-surface-subtle);
+  border: 1px solid var(--sdg-border);
+  border-radius: var(--mantine-radius-md);
+  padding: 6px 12px;
+}

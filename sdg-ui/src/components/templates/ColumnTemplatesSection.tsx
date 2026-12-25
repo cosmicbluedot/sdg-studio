@@ -78,6 +78,7 @@ interface ColumnTemplatesSectionProps {
   config: ProjectConfig;
   isDirty: boolean;
   canEdit: boolean;
+  hideInlineSaveActions?: boolean;
   saving: boolean;
   onConfigChange: (updated: ProjectConfig) => void;
   onSave: () => Promise<void>;
@@ -88,6 +89,7 @@ export function ColumnTemplatesSection({
   config,
   isDirty,
   canEdit,
+  hideInlineSaveActions = false,
   saving,
   onConfigChange,
   onSave,
@@ -199,25 +201,29 @@ export function ColumnTemplatesSection({
                   Add Column Template
                 </Button>
               )}
-              <Button
-                size="xs"
-                variant="default"
-                leftSection={<RotateCcw size={13} aria-hidden="true" />}
-                disabled={!isDirty}
-                onClick={onRevertConfig}
-              >
-                Revert
-              </Button>
-              <Button
-                size="xs"
-                color="indigo"
-                leftSection={<Save size={13} aria-hidden="true" />}
-                loading={saving}
-                disabled={!isDirty}
-                onClick={onSave}
-              >
-                Save Changes
-              </Button>
+              {!hideInlineSaveActions && (
+                <>
+                  <Button
+                    size="xs"
+                    variant="default"
+                    leftSection={<RotateCcw size={13} aria-hidden="true" />}
+                    disabled={!isDirty}
+                    onClick={onRevertConfig}
+                  >
+                    Revert
+                  </Button>
+                  <Button
+                    size="xs"
+                    color="indigo"
+                    leftSection={<Save size={13} aria-hidden="true" />}
+                    loading={saving}
+                    disabled={!isDirty}
+                    onClick={onSave}
+                  >
+                    Save Changes
+                  </Button>
+                </>
+              )}
             </Group>
           )}
         </Group>
