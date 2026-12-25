@@ -4,7 +4,6 @@ import {
   Divider,
   Drawer,
   Group,
-  Modal,
   MultiSelect,
   ScrollArea,
   Stack,
@@ -12,11 +11,12 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { ArrowLeftRight, ArrowRight, GitBranch, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, GitBranch, Link2, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { type ForeignKeyDef, formatSqlTableName, formatTableId, type TableDef } from '../../types';
 import { formatSqlType } from '../../utils/sqlTypeFormat';
 import type { BusinessRuleSectionId } from '../BusinessRulesPanel';
 import { dataSourceColor } from '../DataSourcesView';
+import { StudioDrawer } from '../ui';
 import type { EdgeMeta } from './erLayoutAndExport';
 
 export interface LinkDraft {
@@ -317,7 +317,29 @@ export function ErLinkMappingModal({
   onSave,
 }: ErLinkMappingModalProps) {
   return (
-    <Modal opened={linkDraft != null} onClose={onClose} title="Link Tables (Cross-DB / Logical Foreign Key)" size="md">
+    <StudioDrawer
+      opened={linkDraft != null}
+      onClose={onClose}
+      tier="narrow"
+      title="Link Tables (Cross-DB / Logical Foreign Key)"
+      icon={<Link2 size={16} aria-hidden="true" />}
+      footer={
+        <>
+          <Button size="xs" variant="default" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            size="xs"
+            color="indigo"
+            loading={linkSaving}
+            disabled={linkChildCols.length === 0 || linkChildCols.length !== linkParentCols.length}
+            onClick={onSave}
+          >
+            Save Relationship
+          </Button>
+        </>
+      }
+    >
       {linkDraft && (
         <Stack gap="sm">
           <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
@@ -365,21 +387,8 @@ export function ErLinkMappingModal({
               Select the same number of Parent and Child columns ({linkParentCols.length} vs {linkChildCols.length}).
             </Text>
           )}
-          <Group justify="flex-end" mt="xs">
-            <Button variant="default" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              color="indigo"
-              loading={linkSaving}
-              disabled={linkChildCols.length === 0 || linkChildCols.length !== linkParentCols.length}
-              onClick={onSave}
-            >
-              Save Relationship
-            </Button>
-          </Group>
         </Stack>
       )}
-    </Modal>
+    </StudioDrawer>
   );
 }

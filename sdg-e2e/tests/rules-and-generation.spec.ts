@@ -25,12 +25,13 @@ test.describe('Business Rules, YAML/Diff, Multi-Format Generation & Scope Picker
       await selectProject(page, clonedName);
 
       await navigateSection(page, 'Rules');
-      await expect(page.getByText(/Add a New Business Rule/i)).toBeVisible();
+      await expect(page.getByRole('button', { name: /New Business Rule/i })).toBeVisible();
 
-      // Open Rule Wizard modal from Pattern Catalog (No Duplicates / Unique)
-      await page.getByText(/Prevent duplicate combinations/i).click();
+      // Open 2-pane Rule Composer Drawer and select No Duplicates / Unique
+      await page.getByRole('button', { name: /New Business Rule/i }).click();
       const wizard = page.getByRole('dialog');
       await expect(wizard).toBeVisible();
+      await wizard.getByText(/Prevent duplicate combinations/i).click();
       await wizard.getByLabel(/Rule Name/i).fill('E2E Unique Member Code');
 
       // Select a column in the MultiSelect (click PillsInput wrapper; dismiss dropdown via dialog heading)
@@ -38,7 +39,7 @@ test.describe('Business Rules, YAML/Diff, Multi-Format Generation & Scope Picker
       await expect(colMultiInput).toBeVisible();
       await colMultiInput.click();
       await page.getByRole('option').first().click();
-      await wizard.getByText(/New Rule:/i).click();
+      await wizard.getByText('New Business Rule', { exact: true }).click();
 
       await wizard.getByRole('button', { name: /Create Business Rule/i }).click();
       await expect(wizard).toBeHidden({ timeout: 10_000 });

@@ -66,8 +66,13 @@ export function UnsavedChangesBar({
           <Button
             size="xs"
             color="indigo"
-            leftSection={<Save size={13} />}
-            rightSection={<Kbd size="xs">⌘S</Kbd>}
+            leftSection={<Save size={13} aria-hidden="true" />}
+            rightSection={
+              <Kbd size="xs" aria-hidden="true">
+                ⌘S
+              </Kbd>
+            }
+            aria-keyshortcuts="Meta+s Control+s"
             loading={saving}
             onClick={onSave}
           >

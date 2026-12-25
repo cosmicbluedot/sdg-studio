@@ -1,8 +1,6 @@
-import type { Dispatch, SetStateAction } from 'react';
 import {
   Button,
   Group,
-  Modal,
   MultiSelect,
   NumberInput,
   Select,
@@ -13,8 +11,10 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import type { Dispatch, SetStateAction } from 'react';
 import type { SaveVendScenarioRequest, VendOutputFormat, VendSeedMode } from '../../types';
 import { RuleExamplePopover } from '../RuleExamplePopover';
+import { StudioDrawer } from '../ui';
 
 interface ScenarioFormModalProps {
   opened: boolean;
@@ -38,10 +38,10 @@ export function ScenarioFormModal({
   onClose,
 }: ScenarioFormModalProps) {
   return (
-    <Modal
+    <StudioDrawer
       opened={opened}
       onClose={onClose}
-      size="lg"
+      tier="medium"
       title={
         <Group gap="xs">
           <Text fw={700} size="sm">
@@ -49,6 +49,16 @@ export function ScenarioFormModal({
           </Text>
           <RuleExamplePopover ruleId="vending-pools" size="sm" />
         </Group>
+      }
+      footer={
+        <>
+          <Button size="xs" variant="default" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button size="xs" color="indigo" loading={saving} onClick={onSave}>
+            {editingSlug ? 'Save Changes' : 'Create Scenario'}
+          </Button>
+        </>
       }
     >
       <Stack gap="xs">
@@ -157,15 +167,7 @@ export function ScenarioFormModal({
             onChange={(e) => onChangeForm((f) => ({ ...f, autoReplenish: e.currentTarget.checked }))}
           />
         </Group>
-        <Group justify="flex-end" mt="sm">
-          <Button size="xs" variant="default" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button size="xs" color="indigo" loading={saving} onClick={onSave}>
-            {editingSlug ? 'Save Changes' : 'Create Scenario'}
-          </Button>
-        </Group>
       </Stack>
-    </Modal>
+    </StudioDrawer>
   );
 }

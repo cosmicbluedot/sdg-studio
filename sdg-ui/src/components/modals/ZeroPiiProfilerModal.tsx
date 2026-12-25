@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Badge, Group, Modal, Stack, Text } from '@mantine/core';
+import { Alert, Badge, Group, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Activity, AlertTriangle } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import {
-  formatTableId,
   type DataSourceConfig,
   type DialectType,
+  formatTableId,
   type PrivacySettings,
   type ProfileApplyOptions,
   type ProfileResponse,
@@ -16,6 +16,7 @@ import {
   type ValidationIssue,
 } from '../../types';
 import { RuleExamplePopover } from '../RuleExamplePopover';
+import { StudioDrawer } from '../ui';
 import { ProfilerResultsPreview } from './profiler/ProfilerResultsPreview';
 import { ProfilerSourceTabs } from './profiler/ProfilerSourceTabs';
 import { buildProfilerCliSnippet, DEFAULT_OPTIONS, DEFAULT_PRIVACY, splitCsvList } from './profiler/profilerDefaults';
@@ -270,21 +271,23 @@ export function ZeroPiiProfilerModal({
   }
 
   return (
-    <Modal
+    <StudioDrawer
       opened={opened}
       onClose={onClose}
-      size="xl"
+      tier="wide"
       title={
-        <Group gap="xs">
-          <Activity size={17} color="var(--mantine-color-teal-6)" />
+        <Group gap="xs" wrap="nowrap">
           <Text fw={700} size="sm">
             Zero-PII Statistical Profiler
           </Text>
-          <Badge size="xs" variant="light" color="teal">
-            No Raw Rows Stored
-          </Badge>
           <RuleExamplePopover ruleId="zero-pii-profiler" size="sm" />
         </Group>
+      }
+      icon={<Activity size={17} color="var(--mantine-color-teal-6)" aria-hidden="true" />}
+      badge={
+        <Badge size="xs" variant="light" color="teal">
+          No Raw Rows Stored
+        </Badge>
       }
     >
       <Stack gap="sm">
@@ -351,6 +354,6 @@ export function ZeroPiiProfilerModal({
           />
         )}
       </Stack>
-    </Modal>
+    </StudioDrawer>
   );
 }

@@ -1,10 +1,8 @@
-import { useState } from 'react';
 import {
   ActionIcon,
   Alert,
   Button,
   Group,
-  Modal,
   MultiSelect,
   Select,
   SimpleGrid,
@@ -15,8 +13,10 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { ArrowRight, Link2, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { api } from '../../api';
 import { formatTableId, type LogicalForeignKeyConfig, type TableDef } from '../../types';
+import { StudioDrawer } from '../ui';
 import type { SuggestedCrossMapping } from './sourceHelpers';
 
 interface LogicalMappingsSectionProps {
@@ -219,11 +219,28 @@ export function LogicalMappingsSection({
         )}
       </Stack>
 
-      <Modal
+      <StudioDrawer
         opened={mapOpen}
         onClose={() => setMapOpen(false)}
+        tier="medium"
         title="Create Cross-DataSource / Logical Mapping"
-        size="lg"
+        icon={<Link2 size={16} aria-hidden="true" />}
+        footer={
+          <>
+            <Button size="xs" variant="default" onClick={() => setMapOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="xs"
+              color="indigo"
+              loading={busy}
+              disabled={!srcTable || !tgtTable || srcCols.length === 0 || srcCols.length !== tgtCols.length}
+              onClick={handleAddMapping}
+            >
+              Save Mapping
+            </Button>
+          </>
+        }
       >
         <Stack gap="sm">
           <TextInput
@@ -272,20 +289,8 @@ export function LogicalMappingsSection({
               />
             </Stack>
           </SimpleGrid>
-          <Group justify="flex-end" mt="sm">
-            <Button variant="default" onClick={() => setMapOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              loading={busy}
-              disabled={!srcTable || !tgtTable || srcCols.length === 0 || srcCols.length !== tgtCols.length}
-              onClick={handleAddMapping}
-            >
-              Save Mapping
-            </Button>
-          </Group>
         </Stack>
-      </Modal>
+      </StudioDrawer>
     </>
   );
 }

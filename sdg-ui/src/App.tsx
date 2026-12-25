@@ -36,6 +36,7 @@ export function App() {
   const [viewSynthesisOpen, setViewSynthesisOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
   const [driftDiff, setDriftDiff] = useState<SchemaDiff | null>(null);
+  const [copyMaskInitialTab, setCopyMaskInitialTab] = useState<'scope' | 'policy'>('scope');
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
 
@@ -178,7 +179,14 @@ export function App() {
           config={draft.config}
           resizingSidebar={resizingSidebar}
           onStartSidebarResize={handleStartSidebarResize}
-          onNavigate={(sec) => nav.navigateTo(sec)}
+          onNavigate={(sec) => {
+            if (sec === 'copy-mask') setCopyMaskInitialTab('scope');
+            nav.navigateTo(sec);
+          }}
+          onOpenCopyMaskPolicy={() => {
+            setCopyMaskInitialTab('policy');
+            nav.navigateTo('copy-mask');
+          }}
           onOpenYaml={() => {
             nav.setYamlInitialTab('yaml');
             nav.navigateTo('yaml');
@@ -219,6 +227,20 @@ export function App() {
                   canEdit={session.canEditActive}
                   issues={draft.liveValidationIssues}
                   onApplyFix={draft.handleApplyValidationFix}
+                  onJumpToIssue={(table, column) => {
+                    const matched = session.schema?.tables.find(
+                      (t) =>
+                        formatTableId(t.id).toUpperCase() === table.toUpperCase() ||
+                        t.id.name.toUpperCase() === table.toUpperCase()
+                    );
+                    if (matched) {
+                      nav.navigateTo('rules', {
+                        table: formatTableId(matched.id),
+                        focusColumn: column ?? null,
+                        pushHistory: true,
+                      });
+                    }
+                  }}
                   onReloadDdls={draft.handleReloadFromDdls}
                 />
               </div>
@@ -269,6 +291,7 @@ export function App() {
               storageEngine={session.storageEngine}
               yamlInitialTab={nav.yamlInitialTab}
               settingsInitialTab={nav.settingsInitialTab}
+              copyMaskInitialTab={copyMaskInitialTab}
               liveValidationIssues={draft.liveValidationIssues}
               authMe={session.authMe}
               activeUserRole={session.activeUserRole}

@@ -1,19 +1,9 @@
-import {
-  Badge,
-  Button,
-  Group,
-  Modal,
-  MultiSelect,
-  PasswordInput,
-  Stack,
-  Text,
-  TextInput,
-  Tooltip,
-} from '@mantine/core';
-import { KeyRound, Search } from 'lucide-react';
+import { Badge, Button, Group, MultiSelect, PasswordInput, Stack, Text, TextInput, Tooltip } from '@mantine/core';
+import { Database, KeyRound, Search } from 'lucide-react';
 import { useSecretProvidersQuery } from '../../hooks/useProjectQueries';
 import type { DialectType } from '../../types';
 import { TableScopePicker } from '../TableScopePicker';
+import { StudioDrawer } from '../ui';
 
 interface LiveDbConnectModalProps {
   opened: boolean;
@@ -71,11 +61,29 @@ export function LiveDbConnectModal({
   const { data: secretProviders } = useSecretProvidersQuery(opened);
 
   return (
-    <Modal
+    <StudioDrawer
       opened={opened}
       onClose={onClose}
+      tier="medium"
       title={`Connect Live Database${targetDs ? ` (${targetDs})` : ''}`}
-      size="xl"
+      icon={<Database size={16} aria-hidden="true" />}
+      footer={
+        <Group justify="space-between" w="100%" wrap="wrap" gap="xs">
+          <Button size="xs" variant="default" loading={dbBusy} onClick={() => onAction('test')}>
+            Test Connection
+          </Button>
+          <Group gap="xs">
+            <Button size="xs" variant="light" loading={dbBusy} onClick={() => onAction('introspect')}>
+              {dbSelectedTables.length > 0
+                ? `Introspect ${dbSelectedTables.length} Table${dbSelectedTables.length === 1 ? '' : 's'}`
+                : 'Introspect All Tables'}
+            </Button>
+            <Button size="xs" color="indigo" loading={dbBusy} onClick={() => onAction('profile')}>
+              Privacy-Safe Auto-Profile
+            </Button>
+          </Group>
+        </Group>
+      }
     >
       <Stack gap="sm">
         <TextInput label="JDBC URL" value={dbUrl} onChange={(e) => onUrlChange(e.currentTarget.value)} />
@@ -171,23 +179,7 @@ export function LiveDbConnectModal({
           dialect={dialect}
           schemas={parsedSchemas}
         />
-
-        <Group justify="space-between" mt="sm">
-          <Button variant="default" loading={dbBusy} onClick={() => onAction('test')}>
-            Test Connection
-          </Button>
-          <Group gap="xs">
-            <Button variant="light" loading={dbBusy} onClick={() => onAction('introspect')}>
-              {dbSelectedTables.length > 0
-                ? `Introspect ${dbSelectedTables.length} Table${dbSelectedTables.length === 1 ? '' : 's'}`
-                : 'Introspect All Tables'}
-            </Button>
-            <Button color="indigo" loading={dbBusy} onClick={() => onAction('profile')}>
-              Privacy-Safe Auto-Profile
-            </Button>
-          </Group>
-        </Group>
       </Stack>
-    </Modal>
+    </StudioDrawer>
   );
 }

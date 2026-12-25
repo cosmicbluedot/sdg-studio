@@ -9,6 +9,7 @@ interface ValidationIssuesBannerProps {
   canEdit?: boolean;
   compact?: boolean;
   onApplyFix?: (fix: ValidationQuickFix) => Promise<void> | void;
+  onJumpToIssue?: (table: string, column?: string | null) => void;
   onReloadDdls?: () => void;
 }
 
@@ -21,6 +22,7 @@ export function ValidationIssuesBanner({
   canEdit = true,
   compact = false,
   onApplyFix,
+  onJumpToIssue,
   onReloadDdls,
 }: ValidationIssuesBannerProps) {
   const [fixingKey, setFixingKey] = useState<string | null>(null);
@@ -78,6 +80,20 @@ export function ValidationIssuesBanner({
                     <Badge size="xs" color="red" variant="filled" mr={6}>
                       ERROR
                     </Badge>
+                    {iss.table && onJumpToIssue && (
+                      <Button
+                        size="compact-xs"
+                        variant="subtle"
+                        color="red"
+                        ff="monospace"
+                        px={4}
+                        mr={4}
+                        onClick={() => onJumpToIssue(iss.table!, iss.column)}
+                      >
+                        {iss.table}
+                        {iss.column ? `.${iss.column}` : ''}
+                      </Button>
+                    )}
                     {iss.message}
                   </Text>
                 </Stack>
@@ -125,6 +141,20 @@ export function ValidationIssuesBanner({
                     <Badge size="xs" color="orange" variant="filled" mr={6}>
                       WARN
                     </Badge>
+                    {iss.table && onJumpToIssue && (
+                      <Button
+                        size="compact-xs"
+                        variant="subtle"
+                        color="orange"
+                        ff="monospace"
+                        px={4}
+                        mr={4}
+                        onClick={() => onJumpToIssue(iss.table!, iss.column)}
+                      >
+                        {iss.table}
+                        {iss.column ? `.${iss.column}` : ''}
+                      </Button>
+                    )}
                     {iss.message}
                   </Text>
                   {iss.precedenceNote && (

@@ -49,26 +49,25 @@ test.describe('Copy & Mask Migration Wizard, Smart Subsetting & Templates', () =
 
       // Toggle FK handling strategy options
       await page.getByText('Suspend Target FKs', { exact: true }).click();
-      await expect(page.getByText(/Temporarily disables Target DB FK constraints/i)).toBeVisible();
+      await expect(page.getByText(/temporarily disables Target DB FK constraints/i)).toBeVisible();
       await page.getByText('FK-Coherent Subset', { exact: true }).click();
 
-      // Advance to Step 2 (Per-Table PII Policy & PII Coverage Matrix)
-      await page.getByRole('button', { name: /Next: Configure PII Policy/i }).click();
+      // Switch to PII Policy underline tab
+      await page.getByRole('tab', { name: /PII Policy/i }).click();
       await expect(page.getByText('Per-Table PII Masking Policy')).toBeVisible({ timeout: 10_000 });
       await expect(page.getByRole('region', { name: 'PII Coverage Matrix' })).toBeVisible({ timeout: 15_000 });
       await expect(page.getByRole('button', { name: /Auto-Detect PII Columns/i })).toBeVisible();
-      await assertNoCriticalAxeViolations(page, 'Copy & Mask Step 2 PII Matrix');
+      await assertNoCriticalAxeViolations(page, 'Copy & Mask PII Policy Tab');
 
-      // Open and dismiss FPE Tester modal
+      // Open and dismiss FPE Tester Drawer
       await page.getByRole('button', { name: /^Test FPE$/i }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toBeHidden();
 
-      // Advance to Step 3 (Dry-Run Preview)
-      await page.getByRole('button', { name: /Next: Dry-Run Preview/i }).click();
-      await expect(page.getByText(/Dry-Run Masked Preview/i)).toBeVisible({ timeout: 10_000 });
-      await expect(page.getByRole('button', { name: /Run Dry-Run Preview/i })).toBeEnabled();
+      // Docked Pre-Flight rail exposes always-reachable Dry-Run Preview Drawer
+      const rail = page.getByRole('complementary', { name: /Migration pre-flight and launch rail/i });
+      await expect(rail.getByRole('button', { name: /^Dry-Run Preview$/i })).toBeEnabled();
 
       // Discard any dirty policy changes so sample project stays untouched
       const discardBtn = page.getByRole('button', { name: /^Discard Changes$/i });
@@ -134,37 +133,37 @@ test.describe('Copy & Mask Migration Wizard, Smart Subsetting & Templates', () =
       await navigateSection(page, 'Templates');
       await expect(page.getByRole('heading', { name: /Reusable Column Templates/i })).toBeVisible();
 
-      // Open template creation form if empty state is shown
-      const addColTplBtn = page.getByRole('button', { name: /^Add Column Template$/i });
-      if (await addColTplBtn.isVisible().catch(() => false)) {
-        await addColTplBtn.click();
-      }
-
-      await page.getByLabel('Template Name').fill('e2e_acct_code');
-      await page.getByLabel('Mask', { exact: true }).fill('ACCT-######');
-      await page.getByRole('button', { name: /^Add Template$/i }).click();
+      // Create template via narrow StudioDrawer
+      await page.getByRole('button', { name: /^New Template$/i }).click();
+      const tplDrawer = page.getByRole('dialog');
+      await expect(tplDrawer).toBeVisible();
+      await tplDrawer.getByLabel('Template Name').fill('e2e_acct_code');
+      await tplDrawer.getByLabel('Mask', { exact: true }).fill('ACCT-######');
+      await tplDrawer.getByRole('button', { name: /^Add Template$/i }).click();
+      await expect(tplDrawer).toBeHidden();
       await expect(page.locator('table').getByText('e2e_acct_code', { exact: true })).toBeVisible();
 
-      // Add wildcard auto-apply rule referencing the new template
+      // Bind wildcard pattern directly on the template row via inline Bind popover
+      await page.getByRole('button', { name: /^Bind$/i }).first().click();
       await page.getByLabel(/Column Name Pattern/i).fill('*_ACCT_CODE');
-      await page.getByRole('textbox', { name: 'Apply Template' }).click();
-      await page.getByRole('option', { name: 'e2e_acct_code' }).click();
-      await page.getByRole('button', { name: /^Add Pattern Rule$/i }).click();
-      await expect(page.getByText(/\*_ACCT_CODE → e2e_acct_code/)).toBeVisible();
+      await page.getByRole('button', { name: /^Add Pattern$/i }).click();
+      await expect(page.getByText('*_ACCT_CODE', { exact: true })).toBeVisible();
 
-      // Add a Quality-Gate Assertion
-      const addAssertEmptyBtn = page.getByRole('button', { name: /^Add Quality Assertion$/i });
-      if (await addAssertEmptyBtn.isVisible().catch(() => false)) {
-        await addAssertEmptyBtn.click();
-      }
-      await page.getByLabel('Assertion Name').fill('E2E Min Rows Gate');
-      await page.getByRole('textbox', { name: 'Table', exact: true }).click();
-      await page.getByRole('option').first().click();
-      await page.getByLabel('Min Rows').fill('5');
+      // Switch to Quality Gates tab and add a Quality-Gate Assertion via narrow StudioDrawer
+      await navigateSection(page, 'Quality Gates');
+      await expect(page.getByRole('heading', { name: /Quality-Gate Assertions/i })).toBeVisible();
       await page.getByRole('button', { name: /^Add Assertion$/i }).click();
+      const gateDrawer = page.getByRole('dialog');
+      await expect(gateDrawer).toBeVisible();
+      await gateDrawer.getByLabel('Assertion Name').fill('E2E Min Rows Gate');
+      await gateDrawer.getByRole('textbox', { name: 'Table', exact: true }).click();
+      await page.getByRole('option').first().click();
+      await gateDrawer.getByLabel('Min Rows').fill('5');
+      await gateDrawer.getByRole('button', { name: /^Add Assertion$/i }).click();
+      await expect(gateDrawer).toBeHidden();
       await expect(page.getByText('E2E Min Rows Gate')).toBeVisible();
 
-      // Save and verify persistence across reload
+      // Save via unified global Save Changes bar and verify persistence across reload
       await page.getByRole('button', { name: /^Save Changes$/i }).first().click();
       await expect(page.getByText('Unsaved Changes', { exact: true })).toBeHidden({ timeout: 15_000 });
 
@@ -172,7 +171,8 @@ test.describe('Copy & Mask Migration Wizard, Smart Subsetting & Templates', () =
       await selectProject(page, clonedName);
       await navigateSection(page, 'Templates');
       await expect(page.locator('table').getByText('e2e_acct_code', { exact: true })).toBeVisible();
-      await expect(page.getByText(/\*_ACCT_CODE → e2e_acct_code/)).toBeVisible();
+      await expect(page.getByText('*_ACCT_CODE', { exact: true })).toBeVisible();
+      await navigateSection(page, 'Quality Gates');
       await expect(page.getByText('E2E Min Rows Gate')).toBeVisible();
 
       errors.assertZeroErrors();

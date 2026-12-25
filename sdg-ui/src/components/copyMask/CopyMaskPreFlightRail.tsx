@@ -108,13 +108,21 @@ export function CopyMaskPreFlightRail({
         </Group>
 
         {/* Live Readiness Checklist */}
-        <Stack gap={6}>
+        <Stack gap={4}>
           <UnstyledButton
             type="button"
             onClick={() => onJumpToTab('scope')}
-            style={{ width: '100%', textAlign: 'left' }}
+            style={{
+              width: '100%',
+              minHeight: 28,
+              display: 'flex',
+              alignItems: 'center',
+              padding: '4px 6px',
+              borderRadius: 6,
+              textAlign: 'left',
+            }}
           >
-            <Group justify="space-between" wrap="nowrap" gap="xs">
+            <Group justify="space-between" wrap="nowrap" gap="xs" w="100%">
               <Group gap={6} wrap="nowrap">
                 {missingSource ? (
                   <AlertTriangle size={13} color="var(--mantine-color-orange-6)" aria-hidden="true" />
@@ -134,9 +142,17 @@ export function CopyMaskPreFlightRail({
           <UnstyledButton
             type="button"
             onClick={() => onJumpToTab('scope')}
-            style={{ width: '100%', textAlign: 'left' }}
+            style={{
+              width: '100%',
+              minHeight: 28,
+              display: 'flex',
+              alignItems: 'center',
+              padding: '4px 6px',
+              borderRadius: 6,
+              textAlign: 'left',
+            }}
           >
-            <Group justify="space-between" wrap="nowrap" gap="xs">
+            <Group justify="space-between" wrap="nowrap" gap="xs" w="100%">
               <Group gap={6} wrap="nowrap">
                 {missingTarget ? (
                   <AlertTriangle size={13} color="var(--mantine-color-orange-6)" aria-hidden="true" />
@@ -168,9 +184,17 @@ export function CopyMaskPreFlightRail({
           <UnstyledButton
             type="button"
             onClick={() => onJumpToTab('policy')}
-            style={{ width: '100%', textAlign: 'left' }}
+            style={{
+              width: '100%',
+              minHeight: 28,
+              display: 'flex',
+              alignItems: 'center',
+              padding: '4px 6px',
+              borderRadius: 6,
+              textAlign: 'left',
+            }}
           >
-            <Group justify="space-between" wrap="nowrap" gap="xs">
+            <Group justify="space-between" wrap="nowrap" gap="xs" w="100%">
               <Group gap={6} wrap="nowrap">
                 {unmaskedBlockers > 0 ? (
                   <ShieldAlert size={13} color="var(--mantine-color-red-6)" aria-hidden="true" />
@@ -193,8 +217,20 @@ export function CopyMaskPreFlightRail({
             </Group>
           </UnstyledButton>
 
-          <UnstyledButton type="button" onClick={onOpenDryRun} style={{ width: '100%', textAlign: 'left' }}>
-            <Group justify="space-between" wrap="nowrap" gap="xs">
+          <UnstyledButton
+            type="button"
+            onClick={onOpenDryRun}
+            style={{
+              width: '100%',
+              minHeight: 28,
+              display: 'flex',
+              alignItems: 'center',
+              padding: '4px 6px',
+              borderRadius: 6,
+              textAlign: 'left',
+            }}
+          >
+            <Group justify="space-between" wrap="nowrap" gap="xs" w="100%">
               <Group gap={6} wrap="nowrap">
                 {previewData?.zeroPiiLeakVerified === true ? (
                   <CheckCircle2 size={13} color="var(--mantine-color-teal-6)" aria-hidden="true" />

@@ -25,17 +25,23 @@ async function auditAllMajorRoutes(page: Page, themeLabel: 'Light' | 'Dark'): Pr
   await page.waitForTimeout(300);
   failures.push(...(await collectBlockingWcag22Violations(page, `Graph (${themeLabel})`)));
 
-  // 3. Rules
+  // 3. Cross-Table Rules
   await navigateSection(page, 'Rules');
-  await expect(page.getByRole('heading', { name: /Business Rules & Lifecycles/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Cross-Table Rules & Lifecycles/i })).toBeVisible();
   await page.waitForTimeout(200);
   failures.push(...(await collectBlockingWcag22Violations(page, `Rules (${themeLabel})`)));
 
-  // 4. Templates
+  // 4. Column Templates
   await navigateSection(page, 'Templates');
   await expect(page.getByRole('heading', { name: /Reusable Column Templates/i })).toBeVisible();
   await page.waitForTimeout(200);
-  failures.push(...(await collectBlockingWcag22Violations(page, `Templates (${themeLabel})`)));
+  failures.push(...(await collectBlockingWcag22Violations(page, `Column Templates (${themeLabel})`)));
+
+  // 4b. Quality Gates
+  await navigateSection(page, 'Quality Gates');
+  await expect(page.getByRole('heading', { name: /Quality-Gate Assertions/i })).toBeVisible();
+  await page.waitForTimeout(200);
+  failures.push(...(await collectBlockingWcag22Violations(page, `Quality Gates (${themeLabel})`)));
 
   // 5. Integrate (YAML / CI-CD / Vending / Webhooks)
   await navigateSection(page, 'Integrate');
@@ -49,11 +55,17 @@ async function auditAllMajorRoutes(page: Page, themeLabel: 'Light' | 'Dark'): Pr
   await page.waitForTimeout(200);
   failures.push(...(await collectBlockingWcag22Violations(page, `Runs (${themeLabel})`)));
 
-  // 7. Migrate (Copy & Mask)
+  // 7. Migrate (Copy & Mask — Connections & Scope + PII Policy)
   await navigateSection(page, 'Migrate');
   await expect(page.getByText(/Copy & Mask/i).first()).toBeVisible();
   await page.waitForTimeout(200);
-  failures.push(...(await collectBlockingWcag22Violations(page, `Migrate (${themeLabel})`)));
+  failures.push(...(await collectBlockingWcag22Violations(page, `Migrate Connections (${themeLabel})`)));
+  const piiPolicyTab = page.getByRole('tab', { name: /PII Policy/i });
+  if (await piiPolicyTab.isVisible().catch(() => false)) {
+    await piiPolicyTab.click();
+    await page.waitForTimeout(200);
+    failures.push(...(await collectBlockingWcag22Violations(page, `Migrate PII Policy (${themeLabel})`)));
+  }
 
   // 8. Vending (Top-level Test Data Vending API & Pools)
   await navigateSection(page, 'Vending');
@@ -137,7 +149,7 @@ test.describe('WCAG 2.2 AA Accessibility Audit & Keyboard Navigation', () => {
     await page.keyboard.press(commandPaletteShortcut());
     await expect(cmdDialog).toBeVisible();
     await page.keyboard.type('Templates');
-    const templatesLink = cmdDialog.getByText(/Templates & Quality Gates/i).first();
+    const templatesLink = cmdDialog.getByText(/Column Templates/i).first();
     await expect(templatesLink).toBeVisible();
     await templatesLink.click();
     await expect(cmdDialog).toBeHidden();

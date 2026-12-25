@@ -51,6 +51,7 @@ interface WorkspaceMainContentProps {
   storageEngine: string;
   yamlInitialTab: YamlViewTab;
   settingsInitialTab: SettingsViewTab;
+  copyMaskInitialTab?: 'scope' | 'policy';
   liveValidationIssues: ValidationIssue[];
   authMe: AuthMeResponse | null;
   activeUserRole: string;
@@ -116,6 +117,7 @@ export function WorkspaceMainContent({
   storageEngine,
   yamlInitialTab,
   settingsInitialTab,
+  copyMaskInitialTab = 'scope',
   liveValidationIssues,
   authMe,
   activeUserRole,
@@ -317,6 +319,7 @@ export function WorkspaceMainContent({
               tables={schema.tables}
               config={config}
               savedMaskingTables={savedConfig?.masking?.tables ?? {}}
+              initialTab={copyMaskInitialTab}
               isDirty={isConfigDirty}
               canEditPolicy={canEditActive}
               hideInlineSaveActions

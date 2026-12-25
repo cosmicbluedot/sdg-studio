@@ -6,7 +6,6 @@ import {
   CopyButton,
   Divider,
   Group,
-  Modal,
   ScrollArea,
   Stack,
   Table,
@@ -15,6 +14,7 @@ import {
 } from '@mantine/core';
 import { Check, Copy, Download, Eye, FileArchive, RotateCcw, ShieldCheck } from 'lucide-react';
 import { formatBytes, type RunStatusResponse } from '../../types';
+import { StudioDrawer } from '../ui';
 
 const CATEGORY_ORDER: Record<string, number> = {
   SQL: 0,
@@ -200,53 +200,55 @@ export interface ArtifactPreviewModalProps {
 
 export function ArtifactPreviewModal({ previewFile, onClose }: ArtifactPreviewModalProps) {
   return (
-    <Modal
+    <StudioDrawer
       opened={previewFile != null}
       onClose={onClose}
-      size="xl"
+      tier="wide"
       title={
         previewFile ? (
-          <Group gap="xs">
-            <Text fw={700} ff="monospace" size="sm">
-              {previewFile.path}
-            </Text>
-            {previewFile.truncated && (
-              <Badge size="xs" color="gray" variant="light">
-                {previewFile.serverTruncated && previewFile.totalBytes
-                  ? `Preview · first 64 KB of ${formatBytes(previewFile.totalBytes)}`
-                  : previewFile.totalBytes
-                    ? `First ${previewFile.shownLines ?? 250} lines · ${formatBytes(previewFile.totalBytes)}`
-                    : `First ${previewFile.shownLines ?? 250} lines`}
-              </Badge>
+          <Text fw={700} ff="monospace" size="sm">
+            {previewFile.path}
+          </Text>
+        ) : (
+          'Artifact Preview'
+        )
+      }
+      badge={
+        previewFile?.truncated ? (
+          <Badge size="xs" color="gray" variant="light">
+            {previewFile.serverTruncated && previewFile.totalBytes
+              ? `Preview · first 64 KB of ${formatBytes(previewFile.totalBytes)}`
+              : previewFile.totalBytes
+                ? `First ${previewFile.shownLines ?? 250} lines · ${formatBytes(previewFile.totalBytes)}`
+                : `First ${previewFile.shownLines ?? 250} lines`}
+          </Badge>
+        ) : null
+      }
+      headerActions={
+        previewFile ? (
+          <CopyButton value={previewFile.content}>
+            {({ copied, copy }) => (
+              <Button
+                size="compact-xs"
+                variant="light"
+                color={copied ? 'teal' : 'indigo'}
+                leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
+                onClick={copy}
+              >
+                {copied ? 'Copied' : 'Copy Preview'}
+              </Button>
             )}
-          </Group>
+          </CopyButton>
         ) : null
       }
     >
       {previewFile && (
-        <Stack gap="sm">
-          <Group justify="flex-end">
-            <CopyButton value={previewFile.content}>
-              {({ copied, copy }) => (
-                <Button
-                  size="xs"
-                  variant="light"
-                  color={copied ? 'teal' : 'indigo'}
-                  leftSection={copied ? <Check size={13} /> : <Copy size={13} />}
-                  onClick={copy}
-                >
-                  {copied ? 'Copied' : 'Copy Preview'}
-                </Button>
-              )}
-            </CopyButton>
-          </Group>
-          <ScrollArea.Autosize mah={520}>
-            <Code block className="sdg-code-editor">
-              {previewFile.content}
-            </Code>
-          </ScrollArea.Autosize>
-        </Stack>
+        <ScrollArea.Autosize mah={640}>
+          <Code block className="sdg-code-editor">
+            {previewFile.content}
+          </Code>
+        </ScrollArea.Autosize>
       )}
-    </Modal>
+    </StudioDrawer>
   );
 }

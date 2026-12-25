@@ -208,13 +208,17 @@ test.describe('Project Lifecycle, Schema Hub & Revision History', () => {
     await expect(page.getByText('bank_accounts', { exact: true })).toBeHidden();
     await searchInput.fill('');
     await expect(page.getByText('bank_accounts', { exact: true })).toBeVisible();
-    await expect(page.getByRole('tab', { name: /All Tables \(\d+\)/i })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Tables/i })).toBeVisible();
 
-    // 3. Role filters (Root Tables / Child Tables / With Rules / All)
-    await page.getByText('Root Tables', { exact: true }).click();
-    await page.getByText('Child Tables', { exact: true }).click();
-    await page.getByText(/^With Rules/i).click();
-    await page.getByText('All', { exact: true }).click();
+    // 3. Compact Filter dropdown (Root tables / Child tables / With rules / All tables)
+    await page.getByRole('button', { name: /^Filter$/i }).click();
+    await page.getByRole('menuitem', { name: /Root tables/i }).click();
+    await page.getByRole('button', { name: /Root tables/i }).click();
+    await page.getByRole('menuitem', { name: /Child tables/i }).click();
+    await page.getByRole('button', { name: /Child tables/i }).click();
+    await page.getByRole('menuitem', { name: /With rules/i }).click();
+    await page.getByRole('button', { name: /With rules/i }).click();
+    await page.getByRole('menuitem', { name: /All tables/i }).click();
 
     // 4. Revision History inspection via Project options menu (or Integrate -> Version History tab)
     const projectOptionsBtn = page.getByRole('button', { name: 'Project options' });

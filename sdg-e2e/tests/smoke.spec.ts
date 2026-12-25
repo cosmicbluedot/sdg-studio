@@ -98,7 +98,7 @@ test.describe('SDG Studio End-to-End Smoke Suite', () => {
     // 5. Business Rules overview + Rule Editor Drawer on enterprise-invariants
     await selectProject(page, 'enterprise-invariants');
     await navigateSection(page, 'Rules');
-    await expect(page.getByText(/Add a New Business Rule/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /New Business Rule/i })).toBeVisible();
     const editRuleBtn = page.getByRole('button', { name: /Edit Rule/i }).first();
     await expect(editRuleBtn).toBeVisible();
     await editRuleBtn.click();

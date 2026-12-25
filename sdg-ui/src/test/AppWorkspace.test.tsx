@@ -322,17 +322,15 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
       expect(api.suggestSmartRules).toHaveBeenCalledWith('alpha-billing', expect.anything());
     });
     const smartDialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
-    const smartClose = smartDialog.querySelector('button.mantine-Modal-close') as HTMLButtonElement | null;
-    if (smartClose) await user.click(smartClose);
+    await user.click(within(smartDialog).getByRole('button', { name: 'Close drawer' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    // Open Zero-PII Profile and Auto-PII Scan modals from Schema Accelerate menu
+    // Open Zero-PII Profile and Auto-PII Scan drawers from Schema Accelerate menu
     await user.click(screen.getByRole('button', { name: 'Accelerate' }));
     await user.click(await screen.findByRole('menuitem', { name: /Zero-PII Profile/i }));
     const profDialog = await screen.findByRole('dialog', {}, { timeout: 10000 });
     expect(profDialog).toBeVisible();
-    const profClose = profDialog.querySelector('button.mantine-Modal-close') as HTMLButtonElement | null;
-    if (profClose) await user.click(profClose);
+    await user.click(within(profDialog).getByRole('button', { name: 'Close drawer' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: 'Accelerate' }));
@@ -341,8 +339,7 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
       expect(api.scanPii).toHaveBeenCalled();
     });
     const piiDialog = await screen.findByRole('dialog', {}, { timeout: 10000 });
-    const piiClose = piiDialog.querySelector('button.mantine-Modal-close') as HTMLButtonElement | null;
-    if (piiClose) await user.click(piiClose);
+    await user.click(within(piiDialog).getByRole('button', { name: 'Close drawer' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     // Toggle light/dark theme inside consolidated User Avatar Menu
