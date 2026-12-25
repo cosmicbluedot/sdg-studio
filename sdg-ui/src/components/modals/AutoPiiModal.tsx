@@ -27,6 +27,7 @@ interface AutoPiiModalProps {
   workspace: string;
   config: ProjectConfig;
   canEdit: boolean;
+  mode?: 'all' | 'masking';
   onApplyDraft: (nextConfig: ProjectConfig, issues: ValidationIssue[], summary: string) => void;
   onClose: () => void;
 }
@@ -47,7 +48,15 @@ function sourceLabel(s: string): string {
   return 'Name';
 }
 
-export function AutoPiiModal({ opened, workspace, config, canEdit, onApplyDraft, onClose }: AutoPiiModalProps) {
+export function AutoPiiModal({
+  opened,
+  workspace,
+  config,
+  canEdit,
+  mode = 'all',
+  onApplyDraft,
+  onClose,
+}: AutoPiiModalProps) {
   const [findings, setFindings] = useState<PiiFinding[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
@@ -55,7 +64,7 @@ export function AutoPiiModal({ opened, workspace, config, canEdit, onApplyDraft,
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [tierFilter, setTierFilter] = useState<string>('ALL');
-  const [applyGen, setApplyGen] = useState(true);
+  const [applyGen, setApplyGen] = useState(mode !== 'masking');
   const [applyMask, setApplyMask] = useState(true);
   const [overwrite, setOverwrite] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -82,11 +91,13 @@ export function AutoPiiModal({ opened, workspace, config, canEdit, onApplyDraft,
 
   useEffect(() => {
     if (opened && workspace) {
+      setApplyGen(mode !== 'masking');
+      setApplyMask(true);
       void runScan();
     } else {
       abortRef.current?.abort();
     }
-  }, [opened, workspace, runScan]);
+  }, [opened, workspace, mode, runScan]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -166,6 +177,7 @@ export function AutoPiiModal({ opened, workspace, config, canEdit, onApplyDraft,
       opened={opened}
       onClose={onClose}
       tier="wide"
+      fillHeight
       title={
         <Group gap="xs" wrap="nowrap">
           <Text fw={700} size="sm">
@@ -202,7 +214,7 @@ export function AutoPiiModal({ opened, workspace, config, canEdit, onApplyDraft,
         </>
       }
     >
-      <Stack gap="sm">
+      <Stack gap="sm" style={{ flex: 1, minHeight: 0 }}>
         <Group justify="space-between" wrap="wrap" gap="xs">
           <Text size="xs" c="dimmed">
             Scans table metadata for sensitive columns (for content-based SSN/Luhn/IBAN/email scanning, use the Zero-PII
@@ -265,7 +277,7 @@ export function AutoPiiModal({ opened, workspace, config, canEdit, onApplyDraft,
               />
             </Group>
 
-            <ScrollArea.Autosize mah={360} offsetScrollbars>
+            <ScrollArea style={{ flex: 1, minHeight: 0 }} offsetScrollbars>
               <Table striped highlightOnHover verticalSpacing={7} fz="xs">
                 <Table.Thead>
                   <Table.Tr>
@@ -347,7 +359,7 @@ export function AutoPiiModal({ opened, workspace, config, canEdit, onApplyDraft,
                   })}
                 </Table.Tbody>
               </Table>
-            </ScrollArea.Autosize>
+            </ScrollArea>
 
             <Group gap="md" wrap="wrap">
               <Switch

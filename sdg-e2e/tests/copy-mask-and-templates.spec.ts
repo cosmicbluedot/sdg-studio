@@ -26,11 +26,14 @@ test.describe('Copy & Mask Migration Wizard, Smart Subsetting & Templates', () =
       await expect(page.getByText(/Copy & Mask Migration/i)).toBeVisible();
       await expect(page.getByText(/Zero Saved Passwords/i)).toBeVisible();
 
-      // Step 1: Enter connection URL + literal password and assert plaintext NEVER enters sessionStorage/localStorage
+      // Step 1: Open Source Configure Drawer, enter URL + literal password, and assert plaintext NEVER enters storage
       const literalSecret = 'PlaintextNeverPersist_9941!';
-      await page.getByLabel('Source JDBC URL').fill('jdbc:postgresql://qa-src:5432/shop');
-      await page.getByLabel('Read-Only Username').fill('readonly_user');
-      const passInput = page.getByLabel('Password or Secret Ref', { exact: true });
+      await page.getByRole('button', { name: /Configure Source Database/i }).click();
+      const sourceDrawer = page.getByRole('dialog');
+      await expect(sourceDrawer).toBeVisible();
+      await sourceDrawer.getByLabel('Source JDBC URL').fill('jdbc:postgresql://qa-src:5432/shop');
+      await sourceDrawer.getByLabel('Read-Only Username').fill('readonly_user');
+      const passInput = sourceDrawer.getByLabel('Password or Secret Ref', { exact: true });
       await passInput.fill(literalSecret);
 
       const storedAfterLiteral = await page.evaluate((key) => {
@@ -46,6 +49,9 @@ test.describe('Copy & Mask Migration Wizard, Smart Subsetting & Templates', () =
       const storedAfterRef = await page.evaluate((key) => window.sessionStorage.getItem(key) ?? '', storageKey);
       expect(storedAfterRef).toContain('env:SDG_SOURCE_DB_PASS');
       expect(storedAfterRef).not.toContain(literalSecret);
+      await sourceDrawer.getByRole('button', { name: 'Done' }).click();
+      await expect(sourceDrawer).toBeHidden();
+      await expect(page.getByText(/jdbc:postgresql:\/\/qa-src:5432\/shop/)).toBeVisible();
 
       // Toggle FK handling strategy options
       await page.getByText('Suspend Target FKs', { exact: true }).click();
@@ -58,6 +64,13 @@ test.describe('Copy & Mask Migration Wizard, Smart Subsetting & Templates', () =
       await expect(page.getByRole('region', { name: 'PII Coverage Matrix' })).toBeVisible({ timeout: 15_000 });
       await expect(page.getByRole('button', { name: /Auto-Detect PII Columns/i })).toBeVisible();
       await assertNoCriticalAxeViolations(page, 'Copy & Mask PII Policy Tab');
+
+      // Auto-Detect PII Columns opens Review & Apply drawer (no silent draft mutation)
+      await page.getByRole('button', { name: /Auto-Detect PII Columns/i }).click();
+      const piiDrawer = page.getByRole('dialog');
+      await expect(piiDrawer).toBeVisible({ timeout: 10_000 });
+      await page.keyboard.press('Escape');
+      await expect(piiDrawer).toBeHidden();
 
       // Open and dismiss FPE Tester Drawer
       await page.getByRole('button', { name: /^Test FPE$/i }).click();

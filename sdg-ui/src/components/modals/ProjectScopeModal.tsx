@@ -143,6 +143,7 @@ export function ProjectScopeModal({
       opened={opened}
       onClose={onClose}
       tier="wide"
+      fillHeight
       title="Manage Project Table Scope"
       icon={<SlidersHorizontal size={16} color="var(--mantine-color-indigo-6)" aria-hidden="true" />}
       badge={
@@ -166,7 +167,7 @@ export function ProjectScopeModal({
         </Group>
       }
     >
-      <Stack gap="sm">
+      <Stack gap="sm" style={{ flex: 1, minHeight: 0 }}>
         <Alert color="indigo" variant="light" py={8}>
           <Text size="xs">
             Pick the core tables your project uses (built for 1,000–3,000+ table catalogs with wildcards and bulk
@@ -211,10 +212,20 @@ export function ProjectScopeModal({
         </Group>
 
         {mode === 'browse' ? (
-          <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
+          <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm" style={{ flex: 1, minHeight: 0 }}>
             {/* Left Pane: Paginated Catalog Browser */}
-            <Paper withBorder p="xs" radius="md" style={{ background: 'var(--sdg-surface-subtle)' }}>
-              <Stack gap={8}>
+            <Paper
+              withBorder
+              p="xs"
+              radius="md"
+              style={{
+                background: 'var(--sdg-surface-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                minHeight: 0,
+              }}
+            >
+              <Stack gap={8} style={{ flex: 1, minHeight: 0 }}>
                 <Group justify="space-between" wrap="wrap" gap="xs">
                   <Text size="xs" fw={700}>
                     Available Catalog ({filteredCatalog.length.toLocaleString()} matching)
@@ -287,10 +298,11 @@ export function ProjectScopeModal({
                 />
 
                 <ScrollArea
-                  h={270}
                   offsetScrollbars
                   type="auto"
                   style={{
+                    flex: 1,
+                    minHeight: 180,
                     border: '1px solid var(--sdg-border)',
                     borderRadius: 8,
                     background: 'var(--sdg-surface-bg)',
@@ -369,8 +381,18 @@ export function ProjectScopeModal({
             </Paper>
 
             {/* Right Pane: Selected Scope + Auto-Resolved FK Parents */}
-            <Paper withBorder p="xs" radius="md" style={{ background: 'var(--sdg-surface-subtle)' }}>
-              <Stack gap={8}>
+            <Paper
+              withBorder
+              p="xs"
+              radius="md"
+              style={{
+                background: 'var(--sdg-surface-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                minHeight: 0,
+              }}
+            >
+              <Stack gap={8} style={{ flex: 1, minHeight: 0 }}>
                 <Group justify="space-between" wrap="wrap" gap="xs">
                   <Text size="xs" fw={700}>
                     Selected Project Scope ({coreSet.size.toLocaleString()} core
@@ -399,10 +421,11 @@ export function ProjectScopeModal({
                 />
 
                 <ScrollArea
-                  h={304}
                   offsetScrollbars
                   type="auto"
                   style={{
+                    flex: 1,
+                    minHeight: 180,
                     border: '1px solid var(--sdg-border)',
                     borderRadius: 8,
                     background: 'var(--sdg-surface-bg)',

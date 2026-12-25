@@ -47,6 +47,7 @@ interface CopyMaskPreFlightRailProps {
   activeRun: RunStatusResponse | null;
   cliSnippet: string;
   onJumpToTab: (tab: 'scope' | 'policy') => void;
+  onConfigureConnection?: (kind: 'source' | 'target') => void;
   onOpenDryRun: () => void;
   onOpenProvisionModal: () => void;
   onRequestStartMigration: () => void;
@@ -72,6 +73,7 @@ export function CopyMaskPreFlightRail({
   activeRun,
   cliSnippet,
   onJumpToTab,
+  onConfigureConnection,
   onOpenDryRun,
   onOpenProvisionModal,
   onRequestStartMigration,
@@ -111,7 +113,10 @@ export function CopyMaskPreFlightRail({
         <Stack gap={4}>
           <UnstyledButton
             type="button"
-            onClick={() => onJumpToTab('scope')}
+            onClick={() => {
+              onJumpToTab('scope');
+              onConfigureConnection?.('source');
+            }}
             style={{
               width: '100%',
               minHeight: 28,
@@ -141,7 +146,10 @@ export function CopyMaskPreFlightRail({
 
           <UnstyledButton
             type="button"
-            onClick={() => onJumpToTab('scope')}
+            onClick={() => {
+              onJumpToTab('scope');
+              onConfigureConnection?.('target');
+            }}
             style={{
               width: '100%',
               minHeight: 28,

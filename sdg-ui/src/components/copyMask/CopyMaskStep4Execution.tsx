@@ -8,7 +8,6 @@ import {
   Loader,
   Paper,
   Progress,
-  ScrollArea,
   SimpleGrid,
   Stack,
   Table,
@@ -337,11 +336,7 @@ export function CopyMaskStep4Execution({
           ) : null
         }
       >
-        {inspectArtifact && (
-          <ScrollArea.Autosize mah={620}>
-            <Code block>{inspectArtifact.content}</Code>
-          </ScrollArea.Autosize>
-        )}
+        {inspectArtifact && <Code block>{inspectArtifact.content}</Code>}
       </StudioDrawer>
     </>
   );

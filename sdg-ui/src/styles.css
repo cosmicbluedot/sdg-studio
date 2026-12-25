@@ -785,6 +785,11 @@ kbd {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.sdg-drawer-body-fill {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
 .sdg-drawer-footer {
   padding: 12px 18px;
   border-top: 1px solid var(--sdg-border);
