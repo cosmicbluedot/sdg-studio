@@ -42,6 +42,7 @@ export function RulesAndGatesView({
   return (
     <Stack gap="md">
       <Tabs
+        keepMounted={false}
         value={activeTab}
         onChange={(v) => onTabChange((v === 'templates' ? 'templates' : 'rules') as RulesAndGatesTab)}
       >

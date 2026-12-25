@@ -15,6 +15,7 @@ import {
   Title,
   Tooltip,
   UnstyledButton,
+  VisuallyHidden,
 } from '@mantine/core';
 import {
   ChevronDown,
@@ -173,7 +174,6 @@ export function AppHeader({
                     variant="subtle"
                     color="gray"
                     px={8}
-                    aria-label="Project options"
                     rightSection={<ChevronDown size={12} opacity={0.65} aria-hidden="true" />}
                     style={{ flexShrink: 0 }}
                   >
@@ -186,6 +186,7 @@ export function AppHeader({
                           {dataSourceCount} DBs
                         </Badge>
                       )}
+                      <VisuallyHidden> Project options</VisuallyHidden>
                     </Group>
                   </Button>
                 </Menu.Target>
@@ -255,19 +256,14 @@ export function AppHeader({
 
         {/* Anchor 2: Centered Quiet ⌘K Command Bar */}
         <div className="sdg-header-center">
-          <UnstyledButton
-            className="sdg-cmd-trigger"
-            visibleFrom="md"
-            aria-label="Search tables, columns, rules, or actions"
-            onClick={onOpenCommandPalette}
-          >
+          <UnstyledButton className="sdg-cmd-trigger" visibleFrom="md" onClick={onOpenCommandPalette}>
             <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
               <Search size={13} opacity={0.6} style={{ flexShrink: 0 }} aria-hidden="true" />
               <Text size="xs" c="dimmed" truncate>
                 Search tables, columns, rules, or actions…
               </Text>
             </Group>
-            <Kbd size="xs" style={{ flexShrink: 0 }}>
+            <Kbd size="xs" aria-hidden="true" style={{ flexShrink: 0 }}>
               ⌘K
             </Kbd>
           </UnstyledButton>
@@ -311,8 +307,10 @@ export function AppHeader({
                   px={6}
                   aria-label={`${authMe.user.displayName} account menu`}
                   leftSection={
-                    <Avatar size={22} radius="xl" color={roleBadgeColor(activeUserRole)}>
-                      {(authMe.user.displayName || authMe.user.email).slice(0, 1).toUpperCase()}
+                    <Avatar size={22} radius="xl" color={roleBadgeColor(activeUserRole)} aria-hidden="true">
+                      <span aria-hidden="true">
+                        {(authMe.user.displayName || authMe.user.email).slice(0, 1).toUpperCase()}
+                      </span>
                     </Avatar>
                   }
                   rightSection={<ChevronDown size={12} opacity={0.6} aria-hidden="true" />}
@@ -349,7 +347,6 @@ export function AppHeader({
 
               <Menu.Label>Appearance</Menu.Label>
               <Menu.Item
-                aria-label="Toggle theme"
                 leftSection={colorScheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
                 rightSection={
                   <Text size="11px" c="dimmed">

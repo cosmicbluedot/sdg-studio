@@ -323,11 +323,11 @@ describe('Layout Components', () => {
     expect(onOpenPreview).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Auto-Configure' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Project options' }));
+    fireEvent.click(screen.getByRole('button', { name: /Project options/i }));
     fireEvent.click(await screen.findByText('Revision History'));
     expect(onOpenHistory).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Project options' }));
+    fireEvent.click(screen.getByRole('button', { name: /Project options/i }));
     fireEvent.click(await screen.findByText('New Project'));
     expect(onOpenNew).toHaveBeenCalledTimes(1);
 

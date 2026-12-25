@@ -191,7 +191,6 @@ export function CopyMaskPiiMatrix({
                             <Tooltip label={formatBucketTooltip(cellFindings)} multiline maw={340}>
                               <UnstyledButton
                                 type="button"
-                                aria-label={`Inspect ${row.displayLabel} ${bucket.label}`}
                                 onClick={() => onSelectTable(row.tableKey)}
                                 style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4, borderRadius: 4 }}
                               >
@@ -220,6 +219,10 @@ export function CopyMaskPiiMatrix({
                                     {c.exempted > 1 ? `Exempted · ${c.exempted}` : 'Exempted'}
                                   </Badge>
                                 )}
+                                <VisuallyHidden>
+                                  {' '}
+                                  in {row.displayLabel} {bucket.label}
+                                </VisuallyHidden>
                               </UnstyledButton>
                             </Tooltip>
                           </Table.Td>
@@ -236,13 +239,13 @@ export function CopyMaskPiiMatrix({
                           >
                             <UnstyledButton
                               type="button"
-                              aria-label={`Inspect ${row.displayLabel} FK coherence drift`}
                               onClick={() => onSelectTable(row.tableKey)}
                               style={{ borderRadius: 4 }}
                             >
                               <Badge size="xs" color="orange" variant="light">
                                 ▲ FK Drift{row.driftFindings.length > 1 ? ` (${row.driftFindings.length})` : ''}
                               </Badge>
+                              <VisuallyHidden> in {row.displayLabel}</VisuallyHidden>
                             </UnstyledButton>
                           </Tooltip>
                         ) : (

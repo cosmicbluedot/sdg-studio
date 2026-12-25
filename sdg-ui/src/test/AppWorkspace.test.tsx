@@ -308,7 +308,7 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
     });
 
     // Open New Project modal via Project options menu and close it
-    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    await user.click(screen.getByRole('button', { name: /Project options/i }));
     await user.click(await screen.findByText('New Project'));
     const newProjDialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
     expect(newProjDialog).toBeVisible();
@@ -418,7 +418,7 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
     await user.click(screen.getByTestId('nav-yaml'));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/yaml'));
 
-    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    await user.click(screen.getByRole('button', { name: /Project options/i }));
     await user.click(await screen.findByText('Revision History'));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/yaml'));
 

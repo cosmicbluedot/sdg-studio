@@ -27,7 +27,7 @@ async function auditAllMajorRoutes(page: Page, themeLabel: 'Light' | 'Dark'): Pr
 
   // 3. Rules
   await navigateSection(page, 'Rules');
-  await expect(page.getByText(/Business Rules & Lifecycles/i)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Business Rules & Lifecycles/i })).toBeVisible();
   await page.waitForTimeout(200);
   failures.push(...(await collectBlockingWcag22Violations(page, `Rules (${themeLabel})`)));
 
