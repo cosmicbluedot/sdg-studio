@@ -13,6 +13,7 @@ import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.security.JdbcSecurityValidator;
 import dev.sdg.exporters.*;
 import dev.sdg.exporters.parquet.ParquetExporter;
+import org.apache.parquet.hadoop.metadata.CompressionCodecName;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
@@ -80,6 +81,10 @@ public class GenerationOrchestrator {
 
     public void validateRequest(ApiDtos.GenerateRequest req) {
         if (req == null) return;
+        if (req.workers() != null && req.workers() < 0) {
+            throw new IllegalArgumentException("workers must be >= 0 (0 = auto, >= 1 explicit worker threads)");
+        }
+        resolveParquetCompression(req.parquetCompression());
         enforceLocalInfilePolicy(Boolean.TRUE.equals(req.allowLocalInfile()));
         if (req.jdbcTargets() != null) {
             for (ApiDtos.JdbcTargetSpec spec : req.jdbcTargets().values()) {
@@ -88,6 +93,21 @@ public class GenerationOrchestrator {
                 }
             }
         }
+    }
+
+    public static CompressionCodecName resolveParquetCompression(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return CompressionCodecName.UNCOMPRESSED;
+        }
+        return switch (raw.trim().toUpperCase(Locale.ROOT)) {
+            case "UNCOMPRESSED" -> CompressionCodecName.UNCOMPRESSED;
+            case "SNAPPY" -> CompressionCodecName.SNAPPY;
+            case "GZIP" -> CompressionCodecName.GZIP;
+            case "ZSTD" -> CompressionCodecName.ZSTD;
+            default -> throw new IllegalArgumentException(
+                    "Unsupported parquetCompression '" + raw.trim()
+                            + "'. Supported values: UNCOMPRESSED, SNAPPY, GZIP, ZSTD.");
+        };
     }
 
     private void enforceLocalInfilePolicy(boolean requested) {
@@ -147,7 +167,7 @@ public class GenerationOrchestrator {
                 return p.loadExistingKeys(table, cols);
             };
 
-            addFileExporters(record, cfg, schema, sinks);
+            addFileExporters(record, cfg, req, schema, sinks);
             sinks.add(telemetry.tableObservationSink(record, runDialect, record.formats()));
             sinks.add(progressSink(record));
 
@@ -291,7 +311,9 @@ public class GenerationOrchestrator {
             Map<Connection, TargetSchemaProvisioner.ProvisionPlan> deferredFkPlans
     ) throws Exception {
         Map<String, JdbcBatchExporter> exportersByDs = new LinkedHashMap<>();
-        Path runManifestDir = runStore.resolveRunsDir(record.workspace());
+        Path runManifestDir = Boolean.TRUE.equals(req.noManifest())
+                ? null
+                : runStore.resolveRunsDir(record.workspace());
         for (Map.Entry<String, ApiDtos.JdbcTargetSpec> entry : req.jdbcTargets().entrySet()) {
             String dsId = entry.getKey();
             ApiDtos.JdbcTargetSpec spec = entry.getValue();
@@ -387,10 +409,11 @@ public class GenerationOrchestrator {
         }
 
         JdbcBatchExporter.LoadMode mode = req.loadMode() != null ? req.loadMode() : JdbcBatchExporter.LoadMode.APPEND;
+        Path manifestDir = Boolean.TRUE.equals(req.noManifest())
+                ? null
+                : runStore.resolveRunsDir(record.workspace());
         JdbcBatchExporter exporter = new JdbcBatchExporter(
-                conn, targetUrl, cfg, targetDialect, plan, mode,
-                prodOverride,
-                runStore.resolveRunsDir(record.workspace()), null);
+                conn, targetUrl, cfg, targetDialect, plan, mode, prodOverride, manifestDir, null);
         exporter.setBulkLoadOptions(bulkOpts);
         existingProvidersByDs.put("default", new JdbcExistingKeyProvider(conn, targetDialect));
         return exporter;
@@ -411,7 +434,7 @@ public class GenerationOrchestrator {
     }
 
     private static void addFileExporters(
-            RunRecord record, ProjectConfig cfg, SchemaModel schema, List<RowSink> sinks
+            RunRecord record, ProjectConfig cfg, ApiDtos.GenerateRequest req, SchemaModel schema, List<RowSink> sinks
     ) throws Exception {
         for (ExportFormat fmt : record.formats()) {
             switch (fmt) {
@@ -425,7 +448,12 @@ public class GenerationOrchestrator {
                 case CSV -> sinks.add(new CsvExporter(record.outputDir().resolve("csv")));
                 case JSON -> sinks.add(new JsonExporter(record.outputDir().resolve("json"), false));
                 case NDJSON -> sinks.add(new JsonExporter(record.outputDir().resolve("ndjson"), true));
-                case PARQUET -> sinks.add(new ParquetExporter(record.outputDir().resolve("parquet")));
+                case PARQUET -> sinks.add(new ParquetExporter(
+                        record.outputDir().resolve("parquet"),
+                        resolveParquetCompression(req != null ? req.parquetCompression() : null),
+                        req != null && Boolean.TRUE.equals(req.parquetLogicalTypes())
+                                ? ParquetExporter.ParquetTypeMode.NATIVE_LOGICAL
+                                : ParquetExporter.ParquetTypeMode.STRING_COMPAT));
             }
         }
     }

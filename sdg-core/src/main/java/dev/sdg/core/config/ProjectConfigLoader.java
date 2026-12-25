@@ -22,7 +22,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Loads, saves, validates, and auto-populates {@link ProjectConfig} workspaces ({@code sdg-project.yaml}).
@@ -31,14 +34,105 @@ import java.util.Set;
 public final class ProjectConfigLoader {
 
     private static final int MAX_YAML_CODE_POINTS = 64 * 1024 * 1024;
+    private static final Pattern SCHEMA_VERSION_PATTERN = Pattern.compile("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?$");
     private final YAMLMapper yamlMapper = YAMLMapper.builder(YAMLFactory.builder()
             .loadSettings(LoadSettings.builder().setCodePointLimit(MAX_YAML_CODE_POINTS).build()).build()).build();
 
     public ProjectConfigLoader() {}
 
-    public ProjectConfig load(Path yamlPath) throws IOException { return yamlMapper.readValue(Files.readString(yamlPath), ProjectConfig.class); }
+    public ProjectConfig load(Path yamlPath) throws IOException {
+        return parseYaml(Files.readString(yamlPath));
+    }
 
-    public ProjectConfig parseYaml(String yamlContent) { return yamlMapper.readValue(yamlContent, ProjectConfig.class); }
+    public ProjectConfig parseYaml(String yamlContent) {
+        ProjectConfig config = yamlMapper.readValue(yamlContent, ProjectConfig.class);
+        if (config != null) {
+            assertSupportedSchemaVersion(config.getSchemaVersion());
+        }
+        return config;
+    }
+
+    /**
+     * Compares two semantic {@code major.minor} (or {@code major.minor.patch}) schema versions.
+     *
+     * @throws IllegalArgumentException if either version string is not a valid {@code major.minor} version
+     */
+    public static int compareSchemaVersions(String left, String right) {
+        int[] a = parseSchemaVersion(left);
+        int[] b = parseSchemaVersion(right);
+        for (int i = 0; i < 3; i++) {
+            int cmp = Integer.compare(a[i], b[i]);
+            if (cmp != 0) return cmp;
+        }
+        return 0;
+    }
+
+    /**
+     * Fails fast if a YAML project declares a {@code schemaVersion} newer than
+     * {@link ProjectConfig#CURRENT_SCHEMA_VERSION} or syntactically invalid.
+     * Legacy YAML files omitting {@code schemaVersion} ({@code null} / blank) are accepted as {@code "0.5"}.
+     */
+    public static void assertSupportedSchemaVersion(String schemaVersion) {
+        if (schemaVersion == null || schemaVersion.isBlank()) {
+            return;
+        }
+        String trimmed = schemaVersion.trim();
+        if (compareSchemaVersions(trimmed, ProjectConfig.CURRENT_SCHEMA_VERSION) > 0) {
+            throw new IllegalArgumentException(
+                    "Unsupported sdg-project.yaml schemaVersion '" + trimmed
+                            + "': this SDG Studio release supports up to schemaVersion '"
+                            + ProjectConfig.CURRENT_SCHEMA_VERSION
+                            + "'. Please upgrade SDG Studio to open or execute this project.");
+        }
+    }
+
+    private static int[] parseSchemaVersion(String version) {
+        if (version == null || version.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Invalid schemaVersion '" + version + "': expected semantic major.minor format (e.g. '"
+                            + ProjectConfig.CURRENT_SCHEMA_VERSION + "').");
+        }
+        Matcher m = SCHEMA_VERSION_PATTERN.matcher(version.trim());
+        if (!m.matches()) {
+            throw new IllegalArgumentException(
+                    "Invalid schemaVersion '" + version.trim() + "': expected semantic major.minor format (e.g. '"
+                            + ProjectConfig.CURRENT_SCHEMA_VERSION + "').");
+        }
+        try {
+            int major = Integer.parseInt(m.group(1));
+            int minor = Integer.parseInt(m.group(2));
+            int patch = m.group(3) != null ? Integer.parseInt(m.group(3)) : 0;
+            return new int[]{major, minor, patch};
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException(
+                    "Invalid schemaVersion '" + version.trim() + "': numeric component out of range.", ex);
+        }
+    }
+
+    static Optional<ValidationIssue> validateSchemaVersionIssue(ProjectConfig config) {
+        if (config == null || config.getSchemaVersion() == null || config.getSchemaVersion().isBlank()) {
+            return Optional.empty();
+        }
+        String raw = config.getSchemaVersion().trim();
+        try {
+            if (compareSchemaVersions(raw, ProjectConfig.CURRENT_SCHEMA_VERSION) > 0) {
+                return Optional.of(ValidationIssue.error(
+                        "UNSUPPORTED_SCHEMA_VERSION",
+                        null,
+                        null,
+                        "CONFIG",
+                        "Unsupported sdg-project.yaml schemaVersion '" + raw
+                                + "': this SDG Studio release supports up to schemaVersion '"
+                                + ProjectConfig.CURRENT_SCHEMA_VERSION
+                                + "'. Please upgrade SDG Studio to validate or run this project."
+                ));
+            }
+            return Optional.empty();
+        } catch (IllegalArgumentException ex) {
+            return Optional.of(ValidationIssue.error(
+                    "INVALID_SCHEMA_VERSION", null, null, "CONFIG", ex.getMessage()));
+        }
+    }
 
     public void save(ProjectConfig config, Path yamlPath) throws IOException {
         Path parent = yamlPath.getParent();
@@ -63,7 +157,8 @@ public final class ProjectConfigLoader {
             }
         }
         Set<ValidationIssue> emittedInPlace = Collections.newSetFromMap(new IdentityHashMap<>());
-        List<ValidationIssue> all = new ArrayList<>(legacyErrors.size() + conflictIssues.size());
+        List<ValidationIssue> all = new ArrayList<>(legacyErrors.size() + conflictIssues.size() + 1);
+        validateSchemaVersionIssue(config).ifPresent(all::add);
         for (String msg : legacyErrors) {
             if (msg.startsWith("Non-zero nullRate configured on NOT NULL column:")) {
                 String tail = msg.substring(msg.indexOf(':') + 1).trim().toLowerCase(Locale.ROOT);

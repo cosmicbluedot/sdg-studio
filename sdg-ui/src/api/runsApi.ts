@@ -1,3 +1,4 @@
+import type { ApiSchemas } from '../generated/openapi-types';
 import type {
   AutoPiiResponse,
   BulkLoadMode,
@@ -26,7 +27,18 @@ import type {
   SubsetConfig,
   SubsetEstimate,
 } from '../types';
-import { request } from './http';
+import { buildApiPath, request } from './http';
+
+export type ParquetCompressionCodec = NonNullable<ApiSchemas['StartRunRequest']['parquetCompression']>;
+export type ColumnPolicyStatus = ApiSchemas['PiiColumnFinding']['status'];
+export type PiiColumnFinding = ApiSchemas['PiiColumnFinding'];
+export type PiiPolicyReport = ApiSchemas['PiiPolicyReport'];
+
+export interface CopyMaskPolicyReportRequest {
+  includedTables?: string[];
+  masksByTable?: Record<string, Record<string, MaskStrategy>>;
+  exemptions?: Record<string, Record<string, string>>;
+}
 
 function projectPath(name: string, suffix: string): string {
   return `/api/v1/projects/${encodeURIComponent(name)}${suffix}`;
@@ -78,6 +90,14 @@ export const runsApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+    }),
+
+  evaluateCopyMaskPolicyReport: (name: string, payload: CopyMaskPolicyReportRequest = {}, signal?: AbortSignal) =>
+    request<PiiPolicyReport>(buildApiPath('/api/v1/projects/{project}/copy-mask/policy-report', { project: name }), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
     }),
 
   startCopyAndMask: (
@@ -137,6 +157,10 @@ export const runsApi = {
       allowLocalInfile?: boolean;
       generateBulkScripts?: boolean;
       provisionMissingTables?: boolean;
+      workers?: number;
+      parquetCompression?: ParquetCompressionCodec;
+      parquetLogicalTypes?: boolean;
+      noManifest?: boolean;
     }
   ) =>
     request<RunStatusResponse>(projectPath(name, '/runs'), {

@@ -166,8 +166,41 @@ final class PlatformOpenApiSchemas {
                 prop("jdbcUrl", str()), prop("username", str()), prop("password", str()),
                 prop("loadMode", str()), prop("allowProdOverride", bool()),
                 prop("subsetTables", arrayOf(str())), prop("includeChildTables", bool()),
-                prop("bulkLoadMode", str()), prop("provisionMissingTables", bool())
+                prop("bulkLoadMode", str()), prop("provisionMissingTables", bool()),
+                prop("workers", Map.of("type", "integer", "minimum", 0)),
+                prop("parquetCompression", enumStr("UNCOMPRESSED", "SNAPPY", "GZIP", "ZSTD")),
+                prop("parquetLogicalTypes", bool()),
+                prop("noManifest", bool())
         )));
+        s.put("CopyMaskPolicyReportRequest", obj(Map.of(
+                "includedTables", arrayOf(str()),
+                "masksByTable", mapOf(mapOf(str())),
+                "exemptions", mapOf(mapOf(str()))
+        )));
+        s.put("PiiColumnFinding", obj(
+                List.of("table", "column", "piiCategory", "exempted", "fkCoherenceDrift", "status"),
+                Map.ofEntries(
+                        prop("table", str()), prop("column", str()), prop("piiCategory", str()),
+                        prop("detectedStrategy", nullableStr()), prop("configuredStrategy", nullableStr()),
+                        prop("exempted", bool()), prop("exemptionReason", nullableStr()),
+                        prop("fkCoherenceDrift", bool()), prop("fkCoherenceDetail", nullableStr()),
+                        prop("status", enumStr(
+                                "MASKED_FPE", "MASKED_HMAC", "MASKED_SYNTHETIC",
+                                "EXEMPTED", "UNMASKED_BLOCKER", "FK_DRIFT_WARNING"))
+                )
+        ));
+        s.put("PiiPolicyReport", obj(
+                List.of("totalTablesEvaluated", "detectedPiiColumns", "maskedColumns",
+                        "exemptedColumns", "unmaskedBlockers", "fkDriftWarnings",
+                        "passed", "passedStrict", "findings"),
+                Map.ofEntries(
+                        prop("totalTablesEvaluated", integer()), prop("detectedPiiColumns", integer()),
+                        prop("maskedColumns", integer()), prop("exemptedColumns", integer()),
+                        prop("unmaskedBlockers", integer()), prop("fkDriftWarnings", integer()),
+                        prop("passed", bool()), prop("passedStrict", bool()),
+                        prop("findings", arrayOf(ref("PiiColumnFinding")))
+                )
+        ));
         s.put("CopyMaskStartRequest", obj(List.of("sourceJdbcUrl"), Map.of(
                 "sourceDataSourceId", str(), "sourceJdbcUrl", str(),
                 "sourceUsername", str(), "sourcePassword", str(),

@@ -101,4 +101,102 @@ describe('OpenAPI 3.1 typed API client', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('forwards execution parity options on api.startGeneration and evaluates PII policy report', async () => {
+    const startReqSample: OpenApiSchema<'StartRunRequest'> = {
+      formats: ['PARQUET', 'JDBC'],
+      workers: 4,
+      parquetCompression: 'ZSTD',
+      parquetLogicalTypes: true,
+      noManifest: true,
+    };
+    expect(startReqSample.parquetCompression).toBe('ZSTD');
+
+    const policyReportPayload: OpenApiSchema<'PiiPolicyReport'> = {
+      totalTablesEvaluated: 2,
+      detectedPiiColumns: 2,
+      maskedColumns: 1,
+      exemptedColumns: 0,
+      unmaskedBlockers: 1,
+      fkDriftWarnings: 0,
+      passed: false,
+      passedStrict: false,
+      findings: [
+        {
+          table: 'customers',
+          column: 'ssn',
+          piiCategory: 'GOVERNMENT_ID',
+          detectedStrategy: 'SSN',
+          configuredStrategy: null,
+          exempted: false,
+          exemptionReason: null,
+          fkCoherenceDrift: false,
+          fkCoherenceDetail: null,
+          status: 'UNMASKED_BLOCKER',
+        },
+      ],
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            runId: 'run-parity-1',
+            workspace: 'demo',
+            status: 'PENDING',
+            startedAt: '2026-01-01T00:00:00Z',
+            finishedAt: null,
+            formats: ['PARQUET'],
+            currentTable: null,
+            rowsEmitted: 0,
+            hasManifest: false,
+            exportedFiles: [],
+            qualityReport: null,
+            error: null,
+          }),
+          { status: 202, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(policyReportPayload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const run = await api.startGeneration('demo', {
+        formats: ['PARQUET'],
+        workers: 2,
+        parquetCompression: 'SNAPPY',
+        parquetLogicalTypes: true,
+        noManifest: true,
+      });
+      expect(run.runId).toBe('run-parity-1');
+      const [genUrl, genInit] = fetchMock.mock.calls[0];
+      expect(genUrl).toBe('/api/v1/projects/demo/runs');
+      expect(JSON.parse(String(genInit?.body))).toMatchObject({
+        formats: ['PARQUET'],
+        workers: 2,
+        parquetCompression: 'SNAPPY',
+        parquetLogicalTypes: true,
+        noManifest: true,
+      });
+
+      const report = await api.evaluateCopyMaskPolicyReport('demo', {
+        includedTables: ['customers'],
+        masksByTable: { customers: { email: 'EMAIL' } },
+        exemptions: {},
+      });
+      expect(report.passed).toBe(false);
+      expect(report.unmaskedBlockers).toBe(1);
+      expect(report.findings[0].status).toBe('UNMASKED_BLOCKER');
+      const [repUrl, repInit] = fetchMock.mock.calls[1];
+      expect(repUrl).toBe('/api/v1/projects/demo/copy-mask/policy-report');
+      expect(repInit?.method).toBe('POST');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -19,6 +19,7 @@ import picocli.CommandLine.Mixin;
                 DoctorCommand.class,
                 InspectCommand.class,
                 ValidateCommand.class,
+                MigrateConfigCommand.class,
                 DiffCommand.class,
                 PlanCommand.class,
                 ProfileCommand.class,

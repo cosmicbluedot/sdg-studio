@@ -206,6 +206,42 @@ public final class ApiDtos {
             Map<String, Map<String, dev.sdg.core.config.FpeColumnConfig>> fpeOptions
     ) {}
 
+    public record CopyMaskPolicyReportRequest(
+            List<String> includedTables,
+            Map<String, Map<String, dev.sdg.core.generator.DataMasker.MaskStrategy>> masksByTable,
+            Map<String, Map<String, String>> exemptions
+    ) {}
+
+    public record PiiPolicyReportResponse(
+            int totalTablesEvaluated,
+            int detectedPiiColumns,
+            int maskedColumns,
+            int exemptedColumns,
+            int unmaskedBlockers,
+            int fkDriftWarnings,
+            boolean passed,
+            boolean passedStrict,
+            List<dev.sdg.core.masking.PiiPolicyGateEvaluator.PiiColumnFinding> findings
+    ) {
+        public PiiPolicyReportResponse {
+            findings = findings == null ? List.of() : List.copyOf(findings);
+        }
+
+        public static PiiPolicyReportResponse from(dev.sdg.core.masking.PiiPolicyGateEvaluator.PiiPolicyReport report) {
+            return new PiiPolicyReportResponse(
+                    report.totalTablesEvaluated(),
+                    report.detectedPiiColumns(),
+                    report.maskedColumns(),
+                    report.exemptedColumns(),
+                    report.unmaskedBlockers(),
+                    report.fkDriftWarnings(),
+                    report.passed(),
+                    report.passedStrict(),
+                    report.findings()
+            );
+        }
+    }
+
     public record CopyMaskAudit(
             long totalRowsCopied,
             long totalValuesMasked,
@@ -275,8 +311,18 @@ public final class ApiDtos {
             BulkLoadMode bulkLoadMode,
             Boolean allowLocalInfile,
             Boolean generateBulkScripts,
-            Boolean provisionMissingTables
+            Boolean provisionMissingTables,
+            Integer workers,
+            String parquetCompression,
+            Boolean parquetLogicalTypes,
+            Boolean noManifest
     ) {
+        public static GenerateRequest empty() {
+            return new GenerateRequest(
+                    null, null, null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, null);
+        }
+
         public GenerateRequest(
                 List<ExportFormat> formats,
                 Long seedOverride,
@@ -296,7 +342,31 @@ public final class ApiDtos {
         ) {
             this(formats, seedOverride, jdbcUrl, username, password, loadMode, allowProdOverride,
                     introspectLive, schemas, jdbcTargets, subsetTables, includeChildTables,
-                    bulkLoadMode, allowLocalInfile, generateBulkScripts, null);
+                    bulkLoadMode, allowLocalInfile, generateBulkScripts, null, null, null, null, null);
+        }
+
+        public GenerateRequest(
+                List<ExportFormat> formats,
+                Long seedOverride,
+                String jdbcUrl,
+                String username,
+                String password,
+                JdbcBatchExporter.LoadMode loadMode,
+                Boolean allowProdOverride,
+                Boolean introspectLive,
+                List<String> schemas,
+                Map<String, JdbcTargetSpec> jdbcTargets,
+                List<String> subsetTables,
+                Boolean includeChildTables,
+                BulkLoadMode bulkLoadMode,
+                Boolean allowLocalInfile,
+                Boolean generateBulkScripts,
+                Boolean provisionMissingTables
+        ) {
+            this(formats, seedOverride, jdbcUrl, username, password, loadMode, allowProdOverride,
+                    introspectLive, schemas, jdbcTargets, subsetTables, includeChildTables,
+                    bulkLoadMode, allowLocalInfile, generateBulkScripts, provisionMissingTables,
+                    null, null, null, null);
         }
     }
 
