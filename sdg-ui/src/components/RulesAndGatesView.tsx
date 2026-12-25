@@ -1,12 +1,14 @@
 import { Badge, Group, Stack, Tabs } from '@mantine/core';
-import { ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { CheckCircle2, Layers, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
 import type { ProjectConfig, SchemaResponse } from '../types';
 import { countProjectBusinessRules } from '../utils/projectHelpers';
 import { BusinessRulesOverview } from './BusinessRulesOverview';
 import type { BusinessRuleSectionId } from './BusinessRulesPanel';
-import { TemplatesView } from './TemplatesView';
+import { ColumnTemplatesSection } from './templates/ColumnTemplatesSection';
+import { QualityGatesSection } from './templates/QualityGatesSection';
 
-export type RulesAndGatesTab = 'rules' | 'templates';
+export type RulesAndGatesTab = 'rules' | 'templates' | 'gates';
 
 interface RulesAndGatesViewProps {
   workspace: string;
@@ -37,16 +39,27 @@ export function RulesAndGatesView({
   onRevertConfig,
   onJumpToTable,
 }: RulesAndGatesViewProps) {
+  const [saving, setSaving] = useState(false);
+
   const businessRuleCount = countProjectBusinessRules(config);
-  const templatesAndGatesCount =
-    Object.keys(config.templates ?? {}).length + (config.assertions?.length ?? 0) + (config.invariants?.length ?? 0);
+  const templateCount = Object.keys(config.templates ?? {}).length;
+  const gatesCount = (config.assertions?.length ?? 0) + (config.invariants?.length ?? 0);
+
+  async function handleSave() {
+    setSaving(true);
+    try {
+      await onSaveConfig(config);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <Stack gap="md">
       <Tabs
         keepMounted={false}
         value={activeTab}
-        onChange={(v) => onTabChange((v === 'templates' ? 'templates' : 'rules') as RulesAndGatesTab)}
+        onChange={(v) => onTabChange((v === 'templates' || v === 'gates' ? v : 'rules') as RulesAndGatesTab)}
       >
         <Tabs.List mb="md" className="sdg-tabs-strip">
           <Tabs.Tab value="rules" leftSection={<ShieldCheck size={14} aria-hidden="true" />}>
@@ -59,12 +72,22 @@ export function RulesAndGatesView({
               )}
             </Group>
           </Tabs.Tab>
-          <Tabs.Tab value="templates" leftSection={<SlidersHorizontal size={14} aria-hidden="true" />}>
+          <Tabs.Tab value="templates" leftSection={<Layers size={14} aria-hidden="true" />}>
             <Group gap={6} wrap="nowrap">
-              <span>Templates &amp; Quality Gates</span>
-              {templatesAndGatesCount > 0 && (
+              <span>Column Templates</span>
+              {templateCount > 0 && (
                 <Badge size="xs" variant="light" color="gray">
-                  {templatesAndGatesCount}
+                  {templateCount}
+                </Badge>
+              )}
+            </Group>
+          </Tabs.Tab>
+          <Tabs.Tab value="gates" leftSection={<CheckCircle2 size={14} aria-hidden="true" />}>
+            <Group gap={6} wrap="nowrap">
+              <span>Quality Gates</span>
+              {gatesCount > 0 && (
+                <Badge size="xs" variant="light" color="gray">
+                  {gatesCount}
                 </Badge>
               )}
             </Group>
@@ -87,17 +110,30 @@ export function RulesAndGatesView({
         </Tabs.Panel>
 
         <Tabs.Panel value="templates">
-          <TemplatesView
-            schema={schema}
-            config={config}
-            isDirty={isDirty}
-            canEdit={canEdit}
-            hideInlineSaveActions={hideInlineSaveActions}
-            onConfigChange={onConfigChange}
-            onSaveConfig={onSaveConfig}
-            onRevertConfig={onRevertConfig}
-            onOpenBusinessRules={() => onTabChange('rules')}
-          />
+          <fieldset disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <ColumnTemplatesSection
+              config={config}
+              isDirty={isDirty}
+              canEdit={canEdit}
+              hideInlineSaveActions={hideInlineSaveActions}
+              saving={saving}
+              onConfigChange={onConfigChange}
+              onSave={handleSave}
+              onRevertConfig={onRevertConfig}
+            />
+          </fieldset>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="gates">
+          <fieldset disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <QualityGatesSection
+              schema={schema}
+              config={config}
+              canEdit={canEdit}
+              onConfigChange={onConfigChange}
+              onOpenBusinessRules={() => onTabChange('rules')}
+            />
+          </fieldset>
         </Tabs.Panel>
       </Tabs>
     </Stack>

@@ -84,8 +84,8 @@ function parseSegments(parts: string[], projectPrefix: string, fromLegacyHash: b
   }
 
   if (sec && VALID_NAV_SECTIONS.has(sec)) {
-    if (sec === 'business-rules' && tabParam === 'templates') {
-      return { ws, section: 'business-rules', tab: 'templates', fromLegacyHash };
+    if (sec === 'business-rules' && (tabParam === 'templates' || tabParam === 'gates')) {
+      return { ws, section: 'business-rules', tab: tabParam, fromLegacyHash };
     }
     if (sec === 'yaml' && tabParam && VALID_YAML_TABS.has(tabParam)) {
       return { ws, section: 'yaml', tab: tabParam, fromLegacyHash };
@@ -134,8 +134,8 @@ export function buildRoutePath(
   if (section === 'rules' && table) {
     return `/projects/${encodedWs}/tables/${encodeURIComponent(table)}`;
   }
-  if (section === 'business-rules' && tab === 'templates') {
-    return `/projects/${encodedWs}/business-rules?tab=templates`;
+  if (section === 'business-rules' && (tab === 'templates' || tab === 'gates')) {
+    return `/projects/${encodedWs}/business-rules?tab=${tab}`;
   }
   return `/projects/${encodedWs}/${section}`;
 }

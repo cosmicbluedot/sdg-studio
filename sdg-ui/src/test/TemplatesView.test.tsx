@@ -141,11 +141,6 @@ describe('TemplatesView', () => {
 
     render(<Harness onSaveConfig={onSave} onRevertConfig={onRevert} onOpenBusinessRules={onOpenRules} />);
 
-    // Empty states initially
-    fireEvent.click(screen.getByRole('button', { name: 'Add Column Template' }));
-    const nameInput = screen.getByLabelText('Template Name');
-    const typeSelect = screen.getByRole('textbox', { name: 'Generator Type' });
-
     const typesToAdd: [string, RegExp][] = [
       ['pat_tpl', /Pattern Mask/i],
       ['seq_tpl', /Formatted Sequence/i],
@@ -156,42 +151,43 @@ describe('TemplatesView', () => {
     ];
 
     for (const [tplName, optRe] of typesToAdd) {
-      fireEvent.change(nameInput, { target: { value: tplName } });
-      fireEvent.click(typeSelect);
+      fireEvent.click(screen.getByRole('button', { name: 'New Template' }));
+      fireEvent.change(await screen.findByLabelText('Template Name'), { target: { value: tplName } });
+      fireEvent.click(screen.getByRole('textbox', { name: 'Generator Type' }));
       fireEvent.click(screen.getByRole('option', { name: optRe }));
       fireEvent.click(screen.getByRole('button', { name: 'Add Template' }));
     }
-    expect(screen.getByText('Reusable Column Templates (6)')).toBeVisible();
+    expect(screen.getByText('pat_tpl')).toBeVisible();
+    expect(screen.getByText('rng_tpl')).toBeVisible();
 
-    // Add wildcard pattern mapping
-    fireEvent.change(screen.getByLabelText(/Column Name Pattern/i), { target: { value: '*_CARD' } });
-    fireEvent.click(screen.getByRole('textbox', { name: 'Apply Template' }));
-    fireEvent.click(screen.getByRole('option', { name: 'pat_tpl' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add Pattern Rule' }));
-    expect(screen.getByText('*_CARD → pat_tpl')).toBeVisible();
+    // Inline Bind popover attaches a wildcard pattern directly to pat_tpl row
+    fireEvent.click(screen.getAllByRole('button', { name: 'Bind' })[0]);
+    fireEvent.change(await screen.findByLabelText(/Column Name Pattern/i), { target: { value: '*_CARD' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Pattern' }));
+    expect(screen.getByText('*_CARD')).toBeVisible();
 
     // Delete pat_tpl also removes its wildcard pattern
-    const trashButtons = document.querySelectorAll('.sdg-danger-hover');
-    fireEvent.click(trashButtons[0]);
-    expect(screen.queryByText('*_CARD → pat_tpl')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete template pat_tpl' }));
+    expect(screen.queryByText('*_CARD')).not.toBeInTheDocument();
 
-    // Add a quality assertion
-    fireEvent.click(screen.getByRole('button', { name: 'Add Quality Assertion' }));
-    fireEvent.change(screen.getByLabelText('Assertion Name'), { target: { value: 'Orders check' } });
+    // Add a quality assertion via narrow StudioDrawer
+    fireEvent.click(screen.getByRole('button', { name: 'Add Assertion' }));
+    fireEvent.change(await screen.findByLabelText('Assertion Name'), { target: { value: 'Orders check' } });
     fireEvent.click(screen.getByRole('textbox', { name: 'Table' }));
     fireEvent.click(screen.getByRole('option', { name: 'CORE.ORDERS' }));
     fireEvent.change(screen.getByLabelText('Min Rows'), { target: { value: '10' } });
     fireEvent.change(screen.getByLabelText('Max Rows'), { target: { value: '500' } });
-    fireEvent.click(screen.getByRole('textbox', { name: /Column \(opt\)/i }));
+    fireEvent.click(screen.getByRole('textbox', { name: /Column \(optional\)/i }));
     fireEvent.click(screen.getByRole('option', { name: 'CARD_NUM' }));
     fireEvent.change(screen.getByLabelText('Max Null %'), { target: { value: '20' } });
     fireEvent.change(screen.getByLabelText('Min Distinct'), { target: { value: '5' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add Assertion' }));
+    const addButtons = screen.getAllByRole('button', { name: 'Add Assertion' });
+    fireEvent.click(addButtons[addButtons.length - 1]);
     expect(screen.getByText('Orders check')).toBeVisible();
     expect(screen.getByText(/minRows >= 10/)).toBeVisible();
 
-    // Jump to Business Rules
-    fireEvent.click(screen.getByRole('button', { name: /Manage in Business Rules/i }));
+    // Jump to Cross-Table Rules
+    fireEvent.click(screen.getByRole('button', { name: /Manage in Cross-Table Rules/i }));
     expect(onOpenRules).toHaveBeenCalledTimes(1);
 
     // Save & Revert
@@ -205,7 +201,7 @@ describe('TemplatesView', () => {
     render(<Harness initialConfig={{ ...INITIAL_CONFIG, invariants: [] }} canEdit={false} />);
     expect(screen.getByText(/No reusable column templates yet/i)).toBeVisible();
     expect(screen.getByText(/No quality-gate assertions configured/i)).toBeVisible();
-    expect(screen.getByText(/No business-rule verification checks attached/i)).toBeVisible();
+    expect(screen.getByText(/Auto-attached from Cross-Table Rules/i)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument();
   });
 
@@ -213,7 +209,7 @@ describe('TemplatesView', () => {
     render(<Harness initialConfig={{ ...INITIAL_CONFIG, invariants: [] }} canEdit={true} />);
     fireEvent.click(screen.getByRole('button', { name: 'Luhn Test Card' }));
     expect(screen.getAllByText('luhn_card')[0]).toBeVisible();
-    expect(screen.getByText('*_CARD_NUM → luhn_card')).toBeVisible();
+    expect(screen.getByText('*_CARD_NUM')).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: /Require rows on ORDERS/i }));
     expect(screen.getByText('Non-empty CORE.ORDERS')).toBeVisible();

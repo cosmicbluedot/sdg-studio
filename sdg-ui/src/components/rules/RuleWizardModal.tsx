@@ -68,12 +68,12 @@ function pickDefaultTableKey(
   return tables[0] ? formatTableId(tables[0].id) : null;
 }
 
-function RuleWizardForm({ wizardKind, tables, tableByKey, config, onConfigChange, onClose }: RuleWizardFormProps) {
+export function RuleWizardForm(p: RuleWizardFormProps) {
+  const { wizardKind, tables, tableByKey, config, onConfigChange, onClose } = p;
   const childTables = useMemo(
     () => tables.filter((t) => t.foreignKeys.some((fk) => formatTableId(fk.targetTable) !== formatTableId(t.id))),
     [tables]
   );
-
   const multiParentTables = useMemo(
     () =>
       tables.filter(
@@ -81,7 +81,6 @@ function RuleWizardForm({ wizardKind, tables, tableByKey, config, onConfigChange
       ),
     [tables]
   );
-
   const multiDateTables = useMemo(
     () => tables.filter((t) => t.columns.filter((c) => ['DATE', 'TIMESTAMP'].includes(c.logicalType)).length >= 2),
     [tables]
