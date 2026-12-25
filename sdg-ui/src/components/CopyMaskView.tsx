@@ -1,7 +1,9 @@
 import { Alert, Badge, Button, Grid, Group, Stack, Tabs, Text } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { AlertTriangle, Database, Lock, RotateCcw, Save, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import type { DataSourceConfig, MaskStrategy, ProjectConfig, TableDef } from '../types';
+import type { ConnectionDrawerKind } from './copyMask/CopyMaskConnectionDrawer';
 import { CopyMaskDryRunDrawer } from './copyMask/CopyMaskDryRunDrawer';
 import { CopyMaskPreFlightRail } from './copyMask/CopyMaskPreFlightRail';
 import { CopyMaskReadOnlyPolicyCard } from './copyMask/CopyMaskReadOnlyPolicyCard';
@@ -12,6 +14,7 @@ import { type CopyMaskTab, useCopyMaskWorkflow } from './copyMask/useCopyMaskWor
 import { isSecretReference } from './runs/runTargetStorage';
 import { StudioConfirmModal, StudioPageHeader } from './ui';
 
+const AutoPiiModal = lazy(() => import('./modals/AutoPiiModal').then((m) => ({ default: m.AutoPiiModal })));
 const TargetSchemaProvisionModal = lazy(() =>
   import('./modals/TargetSchemaProvisionModal').then((m) => ({ default: m.TargetSchemaProvisionModal }))
 );
@@ -63,6 +66,8 @@ export function CopyMaskView({
 
   const [confirmMigrationOpen, setConfirmMigrationOpen] = useState(false);
   const [confirmRollbackOpen, setConfirmRollbackOpen] = useState(false);
+  const [connectionDrawer, setConnectionDrawer] = useState<ConnectionDrawerKind | null>(null);
+  const [piiReviewOpen, setPiiReviewOpen] = useState(false);
 
   const needsJdbc = wf.formats.includes('JDBC');
   const armedDangerReasons: string[] = [];
@@ -229,6 +234,8 @@ export function CopyMaskView({
                       projectScope={wf.projectScope}
                       tableScopeChoice={wf.tableScopeChoice}
                       unlimitedRows={wf.unlimitedRows}
+                      activeConnectionDrawer={connectionDrawer}
+                      onOpenConnectionDrawer={setConnectionDrawer}
                       onUpdateCreds={wf.updateCreds}
                       onUpdateMasking={wf.updateMasking}
                       onFormatsChange={wf.setFormats}
@@ -270,7 +277,7 @@ export function CopyMaskView({
                       onSetColumnMask={wf.setColumnMask}
                       onSetColumnFpe={wf.setColumnFpe}
                       onClearTableMasks={wf.clearTableMasks}
-                      onAutoDetectPii={wf.handleAutoDetectPii}
+                      onAutoDetectPii={() => setPiiReviewOpen(true)}
                     />
                   </Tabs.Panel>
                 </Tabs>
@@ -308,6 +315,10 @@ export function CopyMaskView({
                 activeRun={wf.activeRun}
                 cliSnippet={wf.cliSnippet}
                 onJumpToTab={wf.setActiveTab}
+                onConfigureConnection={(kind) => {
+                  wf.setActiveTab('scope');
+                  setConnectionDrawer(kind);
+                }}
                 onOpenDryRun={handleOpenDryRun}
                 onOpenProvisionModal={() => wf.setProvisionOpen(true)}
                 onRequestStartMigration={handleRequestStartMigration}
@@ -317,6 +328,28 @@ export function CopyMaskView({
             </Grid.Col>
           </Grid>
         </Stack>
+      )}
+
+      {/* PII Auto-Detect Review & Apply Drawer (consistent Scan -> Review -> Apply UX) */}
+      {piiReviewOpen && (
+        <Suspense fallback={null}>
+          <AutoPiiModal
+            opened={piiReviewOpen}
+            mode="masking"
+            workspace={workspace}
+            config={config}
+            canEdit={canEditPolicy}
+            onApplyDraft={(nextConfig, _issues, summary) => {
+              onConfigChange(nextConfig);
+              notifications.show({
+                title: 'PII Masking Policy Updated',
+                message: summary,
+                color: 'teal',
+              });
+            }}
+            onClose={() => setPiiReviewOpen(false)}
+          />
+        </Suspense>
       )}
 
       {/* Wide Slide-Over Dry-Run Preview Drawer (860px) */}

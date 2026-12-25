@@ -265,12 +265,17 @@ describe('CopyMaskView', () => {
     expect(screen.getByRole('tab', { name: /Connections & Scope/i })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('complementary', { name: /Migration pre-flight and launch rail/i })).toBeVisible();
 
-    fireEvent.change(screen.getByLabelText('Target Dev/QA JDBC URL'), {
+    // Open Target Configure Drawer (Option A 2-row strip + 480px StudioDrawer)
+    fireEvent.click(screen.getByRole('button', { name: /Configure Target Destination/i }));
+    const targetDrawer = await screen.findByRole('dialog');
+    fireEvent.change(within(targetDrawer).getByLabelText('Target Dev/QA JDBC URL'), {
       target: { value: 'jdbc:mysql://qa:3306/app' },
     });
 
-    // Toggle CSV format chip
-    fireEvent.click(screen.getByText('CSV'));
+    // Toggle CSV format chip inside Target drawer and close
+    fireEvent.click(within(targetDrawer).getByText('CSV'));
+    fireEvent.click(within(targetDrawer).getByRole('button', { name: 'Done' }));
+    expect(screen.getByText(/jdbc:mysql:\/\/qa:3306\/app/)).toBeVisible();
 
     // Expand Engine, Crypto & Safety Overrides disclosure band
     fireEvent.click(screen.getByRole('button', { name: /Engine, Crypto & Safety Overrides/i }));
@@ -311,10 +316,45 @@ describe('CopyMaskView', () => {
     expect(await screen.findByText(/WHERE STATUS = 'OPEN'/)).toBeVisible();
   });
 
-  it('configures PII Policy tab, auto-detect, FPE options, sandbox drawer, save, revert, and clear', async () => {
-    const detectSpy = vi
-      .spyOn(api, 'detectPii')
-      .mockResolvedValue([{ table: 'pg::CORE.CUSTOMERS', column: 'CARD_NUM', strategy: 'FPE_CREDIT_CARD' }]);
+  it('configures PII Policy tab, auto-detect review drawer, FPE options, sandbox drawer, save, revert, and clear', async () => {
+    const scanSpy = vi.spyOn(api, 'scanPii').mockResolvedValue({
+      findings: [
+        {
+          table: 'pg::CORE.CUSTOMERS',
+          column: 'CARD_NUM',
+          category: 'CREDIT_CARD',
+          sensitivity: 'HIGH',
+          confidence: 0.96,
+          source: 'NAME',
+          strategy: 'FPE_CREDIT_CARD',
+          suggestedGeneratorType: 'FAKER',
+          suggestedProvider: 'finance.creditCard',
+          reason: 'Matched credit card column name',
+        },
+      ],
+    });
+    const applySpy = vi.spyOn(api, 'applyPii').mockImplementation(async (_ws, req) => {
+      const base = req.config ?? BASE_CONFIG;
+      return {
+        config: {
+          ...base,
+          masking: {
+            ...base.masking,
+            tables: {
+              ...(base.masking?.tables ?? {}),
+              'pg::CORE.CUSTOMERS': {
+                ...(base.masking?.tables?.['pg::CORE.CUSTOMERS'] ?? {}),
+                CARD_NUM: 'FPE_CREDIT_CARD',
+              },
+            },
+          },
+        },
+        issues: [],
+        details: [],
+        generationRulesAdded: 0,
+        maskingRulesAdded: 1,
+      };
+    });
     const onSave = vi.fn().mockResolvedValue(undefined);
     const onRevert = vi.fn();
 
@@ -324,9 +364,13 @@ describe('CopyMaskView', () => {
     fireEvent.click(screen.getByRole('tab', { name: /PII Policy/i }));
     expect(await screen.findByText('Per-Table PII Masking Policy')).toBeVisible();
 
-    // Auto-detect PII
+    // Auto-detect PII opens Review & Apply drawer instead of silently mutating draft
     fireEvent.click(screen.getByRole('button', { name: /Auto-Detect PII Columns/i }));
-    await waitFor(() => expect(detectSpy).toHaveBeenCalledWith('billing'));
+    const piiDrawer = await screen.findByRole('dialog');
+    await waitFor(() => expect(scanSpy).toHaveBeenCalledWith('billing', expect.any(AbortSignal)));
+    expect(await within(piiDrawer).findByText('CARD_NUM')).toBeVisible();
+    fireEvent.click(within(piiDrawer).getByRole('button', { name: /Apply Selected \(1\)/i }));
+    await waitFor(() => expect(applySpy).toHaveBeenCalledTimes(1));
 
     // Select CUSTOMERS table and configure FPE options popover
     fireEvent.click(screen.getByText('CORE.CUSTOMERS'));
@@ -418,10 +462,13 @@ describe('CopyMaskView', () => {
     const onRunCreated = vi.fn();
     render(<Harness onRunCreated={onRunCreated} />);
 
-    // Enter target URL so launch isn't blocked
-    fireEvent.change(screen.getByLabelText('Target Dev/QA JDBC URL'), {
+    // Enter target URL via Target Configure Drawer so launch isn't blocked
+    fireEvent.click(screen.getByRole('button', { name: /Configure Target Destination/i }));
+    const targetDrawer = await screen.findByRole('dialog');
+    fireEvent.change(within(targetDrawer).getByLabelText('Target Dev/QA JDBC URL'), {
       target: { value: 'jdbc:postgresql://qa:5432/app' },
     });
+    fireEvent.click(within(targetDrawer).getByRole('button', { name: 'Done' }));
 
     // Trigger Dry-Run Preview Drawer directly from docked Pre-Flight rail
     const rail = screen.getByRole('complementary', { name: /Migration pre-flight and launch rail/i });

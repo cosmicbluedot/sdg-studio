@@ -243,11 +243,9 @@ export function ArtifactPreviewModal({ previewFile, onClose }: ArtifactPreviewMo
       }
     >
       {previewFile && (
-        <ScrollArea.Autosize mah={640}>
-          <Code block className="sdg-code-editor">
-            {previewFile.content}
-          </Code>
-        </ScrollArea.Autosize>
+        <Code block className="sdg-code-editor">
+          {previewFile.content}
+        </Code>
       )}
     </StudioDrawer>
   );

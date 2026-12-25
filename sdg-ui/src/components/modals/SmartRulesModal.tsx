@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, Group, ScrollArea, Stack, Text } from '@mantine/core';
+import { Alert, Badge, Button, Card, Group, Stack, Text } from '@mantine/core';
 import { Sparkles } from 'lucide-react';
 import type { RuleSuggestion } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
@@ -48,31 +48,29 @@ export function SmartRulesModal({ opened, loading, applying, suggestions, onClos
             No additional smart rule suggestions found — your tables already have rules for all detected patterns.
           </Alert>
         ) : (
-          <ScrollArea.Autosize mah={520}>
-            <Stack gap={6}>
-              {withStableKeys(suggestions, (s) => `${s.category}|${s.table}|${s.target}|${s.summary}`).map(
-                ({ item: s, key }) => (
-                  <Card key={key} withBorder padding="xs" radius="sm">
-                    <Group justify="space-between" wrap="nowrap" gap="xs">
-                      <Stack gap={2} style={{ minWidth: 0 }}>
-                        <Group gap={6}>
-                          <Badge size="xs" color="teal" variant="light">
-                            {s.category}
-                          </Badge>
-                          <Text size="xs" fw={700} ff="monospace" truncate>
-                            {s.table} · {s.target}
-                          </Text>
-                        </Group>
-                        <Text size="xs" c="dimmed">
-                          {s.summary}
+          <Stack gap={6}>
+            {withStableKeys(suggestions, (s) => `${s.category}|${s.table}|${s.target}|${s.summary}`).map(
+              ({ item: s, key }) => (
+                <Card key={key} withBorder padding="xs" radius="sm">
+                  <Group justify="space-between" wrap="nowrap" gap="xs">
+                    <Stack gap={2} style={{ minWidth: 0 }}>
+                      <Group gap={6}>
+                        <Badge size="xs" color="teal" variant="light">
+                          {s.category}
+                        </Badge>
+                        <Text size="xs" fw={700} ff="monospace" truncate>
+                          {s.table} · {s.target}
                         </Text>
-                      </Stack>
-                    </Group>
-                  </Card>
-                )
-              )}
-            </Stack>
-          </ScrollArea.Autosize>
+                      </Group>
+                      <Text size="xs" c="dimmed">
+                        {s.summary}
+                      </Text>
+                    </Stack>
+                  </Group>
+                </Card>
+              )
+            )}
+          </Stack>
         )}
       </Stack>
     </StudioDrawer>

@@ -33,6 +33,7 @@ export function ConfigDiffModal({
       opened={opened}
       onClose={onClose}
       tier="wide"
+      fillHeight
       title={title}
       icon={<GitCompareArrows size={16} aria-hidden="true" />}
       badge={
@@ -65,13 +66,13 @@ export function ConfigDiffModal({
         </>
       }
     >
-      <Stack gap="sm">
+      <Stack gap="sm" style={{ flex: 1, minHeight: 0 }}>
         {!hasChanges ? (
           <Text size="xs" c="dimmed" py="md" ta="center">
             No differences from the last saved version.
           </Text>
         ) : (
-          <ScrollArea h={420} type="auto" offsetScrollbars>
+          <ScrollArea style={{ flex: 1, minHeight: 0 }} type="auto" offsetScrollbars>
             <Box
               ff="monospace"
               fz="11.5px"

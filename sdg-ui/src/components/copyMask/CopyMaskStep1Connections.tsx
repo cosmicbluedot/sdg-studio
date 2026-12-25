@@ -1,29 +1,14 @@
-import {
-  Badge,
-  Button,
-  Chip,
-  Group,
-  Paper,
-  PasswordInput,
-  SegmentedControl,
-  Select,
-  SimpleGrid,
-  Stack,
-  Switch,
-  Text,
-  TextInput,
-  ThemeIcon,
-} from '@mantine/core';
-import { Database, PlugZap } from 'lucide-react';
+import { Badge, Box, Button, Group, Paper, SegmentedControl, Stack, Switch, Text } from '@mantine/core';
+import { PlugZap, Settings2 } from 'lucide-react';
 import {
   type DataSourceConfig,
   type ExportFormat,
   type FkHandlingMode,
-  formatDialectLabel,
   type MaskingConfig,
   type ProjectConfig,
   type TableDef,
 } from '../../types';
+import { type ConnectionDrawerKind, CopyMaskConnectionDrawer } from './CopyMaskConnectionDrawer';
 import { CopyMaskScopeSection } from './CopyMaskScopeSection';
 import { FORMAT_OPTIONS, type SessionCreds } from './copyMaskConstants';
 
@@ -48,6 +33,8 @@ interface CopyMaskStep1ConnectionsProps {
   projectScope: { hasScope: boolean; coreIds: Set<string>; fkDepIds: Set<string> };
   tableScopeChoice: 'project' | 'all' | 'custom';
   unlimitedRows: boolean;
+  activeConnectionDrawer: ConnectionDrawerKind | null;
+  onOpenConnectionDrawer: (kind: ConnectionDrawerKind | null) => void;
   onUpdateCreds: (patch: Partial<SessionCreds>) => void;
   onUpdateMasking: (patch: Partial<MaskingConfig>) => void;
   onFormatsChange: (formats: ExportFormat[]) => void;
@@ -82,6 +69,8 @@ export function CopyMaskStep1Connections({
   projectScope,
   tableScopeChoice,
   unlimitedRows,
+  activeConnectionDrawer,
+  onOpenConnectionDrawer,
   onUpdateCreds,
   onUpdateMasking,
   onFormatsChange,
@@ -94,28 +83,76 @@ export function CopyMaskStep1Connections({
   onTableScopeChoiceChange,
   onTestConnection,
 }: CopyMaskStep1ConnectionsProps) {
-  const isCleanAndLoad = formats.includes('JDBC') && creds.targetLoadMode === 'CLEAN_AND_LOAD';
+  const needsJdbc = formats.includes('JDBC');
+  const hasSourceUrl = creds.sourceUrl.trim().length > 0;
+  const hasTargetUrl = creds.targetUrl.trim().length > 0;
+  const isCleanAndLoad = needsJdbc && creds.targetLoadMode === 'CLEAN_AND_LOAD';
+
+  const formatLabels = formats.map((f) => FORMAT_OPTIONS.find((o) => o.value === f)?.label ?? f).join(' + ');
+  const targetAccent = needsJdbc && !hasTargetUrl ? 'orange' : isCleanAndLoad ? 'red' : needsJdbc ? 'indigo' : 'teal';
+  const targetBadgeLabel =
+    needsJdbc && !hasTargetUrl
+      ? 'MISSING URL'
+      : !needsJdbc
+        ? 'FILES ONLY'
+        : isCleanAndLoad
+          ? 'DESTRUCTIVE WRITE · CLEAN & LOAD'
+          : 'WRITE · APPEND';
+
+  const sourceSummary = hasSourceUrl
+    ? `${creds.sourceUrl.trim()}${creds.sourceUser.trim() ? ` · ${creds.sourceUser.trim()}` : ''}`
+    : 'Not configured — click Configure to enter Read-Only JDBC URL';
+
+  const targetSummary = needsJdbc
+    ? hasTargetUrl
+      ? `${formatLabels} · ${creds.targetUrl.trim()}`
+      : `${formatLabels} · Not configured — click Configure to enter Target JDBC URL`
+    : formatLabels || 'No output formats selected';
 
   return (
     <Stack gap="md">
-      <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="md" style={{ alignItems: 'start' }}>
-        {/* Read-Only Source Card (Teal accent) */}
-        <Paper withBorder p="md" radius="md" style={{ borderLeft: '3px solid var(--mantine-color-teal-6)' }}>
-          <Stack gap="xs">
-            <Group justify="space-between" wrap="wrap" gap="xs">
-              <Group gap="xs">
-                <ThemeIcon size="sm" color="teal" variant="light">
-                  <Database size={14} aria-hidden="true" />
-                </ThemeIcon>
-                <Text size="sm" fw={700}>
-                  Source Database
-                </Text>
-                <Badge size="xs" color="teal" variant="light">
-                  READ-ONLY
-                </Badge>
-              </Group>
+      {/* Option A: Compact 2-Row Connection Strip (mirrors Schema's Data Source strip) */}
+      <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+        {/* Row 1: Read-Only Source */}
+        <Box
+          px="sm"
+          py={10}
+          style={{
+            borderLeft: `3px solid var(--mantine-color-${hasSourceUrl ? 'teal' : 'orange'}-6)`,
+            borderBottom: '1px solid var(--sdg-border)',
+          }}
+        >
+          <Group justify="space-between" wrap="wrap" gap="xs">
+            <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 220 }}>
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  flexShrink: 0,
+                  background: `var(--mantine-color-${hasSourceUrl ? 'teal' : 'orange'}-6)`,
+                }}
+              />
+              <Text size="xs" fw={700} style={{ flexShrink: 0 }}>
+                Source
+              </Text>
+              <Badge size="xs" color="teal" variant="light" style={{ flexShrink: 0 }}>
+                READ-ONLY
+              </Badge>
+              <Text
+                size="xs"
+                ff={hasSourceUrl ? 'monospace' : undefined}
+                c={hasSourceUrl ? undefined : 'dimmed'}
+                truncate
+              >
+                {sourceSummary}
+              </Text>
+            </Group>
+
+            <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
               <Button
-                size="compact-xs"
+                size="xs"
                 variant="default"
                 leftSection={<PlugZap size={12} aria-hidden="true" />}
                 loading={testingSource}
@@ -123,82 +160,65 @@ export function CopyMaskStep1Connections({
               >
                 Test Source
               </Button>
-            </Group>
-
-            {sourceTestMsg && (
-              <Text size="xs" c={sourceTestMsg.ok ? 'teal' : 'red'}>
-                {sourceTestMsg.msg}
-              </Text>
-            )}
-
-            {effectiveSources.length > 1 && (
-              <Select
+              <Button
                 size="xs"
-                label="Project Data Source"
-                data={effectiveSources.map((ds) => ({
-                  value: ds.id,
-                  label: `${ds.name} (${formatDialectLabel(ds.dialect)})`,
-                }))}
-                value={creds.sourceDsId}
-                onChange={(v) => {
-                  if (!v) return;
-                  const found = effectiveSources.find((d) => d.id === v);
-                  onUpdateCreds({ sourceDsId: v, sourceUrl: found?.jdbcUrl ?? '' });
+                variant={hasSourceUrl ? 'default' : 'light'}
+                color={hasSourceUrl ? undefined : 'indigo'}
+                aria-label="Configure Source Database"
+                leftSection={<Settings2 size={12} aria-hidden="true" />}
+                onClick={() => onOpenConnectionDrawer('source')}
+              >
+                Configure
+              </Button>
+            </Group>
+          </Group>
+          {sourceTestMsg && (
+            <Text size="xs" c={sourceTestMsg.ok ? 'teal' : 'red'} mt={4}>
+              {sourceTestMsg.msg}
+            </Text>
+          )}
+        </Box>
+
+        {/* Row 2: Write Target */}
+        <Box
+          px="sm"
+          py={10}
+          style={{
+            borderLeft: `3px solid var(--mantine-color-${targetAccent}-6)`,
+          }}
+        >
+          <Group justify="space-between" wrap="wrap" gap="xs">
+            <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 220 }}>
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  flexShrink: 0,
+                  background: `var(--mantine-color-${targetAccent}-6)`,
                 }}
               />
-            )}
-
-            <TextInput
-              size="xs"
-              label="Source JDBC URL"
-              placeholder="jdbc:postgresql://host:5432/source_db"
-              value={creds.sourceUrl}
-              onChange={(e) => onUpdateCreds({ sourceUrl: e.currentTarget.value })}
-            />
-
-            <Group grow>
-              <TextInput
+              <Text size="xs" fw={700} style={{ flexShrink: 0 }}>
+                Target
+              </Text>
+              <Badge size="xs" color={targetAccent} variant="light" style={{ flexShrink: 0 }}>
+                {targetBadgeLabel}
+              </Badge>
+              <Text
                 size="xs"
-                label="Read-Only Username"
-                autoComplete="off"
-                value={creds.sourceUser}
-                onChange={(e) => onUpdateCreds({ sourceUser: e.currentTarget.value })}
-              />
-              <PasswordInput
-                size="xs"
-                label="Password or Secret Ref"
-                placeholder="Memory only or env: / file: / vault:"
-                autoComplete="new-password"
-                value={creds.sourcePass}
-                onChange={(e) => onUpdateCreds({ sourcePass: e.currentTarget.value })}
-              />
+                ff={needsJdbc && hasTargetUrl ? 'monospace' : undefined}
+                c={!needsJdbc || hasTargetUrl ? undefined : 'dimmed'}
+                truncate
+              >
+                {targetSummary}
+              </Text>
             </Group>
-          </Stack>
-        </Paper>
 
-        {/* Write Target Card (Indigo accent, switches to Red on CLEAN_AND_LOAD) */}
-        <Paper
-          withBorder
-          p="md"
-          radius="md"
-          style={{ borderLeft: `3px solid var(--mantine-color-${isCleanAndLoad ? 'red' : 'indigo'}-6)` }}
-        >
-          <Stack gap="xs">
-            <Group justify="space-between" wrap="wrap" gap="xs">
-              <Group gap="xs">
-                <ThemeIcon size="sm" color={isCleanAndLoad ? 'red' : 'indigo'} variant="light">
-                  <Database size={14} aria-hidden="true" />
-                </ThemeIcon>
-                <Text size="sm" fw={700}>
-                  Target Destination
-                </Text>
-                <Badge size="xs" color={isCleanAndLoad ? 'red' : 'indigo'} variant="light">
-                  {isCleanAndLoad ? 'DESTRUCTIVE WRITE' : 'WRITE'}
-                </Badge>
-              </Group>
-              {formats.includes('JDBC') && (
+            <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
+              {needsJdbc && (
                 <Button
-                  size="compact-xs"
+                  size="xs"
                   variant="default"
                   leftSection={<PlugZap size={12} aria-hidden="true" />}
                   loading={testingTarget}
@@ -207,65 +227,25 @@ export function CopyMaskStep1Connections({
                   Test Target
                 </Button>
               )}
+              <Button
+                size="xs"
+                variant={!needsJdbc || hasTargetUrl ? 'default' : 'light'}
+                color={!needsJdbc || hasTargetUrl ? undefined : 'indigo'}
+                aria-label="Configure Target Destination"
+                leftSection={<Settings2 size={12} aria-hidden="true" />}
+                onClick={() => onOpenConnectionDrawer('target')}
+              >
+                Configure
+              </Button>
             </Group>
-
-            {targetTestMsg && (
-              <Text size="xs" c={targetTestMsg.ok ? 'teal' : 'red'}>
-                {targetTestMsg.msg}
-              </Text>
-            )}
-
-            <Chip.Group multiple value={formats} onChange={(v) => onFormatsChange(v as ExportFormat[])}>
-              <Group gap={6}>
-                {FORMAT_OPTIONS.map((opt) => (
-                  <Chip key={opt.value} value={opt.value} size="xs" variant="light">
-                    {opt.label}
-                  </Chip>
-                ))}
-              </Group>
-            </Chip.Group>
-
-            {formats.includes('JDBC') && (
-              <>
-                <TextInput
-                  size="xs"
-                  label="Target Dev/QA JDBC URL"
-                  placeholder="jdbc:postgresql://qa-host:5432/target_db"
-                  value={creds.targetUrl}
-                  onChange={(e) => onUpdateCreds({ targetUrl: e.currentTarget.value })}
-                />
-                <Group grow>
-                  <TextInput
-                    size="xs"
-                    label="Target Username"
-                    autoComplete="off"
-                    value={creds.targetUser}
-                    onChange={(e) => onUpdateCreds({ targetUser: e.currentTarget.value })}
-                  />
-                  <PasswordInput
-                    size="xs"
-                    label="Target Password or Secret Ref"
-                    placeholder="Memory only or env: / file: / vault:"
-                    autoComplete="new-password"
-                    value={creds.targetPass}
-                    onChange={(e) => onUpdateCreds({ targetPass: e.currentTarget.value })}
-                  />
-                </Group>
-                <Select
-                  size="xs"
-                  label="Target Write Mode"
-                  data={[
-                    { value: 'APPEND', label: 'Append safely (keep existing)' },
-                    { value: 'CLEAN_AND_LOAD', label: 'Clean & reload scoped tables (truncates target)' },
-                  ]}
-                  value={creds.targetLoadMode}
-                  onChange={(v) => onUpdateCreds({ targetLoadMode: (v as 'APPEND' | 'CLEAN_AND_LOAD') ?? 'APPEND' })}
-                />
-              </>
-            )}
-          </Stack>
-        </Paper>
-      </SimpleGrid>
+          </Group>
+          {targetTestMsg && (
+            <Text size="xs" c={targetTestMsg.ok ? 'teal' : 'red'} mt={4}>
+              {targetTestMsg.msg}
+            </Text>
+          )}
+        </Box>
+      </Paper>
 
       {/* Foreign Key Handling Strategy — Calm inline control + 1-line summary */}
       <Paper withBorder p="md" radius="md">
@@ -341,6 +321,21 @@ export function CopyMaskStep1Connections({
         onAllowLocalInfileChange={onAllowLocalInfileChange}
         onGenerateBulkScriptsChange={onGenerateBulkScriptsChange}
         onTableScopeChoiceChange={onTableScopeChoiceChange}
+      />
+
+      <CopyMaskConnectionDrawer
+        kind={activeConnectionDrawer}
+        effectiveSources={effectiveSources}
+        creds={creds}
+        formats={formats}
+        testingSource={testingSource}
+        testingTarget={testingTarget}
+        sourceTestMsg={sourceTestMsg}
+        targetTestMsg={targetTestMsg}
+        onUpdateCreds={onUpdateCreds}
+        onFormatsChange={onFormatsChange}
+        onTestConnection={onTestConnection}
+        onClose={() => onOpenConnectionDrawer(null)}
       />
     </Stack>
   );

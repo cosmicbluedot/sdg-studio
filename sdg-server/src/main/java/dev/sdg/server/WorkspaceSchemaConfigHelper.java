@@ -13,6 +13,7 @@ import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.schema.SchemaDiff;
 import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.schema.TableDef;
+import dev.sdg.core.schema.TableId;
 import dev.sdg.server.security.AuthorizationService;
 import dev.sdg.server.security.Permission;
 import dev.sdg.server.security.SdgPrincipal;
@@ -23,11 +24,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -338,22 +342,51 @@ final class WorkspaceSchemaConfigHelper {
                 .filter(i -> i.severity() == ValidationIssue.Severity.ERROR)
                 .map(ValidationIssue::message)
                 .toList();
+        SchemaModel enrichedSchema = schema.tableCount() > 0
+                ? DependencyPlanner.enrichWithLogicalForeignKeys(schema, cfg)
+                : schema;
         GenerationPlan plan = schema.tableCount() > 0
                 ? planner.plan(schema, cfg)
                 : new GenerationPlan(List.of(), List.of(), List.of());
-        List<TableDef> enrichedTables = plan.insertOrder().stream()
-                .map(tp -> tp.table())
-                .toList();
+        List<TableDef> catalogTables = buildCatalogTables(enrichedSchema, plan);
         return new ApiDtos.SchemaResponse(
                 workspace,
                 schema.dialect(),
                 effectiveDataSources(cfg),
-                enrichedTables.isEmpty() ? schema.allTables() : enrichedTables,
+                catalogTables,
                 plan,
                 issues,
                 detailed,
                 diff
         );
+    }
+
+    /**
+     * Returns the full logical-FK-enriched schema catalog (planned/scoped tables first in
+     * topological insert order, followed by any out-of-scope catalog tables in deterministic
+     * order) so project-scoped workspaces can still browse and pin tables in "All Tables".
+     */
+    static List<TableDef> buildCatalogTables(SchemaModel enrichedSchema, GenerationPlan plan) {
+        if (enrichedSchema.tableCount() == 0) {
+            return List.of();
+        }
+        List<TableDef> ordered = new ArrayList<>(enrichedSchema.tableCount());
+        Set<TableId> seen = new LinkedHashSet<>(enrichedSchema.tableCount() * 2);
+        for (var tp : plan.insertOrder()) {
+            TableDef enriched = enrichedSchema.findTable(tp.table().id()).orElse(tp.table());
+            if (seen.add(enriched.id())) {
+                ordered.add(enriched);
+            }
+        }
+        List<TableDef> remaining = new ArrayList<>();
+        for (TableDef table : enrichedSchema.allTables()) {
+            if (!seen.contains(table.id())) {
+                remaining.add(table);
+            }
+        }
+        remaining.sort(Comparator.comparing(TableDef::id));
+        ordered.addAll(remaining);
+        return List.copyOf(ordered);
     }
 
     Path resolveWorkspaceDir(String safeName) {

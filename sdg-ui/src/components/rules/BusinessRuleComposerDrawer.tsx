@@ -240,17 +240,19 @@ export function BusinessRuleComposerDrawer({
       opened={opened}
       onClose={onClose}
       tier="wide"
+      fillHeight
       title="New Business Rule"
       subtitle="Pick a real-world invariant pattern on the left and configure it on the right."
       icon={<Plus size={16} aria-hidden="true" />}
     >
-      <Group align="stretch" gap="md" wrap="nowrap" style={{ minHeight: 480 }}>
+      <Group align="stretch" gap="md" wrap="nowrap" style={{ flex: 1, minHeight: 0 }}>
         {/* Left Pattern Picker Rail */}
         <Stack
           gap="xs"
           w={252}
           style={{
             flexShrink: 0,
+            minHeight: 0,
             borderRight: '1px solid var(--sdg-border)',
             paddingRight: 'var(--mantine-spacing-sm)',
           }}
@@ -263,7 +265,7 @@ export function BusinessRuleComposerDrawer({
             value={patternSearch}
             onChange={(e) => setPatternSearch(e.currentTarget.value)}
           />
-          <ScrollArea mah={520} offsetScrollbars>
+          <ScrollArea style={{ flex: 1, minHeight: 0 }} offsetScrollbars>
             <Stack gap="sm">
               {PATTERN_GROUPS.map((group) => {
                 const items = filteredPatterns.filter((p) => p.group === group);
@@ -323,7 +325,7 @@ export function BusinessRuleComposerDrawer({
         </Stack>
 
         {/* Right Live Configuration Form */}
-        <Stack gap="sm" style={{ flex: 1, minWidth: 0 }}>
+        <Stack gap="sm" style={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
           <Group justify="space-between" align="center" wrap="wrap" gap="xs">
             <Group gap="xs">
               <Text size="sm" fw={700}>

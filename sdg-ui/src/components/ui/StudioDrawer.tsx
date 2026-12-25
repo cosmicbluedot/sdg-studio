@@ -22,6 +22,7 @@ export interface StudioDrawerProps {
   footer?: ReactNode;
   children: ReactNode;
   bodyPadding?: string | number;
+  fillHeight?: boolean;
   closeOnEscape?: boolean;
   zIndex?: number;
 }
@@ -44,6 +45,7 @@ export function StudioDrawer({
   footer,
   children,
   bodyPadding = 'var(--mantine-spacing-md)',
+  fillHeight = false,
   closeOnEscape = true,
   zIndex,
 }: StudioDrawerProps) {
@@ -88,7 +90,7 @@ export function StudioDrawer({
         </Group>
       </div>
 
-      <Box className="sdg-drawer-body" p={bodyPadding}>
+      <Box className={fillHeight ? 'sdg-drawer-body sdg-drawer-body-fill' : 'sdg-drawer-body'} p={bodyPadding}>
         {children}
       </Box>
 
