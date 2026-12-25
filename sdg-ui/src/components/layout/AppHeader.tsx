@@ -3,6 +3,7 @@ import {
   AppShell,
   Avatar,
   Badge,
+  Burger,
   Button,
   Divider,
   Group,
@@ -14,11 +15,12 @@ import {
   Title,
   Tooltip,
   UnstyledButton,
+  VisuallyHidden,
 } from '@mantine/core';
 import {
   ChevronDown,
+  Database,
   Eye,
-  FolderKanban,
   History,
   KeyRound,
   LogOut,
@@ -26,8 +28,8 @@ import {
   Plus,
   Search,
   ShieldCheck,
-  Sparkles,
   Sun,
+  User,
   UserCheck,
 } from 'lucide-react';
 import type { AuthMeResponse, WorkspaceSummary } from '../../types';
@@ -39,6 +41,8 @@ interface AppHeaderProps {
   appBrandName: string;
   colorScheme: string;
   onToggleColorScheme: () => void;
+  mobileNavOpened?: boolean;
+  onToggleMobileNav?: () => void;
   workspaces: WorkspaceSummary[];
   activeWs: string | null;
   activeSummary: WorkspaceSummary | null;
@@ -52,7 +56,6 @@ interface AppHeaderProps {
   authMe: AuthMeResponse | null;
   openAuthMode: boolean;
   activeUserRole: string;
-  canEditActive: boolean;
   canCreateProjects: boolean;
   onGoHome: () => void;
   onSwitchProject: (name: string) => void;
@@ -60,7 +63,6 @@ interface AppHeaderProps {
   onOpenCommandPalette: () => void;
   onOpenLivePreview?: () => void;
   livePreviewTooltip?: string;
-  onOpenSmartRules: () => void;
   onOpenNewProject: () => void;
   onSwitchDevPersona: (email: string) => void;
   onOpenAdminPortal: () => void;
@@ -72,6 +74,8 @@ export function AppHeader({
   appBrandName,
   colorScheme,
   onToggleColorScheme,
+  mobileNavOpened = false,
+  onToggleMobileNav,
   workspaces,
   activeWs,
   activeSummary,
@@ -85,7 +89,6 @@ export function AppHeader({
   authMe,
   openAuthMode,
   activeUserRole,
-  canEditActive,
   canCreateProjects,
   onGoHome,
   onSwitchProject,
@@ -93,40 +96,51 @@ export function AppHeader({
   onOpenCommandPalette,
   onOpenLivePreview,
   livePreviewTooltip,
-  onOpenSmartRules,
   onOpenNewProject,
   onSwitchDevPersona,
   onOpenAdminPortal,
   onOpenAccessControl,
   onLogout,
 }: AppHeaderProps) {
+  const hasAuthUser = Boolean(authMe && authMe.authMode !== 'none' && authMe.user);
+  const showProjectMenu = Boolean(activeWs || canCreateProjects);
+
   return (
     <AppShell.Header>
-      <Group h="100%" px="md" justify="space-between" wrap="nowrap" gap="sm" style={{ overflow: 'hidden' }}>
-        <Group gap="sm" wrap="nowrap" style={{ flex: '1 1 auto', minWidth: 0 }}>
+      <div className="sdg-header-grid">
+        {/* Anchor 1: Brand + Project Switcher + Project Context Menu */}
+        <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+          {onToggleMobileNav && (
+            <Burger
+              opened={mobileNavOpened}
+              onClick={onToggleMobileNav}
+              hiddenFrom="sm"
+              size="xs"
+              aria-label="Toggle navigation"
+            />
+          )}
           <Tooltip label={`Go to ${appBrandName} Home`} withArrow>
             <UnstyledButton
               onClick={onGoHome}
               aria-label={`Go to ${appBrandName} Home`}
               style={{ borderRadius: 6, padding: '2px 4px', cursor: 'pointer', flexShrink: 0 }}
             >
-              <Group gap="xs" wrap="nowrap">
-                <BrandMark size={28} />
-                <Title order={4} style={{ whiteSpace: 'nowrap' }}>
+              <Group gap={7} wrap="nowrap">
+                <BrandMark size={24} />
+                <Title order={5} style={{ whiteSpace: 'nowrap', fontSize: 14.5 }}>
                   {appBrandName}
                 </Title>
               </Group>
             </UnstyledButton>
           </Tooltip>
 
-          <Divider orientation="vertical" my="sm" />
+          <Divider orientation="vertical" my="sm" visibleFrom="xs" />
 
-          <Group gap="xs" wrap="nowrap" style={{ flex: '1 1 auto', minWidth: 0 }}>
-            <FolderKanban size={15} opacity={0.65} style={{ flexShrink: 0 }} />
+          <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
             <Select
               size="xs"
-              style={{ flex: '0 1 235px', minWidth: 140 }}
-              comboboxProps={{ width: 330, position: 'bottom-start' }}
+              w={{ base: 132, sm: 175, lg: 205 }}
+              comboboxProps={{ width: 320, position: 'bottom-start' }}
               placeholder="Choose project"
               aria-label="Active project"
               data={projectSelectData}
@@ -151,59 +165,123 @@ export function AppHeader({
                 if (v && v !== activeWs) onSwitchProject(v);
               }}
             />
-            {activeSummary?.sample && (
-              <Badge size="xs" color="gray" variant="light" visibleFrom="xl" style={{ flexShrink: 0 }}>
-                Sample
-              </Badge>
-            )}
-            {isMultiDs && (
-              <Badge size="xs" color="gray" variant="default" visibleFrom="xl" style={{ flexShrink: 0 }}>
-                {dataSourceCount} DBs
-              </Badge>
-            )}
-            {activeWs && projectVersion != null && (
-              <Tooltip label={`Open version history (${storageEngine})`}>
-                <Badge
-                  size="xs"
-                  color="gray"
-                  variant="default"
-                  visibleFrom="xl"
-                  style={{ cursor: 'pointer', flexShrink: 0 }}
-                  leftSection={<History size={10} />}
-                  onClick={onOpenVersionHistory}
-                >
-                  v{projectVersion}
-                </Badge>
-              </Tooltip>
+
+            {showProjectMenu && (
+              <Menu position="bottom-start" shadow="md" width={248}>
+                <Menu.Target>
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    color="gray"
+                    px={8}
+                    rightSection={<ChevronDown size={12} opacity={0.65} aria-hidden="true" />}
+                    style={{ flexShrink: 0 }}
+                  >
+                    <Group gap={5} wrap="nowrap">
+                      <Text size="xs" fw={500} ff={projectVersion != null ? 'monospace' : undefined}>
+                        {projectVersion != null ? `v${projectVersion}` : 'Project'}
+                      </Text>
+                      {isMultiDs && (
+                        <Badge size="xs" variant="light" color="gray" visibleFrom="lg">
+                          {dataSourceCount} DBs
+                        </Badge>
+                      )}
+                      <VisuallyHidden> Project options</VisuallyHidden>
+                    </Group>
+                  </Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  {activeWs && (
+                    <>
+                      <Paper px="sm" py={6} style={{ background: 'transparent' }}>
+                        <Group justify="space-between" gap="xs" wrap="nowrap">
+                          <Text size="xs" fw={600} truncate>
+                            {activeWs}
+                          </Text>
+                          {activeSummary?.sample && (
+                            <Badge size="xs" variant="light" color="gray">
+                              Sample
+                            </Badge>
+                          )}
+                        </Group>
+                        <Group gap={6} mt={2} wrap="wrap">
+                          <Text size="11px" c="dimmed">
+                            {storageEngine}
+                          </Text>
+                          {isMultiDs && (
+                            <Text size="11px" c="dimmed">
+                              · {dataSourceCount} DBs
+                            </Text>
+                          )}
+                        </Group>
+                      </Paper>
+                      <Menu.Divider />
+                    </>
+                  )}
+                  {activeWs && projectVersion != null && (
+                    <Menu.Item
+                      leftSection={<History size={14} aria-hidden="true" />}
+                      rightSection={
+                        <Text size="11px" ff="monospace" c="dimmed">
+                          v{projectVersion}
+                        </Text>
+                      }
+                      onClick={onOpenVersionHistory}
+                    >
+                      Revision History
+                    </Menu.Item>
+                  )}
+                  {activeWs && isMultiDs && (
+                    <Menu.Item leftSection={<Database size={14} aria-hidden="true" />} onClick={onGoHome}>
+                      {dataSourceCount} Connected Databases
+                    </Menu.Item>
+                  )}
+                  {canCreateProjects && (
+                    <>
+                      {activeWs && <Menu.Divider />}
+                      <Menu.Item
+                        color="indigo"
+                        leftSection={<Plus size={14} aria-hidden="true" />}
+                        onClick={onOpenNewProject}
+                      >
+                        New Project
+                      </Menu.Item>
+                    </>
+                  )}
+                </Menu.Dropdown>
+              </Menu>
             )}
           </Group>
         </Group>
 
-        <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
-          <Button
-            size="xs"
-            variant="default"
-            w={{ lg: 215, xl: 245 }}
-            visibleFrom="lg"
-            justify="space-between"
-            leftSection={<Search size={13} opacity={0.65} />}
-            rightSection={<Kbd size="xs">⌘K</Kbd>}
-            styles={{ label: { flex: 1, textAlign: 'left', fontWeight: 400, color: 'var(--mantine-color-dimmed)' } }}
-            onClick={onOpenCommandPalette}
-          >
-            Search or jump...
-          </Button>
-          <Tooltip label="Jump to table or page (⌘K)" withArrow>
+        {/* Anchor 2: Centered Quiet ⌘K Command Bar */}
+        <div className="sdg-header-center">
+          <UnstyledButton className="sdg-cmd-trigger" visibleFrom="md" onClick={onOpenCommandPalette}>
+            <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+              <Search size={13} opacity={0.6} style={{ flexShrink: 0 }} aria-hidden="true" />
+              <Text size="xs" c="dimmed" truncate>
+                Search tables, columns, rules, or actions…
+              </Text>
+            </Group>
+            <Kbd size="xs" aria-hidden="true" style={{ flexShrink: 0 }}>
+              ⌘K
+            </Kbd>
+          </UnstyledButton>
+          <Tooltip label="Search tables, columns, rules, or actions (⌘K)" withArrow>
             <ActionIcon
               size="md"
               variant="default"
-              hiddenFrom="lg"
-              aria-label="Jump to table or page"
+              hiddenFrom="md"
+              aria-label="Search tables, columns, rules, or actions"
               onClick={onOpenCommandPalette}
             >
               <Search size={14} />
             </ActionIcon>
           </Tooltip>
+        </div>
+
+        {/* Anchors 3 & 4: Single Primary Context Action (Live Preview) + Consolidated User Avatar Menu */}
+        <Group gap="xs" wrap="nowrap" justify="flex-end" style={{ flexShrink: 0 }}>
           {activeWs && tableCount > 0 && onOpenLivePreview && (
             <Tooltip
               label={livePreviewTooltip ?? 'Synthesize an instant 25-row in-memory preview of your current draft'}
@@ -218,123 +296,132 @@ export function AppHeader({
               </Button>
             </Tooltip>
           )}
-          {activeWs && canEditActive && tableCount > 0 && (
-            <Tooltip label="Analyze tables, constraints & relationships to auto-suggest realistic rules">
-              <Button
-                size="xs"
-                variant="default"
-                leftSection={<Sparkles size={13} color="var(--mantine-color-indigo-6)" />}
-                onClick={onOpenSmartRules}
-              >
-                Auto-Configure
-              </Button>
-            </Tooltip>
-          )}
-          {canCreateProjects && (
-            <Button
-              size="xs"
-              variant="filled"
-              color="indigo"
-              leftSection={<Plus size={14} />}
-              onClick={onOpenNewProject}
-            >
-              New Project
-            </Button>
-          )}
-          {authMe && authMe.authMode !== 'none' && authMe.user && (
-            <Menu position="bottom-end" shadow="md" width={300}>
-              <Menu.Target>
+
+          <Menu position="bottom-end" shadow="md" width={296}>
+            <Menu.Target>
+              {hasAuthUser && authMe?.user ? (
                 <Button
                   size="xs"
-                  variant={section === 'admin' ? 'light' : 'default'}
-                  color={section === 'admin' ? 'indigo' : undefined}
-                  px={8}
+                  variant={section === 'admin' ? 'light' : 'subtle'}
+                  color={section === 'admin' ? 'indigo' : 'gray'}
+                  px={6}
+                  data-testid="account-menu-trigger"
                   leftSection={
-                    <Avatar size={18} radius="xl" color={roleBadgeColor(activeUserRole)}>
-                      {(authMe.user.displayName || authMe.user.email).slice(0, 1).toUpperCase()}
+                    <Avatar size={22} radius="xl" color={roleBadgeColor(activeUserRole)} aria-hidden="true">
+                      <span aria-hidden="true">
+                        {(authMe.user.displayName || authMe.user.email).slice(0, 1).toUpperCase()}
+                      </span>
                     </Avatar>
                   }
-                  rightSection={<ChevronDown size={12} opacity={0.6} />}
+                  rightSection={<ChevronDown size={12} opacity={0.6} aria-hidden="true" />}
                 >
-                  <Text size="xs" fw={500} maw={120} truncate>
+                  <Text size="xs" fw={500} maw={112} truncate visibleFrom="sm">
                     {authMe.user.displayName}
                   </Text>
+                  <VisuallyHidden> account menu</VisuallyHidden>
                 </Button>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Paper px="sm" py={8} style={{ background: 'transparent' }}>
-                  <Group justify="space-between" wrap="nowrap" gap="xs">
-                    <Text size="xs" fw={700} truncate>
-                      {authMe.user.displayName}
+              ) : (
+                <ActionIcon
+                  size="md"
+                  variant="subtle"
+                  color="gray"
+                  data-testid="account-menu-trigger"
+                  aria-label="Account and appearance menu"
+                >
+                  <User size={15} />
+                </ActionIcon>
+              )}
+            </Menu.Target>
+            <Menu.Dropdown>
+              {hasAuthUser && authMe?.user && (
+                <>
+                  <Paper px="sm" py={8} style={{ background: 'transparent' }}>
+                    <Group justify="space-between" wrap="nowrap" gap="xs">
+                      <Text size="xs" fw={700} truncate>
+                        {authMe.user.displayName}
+                      </Text>
+                      <Badge size="xs" variant="light" color={roleBadgeColor(activeUserRole)} style={{ flexShrink: 0 }}>
+                        {activeUserRole}
+                      </Badge>
+                    </Group>
+                    <Text size="11px" c="dimmed" truncate>
+                      {authMe.user.email} · {authMe.authMode === 'dev' ? 'DEV ROLE MODE' : authMe.providerName}
                     </Text>
-                    <Badge size="xs" variant="light" color={roleBadgeColor(activeUserRole)} style={{ flexShrink: 0 }}>
-                      {activeUserRole}
-                    </Badge>
-                  </Group>
-                  <Text size="11px" c="dimmed" truncate>
-                    {authMe.user.email} · {authMe.authMode === 'dev' ? 'DEV ROLE MODE' : authMe.providerName}
+                  </Paper>
+                  <Menu.Divider />
+                </>
+              )}
+
+              <Menu.Label>Appearance</Menu.Label>
+              <Menu.Item
+                leftSection={colorScheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+                rightSection={
+                  <Text size="11px" c="dimmed">
+                    {colorScheme === 'dark' ? 'Dark' : 'Light'}
                   </Text>
-                </Paper>
-                <Menu.Divider />
-                {authMe.authMode === 'dev' && authMe.devPersonas.length > 0 && (
-                  <>
-                    <Menu.Label>Switch Dev Persona (Matches Keycloak Realm)</Menu.Label>
-                    {authMe.devPersonas.map((p) => {
-                      const isActive = p.email.toLowerCase() === authMe.user?.email.toLowerCase();
-                      return (
-                        <Menu.Item
-                          key={p.id}
-                          leftSection={<UserCheck size={14} opacity={isActive ? 1 : 0.45} />}
-                          rightSection={
-                            <Badge
-                              size="xs"
-                              variant={isActive ? 'filled' : 'light'}
-                              color={roleBadgeColor(p.roleBadge)}
-                            >
-                              {p.roleBadge}
-                            </Badge>
-                          }
-                          onClick={() => onSwitchDevPersona(p.email)}
-                        >
-                          <Text size="xs" fw={isActive ? 700 : 500}>
-                            {p.displayName}
-                          </Text>
-                          <Text size="10px" c="dimmed" lineClamp={1}>
-                            {p.email}
-                          </Text>
-                        </Menu.Item>
-                      );
-                    })}
-                    <Menu.Divider />
-                  </>
-                )}
-                {authMe.user.canAccessAdminPortal && (
-                  <Menu.Item leftSection={<ShieldCheck size={14} />} onClick={onOpenAdminPortal}>
-                    {authMe.user.appAdmin ? 'Platform Admin Portal' : 'Project Admin Portal'}
-                  </Menu.Item>
-                )}
-                {authMe.user.canManageApiTokens && (
-                  <Menu.Item leftSection={<KeyRound size={14} />} onClick={onOpenAccessControl}>
-                    CI/CD API Tokens
-                  </Menu.Item>
-                )}
-                {authMe.authMode === 'oidc' && (
-                  <>
-                    <Menu.Divider />
-                    <Menu.Item color="red" leftSection={<LogOut size={14} />} onClick={onLogout}>
-                      Sign Out
+                }
+                onClick={onToggleColorScheme}
+              >
+                Toggle theme
+              </Menu.Item>
+
+              {hasAuthUser && authMe?.authMode === 'dev' && authMe.devPersonas.length > 0 && (
+                <>
+                  <Menu.Divider />
+                  <Menu.Label>Switch Dev Persona</Menu.Label>
+                  {authMe.devPersonas.map((p) => {
+                    const isActive = p.email.toLowerCase() === authMe.user?.email.toLowerCase();
+                    return (
+                      <Menu.Item
+                        key={p.id}
+                        leftSection={<UserCheck size={14} opacity={isActive ? 1 : 0.45} />}
+                        rightSection={
+                          <Badge size="xs" variant={isActive ? 'filled' : 'light'} color={roleBadgeColor(p.roleBadge)}>
+                            {p.roleBadge}
+                          </Badge>
+                        }
+                        onClick={() => onSwitchDevPersona(p.email)}
+                      >
+                        <Text size="xs" fw={isActive ? 700 : 500}>
+                          {p.displayName}
+                        </Text>
+                        <Text size="10px" c="dimmed" lineClamp={1}>
+                          {p.email}
+                        </Text>
+                      </Menu.Item>
+                    );
+                  })}
+                </>
+              )}
+
+              {hasAuthUser && authMe?.user && (authMe.user.canAccessAdminPortal || authMe.user.canManageApiTokens) && (
+                <>
+                  <Menu.Divider />
+                  {authMe.user.canAccessAdminPortal && (
+                    <Menu.Item leftSection={<ShieldCheck size={14} />} onClick={onOpenAdminPortal}>
+                      {authMe.user.appAdmin ? 'Platform Admin Portal' : 'Project Admin Portal'}
                     </Menu.Item>
-                  </>
-                )}
-              </Menu.Dropdown>
-            </Menu>
-          )}
-          <Divider orientation="vertical" my="xs" />
-          <ActionIcon variant="default" onClick={onToggleColorScheme} aria-label="Toggle theme">
-            {colorScheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-          </ActionIcon>
+                  )}
+                  {authMe.user.canManageApiTokens && (
+                    <Menu.Item leftSection={<KeyRound size={14} />} onClick={onOpenAccessControl}>
+                      CI/CD API Tokens
+                    </Menu.Item>
+                  )}
+                </>
+              )}
+
+              {hasAuthUser && authMe?.authMode === 'oidc' && (
+                <>
+                  <Menu.Divider />
+                  <Menu.Item color="red" leftSection={<LogOut size={14} />} onClick={onLogout}>
+                    Sign Out
+                  </Menu.Item>
+                </>
+              )}
+            </Menu.Dropdown>
+          </Menu>
         </Group>
-      </Group>
+      </div>
     </AppShell.Header>
   );
 }

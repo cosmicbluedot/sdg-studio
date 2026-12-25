@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -17,10 +16,11 @@ import {
   TextInput,
 } from '@mantine/core';
 import { AlertTriangle, KeyRound, Play, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { api } from '../../api';
-import { RuleExamplePopover } from '../RuleExamplePopover';
 import type { FpeColumnConfig, FpePreviewResponse, MaskStrategy } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
+import { RuleExamplePopover } from '../RuleExamplePopover';
 import { isFpeStrategy, MASK_STRATEGIES } from './copyMaskConstants';
 
 interface FpeTesterModalProps {

@@ -18,8 +18,7 @@ test.describe('Data Vending API & Signed Webhooks', () => {
     await authenticateIfNeeded(page);
 
     await selectProject(page, 'ecommerce-postgres');
-    await navigateSection(page, 'Integrate');
-    await page.getByRole('tab', { name: /Data Vending API/i }).click();
+    await navigateSection(page, 'Vending');
     await expect(page.getByRole('heading', { name: /Test Data Vending API/i })).toBeVisible({ timeout: 15_000 });
 
     // Verify Scenarios & Leases sub-tabs render cleanly
@@ -73,8 +72,7 @@ test.describe('Data Vending API & Signed Webhooks', () => {
       await page.reload({ waitUntil: 'domcontentloaded' });
       await selectProject(page, clonedName);
 
-      await navigateSection(page, 'Integrate');
-      await page.getByRole('tab', { name: /Data Vending API/i }).click();
+      await navigateSection(page, 'Vending');
       await expect(page.getByRole('button', { name: /^New Scenario$/i })).toBeVisible({ timeout: 15_000 });
 
       // 1. Create a reusable scenario

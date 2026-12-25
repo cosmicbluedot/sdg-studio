@@ -1,4 +1,3 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   Badge,
   Button,
@@ -29,25 +28,22 @@ import {
   RotateCcw,
   Terminal,
   Webhook,
-  Zap,
 } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
-import type { ProjectRevision, TableDef } from '../types';
+import type { ProjectRevision } from '../types';
 
-const DataVendingTab = lazy(() => import('./DataVendingTab').then((m) => ({ default: m.DataVendingTab })));
 const WebhooksTab = lazy(() => import('./WebhooksTab').then((m) => ({ default: m.WebhooksTab })));
 const YamlCodeEditor = lazy(() => import('./YamlCodeEditor').then((m) => ({ default: m.YamlCodeEditor })));
 
-export type YamlViewTab = 'yaml' | 'cicd' | 'vending' | 'webhooks' | 'history';
+export type YamlViewTab = 'yaml' | 'cicd' | 'webhooks' | 'history';
 
 interface YamlCiCdViewProps {
   workspace: string;
   seed: number;
-  tables?: TableDef[];
   yamlText: string;
   isYamlDirty: boolean;
   canEdit?: boolean;
-  canRun?: boolean;
   currentVersion: number | null;
   storageMode: string;
   storageEngine: string;
@@ -61,11 +57,9 @@ interface YamlCiCdViewProps {
 export function YamlCiCdView({
   workspace,
   seed,
-  tables = [],
   yamlText,
   isYamlDirty,
   canEdit = true,
-  canRun = true,
   currentVersion,
   storageMode,
   storageEngine,
@@ -173,21 +167,18 @@ export function YamlCiCdView({
     <Card withBorder shadow="xs" padding="md">
       <Tabs value={activeTab} onChange={(v) => setActiveTab(v ?? 'yaml')}>
         <Group justify="space-between" align="center" mb="md" wrap="wrap" gap="xs">
-          <Tabs.List>
+          <Tabs.List className="sdg-tabs-strip">
             <Tabs.Tab value="yaml" leftSection={<FileCode2 size={14} />}>
               sdg-project.yaml
+            </Tabs.Tab>
+            <Tabs.Tab value="history" leftSection={<History size={14} />}>
+              Version History {currentVersion != null ? `(v${currentVersion})` : ''}
             </Tabs.Tab>
             <Tabs.Tab value="cicd" leftSection={<Terminal size={14} />}>
               CI/CD &amp; Spring Boot
             </Tabs.Tab>
-            <Tabs.Tab value="vending" leftSection={<Zap size={14} />}>
-              Data Vending API
-            </Tabs.Tab>
             <Tabs.Tab value="webhooks" leftSection={<Webhook size={14} />}>
               Webhooks
-            </Tabs.Tab>
-            <Tabs.Tab value="history" leftSection={<History size={14} />}>
-              Version History {currentVersion != null ? `(v${currentVersion})` : ''}
             </Tabs.Tab>
           </Tabs.List>
           <Group gap="xs">
@@ -299,59 +290,7 @@ export function YamlCiCdView({
           </Stack>
         </Tabs.Panel>
 
-        {/* Tab 2: CI/CD & Spring Boot Snippets */}
-        <Tabs.Panel value="cicd">
-          <Stack gap="sm">
-            <Text size="xs" c="dimmed">
-              Copy-paste ready commands for running deterministic validation and generation in local CLI, CI pipelines,
-              and Spring Boot 4 tests.
-            </Text>
-            <Tabs defaultValue="cli" variant="pills">
-              <Tabs.List mb="sm">
-                <Tabs.Tab value="cli">CLI / Podman</Tabs.Tab>
-                <Tabs.Tab value="gha">GitHub Actions</Tabs.Tab>
-                <Tabs.Tab value="gitlab">GitLab CI</Tabs.Tab>
-                <Tabs.Tab value="spring">Spring Boot 4 (@SdgSeed)</Tabs.Tab>
-              </Tabs.List>
-              <Tabs.Panel value="cli">{renderSnippet(cliSnippet)}</Tabs.Panel>
-              <Tabs.Panel value="gha">{renderSnippet(ghaSnippet)}</Tabs.Panel>
-              <Tabs.Panel value="gitlab">{renderSnippet(gitlabSnippet)}</Tabs.Panel>
-              <Tabs.Panel value="spring">{renderSnippet(springSnippet)}</Tabs.Panel>
-            </Tabs>
-          </Stack>
-        </Tabs.Panel>
-
-        {/* Tab 3: Test Data Vending API & TTL-Leased Pools */}
-        <Tabs.Panel value="vending">
-          {activeTab === 'vending' && (
-            <Suspense
-              fallback={
-                <Center mih={240}>
-                  <Loader size="sm" color="indigo" />
-                </Center>
-              }
-            >
-              <DataVendingTab workspace={workspace} tables={tables} canEdit={canEdit} canRun={canRun} />
-            </Suspense>
-          )}
-        </Tabs.Panel>
-
-        {/* Tab 4: Outbound Signed Webhooks */}
-        <Tabs.Panel value="webhooks">
-          {activeTab === 'webhooks' && (
-            <Suspense
-              fallback={
-                <Center mih={180}>
-                  <Loader size="sm" color="indigo" />
-                </Center>
-              }
-            >
-              <WebhooksTab workspace={workspace} canEdit={canEdit} />
-            </Suspense>
-          )}
-        </Tabs.Panel>
-
-        {/* Tab 5: Config Version History & Non-Destructive Restore */}
+        {/* Tab 2: Config Version History & Non-Destructive Restore */}
         <Tabs.Panel value="history">
           <Stack gap="sm">
             <Text size="xs" c="dimmed">
@@ -469,6 +408,43 @@ export function YamlCiCdView({
               </Grid>
             )}
           </Stack>
+        </Tabs.Panel>
+
+        {/* Tab 3: CI/CD & Spring Boot Snippets */}
+        <Tabs.Panel value="cicd">
+          <Stack gap="sm">
+            <Text size="xs" c="dimmed">
+              Copy-paste ready commands for running deterministic validation and generation in local CLI, CI pipelines,
+              and Spring Boot 4 tests.
+            </Text>
+            <Tabs defaultValue="cli" variant="pills">
+              <Tabs.List mb="sm">
+                <Tabs.Tab value="cli">CLI / Podman</Tabs.Tab>
+                <Tabs.Tab value="gha">GitHub Actions</Tabs.Tab>
+                <Tabs.Tab value="gitlab">GitLab CI</Tabs.Tab>
+                <Tabs.Tab value="spring">Spring Boot 4 (@SdgSeed)</Tabs.Tab>
+              </Tabs.List>
+              <Tabs.Panel value="cli">{renderSnippet(cliSnippet)}</Tabs.Panel>
+              <Tabs.Panel value="gha">{renderSnippet(ghaSnippet)}</Tabs.Panel>
+              <Tabs.Panel value="gitlab">{renderSnippet(gitlabSnippet)}</Tabs.Panel>
+              <Tabs.Panel value="spring">{renderSnippet(springSnippet)}</Tabs.Panel>
+            </Tabs>
+          </Stack>
+        </Tabs.Panel>
+
+        {/* Tab 4: Outbound Signed Webhooks */}
+        <Tabs.Panel value="webhooks">
+          {activeTab === 'webhooks' && (
+            <Suspense
+              fallback={
+                <Center mih={180}>
+                  <Loader size="sm" color="indigo" />
+                </Center>
+              }
+            >
+              <WebhooksTab workspace={workspace} canEdit={canEdit} />
+            </Suspense>
+          )}
         </Tabs.Panel>
       </Tabs>
     </Card>

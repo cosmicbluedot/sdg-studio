@@ -5,6 +5,7 @@ import {
   collectBlockingWcag22Violations,
   commandPaletteShortcut,
   navigateSection,
+  openNewProjectModal,
   selectProject,
   setColorScheme,
 } from './helpers';
@@ -26,7 +27,7 @@ async function auditAllMajorRoutes(page: Page, themeLabel: 'Light' | 'Dark'): Pr
 
   // 3. Rules
   await navigateSection(page, 'Rules');
-  await expect(page.getByText(/Business Rules & Lifecycles/i)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Business Rules & Lifecycles/i })).toBeVisible();
   await page.waitForTimeout(200);
   failures.push(...(await collectBlockingWcag22Violations(page, `Rules (${themeLabel})`)));
 
@@ -54,7 +55,13 @@ async function auditAllMajorRoutes(page: Page, themeLabel: 'Light' | 'Dark'): Pr
   await page.waitForTimeout(200);
   failures.push(...(await collectBlockingWcag22Violations(page, `Migrate (${themeLabel})`)));
 
-  // 8. Settings
+  // 8. Vending (Top-level Test Data Vending API & Pools)
+  await navigateSection(page, 'Vending');
+  await expect(page.getByRole('heading', { name: /Test Data Vending API/i })).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(200);
+  failures.push(...(await collectBlockingWcag22Violations(page, `Vending (${themeLabel})`)));
+
+  // 9. Settings
   await navigateSection(page, 'Settings');
   await expect(page.getByRole('heading', { name: /Settings & Access/i })).toBeVisible();
   await page.waitForTimeout(200);
@@ -82,7 +89,7 @@ async function auditAllMajorRoutes(page: Page, themeLabel: 'Light' | 'Dark'): Pr
 }
 
 test.describe('WCAG 2.2 AA Accessibility Audit & Keyboard Navigation', () => {
-  test('has zero critical/serious WCAG 2.2 AA violations across all 9 major routes in Light theme', async ({ page }) => {
+  test('has zero critical/serious WCAG 2.2 AA violations across all 10 major routes in Light theme', async ({ page }) => {
     const errors = attachErrorCollectors(page);
     await authenticateIfNeeded(page);
     await setColorScheme(page, 'light');
@@ -93,7 +100,7 @@ test.describe('WCAG 2.2 AA Accessibility Audit & Keyboard Navigation', () => {
     errors.assertZeroErrors();
   });
 
-  test('has zero critical/serious WCAG 2.2 AA violations across all 9 major routes in Dark theme', async ({ page }) => {
+  test('has zero critical/serious WCAG 2.2 AA violations across all 10 major routes in Dark theme', async ({ page }) => {
     const errors = attachErrorCollectors(page);
     await authenticateIfNeeded(page);
     await selectProject(page, 'enterprise-invariants');
@@ -119,10 +126,10 @@ test.describe('WCAG 2.2 AA Accessibility Audit & Keyboard Navigation', () => {
     await page.keyboard.press(commandPaletteShortcut());
     const cmdDialog = page.getByRole('dialog');
     await expect(cmdDialog).toBeVisible();
-    const cmdInput = cmdDialog.getByPlaceholder(/Jump to table, project, or action/i);
+    const cmdInput = cmdDialog.getByPlaceholder(/Search tables, table\.column, views, or actions/i);
     await expect(cmdInput).toBeFocused();
-    await page.keyboard.type('Runs');
-    await expect(cmdDialog.getByText(/Runs \(Generate & History\)/i)).toBeVisible();
+    await page.keyboard.type('Generate');
+    await expect(cmdDialog.getByText(/Generate \(Synthetic Runs & History\)/i)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(cmdDialog).toBeHidden();
 
@@ -137,7 +144,7 @@ test.describe('WCAG 2.2 AA Accessibility Audit & Keyboard Navigation', () => {
     await expect(page.getByRole('heading', { name: /Reusable Column Templates/i })).toBeVisible();
 
     // 3. Modal Tab focus management & Escape dismissal (New Project modal)
-    await page.getByRole('button', { name: /^New Project$/i }).click();
+    await openNewProjectModal(page);
     const newProjDialog = page.getByRole('dialog');
     await expect(newProjDialog).toBeVisible();
     await page.keyboard.press('Tab');

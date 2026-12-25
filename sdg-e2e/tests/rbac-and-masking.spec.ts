@@ -19,6 +19,12 @@ test.describe('RBAC Persona Switching, Security Boundaries & Admin Portal', () =
       // Read-only banner visible & project creation hidden
       await expect(page.getByText(/read-only/i)).toBeVisible({ timeout: 15_000 });
       await expect(page.getByRole('button', { name: /^New Project$/i })).toBeHidden();
+      const projectOptionsBtn = page.getByRole('button', { name: 'Project options' });
+      if (await projectOptionsBtn.isVisible()) {
+        await projectOptionsBtn.click();
+        await expect(page.getByRole('menuitem', { name: /^New Project$/i })).toBeHidden();
+        await page.keyboard.press('Escape');
+      }
 
       const activeProject = await page.getByRole('textbox', { name: 'Active project' }).inputValue();
       const projectSlug = activeProject.replace(/\s*\(Sample\)\s*$/i, '').trim();

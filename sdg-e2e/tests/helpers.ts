@@ -204,13 +204,66 @@ export async function selectProject(page: Page, projectLabel: string): Promise<v
 }
 
 /**
- * Navigates to a sidebar section (`Schema`, `Graph`, `Rules`, `Templates`, `Integrate`, `Runs`, `Migrate`, `Settings`).
+ * Navigates to a sidebar section (`Schema`, `Graph`, `Rules`, `Rules & Gates`, `Templates`,
+ * `Integrate`, `Runs`, `Generate`, `Migrate`, `Copy & Mask`, `Vending`, `Settings`).
  */
 export async function navigateSection(
   page: Page,
-  sectionLabel: 'Schema' | 'Graph' | 'Rules' | 'Templates' | 'Integrate' | 'Runs' | 'Migrate' | 'Settings'
+  sectionLabel:
+    | 'Schema'
+    | 'Graph'
+    | 'Rules'
+    | 'Rules & Gates'
+    | 'Templates'
+    | 'Integrate'
+    | 'Runs'
+    | 'Generate'
+    | 'Migrate'
+    | 'Copy & Mask'
+    | 'Vending'
+    | 'Settings'
 ): Promise<void> {
-  await page.locator('nav').getByText(sectionLabel, { exact: true }).click();
+  const testIdMap: Record<string, string> = {
+    Schema: 'nav-sources',
+    Graph: 'nav-diagram',
+    Rules: 'nav-business-rules',
+    'Rules & Gates': 'nav-business-rules',
+    Templates: 'nav-business-rules',
+    Runs: 'nav-runs',
+    Generate: 'nav-runs',
+    Migrate: 'nav-copy-mask',
+    'Copy & Mask': 'nav-copy-mask',
+    Vending: 'nav-vending',
+    Integrate: 'nav-yaml',
+    Settings: 'nav-settings',
+  };
+  await page.getByTestId(testIdMap[sectionLabel]).click();
+  if (sectionLabel === 'Rules') {
+    const rulesTab = page.getByRole('tab', { name: /Cross-Table Rules/i });
+    if (await rulesTab.isVisible().catch(() => false)) {
+      await rulesTab.click();
+    }
+  } else if (sectionLabel === 'Templates') {
+    const tplTab = page.getByRole('tab', { name: /Templates & Quality Gates/i });
+    await expect(tplTab).toBeVisible({ timeout: 10_000 });
+    await tplTab.click();
+  }
+}
+
+/**
+ * Opens the Create New Project modal via the consolidated Header `Project options` menu.
+ */
+export async function openNewProjectModal(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Project options' }).click();
+  await page.getByRole('menuitem', { name: /^New Project$/i }).click();
+}
+
+/**
+ * Opens a schema accelerator action from the Schema Hub `Accelerate` menu.
+ */
+export async function openSchemaAccelerator(page: Page, itemName: RegExp): Promise<void> {
+  await page.getByRole('button', { name: 'Accelerate' }).click();
+  await page.getByRole('menuitem', { name: itemName }).click();
 }
 
 export function uniqueTestName(prefix: string): string {
@@ -312,12 +365,13 @@ export async function assertNoCriticalAxeViolations(
 }
 
 /**
- * Sets Mantine color scheme cleanly to 'light' or 'dark' via the header toggle button.
+ * Sets Mantine color scheme cleanly to 'light' or 'dark' via the consolidated Header account & appearance menu.
  */
 export async function setColorScheme(page: Page, desired: 'light' | 'dark'): Promise<void> {
   const current = await page.evaluate(() => document.documentElement.getAttribute('data-mantine-color-scheme'));
   if (current === desired) return;
-  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  await page.getByTestId('account-menu-trigger').click();
+  await page.getByRole('menuitem', { name: /Toggle theme/i }).click();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.getAttribute('data-mantine-color-scheme')), {
       timeout: 5_000,

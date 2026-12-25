@@ -88,7 +88,6 @@ describe('YamlCiCdView & YamlCodeEditor', () => {
           yamlText={'name: shop\nseed: 42'}
           isYamlDirty
           canEdit
-          canRun
           currentVersion={2}
           storageMode="database"
           storageEngine="PostgreSQL"

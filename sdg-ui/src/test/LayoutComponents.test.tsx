@@ -12,7 +12,34 @@ import type { ProjectConfig, TableDef } from '../types';
 const TABLES: TableDef[] = [
   {
     id: { dataSource: null, schema: 'CORE', name: 'USERS' },
-    columns: [],
+    columns: [
+      {
+        name: 'EMAIL',
+        rawSqlType: 'VARCHAR(120)',
+        logicalType: 'VARCHAR',
+        length: 120,
+        precision: null,
+        scale: null,
+        nullable: false,
+        defaultExpression: null,
+        identity: false,
+        computed: false,
+        temporal: false,
+      },
+      {
+        name: 'PHONE',
+        rawSqlType: 'VARCHAR(24)',
+        logicalType: 'VARCHAR',
+        length: 24,
+        precision: null,
+        scale: null,
+        nullable: true,
+        defaultExpression: null,
+        identity: false,
+        computed: false,
+        temporal: false,
+      },
+    ],
     primaryKeyColumns: ['ID'],
     foreignKeys: [],
     checkConstraints: [],
@@ -151,24 +178,25 @@ describe('Layout Components', () => {
     expect(onSwitch).toHaveBeenCalledWith('CORE.USERS');
   });
 
-  it('AppSidebar and AppHeader navigate sections, switch dev personas, and open header actions', async () => {
+  it('AppSidebar and AppHeader navigate 3-zone sections, switch dev personas, toggle theme, and open project/preview actions', async () => {
     const onNav = vi.fn();
     const onOpenYaml = vi.fn();
     const onOpenSettings = vi.fn();
     const onSwitchPersona = vi.fn();
     const onOpenAdmin = vi.fn();
     const onOpenAccess = vi.fn();
-    const onOpenSmart = vi.fn();
     const onOpenPreview = vi.fn();
     const onOpenNew = vi.fn();
+    const onOpenHistory = vi.fn();
+    const onToggleTheme = vi.fn();
 
     render(
       <MantineProvider env="test">
-        <AppShell header={{ height: 52 }} navbar={{ width: 220, breakpoint: 'sm' }}>
+        <AppShell header={{ height: 56 }} navbar={{ width: 220, breakpoint: 'sm' }}>
           <AppHeader
             appBrandName="SDG Studio"
             colorScheme="dark"
-            onToggleColorScheme={vi.fn()}
+            onToggleColorScheme={onToggleTheme}
             workspaces={[
               {
                 name: 'shop',
@@ -242,14 +270,12 @@ describe('Layout Components', () => {
             }}
             openAuthMode={false}
             activeUserRole="APP_ADMIN"
-            canEditActive
             canCreateProjects
             onGoHome={vi.fn()}
             onSwitchProject={vi.fn()}
-            onOpenVersionHistory={vi.fn()}
+            onOpenVersionHistory={onOpenHistory}
             onOpenCommandPalette={vi.fn()}
             onOpenLivePreview={onOpenPreview}
-            onOpenSmartRules={onOpenSmart}
             onOpenNewProject={onOpenNew}
             onSwitchDevPersona={onSwitchPersona}
             onOpenAdminPortal={onOpenAdmin}
@@ -258,10 +284,8 @@ describe('Layout Components', () => {
           />
           <AppSidebar
             section="rules"
-            tableCount={2}
-            activeTableDef={TABLES[1]}
+            tables={TABLES}
             config={CONFIG}
-            projectRunCount={3}
             resizingSidebar={false}
             onStartSidebarResize={vi.fn()}
             onNavigate={onNav}
@@ -272,27 +296,45 @@ describe('Layout Components', () => {
       </MantineProvider>
     );
 
-    // Sidebar navigation links
-    fireEvent.click(screen.getByText('Graph'));
-    fireEvent.click(screen.getByText('Rules'));
-    fireEvent.click(screen.getByText('Templates'));
-    fireEvent.click(screen.getByText('Integrate'));
-    fireEvent.click(screen.getByText('Runs'));
-    fireEvent.click(screen.getByText('Migrate'));
-    fireEvent.click(screen.getByText('Settings'));
+    // 3-zone whisper-quiet sidebar navigation links & active aria-current
+    expect(screen.getByText('MODEL')).toBeVisible();
+    expect(screen.getByText('DELIVER')).toBeVisible();
+    expect(screen.getByText('PLATFORM')).toBeVisible();
+    expect(screen.getByTestId('nav-sources')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('copy-mask-pii-dot')).toBeVisible();
+
+    fireEvent.click(screen.getByTestId('nav-diagram'));
+    fireEvent.click(screen.getByTestId('nav-business-rules'));
+    fireEvent.click(screen.getByTestId('nav-runs'));
+    fireEvent.click(screen.getByTestId('nav-copy-mask'));
+    fireEvent.click(screen.getByTestId('nav-vending'));
+    fireEvent.click(screen.getByTestId('nav-yaml'));
+    fireEvent.click(screen.getByTestId('nav-settings'));
     expect(onNav).toHaveBeenCalledWith('diagram');
+    expect(onNav).toHaveBeenCalledWith('business-rules');
+    expect(onNav).toHaveBeenCalledWith('runs');
     expect(onNav).toHaveBeenCalledWith('copy-mask');
+    expect(onNav).toHaveBeenCalledWith('vending');
     expect(onOpenYaml).toHaveBeenCalledTimes(1);
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('1 PII')).toBeVisible();
 
-    // Header actions & user persona menu
+    // Header: single primary Live Preview CTA + Project options menu (Version History + New Project)
     fireEvent.click(screen.getByRole('button', { name: 'Live Preview' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Auto-Configure' }));
-    fireEvent.click(screen.getByRole('button', { name: 'New Project' }));
     expect(onOpenPreview).toHaveBeenCalledTimes(1);
-    expect(onOpenSmart).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Auto-Configure' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Project options/i }));
+    fireEvent.click(await screen.findByText('Revision History'));
+    expect(onOpenHistory).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /Project options/i }));
+    fireEvent.click(await screen.findByText('New Project'));
     expect(onOpenNew).toHaveBeenCalledTimes(1);
+
+    // Consolidated User Avatar Menu: Toggle theme, Switch Dev Persona, Admin Portal
+    fireEvent.click(screen.getByRole('button', { name: /Admin Dev/i }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Toggle theme/i }));
+    expect(onToggleTheme).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: /Admin Dev/i }));
     fireEvent.click(await screen.findByText('QA Runner'));

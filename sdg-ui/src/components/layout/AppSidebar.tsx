@@ -1,55 +1,80 @@
+import { AppShell, Box, NavLink, Stack, Text, Tooltip } from '@mantine/core';
+import { Database, FileCode2, GitBranch, Play, Settings, ShieldAlert, ShieldCheck, Zap } from 'lucide-react';
 import type { MouseEvent } from 'react';
-import { AppShell, Badge, Group, NavLink, Paper, Stack, Text } from '@mantine/core';
-import {
-  Database,
-  FileCode2,
-  GitBranch,
-  Play,
-  Settings,
-  ShieldAlert,
-  ShieldCheck,
-  SlidersHorizontal,
-  Table2,
-} from 'lucide-react';
-import type { ProjectConfig, TableDef } from '../../types';
-import { countProjectBusinessRules } from '../../utils/projectHelpers';
+import { formatSqlTableName, formatTableId, type ProjectConfig, type TableDef } from '../../types';
 import type { NavSection } from '../../utils/routing';
 
 interface AppSidebarProps {
   section: NavSection;
-  tableCount: number;
-  activeTableDef: TableDef | null;
+  tables?: TableDef[];
   config: ProjectConfig | null;
-  projectRunCount: number;
   resizingSidebar: boolean;
   onStartSidebarResize: (e: MouseEvent) => void;
   onNavigate: (section: NavSection) => void;
   onOpenYaml: () => void;
   onOpenSettings: () => void;
+  onCloseMobileNav?: () => void;
+}
+
+const PII_COLUMN_HINT_RE =
+  /(^|_)(email|e_mail|ssn|social_security|phone|mobile|dob|birth_?date|date_of_birth|credit_?card|card_?num|card_?number|passport|iban|tax_?id|national_?id)($|_)/i;
+
+function hasUnmaskedPiiColumns(tables: TableDef[], config: ProjectConfig | null): boolean {
+  if (tables.length === 0) return false;
+  const maskingTables = config?.masking?.tables ?? {};
+  for (const t of tables) {
+    const fq = formatTableId(t.id);
+    const sqlName = formatSqlTableName(t.id);
+    const maskedCols = maskingTables[fq] ?? maskingTables[sqlName] ?? maskingTables[t.id.name] ?? {};
+    const maskedKeys = new Set(Object.keys(maskedCols).map((k) => k.toLowerCase()));
+    for (const col of t.columns) {
+      if (PII_COLUMN_HINT_RE.test(col.name) && !maskedKeys.has(col.name.toLowerCase())) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function AppSidebar({
   section,
-  tableCount,
-  activeTableDef,
+  tables = [],
   config,
-  projectRunCount,
   resizingSidebar,
   onStartSidebarResize,
   onNavigate,
   onOpenYaml,
   onOpenSettings,
+  onCloseMobileNav,
 }: AppSidebarProps) {
-  const businessRuleCount = countProjectBusinessRules(config);
-  const templateAndGateCount =
-    Object.keys(config?.templates ?? {}).length + (config?.assertions?.length ?? 0) + (config?.invariants?.length ?? 0);
-  const maskedPiiCount = Object.values(config?.masking?.tables ?? {}).reduce(
-    (s, c) => s + Object.keys(c ?? {}).length,
-    0
-  );
+  const unmaskedPii = hasUnmaskedPiiColumns(tables, config);
+
+  const go = (sec: NavSection) => {
+    onNavigate(sec);
+    onCloseMobileNav?.();
+  };
+
+  const goYaml = () => {
+    onOpenYaml();
+    onCloseMobileNav?.();
+  };
+
+  const goSettings = () => {
+    onOpenSettings();
+    onCloseMobileNav?.();
+  };
+
+  const isSchemaActive = section === 'sources' || section === 'rules';
+  const isGraphActive = section === 'diagram';
+  const isRulesActive = section === 'business-rules' || section === 'templates';
+  const isGenerateActive = section === 'runs';
+  const isCopyMaskActive = section === 'copy-mask';
+  const isVendingActive = section === 'vending';
+  const isIntegrateActive = section === 'yaml';
+  const isSettingsActive = section === 'settings';
 
   return (
-    <AppShell.Navbar p="sm">
+    <AppShell.Navbar p="xs">
       <hr
         aria-orientation="vertical"
         aria-label="Resize sidebar"
@@ -57,111 +82,104 @@ export function AppSidebar({
         title="Drag to resize sidebar"
         onMouseDown={onStartSidebarResize}
       />
-      <Stack gap="sm" h="100%" justify="space-between">
-        <Stack gap={4}>
-          <Text size="11px" fw={600} c="dimmed" tt="uppercase" px={8} pt={2} pb={2} style={{ letterSpacing: '0.04em' }}>
-            Project
-          </Text>
+      <Stack gap="md" h="100%" py={4}>
+        {/* Zone 1: MODEL */}
+        <Stack gap={2}>
+          <Text className="sdg-sidebar-section-label">MODEL</Text>
           <NavLink
-            active={section === 'sources' || section === 'rules'}
+            className="sdg-nav-item"
+            data-testid="nav-sources"
+            active={isSchemaActive}
+            aria-current={isSchemaActive ? 'page' : undefined}
             label="Schema"
-            leftSection={<Database size={15} />}
-            rightSection={
-              <Badge size="xs" variant="light" color="gray">
-                {tableCount}
-              </Badge>
-            }
-            onClick={() => onNavigate('sources')}
+            leftSection={<Database size={15} aria-hidden="true" />}
+            onClick={() => go('sources')}
           />
-          {section === 'rules' && activeTableDef && (
-            <Paper
-              ml={14}
-              px={8}
-              py={5}
-              radius="sm"
-              withBorder
-              style={{
-                borderLeft: '2px solid var(--mantine-color-indigo-6)',
-                background: 'var(--sdg-surface-subtle)',
-              }}
-            >
-              <Group gap={6} wrap="nowrap">
-                <Table2 size={12} color="var(--mantine-color-indigo-6)" style={{ flexShrink: 0 }} />
-                <Text size="xs" fw={500} truncate>
-                  {activeTableDef.id.name}
-                </Text>
-              </Group>
-            </Paper>
-          )}
           <NavLink
-            active={section === 'diagram'}
+            className="sdg-nav-item"
+            data-testid="nav-diagram"
+            active={isGraphActive}
+            aria-current={isGraphActive ? 'page' : undefined}
             label="Graph"
-            leftSection={<GitBranch size={15} />}
-            onClick={() => onNavigate('diagram')}
+            leftSection={<GitBranch size={15} aria-hidden="true" />}
+            onClick={() => go('diagram')}
           />
           <NavLink
-            active={section === 'business-rules'}
-            label="Rules"
-            leftSection={<ShieldCheck size={15} />}
+            className="sdg-nav-item"
+            data-testid="nav-business-rules"
+            active={isRulesActive}
+            aria-current={isRulesActive ? 'page' : undefined}
+            label="Rules & Gates"
+            leftSection={<ShieldCheck size={15} aria-hidden="true" />}
+            onClick={() => go('business-rules')}
+          />
+        </Stack>
+
+        {/* Zone 2: DELIVER */}
+        <Stack gap={2}>
+          <Text className="sdg-sidebar-section-label">DELIVER</Text>
+          <NavLink
+            className="sdg-nav-item"
+            data-testid="nav-runs"
+            active={isGenerateActive}
+            aria-current={isGenerateActive ? 'page' : undefined}
+            label="Generate"
+            leftSection={<Play size={15} aria-hidden="true" />}
+            onClick={() => go('runs')}
+          />
+          <NavLink
+            className="sdg-nav-item"
+            data-testid="nav-copy-mask"
+            active={isCopyMaskActive}
+            aria-current={isCopyMaskActive ? 'page' : undefined}
+            label="Copy & Mask"
+            leftSection={<ShieldAlert size={15} aria-hidden="true" />}
             rightSection={
-              businessRuleCount > 0 ? (
-                <Badge size="xs" variant="light" color="gray">
-                  {businessRuleCount}
-                </Badge>
+              unmaskedPii ? (
+                <Tooltip label="Unmasked PII columns detected" withArrow>
+                  <Box
+                    component="span"
+                    role="img"
+                    className="sdg-pii-dot"
+                    aria-label="Unmasked PII columns detected"
+                    data-testid="copy-mask-pii-dot"
+                  />
+                </Tooltip>
               ) : null
             }
-            onClick={() => onNavigate('business-rules')}
+            onClick={() => go('copy-mask')}
           />
           <NavLink
-            active={section === 'templates'}
-            label="Templates"
-            leftSection={<SlidersHorizontal size={15} />}
-            rightSection={
-              templateAndGateCount > 0 ? (
-                <Badge size="xs" variant="light" color="gray">
-                  {templateAndGateCount}
-                </Badge>
-              ) : null
-            }
-            onClick={() => onNavigate('templates')}
+            className="sdg-nav-item"
+            data-testid="nav-vending"
+            active={isVendingActive}
+            aria-current={isVendingActive ? 'page' : undefined}
+            label="Vending"
+            leftSection={<Zap size={15} aria-hidden="true" />}
+            onClick={() => go('vending')}
           />
+        </Stack>
+
+        {/* Zone 3: PLATFORM */}
+        <Stack gap={2}>
+          <Text className="sdg-sidebar-section-label">PLATFORM</Text>
           <NavLink
-            active={section === 'yaml'}
+            className="sdg-nav-item"
+            data-testid="nav-yaml"
+            active={isIntegrateActive}
+            aria-current={isIntegrateActive ? 'page' : undefined}
             label="Integrate"
-            leftSection={<FileCode2 size={15} />}
-            onClick={onOpenYaml}
+            leftSection={<FileCode2 size={15} aria-hidden="true" />}
+            onClick={goYaml}
           />
           <NavLink
-            active={section === 'runs'}
-            label="Runs"
-            leftSection={<Play size={15} />}
-            rightSection={
-              projectRunCount > 0 ? (
-                <Badge size="xs" color="gray" variant="light">
-                  {projectRunCount}
-                </Badge>
-              ) : null
-            }
-            onClick={() => onNavigate('runs')}
-          />
-          <NavLink
-            active={section === 'copy-mask'}
-            label="Migrate"
-            leftSection={<ShieldAlert size={15} />}
-            rightSection={
-              maskedPiiCount > 0 ? (
-                <Badge size="xs" color="orange" variant="light">
-                  {maskedPiiCount} PII
-                </Badge>
-              ) : null
-            }
-            onClick={() => onNavigate('copy-mask')}
-          />
-          <NavLink
-            active={section === 'settings'}
+            className="sdg-nav-item"
+            data-testid="nav-settings"
+            active={isSettingsActive}
+            aria-current={isSettingsActive ? 'page' : undefined}
             label="Settings"
-            leftSection={<Settings size={15} />}
-            onClick={onOpenSettings}
+            leftSection={<Settings size={15} aria-hidden="true" />}
+            onClick={goSettings}
           />
         </Stack>
       </Stack>

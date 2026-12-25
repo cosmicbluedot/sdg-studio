@@ -102,6 +102,7 @@ describe('DataSourcesView & Sources Sections', () => {
     const onRefresh = vi.fn().mockResolvedValue(undefined);
     const onOpenUploadDdl = vi.fn();
     const onOpenLiveDb = vi.fn();
+    const onOpenSmart = vi.fn();
     const onOpenZeroPii = vi.fn();
     const onOpenAutoPii = vi.fn();
     const onOpenViewSynthesis = vi.fn();
@@ -119,6 +120,7 @@ describe('DataSourcesView & Sources Sections', () => {
           onRefresh={onRefresh}
           onOpenUploadDdl={onOpenUploadDdl}
           onOpenLiveDb={onOpenLiveDb}
+          onOpenSmartRules={onOpenSmart}
           onOpenZeroPiiProfiler={onOpenZeroPii}
           onOpenAutoPii={onOpenAutoPii}
           onOpenViewSynthesis={onOpenViewSynthesis}
@@ -129,11 +131,18 @@ describe('DataSourcesView & Sources Sections', () => {
       </MantineProvider>
     );
 
-    // Header actions & data source card buttons
-    fireEvent.click(screen.getByRole('button', { name: /Zero-PII Profile/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Auto-PII Scan/i }));
-    fireEvent.click(screen.getByRole('button', { name: /From SQL View/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Bulk Scope/i }));
+    // Consolidated Accelerate dropdown houses Smart Rules, Zero-PII Profile, Auto-PII Scan, From SQL View, and Bulk Scope
+    fireEvent.click(screen.getByRole('button', { name: 'Accelerate' }));
+    fireEvent.click(await screen.findByText('Auto-Configure Rules'));
+    fireEvent.click(screen.getByRole('button', { name: 'Accelerate' }));
+    fireEvent.click(await screen.findByText('Zero-PII Profile'));
+    fireEvent.click(screen.getByRole('button', { name: 'Accelerate' }));
+    fireEvent.click(await screen.findByText('Auto-PII Scan'));
+    fireEvent.click(screen.getByRole('button', { name: 'Accelerate' }));
+    fireEvent.click(await screen.findByText('From SQL View'));
+    fireEvent.click(screen.getByRole('button', { name: 'Accelerate' }));
+    fireEvent.click(await screen.findByText('Bulk Scope'));
+    expect(onOpenSmart).toHaveBeenCalledTimes(1);
     expect(onOpenZeroPii).toHaveBeenCalledTimes(1);
     expect(onOpenAutoPii).toHaveBeenCalledTimes(1);
     expect(onOpenViewSynthesis).toHaveBeenCalledTimes(1);
@@ -260,5 +269,72 @@ describe('DataSourcesView & Sources Sections', () => {
     fireEvent.change(screen.getByPlaceholderText(/Search tables/i), { target: { value: 'CLAIMS.*11?' } });
     expect(screen.getByText('TBL_110')).toBeVisible();
     expect(screen.queryByText('TBL_030')).not.toBeInTheDocument();
+  });
+
+  it('renders Day-0 3-card onboarding when tables are empty and dismissible Post-Import Smart Strip when rules are empty', () => {
+    const onOpenUploadDdl = vi.fn();
+    const onOpenLiveDb = vi.fn();
+    const onOpenZeroPii = vi.fn();
+    const onOpenSmart = vi.fn();
+    const onOpenAutoPii = vi.fn();
+
+    const emptySchema: SchemaResponse = { ...SCHEMA, tables: [] };
+    const noRulesConfig: ProjectConfig = { ...CONFIG, tables: {}, projectTables: [] };
+
+    const { rerender } = render(
+      <MantineProvider env="test">
+        <DataSourcesView
+          workspace="new-proj"
+          schema={emptySchema}
+          config={noRulesConfig}
+          canEdit
+          onRefresh={vi.fn().mockResolvedValue(undefined)}
+          onOpenUploadDdl={onOpenUploadDdl}
+          onOpenLiveDb={onOpenLiveDb}
+          onOpenSmartRules={onOpenSmart}
+          onOpenZeroPiiProfiler={onOpenZeroPii}
+          onOpenAutoPii={onOpenAutoPii}
+          onSelectTable={vi.fn()}
+        />
+      </MantineProvider>
+    );
+
+    const onboarding = screen.getByTestId('day0-onboarding');
+    expect(onboarding).toBeVisible();
+    fireEvent.click(within(onboarding).getByRole('button', { name: 'Upload DDL' }));
+    fireEvent.click(within(onboarding).getByRole('button', { name: 'Introspect Live DB' }));
+    fireEvent.click(within(onboarding).getByRole('button', { name: 'Zero-PII Profile' }));
+    expect(onOpenUploadDdl).toHaveBeenCalledTimes(1);
+    expect(onOpenLiveDb).toHaveBeenCalledTimes(1);
+    expect(onOpenZeroPii).toHaveBeenCalledTimes(1);
+
+    // Once tables load with 0 rules, show calm dismissible Post-Import Smart Strip
+    rerender(
+      <MantineProvider env="test">
+        <DataSourcesView
+          workspace="new-proj"
+          schema={SCHEMA}
+          config={noRulesConfig}
+          canEdit
+          onRefresh={vi.fn().mockResolvedValue(undefined)}
+          onOpenUploadDdl={onOpenUploadDdl}
+          onOpenLiveDb={onOpenLiveDb}
+          onOpenSmartRules={onOpenSmart}
+          onOpenZeroPiiProfiler={onOpenZeroPii}
+          onOpenAutoPii={onOpenAutoPii}
+          onSelectTable={vi.fn()}
+        />
+      </MantineProvider>
+    );
+
+    const strip = screen.getByTestId('post-import-strip');
+    expect(strip).toBeVisible();
+    fireEvent.click(within(strip).getByRole('button', { name: 'Auto-Configure Rules' }));
+    fireEvent.click(within(strip).getByRole('button', { name: 'Auto-PII Scan' }));
+    expect(onOpenSmart).toHaveBeenCalledTimes(1);
+    expect(onOpenAutoPii).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(strip).getByRole('button', { name: 'Dismiss setup strip' }));
+    expect(screen.queryByTestId('post-import-strip')).not.toBeInTheDocument();
   });
 });

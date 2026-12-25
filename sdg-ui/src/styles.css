@@ -22,6 +22,7 @@
   --sdg-muted: #71717a;
   --sdg-shadow-sm: 0 1px 2px rgba(9, 9, 11, 0.04);
   --sdg-shadow-md: 0 4px 12px rgba(9, 9, 11, 0.06), 0 1px 2px rgba(9, 9, 11, 0.04);
+  --sdg-header-h: 56px;
   --sdg-inspector-w: clamp(390px, 31vw, 450px);
   scrollbar-color: #d4d4d8 transparent;
 }
@@ -90,6 +91,149 @@ kbd {
   background-color: var(--sdg-surface-bg);
   border-color: var(--sdg-border);
   box-shadow: var(--sdg-shadow-sm);
+}
+
+/* Calm 56px 4-anchor header layout */
+.sdg-header-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  height: 100%;
+  padding-inline: 16px;
+}
+
+.sdg-header-center {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+}
+
+.sdg-cmd-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: clamp(230px, 28vw, 360px);
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--sdg-border);
+  background-color: var(--sdg-surface-subtle);
+  color: var(--sdg-muted);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.sdg-cmd-trigger:hover {
+  border-color: var(--sdg-border-strong);
+  color: var(--sdg-ink);
+}
+
+/* Whisper-quiet 3-zone sidebar navigation */
+.sdg-sidebar-section-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--sdg-muted);
+  padding: 4px 10px 2px;
+  user-select: none;
+}
+
+.sdg-nav-item {
+  position: relative;
+  border-radius: 6px;
+  padding-block: 6px;
+  padding-inline: 10px;
+  color: var(--sdg-muted);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.sdg-nav-item:hover {
+  background-color: var(--sdg-surface-subtle);
+  color: var(--sdg-ink);
+}
+
+.sdg-nav-item[data-active="true"] {
+  font-weight: 600;
+  color: var(--mantine-color-indigo-7);
+  background-color: color-mix(in oklab, var(--mantine-color-indigo-6) 8%, transparent);
+}
+
+[data-mantine-color-scheme="dark"] .sdg-nav-item[data-active="true"] {
+  color: #a5b4fc;
+  background-color: color-mix(in oklab, var(--mantine-color-indigo-5) 14%, transparent);
+}
+
+.sdg-nav-item[data-active="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 5px;
+  inset-inline-start: 0;
+  width: 2.5px;
+  border-radius: 999px;
+  background-color: var(--mantine-color-indigo-6);
+}
+
+.sdg-pii-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background-color: #f59e0b;
+  flex-shrink: 0;
+}
+
+/* Keyboard-navigable Command Palette options */
+.sdg-cmd-option {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 6px;
+  text-align: left;
+  border-left: 2px solid transparent;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.sdg-cmd-option:hover,
+.sdg-cmd-option--active {
+  background-color: color-mix(in oklab, var(--mantine-color-indigo-6) 9%, transparent);
+  border-left-color: var(--mantine-color-indigo-6);
+}
+
+/* Calm interactive Day-0 onboarding cards */
+.sdg-day0-card {
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.sdg-day0-card:hover {
+  border-color: var(--sdg-border-strong);
+  box-shadow: var(--sdg-shadow-md);
+}
+
+@media (max-width: 1024px) {
+  .sdg-header-grid {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .sdg-cmd-trigger {
+    width: 210px;
+  }
 }
 
 /* Subtle sidebar navigation polish */
@@ -169,10 +313,10 @@ kbd {
   background-color: var(--sdg-canvas-bg);
 }
 
-/* Viewport-Docked Non-Modal Column Inspector (full viewport height below 62px header, zero backdrop) */
+/* Viewport-Docked Non-Modal Column Inspector (full viewport height below 56px header, zero backdrop) */
 .sdg-studio-inspector {
   position: fixed;
-  inset-block-start: 62px;
+  inset-block-start: var(--sdg-header-h, 56px);
   inset-block-end: 0;
   inset-inline-end: 0;
   inline-size: var(--sdg-inspector-w);

@@ -1,5 +1,5 @@
-import { Suspense, lazy } from 'react';
 import { notifications } from '@mantine/notifications';
+import { lazy, Suspense } from 'react';
 import type {
   AuthMeResponse,
   DialectType,
@@ -11,9 +11,11 @@ import type {
   WorkspaceSummary,
 } from '../../types';
 import type { NavSection } from '../../utils/routing';
+import { buildWorkspacePaletteActions } from '../modals/paletteActions';
+import type { LivePreviewLaunchContext } from '../preview/LivePreviewDrawer';
+import type { RulesAndGatesTab } from '../RulesAndGatesView';
 import type { ConflictState } from './ConflictResolutionModal';
 import { ConflictResolutionModal } from './ConflictResolutionModal';
-import type { LivePreviewLaunchContext } from '../preview/LivePreviewDrawer';
 
 const AccessControlModal = lazy(() =>
   import('../modals/AccessControlModal').then((m) => ({ default: m.AccessControlModal }))
@@ -129,7 +131,10 @@ export interface WorkspaceDialogsProps {
   cmdQuery: string;
   onCmdQueryChange: (v: string) => void;
   onCloseCmd: () => void;
-  onNavigate: (sec: NavSection, opts?: { table?: string | null; pushHistory?: boolean }) => void;
+  onNavigate: (
+    sec: NavSection,
+    opts?: { table?: string | null; focusColumn?: string | null; rulesTab?: RulesAndGatesTab; pushHistory?: boolean }
+  ) => void;
   onOpenYamlTab: (tab: 'yaml' | 'history') => void;
   onOpenSettingsTab: (tab: 'general' | 'drivers') => void;
   onOpenAccess: () => void;
@@ -140,6 +145,7 @@ export interface WorkspaceDialogsProps {
   onOpenLivePreview: () => void;
   onOpenViewSynthesis: () => void;
   onOpenNewWs: () => void;
+  onToggleColorScheme: () => void;
   onSwitchProject: (name: string) => void;
   driftDiff: SchemaDiff | null;
   onCloseDrift: () => void;
@@ -230,6 +236,7 @@ export function WorkspaceDialogs({
   onOpenLivePreview,
   onOpenViewSynthesis,
   onOpenNewWs,
+  onToggleColorScheme,
   onSwitchProject,
   driftDiff,
   onCloseDrift,
@@ -368,37 +375,24 @@ export function WorkspaceDialogs({
             activeWs={activeWs}
             tables={schema?.tables ?? []}
             workspaces={workspaces}
-            actions={[
-              { label: 'Schema (Sources & Tables)', group: 'Navigate', run: () => onNavigate('sources') },
-              { label: 'Graph (ER Map)', group: 'Navigate', run: () => onNavigate('diagram') },
-              {
-                label: 'Rules (Business Rules & Lifecycles)',
-                group: 'Navigate',
-                run: () => onNavigate('business-rules'),
-              },
-              { label: 'Templates & Quality Gates', group: 'Navigate', run: () => onNavigate('templates') },
-              { label: 'Integrate (YAML, CI/CD, Vending API)', group: 'Navigate', run: () => onOpenYamlTab('yaml') },
-              { label: 'Runs (Generate & History)', group: 'Navigate', run: () => onNavigate('runs') },
-              { label: 'Migrate (Copy & Mask)', group: 'Navigate', run: () => onNavigate('copy-mask') },
-              {
-                label: 'Settings (Defaults, Drivers & Access)',
-                group: 'Navigate',
-                run: () => onOpenSettingsTab('general'),
-              },
-              { label: 'Version History & Restore', group: 'Action', run: () => onOpenYamlTab('history') },
-              { label: 'JDBC Drivers Manager', group: 'Action', run: () => onOpenSettingsTab('drivers') },
-              { label: 'Access Control & API Tokens', group: 'Action', run: onOpenAccess },
-              { label: 'Manage Project Table Scope', group: 'Action', run: onOpenScope },
-              { label: 'Live Data Preview (25 rows)', group: 'Action', run: onOpenLivePreview },
-              { label: 'Populate Tables from SQL View', group: 'Action', run: onOpenViewSynthesis },
-              { label: 'Auto-Configure Smart Rules', group: 'Action', run: onOpenSmart },
-              { label: 'Zero-PII Profile (DB / CSV / profile.json)', group: 'Action', run: onOpenProfiler },
-              { label: 'Auto-PII Scan & Bind Rules', group: 'Action', run: onOpenPii },
-              { label: 'Create New Project', group: 'Action', run: onOpenNewWs },
-            ]}
+            actions={buildWorkspacePaletteActions({
+              onNavigate,
+              onOpenYamlTab,
+              onOpenSettingsTab,
+              onOpenAccess,
+              onOpenScope,
+              onOpenSmart,
+              onOpenProfiler,
+              onOpenPii,
+              onOpenLivePreview,
+              onOpenViewSynthesis,
+              onOpenNewWs,
+              onToggleColorScheme,
+            })}
             onQueryChange={onCmdQueryChange}
             onClose={onCloseCmd}
             onSelectTable={(fq) => onNavigate('rules', { table: fq, pushHistory: true })}
+            onSelectColumn={(fq, col) => onNavigate('rules', { table: fq, focusColumn: col, pushHistory: true })}
             onSwitchProject={onSwitchProject}
           />
         )}

@@ -5,6 +5,7 @@ import {
   authenticateIfNeeded,
   deleteProjectIfExists,
   navigateSection,
+  openNewProjectModal,
   selectProject,
   uniqueTestName,
 } from './helpers';
@@ -34,8 +35,8 @@ test.describe('Project Lifecycle, Schema Hub & Revision History', () => {
     const projectName = uniqueTestName('e2e-life');
 
     try {
-      // 1. Create a new project via header button
-      await page.getByRole('button', { name: /^New Project$/i }).click();
+      // 1. Create a new project via Project options menu
+      await openNewProjectModal(page);
       const createDialog = page.getByRole('dialog');
       await expect(createDialog).toBeVisible();
       await createDialog.getByLabel('Project Name').fill(projectName);
@@ -215,10 +216,18 @@ test.describe('Project Lifecycle, Schema Hub & Revision History', () => {
     await page.getByText(/^With Rules/i).click();
     await page.getByText('All', { exact: true }).click();
 
-    // 4. Revision History inspection via header version badge (or Integrate -> Version History tab)
-    const versionBadge = page.locator('header').getByText(/^v\d+$/).first();
-    if (await versionBadge.isVisible()) {
-      await versionBadge.click();
+    // 4. Revision History inspection via Project options menu (or Integrate -> Version History tab)
+    const projectOptionsBtn = page.getByRole('button', { name: 'Project options' });
+    if (await projectOptionsBtn.isVisible()) {
+      await projectOptionsBtn.click();
+      const revItem = page.getByRole('menuitem', { name: /Revision History/i });
+      if (await revItem.isVisible()) {
+        await revItem.click();
+      } else {
+        await page.keyboard.press('Escape');
+        await navigateSection(page, 'Integrate');
+        await page.getByRole('tab', { name: /Version History/i }).click();
+      }
     } else {
       await navigateSection(page, 'Integrate');
       await page.getByRole('tab', { name: /Version History/i }).click();
