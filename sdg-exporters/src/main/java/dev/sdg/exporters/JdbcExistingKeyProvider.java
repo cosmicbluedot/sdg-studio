@@ -40,6 +40,16 @@ public final class JdbcExistingKeyProvider implements ExistingKeyProvider {
         }
         sql.append(" FROM ").append(dialect.formatTableName(table.id()));
 
+        // Deterministic ORDER BY guarantees identical parent-key ordering across distributed shard pods
+        List<String> orderCols = !table.primaryKeyColumns().isEmpty()
+                ? table.primaryKeyColumns()
+                : cols.stream().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        sql.append(" ORDER BY ");
+        for (int i = 0; i < orderCols.size(); i++) {
+            if (i > 0) sql.append(", ");
+            sql.append(dialect.quoteIdentifier(orderCols.get(i)));
+        }
+
         List<Map<String, Object>> rows = new ArrayList<>();
         try (Statement st = connection.createStatement(); ResultSet rs = st.executeQuery(sql.toString())) {
             while (rs.next()) {

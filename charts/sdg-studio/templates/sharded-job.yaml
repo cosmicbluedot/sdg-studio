@@ -1,0 +1,91 @@
+{{- if .Values.shardedJob.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "sdg-studio.fullname" . }}-sharded-gen
+  labels:
+    {{- include "sdg-studio.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sharded-generator
+spec:
+  completionMode: Indexed
+  completions: {{ .Values.shardedJob.shardCount }}
+  parallelism: {{ .Values.shardedJob.parallelism }}
+  backoffLimit: {{ .Values.shardedJob.backoffLimit | default 1 }}
+  {{- if .Values.shardedJob.ttlSecondsAfterFinished }}
+  ttlSecondsAfterFinished: {{ .Values.shardedJob.ttlSecondsAfterFinished }}
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "sdg-studio.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: sharded-generator
+    spec:
+      serviceAccountName: {{ include "sdg-studio.serviceAccountName" . }}
+      restartPolicy: Never
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: sdg-shard
+          image: "{{ .Values.shardedJob.image.repository }}:{{ .Values.shardedJob.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.shardedJob.image.pullPolicy | default "IfNotPresent" }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          args:
+            - generate
+            - --project
+            - {{ .Values.shardedJob.projectFile | quote }}
+            - --format
+            - {{ .Values.shardedJob.format | quote }}
+            - --output
+            - {{ .Values.shardedJob.outputDir | quote }}
+            - --shard-count
+            - {{ .Values.shardedJob.shardCount | quote }}
+            - --shard-mode
+            - {{ .Values.shardedJob.mode | quote }}
+            - --shard-phase
+            - {{ .Values.shardedJob.phase | quote }}
+            {{- if .Values.shardedJob.rootTable }}
+            - --shard-root
+            - {{ .Values.shardedJob.rootTable | quote }}
+            {{- end }}
+            {{- if .Values.shardedJob.parquetCompression }}
+            - --parquet-compression
+            - {{ .Values.shardedJob.parquetCompression | quote }}
+            {{- end }}
+            {{- if .Values.shardedJob.parquetLogicalTypes }}
+            - --parquet-logical-types
+            {{- end }}
+            {{- range .Values.shardedJob.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.shardedJob.resources | nindent 12 }}
+          {{- with .Values.extraEnv }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.extraVolumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.extraVolumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

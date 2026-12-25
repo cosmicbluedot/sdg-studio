@@ -336,3 +336,35 @@ nodeSelector: {}
 tolerations: []
 affinity: {}
 topologySpreadConstraints: []
+
+# ==============================================================================
+# Opt-In Stateless Horizontal Sharding (Kubernetes batch/v1 Indexed Job)
+# ==============================================================================
+# Launches N independent CLI pods reading Kubernetes JOB_COMPLETION_INDEX as
+# --shard-index with zero coordinator and zero cross-pod IPC.
+shardedJob:
+  enabled: false
+  image:
+    repository: ghcr.io/cosmicbluedot/sdg-cli
+    tag: ""
+    pullPolicy: IfNotPresent
+  shardCount: 4
+  parallelism: 4
+  mode: COMPONENT # COMPONENT | FACT_RANGE | ROOT_RANGE
+  rootTable: ""
+  phase: ALL # ALL | REPLICATED | SHARDED
+  format: PARQUET
+  projectFile: /workspace/sdg-project.yaml
+  outputDir: /output
+  parquetCompression: SNAPPY
+  parquetLogicalTypes: true
+  extraArgs: []
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 3600
+  resources:
+    requests:
+      cpu: 1000m
+      memory: 1Gi
+    limits:
+      cpu: 4000m
+      memory: 2Gi

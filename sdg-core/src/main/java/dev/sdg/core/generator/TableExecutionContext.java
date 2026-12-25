@@ -1,6 +1,7 @@
 package dev.sdg.core.generator;
 
 import dev.sdg.core.config.*;
+import dev.sdg.core.planner.ShardPlanner;
 import dev.sdg.core.planner.TablePlan;
 import dev.sdg.core.schema.*;
 import dev.sdg.core.stats.ConditionalGaussianCopula;
@@ -80,6 +81,7 @@ final class TableExecutionContext {
     final String tableQualifiedName;
 
     final TableColumnLayout layout;
+    final ShardPlanner.TableShardSlice shardSlice;
     final RowAssignmentStream assignmentStream;
     final long scenarioRowsTotal;
     final long retryStrideRows;
@@ -138,7 +140,8 @@ final class TableExecutionContext {
             StatisticalFidelityMonitor fidelityMonitor,
             ColumnValueGenerator valueGenerator,
             int maxRetries,
-            Supplier<Faker> fakerFactory
+            Supplier<Faker> fakerFactory,
+            ShardPlanner.TableShardSlice shardSlice
     ) throws IOException {
         this.tp = tp;
         this.table = tp.table();
@@ -149,21 +152,27 @@ final class TableExecutionContext {
         this.tableQualifiedName = table.id().qualifiedName();
         this.fakerFactory = fakerFactory;
         this.maxRetries = maxRetries;
+        this.shardSlice = shardSlice != null ? shardSlice : ShardPlanner.TableShardSlice.IDENTITY;
 
         RandomGenerator tableRng = new SplittableRandom(tableSeed);
         this.layout = TableColumnLayout.forTable(table);
 
-        this.assignmentStream = RowAssignmentStream.create(tp, tc, parentPools, runReferenceTime, tableRng, fidelityMonitor);
+        this.assignmentStream = RowAssignmentStream.create(
+                tp, tc, parentPools, runReferenceTime, tableRng, fidelityMonitor, this.shardSlice.localRowLimit());
         long scenTotal = 0L;
         List<TableConfig.ScenarioConfig> scenarios = tc.getScenarios();
         for (int i = 0; i < scenarios.size(); i++) {
             scenTotal += scenarios.get(i).getCount();
         }
-        this.scenarioRowsTotal = scenTotal;
+        this.scenarioRowsTotal = this.shardSlice.localRowLimit() >= 0L ? 0L : scenTotal;
         long knownTotal = assignmentStream.knownTotalRows();
-        long scheduleCap = knownTotal >= 0L ? Math.max(knownTotal, scenTotal) : Long.MAX_VALUE;
-        this.retryStrideRows = knownTotal >= 0L ? Math.max(1L, Math.max(knownTotal, scenTotal)) : 1_000_000_000L;
-        this.scenarioSchedule = TableGenerationPlanner.buildScenarioSchedule(scenarios, scheduleCap);
+        long globalMaxRow = this.shardSlice.localRowLimit() >= 0L
+                ? Math.max(tp.targetRows(), scenTotal)
+                : (knownTotal >= 0L ? Math.max(knownTotal, scenTotal) : Long.MAX_VALUE);
+        this.retryStrideRows = (knownTotal >= 0L && this.shardSlice.globalStride() == 1L)
+                ? Math.max(1L, Math.max(knownTotal, scenTotal))
+                : Math.max(1_000_000_000L, globalMaxRow * this.shardSlice.globalStride());
+        this.scenarioSchedule = TableGenerationPlanner.buildScenarioSchedule(scenarios, globalMaxRow);
 
         this.uniqueGuard = new UniqueConstraintGuard(table, tc.getLogicalUniqueKeys(), layout);
         this.hierarchyTracker = new SelfReferenceHierarchyTracker(tc.getSelfRefHierarchy());

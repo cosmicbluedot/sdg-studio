@@ -5,6 +5,7 @@ import dev.sdg.cli.SdgCli;
 import dev.sdg.cli.SecretResolver;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
+import dev.sdg.core.config.ShardConfig;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.ExistingKeyProvider;
@@ -43,6 +44,11 @@ public final class GenerateCommand implements Callable<Integer> {
     @Option(names = {"-o", "--output"}, defaultValue = "./output", description = "Output directory for file exports") Path outputDir;
     @Option(names = "--seed", description = "Override deterministic seed") Long seedOverride;
     @Option(names = "--workers", description = "Parallel worker threads for disjoint schema components (1 = single-threaded, 0 = auto)") Integer workers;
+    @Option(names = "--shard-index", description = "Zero-based horizontal shard index (defaults to JOB_COMPLETION_INDEX env var or 0)") Integer shardIndex;
+    @Option(names = "--shard-count", defaultValue = "1", description = "Total horizontal shards (>1 enables stateless sharding)") int shardCount;
+    @Option(names = "--shard-mode", defaultValue = "COMPONENT", description = "Horizontal shard mode: COMPONENT, FACT_RANGE, ROOT_RANGE") ShardConfig.ShardMode shardMode;
+    @Option(names = "--shard-root", description = "Root entity table for ROOT_RANGE sharding") String shardRoot;
+    @Option(names = "--shard-phase", defaultValue = "ALL", description = "Sharding phase: ALL, REPLICATED, SHARDED") ShardConfig.ShardPhase shardPhase;
     @Option(names = "--jdbc-url", description = "Target JDBC URL (required for JDBC format or EXISTING_DB mode)") String jdbcUrl;
     @Option(names = "--user") String user;
     @Option(names = "--password", description = "DB password (or env:VAR)") String password;
@@ -77,6 +83,17 @@ public final class GenerateCommand implements Callable<Integer> {
         ProjectConfig cfg = loader.load(projectFile);
         if (seedOverride != null) cfg.setSeed(seedOverride);
         if (workers != null) cfg.setWorkers(workers);
+
+        Path effectiveOutputDir = outputDir;
+        if (shardCount > 1) {
+            int resolvedShardIndex = resolveShardIndex(shardIndex);
+            cfg.setSharding(new ShardConfig(resolvedShardIndex, shardCount, shardMode, shardRoot, shardPhase));
+            if (formats.contains(ExportFormat.JDBC) && loadMode == JdbcBatchExporter.LoadMode.CLEAN_AND_LOAD) {
+                throw new IllegalArgumentException(
+                        "--load-mode CLEAN_AND_LOAD is forbidden when --shard-count > 1; truncate once before launching shards and use --load-mode APPEND.");
+            }
+            effectiveOutputDir = outputDir.resolve(String.format(Locale.ROOT, "shard-%04d", resolvedShardIndex));
+        }
 
         SchemaModel schema = CliContext.loadSchema(
                 introspectLive ? null : projectFile,
@@ -119,16 +136,16 @@ public final class GenerateCommand implements Callable<Integer> {
                         sinks.add(jdbcExporter);
                     }
                     case SQL -> sinks.add(new SqlScriptExporter(
-                            outputDir.resolve("sql"),
+                            effectiveOutputDir.resolve("sql"),
                             cfg.getDialect(),
                             schema.dataSourceDialects(),
                             true,
                             cfg.getChunkCommitSize()));
-                    case CSV -> sinks.add(new CsvExporter(outputDir.resolve("csv")));
-                    case JSON -> sinks.add(new JsonExporter(outputDir.resolve("json"), false));
-                    case NDJSON -> sinks.add(new JsonExporter(outputDir.resolve("ndjson"), true));
+                    case CSV -> sinks.add(new CsvExporter(effectiveOutputDir.resolve("csv")));
+                    case JSON -> sinks.add(new JsonExporter(effectiveOutputDir.resolve("json"), false));
+                    case NDJSON -> sinks.add(new JsonExporter(effectiveOutputDir.resolve("ndjson"), true));
                     case PARQUET -> sinks.add(new ParquetExporter(
-                            outputDir.resolve("parquet"),
+                            effectiveOutputDir.resolve("parquet"),
                             parquetCompression,
                             parquetLogicalTypes
                                     ? ParquetExporter.ParquetTypeMode.NATIVE_LOGICAL
@@ -145,10 +162,10 @@ public final class GenerateCommand implements Callable<Integer> {
 
             if (generateBulkScripts && formats.contains(ExportFormat.CSV)) {
                 List<Path> scripts = BulkLoadScriptGenerator.writeScripts(
-                        outputDir.resolve("bulk-loaders"), outputDir.resolve("csv"),
+                        effectiveOutputDir.resolve("bulk-loaders"), effectiveOutputDir.resolve("csv"),
                         plan, cfg.getDialect(), schema.dataSourceDialects(), null);
                 ctx.info(String.format("Wrote %d offline bulk-loader script(s) to %s",
-                        scripts.size(), outputDir.resolve("bulk-loaders")));
+                        scripts.size(), effectiveOutputDir.resolve("bulk-loaders")));
             }
             if (jdbcExporter != null) {
                 ctx.printBulkLoadSummary(jdbcExporter.bulkLoadReport());
@@ -188,6 +205,15 @@ public final class GenerateCommand implements Callable<Integer> {
         } finally {
             if (jdbcConn != null) jdbcConn.close();
         }
+    }
+
+    private static int resolveShardIndex(Integer explicitIndex) {
+        if (explicitIndex != null) return explicitIndex;
+        String env = System.getenv("JOB_COMPLETION_INDEX");
+        if (env != null && !env.isBlank()) {
+            return Integer.parseInt(env.trim());
+        }
+        return 0;
     }
 
     private static void writeReport(Path path, String content) throws IOException {
