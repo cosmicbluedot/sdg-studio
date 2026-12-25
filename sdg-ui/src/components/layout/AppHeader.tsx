@@ -305,7 +305,7 @@ export function AppHeader({
                   variant={section === 'admin' ? 'light' : 'subtle'}
                   color={section === 'admin' ? 'indigo' : 'gray'}
                   px={6}
-                  aria-label={`${authMe.user.displayName} account menu`}
+                  data-testid="account-menu-trigger"
                   leftSection={
                     <Avatar size={22} radius="xl" color={roleBadgeColor(activeUserRole)} aria-hidden="true">
                       <span aria-hidden="true">
@@ -318,9 +318,16 @@ export function AppHeader({
                   <Text size="xs" fw={500} maw={112} truncate visibleFrom="sm">
                     {authMe.user.displayName}
                   </Text>
+                  <VisuallyHidden> account menu</VisuallyHidden>
                 </Button>
               ) : (
-                <ActionIcon size="md" variant="subtle" color="gray" aria-label="Account and appearance menu">
+                <ActionIcon
+                  size="md"
+                  variant="subtle"
+                  color="gray"
+                  data-testid="account-menu-trigger"
+                  aria-label="Account and appearance menu"
+                >
                   <User size={15} />
                 </ActionIcon>
               )}

@@ -370,11 +370,7 @@ export async function assertNoCriticalAxeViolations(
 export async function setColorScheme(page: Page, desired: 'light' | 'dark'): Promise<void> {
   const current = await page.evaluate(() => document.documentElement.getAttribute('data-mantine-color-scheme'));
   if (current === desired) return;
-  const accountMenuTrigger = page
-    .locator('header')
-    .locator('button[aria-label$="account menu"], button[aria-label="Account and appearance menu"]')
-    .first();
-  await accountMenuTrigger.click();
+  await page.getByTestId('account-menu-trigger').click();
   await page.getByRole('menuitem', { name: /Toggle theme/i }).click();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.getAttribute('data-mantine-color-scheme')), {
