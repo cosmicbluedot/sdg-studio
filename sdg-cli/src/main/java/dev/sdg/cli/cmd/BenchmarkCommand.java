@@ -3,49 +3,17 @@ package dev.sdg.cli.cmd;
 import dev.sdg.cli.CliContext;
 import dev.sdg.cli.SdgCli;
 import dev.sdg.cli.SecretResolver;
-import dev.sdg.core.config.ColumnRuleConfig;
-import dev.sdg.core.config.FpeColumnConfig;
-import dev.sdg.core.config.GeneratorType;
 import dev.sdg.core.config.ProjectConfig;
-import dev.sdg.core.config.TableConfig;
-import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
-import dev.sdg.core.generator.ExistingKeyProvider;
-import dev.sdg.core.generator.FormatPreservingCipher;
-import dev.sdg.core.generator.GeneratedRow;
-import dev.sdg.core.generator.QualityReport;
-import dev.sdg.core.generator.RowSink;
-import dev.sdg.core.generator.SyntheticDataGenerator;
-import dev.sdg.core.parser.DdlSchemaParser;
-import dev.sdg.core.planner.DependencyPlanner;
-import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.schema.SchemaModel;
-import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.security.JdbcSecurityValidator;
-import dev.sdg.exporters.BulkLoadMode;
-import dev.sdg.exporters.BulkLoadOptions;
-import dev.sdg.exporters.BulkLoadReport;
-import dev.sdg.exporters.CompositeRowSink;
-import dev.sdg.exporters.CsvExporter;
-import dev.sdg.exporters.JdbcBatchExporter;
-import dev.sdg.exporters.JsonExporter;
-import dev.sdg.exporters.SqlScriptExporter;
-import dev.sdg.exporters.parquet.ParquetExporter;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.ParentCommand;
 
-import java.io.IOException;
-import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.Statement;
-import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -65,25 +33,6 @@ import java.util.concurrent.Callable;
 @Command(name = "benchmark", aliases = {"bench"},
         description = "Run reproducible multi-scale throughput benchmarks (generation, FPE crypto, optional DB COPY vs JDBC batch).")
 public final class BenchmarkCommand implements Callable<Integer> {
-
-    private static final String BENCH_DDL = """
-            CREATE TABLE bench_customers (
-                customer_id BIGINT NOT NULL PRIMARY KEY,
-                tier VARCHAR(16) NOT NULL CHECK (tier IN ('STANDARD', 'GOLD', 'PLATINUM')),
-                country_code CHAR(2) NOT NULL,
-                risk_score INTEGER NOT NULL CHECK (risk_score BETWEEN 300 AND 850),
-                created_on DATE NOT NULL
-            );
-            CREATE TABLE bench_transactions (
-                txn_id BIGINT NOT NULL PRIMARY KEY,
-                customer_id BIGINT NOT NULL REFERENCES bench_customers(customer_id),
-                channel VARCHAR(12) NOT NULL CHECK (channel IN ('CARD', 'ACH', 'WIRE', 'MOBILE')),
-                amount DECIMAL(12, 2) NOT NULL CHECK (amount > 0),
-                currency CHAR(3) NOT NULL,
-                txn_date DATE NOT NULL,
-                merchant_ref VARCHAR(24) NOT NULL
-            );
-            """;
 
     @ParentCommand SdgCli parent;
 
@@ -157,7 +106,7 @@ public final class BenchmarkCommand implements Callable<Integer> {
         int measuredRuns = Math.max(1, iterations);
         int warmupRuns = Math.max(0, warmup);
 
-        SchemaModel schema = new DdlSchemaParser().parse(BENCH_DDL, DialectType.POSTGRESQL);
+        SchemaModel schema = StandardBenchmarkSuite.parseSchema();
         List<Map<String, Object>> generationResults = new ArrayList<>();
         List<Map<String, Object>> fpeResults = new ArrayList<>();
         List<Map<String, Object>> jdbcResults = new ArrayList<>();
@@ -168,14 +117,14 @@ public final class BenchmarkCommand implements Callable<Integer> {
             for (int totalRows : rowTiers) {
                 int customerRows = Math.max(100, totalRows / 10);
                 int txnRows = Math.max(100, totalRows - customerRows);
-                ProjectConfig cfg = buildBenchmarkConfig(customerRows, txnRows, seed);
+                ProjectConfig cfg = StandardBenchmarkSuite.buildBenchmarkConfig(customerRows, txnRows, seed);
 
                 for (String rawFmt : formats) {
                     String fmt = rawFmt.trim().toUpperCase(Locale.ROOT);
                     if (fmt.isEmpty()) continue;
 
                     for (int w = 0; w < warmupRuns; w++) {
-                        runSingleGeneration(schema, cfg, fmt, tempRoot.resolve("warmup-" + fmt));
+                        StandardBenchmarkSuite.runSingleGeneration(schema, cfg, fmt, tempRoot.resolve("warmup-" + fmt));
                     }
 
                     List<Long> durationsMs = new ArrayList<>();
@@ -185,372 +134,50 @@ public final class BenchmarkCommand implements Callable<Integer> {
 
                     for (int i = 0; i < measuredRuns; i++) {
                         Path iterDir = tempRoot.resolve("iter-" + totalRows + "-" + fmt + "-" + i);
-                        SingleRunResult r = runSingleGeneration(schema, cfg, fmt, iterDir);
-                        durationsMs.add(r.durationMs);
-                        rates.add(r.rowsPerSecond);
-                        actualRows = r.rowsGenerated;
-                        outputBytes = r.outputBytes;
-                        deleteRecursively(iterDir);
+                        StandardBenchmarkSuite.SingleRunResult r =
+                                StandardBenchmarkSuite.runSingleGeneration(schema, cfg, fmt, iterDir);
+                        durationsMs.add(r.durationMs());
+                        rates.add(r.rowsPerSecond());
+                        actualRows = r.rowsGenerated();
+                        outputBytes = r.outputBytes();
+                        StandardBenchmarkSuite.deleteRecursively(iterDir);
                     }
 
-                    long medianMs = medianLong(durationsMs);
-                    double medianRps = medianDouble(rates);
+                    long medianMs = StandardBenchmarkSuite.medianLong(durationsMs);
+                    double medianRps = StandardBenchmarkSuite.medianDouble(rates);
                     double peakRps = rates.stream().mapToDouble(Double::doubleValue).max().orElse(medianRps);
 
-                    Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("sink", fmt);
-                    row.put("targetRows", totalRows);
-                    row.put("actualRows", actualRows);
-                    row.put("medianDurationMs", medianMs);
-                    row.put("medianRowsPerSec", Math.round(medianRps));
-                    row.put("peakRowsPerSec", Math.round(peakRps));
-                    row.put("outputMb", Math.round((outputBytes / (1024.0 * 1024.0)) * 100.0) / 100.0);
-                    generationResults.add(row);
-                    if (!ctx.json) {
-                        ctx.info(String.format("  [%-9s] %,9d rows -> median %,7d ms | %,9d rows/sec (peak %,9d/s)",
-                                fmt, actualRows, medianMs, Math.round(medianRps), Math.round(peakRps)));
-                    }
+                    generationResults.add(BenchmarkReportFormatter.buildGenerationEntry(
+                            fmt, totalRows, actualRows, medianMs, medianRps, peakRps, outputBytes));
+                    BenchmarkReportFormatter.printGenerationRow(ctx, fmt, actualRows, medianMs, medianRps, peakRps);
                 }
             }
 
             // 2. Bijective Format-Preserving Encryption (FPE) throughput
             if (fpeOps > 0) {
-                FormatPreservingCipher cipher = new FormatPreservingCipher(seed, "sdg-benchmark-salt");
-                FpeColumnConfig ccCfg = new FpeColumnConfig();
-                ccCfg.setPreservePrefix(6);
-                ccCfg.setPreserveCheckDigit(true);
-                FpeColumnConfig ibanCfg = new FpeColumnConfig();
-                ibanCfg.setPreserveCheckDigit(true);
-
-                fpeResults.add(benchmarkFpe("FPE_CREDIT_CARD (Luhn, BIN-6)", fpeOps, warmupRuns,
-                        i -> cipher.encryptCreditCard("4532-1198-7654-3210", ccCfg, "pan:" + (i & 15))));
-                fpeResults.add(benchmarkFpe("FPE_SSN (9-digit)", fpeOps, warmupRuns,
-                        i -> cipher.encryptFormat("123-45-6789", "ssn:" + (i & 15), 0, 0)));
-                fpeResults.add(benchmarkFpe("FPE_IBAN (ISO 7064 mod-97)", fpeOps, warmupRuns,
-                        i -> cipher.encryptIban("DE89370400440532013000", ibanCfg, "iban:" + (i & 15))));
-                fpeResults.add(benchmarkFpe("FPE_FORMAT (Alphanumeric SKU)", fpeOps, warmupRuns,
-                        i -> cipher.encryptFormat("ACCT-8492-XK9Q", "sku:" + (i & 15), 4, 0)));
-
-                if (!ctx.json) {
-                    for (Map<String, Object> f : fpeResults) {
-                        ctx.info(String.format("  [%-30s] %,8d ops -> %,6d ms | %,10d ops/sec",
-                                f.get("cipher"), f.get("operations"), f.get("durationMs"), f.get("opsPerSec")));
-                    }
-                }
+                fpeResults.addAll(StandardBenchmarkSuite.runFpeSuite(seed, fpeOps, warmupRuns));
+                BenchmarkReportFormatter.printFpeResults(ctx, fpeResults);
             }
 
             // 3. Optional live JDBC Native Bulk Loader vs JDBC_BATCH comparison
             if (jdbcUrl != null && !jdbcUrl.isBlank()) {
                 JdbcSecurityValidator.validateJdbcUrl(jdbcUrl);
                 String resolvedPass = SecretResolver.resolve(password, passwordEnv, false, Path.of("."));
-                jdbcResults.addAll(benchmarkJdbcBulkLoad(schema, jdbcUrl, user, resolvedPass, jdbcRows, seed, tempRoot));
-                if (!ctx.json) {
-                    for (Map<String, Object> j : jdbcResults) {
-                        ctx.info(String.format("  [JDBC %-11s] %,8d rows (%s) -> %,6d ms | %,9d rows/sec",
-                                j.get("mode"), j.get("rowsLoaded"), j.get("loader"), j.get("durationMs"), j.get("rowsPerSec")));
-                    }
-                }
+                jdbcResults.addAll(StandardBenchmarkSuite.benchmarkJdbcBulkLoad(
+                        schema, jdbcUrl, user, resolvedPass, jdbcRows, seed, tempRoot));
+                BenchmarkReportFormatter.printJdbcResults(ctx, jdbcResults);
             }
         } finally {
-            deleteRecursively(tempRoot);
+            StandardBenchmarkSuite.deleteRecursively(tempRoot);
         }
 
-        Map<String, Object> env = new LinkedHashMap<>();
-        env.put("timestampUtc", Instant.now().toString());
-        env.put("os", System.getProperty("os.name") + " " + System.getProperty("os.version") + " (" + System.getProperty("os.arch") + ")");
-        env.put("runtime", System.getProperty("java.vm.name") + " " + System.getProperty("java.version"));
-        env.put("availableProcessors", Runtime.getRuntime().availableProcessors());
-        env.put("maxMemoryMb", Math.round(Runtime.getRuntime().maxMemory() / (1024.0 * 1024.0)));
-        env.put("seed", seed);
-        env.put("warmupIterations", warmupRuns);
-        env.put("measuredIterations", measuredRuns);
-
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("environment", env);
-        payload.put("generation", generationResults);
-        payload.put("fpe", fpeResults);
-        if (!jdbcResults.isEmpty()) {
-            payload.put("jdbcBulkLoad", jdbcResults);
-        }
-
-        if (markdownOut != null) {
-            Path parentDir = markdownOut.getParent();
-            if (parentDir != null) Files.createDirectories(parentDir);
-            Files.writeString(markdownOut, renderMarkdown(env, generationResults, fpeResults, jdbcResults));
-            if (!ctx.json) ctx.info("Wrote Markdown benchmark report to " + markdownOut);
-        }
+        Map<String, Object> env = BenchmarkReportFormatter.buildEnvironment(seed, warmupRuns, measuredRuns);
+        Map<String, Object> payload = BenchmarkReportFormatter.buildPayload(env, generationResults, fpeResults, jdbcResults);
+        BenchmarkReportFormatter.writeMarkdownIfRequested(ctx, markdownOut, env, generationResults, fpeResults, jdbcResults);
 
         if (ctx.json) {
             ctx.printJson(payload);
         }
         return 0;
-    }
-
-    private record SingleRunResult(long rowsGenerated, long durationMs, double rowsPerSecond, long outputBytes) {}
-
-    private SingleRunResult runSingleGeneration(SchemaModel schema, ProjectConfig cfg, String fmt, Path dir) throws Exception {
-        Files.createDirectories(dir);
-        long startNanos = System.nanoTime();
-        QualityReport report;
-        RowSink sink = switch (fmt) {
-            case "IN_MEMORY" -> new CountingRowSink();
-            case "CSV" -> new CsvExporter(dir);
-            case "SQL" -> new SqlScriptExporter(dir, DialectType.POSTGRESQL, Map.of(), true, cfg.getChunkCommitSize());
-            case "NDJSON" -> new JsonExporter(dir, true);
-            case "JSON" -> new JsonExporter(dir, false);
-            case "PARQUET" -> new ParquetExporter(dir);
-            default -> throw new IllegalArgumentException("Unsupported benchmark format: " + fmt);
-        };
-        try (CompositeRowSink composite = new CompositeRowSink(List.of(sink))) {
-            report = new SyntheticDataGenerator().generate(schema, cfg, composite, dir, ExistingKeyProvider.EMPTY);
-        }
-        long elapsedMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
-        double rps = (report.totalRowsGenerated() * 1000.0) / elapsedMs;
-        long bytes = computeDirectorySize(dir);
-        return new SingleRunResult(report.totalRowsGenerated(), elapsedMs, rps, bytes);
-    }
-
-    private Map<String, Object> benchmarkFpe(
-            String name, int ops, int warmupRuns, java.util.function.IntFunction<String> fn
-    ) {
-        int warmOps = warmupRuns > 0 ? Math.min(10_000, ops) : 0;
-        int sinkHash = 0;
-        for (int i = 0; i < warmOps; i++) {
-            sinkHash ^= fn.apply(i).hashCode();
-        }
-        long start = System.nanoTime();
-        for (int i = 0; i < ops; i++) {
-            sinkHash ^= fn.apply(i).hashCode();
-        }
-        long elapsedMs = Math.max(1L, (System.nanoTime() - start) / 1_000_000L);
-        long opsPerSec = Math.round((ops * 1000.0) / elapsedMs);
-
-        Map<String, Object> res = new LinkedHashMap<>();
-        res.put("cipher", name);
-        res.put("operations", ops);
-        res.put("durationMs", elapsedMs);
-        res.put("opsPerSec", opsPerSec);
-        res.put("checksum", sinkHash);
-        return res;
-    }
-
-    private List<Map<String, Object>> benchmarkJdbcBulkLoad(
-            SchemaModel schema, String rawUrl, String dbUser, String dbPass, int totalRows, long seed, Path tempRoot
-    ) throws Exception {
-        DialectType dialect = DialectRegistry.detectFromJdbcUrl(rawUrl);
-        int custRows = Math.max(100, totalRows / 10);
-        int txnRows = Math.max(100, totalRows - custRows);
-        ProjectConfig cfg = buildBenchmarkConfig(custRows, txnRows, seed);
-        GenerationPlan plan = new DependencyPlanner().plan(schema, cfg);
-
-        List<Map<String, Object>> results = new ArrayList<>();
-        for (BulkLoadMode mode : List.of(BulkLoadMode.JDBC_BATCH, BulkLoadMode.AUTO)) {
-            BulkLoadOptions opts = BulkLoadOptions.of(mode, cfg.getChunkCommitSize(), false, false);
-            String optimizedUrl = BulkLoadOptions.optimizeJdbcUrl(rawUrl, dialect, opts);
-            try (Connection conn = DriverManager.getConnection(optimizedUrl, dbUser, dbPass)) {
-                prepareBenchmarkTables(conn);
-                long start = System.nanoTime();
-                BulkLoadReport bulkReport;
-                try (JdbcBatchExporter exporter = new JdbcBatchExporter(
-                        conn, optimizedUrl, cfg, plan, JdbcBatchExporter.LoadMode.APPEND, true, tempRoot.resolve("manifests-" + mode))) {
-                    exporter.setBulkLoadOptions(opts);
-                    new SyntheticDataGenerator().generate(schema, cfg, exporter, tempRoot, ExistingKeyProvider.EMPTY);
-                    bulkReport = exporter.bulkLoadReport();
-                }
-                long elapsedMs = Math.max(1L, (System.nanoTime() - start) / 1_000_000L);
-                String loaderName = bulkReport != null && !bulkReport.tables().isEmpty()
-                        ? bulkReport.tables().getLast().loader()
-                        : mode.name();
-                long loaded = bulkReport != null ? bulkReport.totalRows() : (long) (custRows + txnRows);
-                long rps = Math.round((loaded * 1000.0) / elapsedMs);
-
-                Map<String, Object> entry = new LinkedHashMap<>();
-                entry.put("mode", mode.name());
-                entry.put("dialect", dialect.name());
-                entry.put("loader", loaderName);
-                entry.put("rowsLoaded", loaded);
-                entry.put("durationMs", elapsedMs);
-                entry.put("rowsPerSec", rps);
-                results.add(entry);
-
-                dropBenchmarkTables(conn);
-            }
-        }
-        return results;
-    }
-
-    private static void prepareBenchmarkTables(Connection conn) throws Exception {
-        dropBenchmarkTables(conn);
-        try (Statement st = conn.createStatement()) {
-            st.execute("""
-                    CREATE TABLE bench_customers (
-                        customer_id BIGINT NOT NULL PRIMARY KEY,
-                        tier VARCHAR(16) NOT NULL,
-                        country_code CHAR(2) NOT NULL,
-                        risk_score INTEGER NOT NULL,
-                        created_on DATE NOT NULL
-                    )""");
-            st.execute("""
-                    CREATE TABLE bench_transactions (
-                        txn_id BIGINT NOT NULL PRIMARY KEY,
-                        customer_id BIGINT NOT NULL REFERENCES bench_customers(customer_id),
-                        channel VARCHAR(12) NOT NULL,
-                        amount DECIMAL(12, 2) NOT NULL,
-                        currency CHAR(3) NOT NULL,
-                        txn_date DATE NOT NULL,
-                        merchant_ref VARCHAR(24) NOT NULL
-                    )""");
-        }
-    }
-
-    private static void dropBenchmarkTables(Connection conn) throws Exception {
-        try (Statement st = conn.createStatement()) {
-            st.execute("DROP TABLE IF EXISTS bench_transactions");
-            st.execute("DROP TABLE IF EXISTS bench_customers");
-        }
-    }
-
-    private static ProjectConfig buildBenchmarkConfig(int customerRows, int txnRows, long seed) {
-        ProjectConfig cfg = new ProjectConfig();
-        cfg.setName("sdg-scale-benchmark");
-        cfg.setDialect(DialectType.POSTGRESQL);
-        cfg.setSeed(seed);
-        cfg.setDefaultRows(customerRows);
-        cfg.setChunkCommitSize(5_000);
-        cfg.setEdgeCaseRate(0.0);
-
-        TableConfig cust = new TableConfig();
-        cust.setRows(customerRows);
-        Map<String, ColumnRuleConfig> custCols = new LinkedHashMap<>();
-
-        ColumnRuleConfig custId = new ColumnRuleConfig();
-        custId.setType(GeneratorType.SEQUENCE);
-        custId.setStart(1L);
-        custCols.put("customer_id", custId);
-
-        ColumnRuleConfig country = new ColumnRuleConfig();
-        country.setType(GeneratorType.CODE_SET);
-        country.setValues(List.of(
-                new ColumnRuleConfig.WeightedValue("US", 65),
-                new ColumnRuleConfig.WeightedValue("GB", 15),
-                new ColumnRuleConfig.WeightedValue("DE", 10),
-                new ColumnRuleConfig.WeightedValue("CA", 10)));
-        custCols.put("country_code", country);
-
-        ColumnRuleConfig risk = new ColumnRuleConfig();
-        risk.setType(GeneratorType.RANGE);
-        risk.setMin(BigDecimal.valueOf(300));
-        risk.setMax(BigDecimal.valueOf(850));
-        risk.setDistribution("NORMAL");
-        risk.setMean(BigDecimal.valueOf(680));
-        risk.setStdDev(BigDecimal.valueOf(85));
-        custCols.put("risk_score", risk);
-
-        ColumnRuleConfig createdOn = new ColumnRuleConfig();
-        createdOn.setType(GeneratorType.RANGE);
-        createdOn.setStartDate("2022-01-01");
-        createdOn.setEndDate("2025-12-31");
-        custCols.put("created_on", createdOn);
-        cust.setColumns(custCols);
-
-        TableConfig txns = new TableConfig();
-        txns.setRows(txnRows);
-        Map<String, ColumnRuleConfig> txnCols = new LinkedHashMap<>();
-
-        ColumnRuleConfig txnId = new ColumnRuleConfig();
-        txnId.setType(GeneratorType.SEQUENCE);
-        txnId.setStart(100_000L);
-        txnCols.put("txn_id", txnId);
-
-        ColumnRuleConfig amount = new ColumnRuleConfig();
-        amount.setType(GeneratorType.RANGE);
-        amount.setMin(BigDecimal.valueOf(1));
-        amount.setMax(BigDecimal.valueOf(25_000));
-        amount.setScale(2);
-        amount.setDistribution("LOG_NORMAL");
-        amount.setMedian(BigDecimal.valueOf(85));
-        amount.setP90(BigDecimal.valueOf(450));
-        txnCols.put("amount", amount);
-
-        ColumnRuleConfig currency = new ColumnRuleConfig();
-        currency.setType(GeneratorType.CODE_SET);
-        currency.setValues(List.of(
-                new ColumnRuleConfig.WeightedValue("USD", 75),
-                new ColumnRuleConfig.WeightedValue("EUR", 15),
-                new ColumnRuleConfig.WeightedValue("GBP", 10)));
-        txnCols.put("currency", currency);
-
-        ColumnRuleConfig txnDate = new ColumnRuleConfig();
-        txnDate.setType(GeneratorType.RANGE);
-        txnDate.setStartDate("2025-01-01");
-        txnDate.setEndDate("2026-03-31");
-        txnCols.put("txn_date", txnDate);
-
-        ColumnRuleConfig merchant = new ColumnRuleConfig();
-        merchant.setType(GeneratorType.PATTERN);
-        merchant.setMask("MRC-######-??");
-        txnCols.put("merchant_ref", merchant);
-        txns.setColumns(txnCols);
-
-        Map<String, TableConfig> tables = new LinkedHashMap<>();
-        tables.put("bench_customers", cust);
-        tables.put("bench_transactions", txns);
-        cfg.setTables(tables);
-        return cfg;
-    }
-
-    private static String renderMarkdown(
-            Map<String, Object> env,
-            List<Map<String, Object>> generation,
-            List<Map<String, Object>> fpe,
-            List<Map<String, Object>> jdbc
-    ) {
-        return BenchmarkMarkdownRenderer.renderStandardMarkdown(env, generation, fpe, jdbc);
-    }
-
-    private static long medianLong(List<Long> values) {
-        List<Long> sorted = values.stream().sorted().toList();
-        return sorted.get(sorted.size() / 2);
-    }
-
-    private static double medianDouble(List<Double> values) {
-        List<Double> sorted = values.stream().sorted().toList();
-        return sorted.get(sorted.size() / 2);
-    }
-
-    private static long computeDirectorySize(Path dir) throws IOException {
-        if (!Files.exists(dir)) return 0L;
-        try (var stream = Files.walk(dir)) {
-            return stream.filter(Files::isRegularFile)
-                    .mapToLong(p -> {
-                        try {
-                            return Files.size(p);
-                        } catch (IOException e) {
-                            return 0L;
-                        }
-                    })
-                    .sum();
-        }
-    }
-
-    private static void deleteRecursively(Path dir) throws IOException {
-        if (!Files.exists(dir)) return;
-        try (var stream = Files.walk(dir)) {
-            stream.sorted(Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException ignored) {
-                }
-            });
-        }
-    }
-
-    private static final class CountingRowSink implements RowSink {
-        long count = 0;
-
-        @Override
-        public void onRow(GeneratedRow row) {
-            count++;
-        }
     }
 }

@@ -1,0 +1,312 @@
+import type { api } from '../../api';
+import {
+  type DataSourceConfig,
+  type ExportFormat,
+  type FpeColumnConfig,
+  formatTableId,
+  type MaskingConfig,
+  type MaskStrategy,
+  type ProjectConfig,
+  type RunStatusResponse,
+  resolveProjectScope,
+  type TableDef,
+} from '../../types';
+import { isFpeStrategy, type SessionCreds } from './copyMaskConstants';
+
+export function buildDefaultMaskingConfig(chunkCommitSize?: number): MaskingConfig {
+  return {
+    fkMode: 'FK_COHERENT',
+    revalidateConstraints: false,
+    preserveSourceIds: true,
+    defaultMaxRowsPerTable: 5000,
+    batchCommitSize: chunkCommitSize ?? 2000,
+    parallelism: 4,
+    includedTables: [],
+    tableWhereClauses: {},
+    tableRowLimits: {},
+    tables: {},
+  };
+}
+
+export interface MigrationScopeResolution {
+  ids: Set<string>;
+  fkParentIds: Set<string>;
+  isSubset: boolean;
+}
+
+export function resolveMigrationScope(
+  scopedTables: TableDef[],
+  effectiveIncludedTables: string[],
+  fkMode?: MaskingConfig['fkMode']
+): MigrationScopeResolution {
+  if (effectiveIncludedTables.length === 0) {
+    const allIds = new Set(scopedTables.map((t) => formatTableId(t.id)));
+    return { ids: allIds, fkParentIds: new Set<string>(), isSubset: false };
+  }
+  const resolved = resolveProjectScope(scopedTables, effectiveIncludedTables);
+  if ((fkMode ?? 'FK_COHERENT') === 'FK_COHERENT') {
+    return { ids: resolved.corePlusFkIds, fkParentIds: resolved.fkDepIds, isSubset: true };
+  }
+  return { ids: resolved.coreIds, fkParentIds: new Set<string>(), isSubset: true };
+}
+
+export function countScopedPiiColumns(
+  maskingTables: Record<string, Record<string, MaskStrategy>> | undefined,
+  scope: MigrationScopeResolution
+): number {
+  return Object.entries(maskingTables ?? {})
+    .filter(([tbl]) => !scope.isSubset || scope.ids.has(tbl))
+    .reduce((sum, [, cols]) => sum + Object.keys(cols ?? {}).length, 0);
+}
+
+export function filterScopedPiiTables(
+  scopedTables: TableDef[],
+  search: string,
+  filter: 'selected' | 'all' | 'pii',
+  maskingTables: Record<string, Record<string, MaskStrategy>> | undefined,
+  scope: MigrationScopeResolution
+): TableDef[] {
+  const q = search.trim().toLowerCase();
+  return scopedTables.filter((t) => {
+    const fq = formatTableId(t.id);
+    if (q && !fq.toLowerCase().includes(q)) return false;
+    if (filter === 'selected' && !scope.ids.has(fq)) return false;
+    if (filter === 'pii') return Object.keys(maskingTables?.[fq] ?? {}).length > 0;
+    return true;
+  });
+}
+
+export function mergeDetectedPiiMasks(
+  existingTables: Record<string, Record<string, MaskStrategy>> | undefined,
+  detected: { table: string; column: string; strategy: MaskStrategy }[],
+  scope: MigrationScopeResolution
+): { tables: Record<string, Record<string, MaskStrategy>>; scopedCount: number; addedCount: number } {
+  const scopedDetected = scope.isSubset ? detected.filter((d) => scope.ids.has(d.table)) : detected;
+  const nextTables: Record<string, Record<string, MaskStrategy>> = { ...(existingTables ?? {}) };
+  let addedCount = 0;
+  for (const d of scopedDetected) {
+    nextTables[d.table] = { ...(nextTables[d.table] ?? {}) };
+    if (!nextTables[d.table][d.column]) {
+      nextTables[d.table][d.column] = d.strategy;
+      addedCount++;
+    }
+  }
+  return { tables: nextTables, scopedCount: scopedDetected.length, addedCount };
+}
+
+export async function fetchRunArtifactPreview(
+  runId: string,
+  relPath: string
+): Promise<{ path: string; content: string; truncated: boolean }> {
+  const res = await fetch(`/api/v1/runs/${encodeURIComponent(runId)}/files/${relPath}`);
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  const full = await res.text();
+  const lines = full.split('\n');
+  const truncated = lines.length > 250;
+  return {
+    path: relPath,
+    content: truncated ? lines.slice(0, 250).join('\n') : full,
+    truncated,
+  };
+}
+
+export function buildColumnMaskPatch(
+  masking: MaskingConfig,
+  tableFq: string,
+  colName: string,
+  strategy: MaskStrategy | null
+): Pick<MaskingConfig, 'tables' | 'fpeOptions'> {
+  const curTables = { ...(masking.tables ?? {}) };
+  const curCols = { ...(curTables[tableFq] ?? {}) };
+  if (strategy === null) delete curCols[colName];
+  else curCols[colName] = strategy;
+  if (Object.keys(curCols).length === 0) delete curTables[tableFq];
+  else curTables[tableFq] = curCols;
+
+  let nextFpe = masking.fpeOptions;
+  if (!isFpeStrategy(strategy) && nextFpe?.[tableFq]?.[colName]) {
+    const clonedFpe = { ...nextFpe };
+    const cols = { ...clonedFpe[tableFq] };
+    delete cols[colName];
+    if (Object.keys(cols).length === 0) delete clonedFpe[tableFq];
+    else clonedFpe[tableFq] = cols;
+    nextFpe = clonedFpe;
+  }
+  return { tables: curTables, fpeOptions: nextFpe };
+}
+
+export function buildColumnFpePatch(
+  masking: MaskingConfig,
+  tableFq: string,
+  colName: string,
+  cfg: FpeColumnConfig | null
+): Pick<MaskingConfig, 'fpeOptions'> {
+  const cur = { ...(masking.fpeOptions ?? {}) };
+  const cols = { ...(cur[tableFq] ?? {}) };
+  if (cfg === null) delete cols[colName];
+  else cols[colName] = cfg;
+  if (Object.keys(cols).length === 0) delete cur[tableFq];
+  else cur[tableFq] = cols;
+  return { fpeOptions: cur };
+}
+
+export function buildClearTableMasksPatch(
+  masking: MaskingConfig,
+  tableFq: string
+): Pick<MaskingConfig, 'tables' | 'fpeOptions'> {
+  const next = { ...(masking.tables ?? {}) };
+  delete next[tableFq];
+  const nextFpe = { ...(masking.fpeOptions ?? {}) };
+  delete nextFpe[tableFq];
+  return { tables: next, fpeOptions: nextFpe };
+}
+
+export interface DryRunRequestParams {
+  effectiveSources: DataSourceConfig[];
+  multiDataSource: boolean;
+  creds: SessionCreds;
+  formats: ExportFormat[];
+  masking: MaskingConfig;
+  config: ProjectConfig;
+  maskSecret: string;
+  effectiveIncludedTables: string[];
+}
+
+export function buildDryRunPreviewRequest({
+  effectiveSources,
+  multiDataSource,
+  creds,
+  formats,
+  masking,
+  config,
+  maskSecret,
+  effectiveIncludedTables,
+}: DryRunRequestParams): Parameters<typeof api.previewCopyAndMask>[1] {
+  const dsObj = effectiveSources.find((d) => d.id === creds.sourceDsId);
+  return {
+    sourceDataSourceId: multiDataSource ? creds.sourceDsId : undefined,
+    sourceJdbcUrl: creds.sourceUrl.trim(),
+    sourceUsername: creds.sourceUser,
+    sourcePassword: creds.sourcePass,
+    sourceDialect: dsObj?.dialect,
+    targetJdbcUrl: formats.includes('JDBC') && creds.targetUrl.trim() ? creds.targetUrl.trim() : undefined,
+    targetUsername: creds.targetUser,
+    targetPassword: creds.targetPass,
+    fkMode: masking.fkMode ?? 'FK_COHERENT',
+    seed: masking.seed ?? config.seed,
+    maskSecret: maskSecret || undefined,
+    sampleRows: 5,
+    includedTables: effectiveIncludedTables,
+    tableWhereClauses: masking.tableWhereClauses,
+    masksByTable: masking.tables,
+    subset: masking.subset ?? undefined,
+    fpeOptions: masking.fpeOptions,
+  };
+}
+
+export interface StartMigrationRequestParams extends DryRunRequestParams {
+  allowProdOverride: boolean;
+  allowSameDatabase: boolean;
+  bulkLoadMode: 'AUTO' | 'NATIVE_ONLY' | 'JDBC_BATCH';
+  allowLocalInfile: boolean;
+  generateBulkScripts: boolean;
+}
+
+export function buildStartMigrationRequest({
+  effectiveSources,
+  multiDataSource,
+  creds,
+  formats,
+  masking,
+  config,
+  maskSecret,
+  effectiveIncludedTables,
+  allowProdOverride,
+  allowSameDatabase,
+  bulkLoadMode,
+  allowLocalInfile,
+  generateBulkScripts,
+}: StartMigrationRequestParams): Parameters<typeof api.startCopyAndMask>[1] {
+  const dsObj = effectiveSources.find((d) => d.id === creds.sourceDsId);
+  return {
+    sourceDataSourceId: multiDataSource ? creds.sourceDsId : undefined,
+    sourceJdbcUrl: creds.sourceUrl.trim(),
+    sourceUsername: creds.sourceUser,
+    sourcePassword: creds.sourcePass,
+    sourceDialect: dsObj?.dialect,
+    targetJdbcUrl: formats.includes('JDBC') ? creds.targetUrl.trim() : undefined,
+    targetUsername: creds.targetUser,
+    targetPassword: creds.targetPass,
+    targetLoadMode: creds.targetLoadMode,
+    allowProdOverride,
+    allowSameDatabase,
+    fkMode: masking.fkMode ?? 'FK_COHERENT',
+    revalidateConstraints: Boolean(masking.revalidateConstraints),
+    preserveSourceIds: masking.preserveSourceIds ?? true,
+    formats,
+    seed: masking.seed ?? config.seed,
+    maskSecret: maskSecret || undefined,
+    maxRowsPerTable: masking.defaultMaxRowsPerTable ?? 5000,
+    batchCommitSize: masking.batchCommitSize ?? config.chunkCommitSize ?? 2000,
+    parallelism: masking.parallelism ?? 4,
+    includedTables: effectiveIncludedTables,
+    tableWhereClauses: masking.tableWhereClauses,
+    tableRowLimits: masking.tableRowLimits,
+    masksByTable: masking.tables,
+    subset: masking.subset ?? undefined,
+    fpeOptions: masking.fpeOptions,
+    bulkLoadMode: formats.includes('JDBC') ? bulkLoadMode : undefined,
+    allowLocalInfile: formats.includes('JDBC') ? allowLocalInfile : undefined,
+    generateBulkScripts: formats.includes('CSV') && generateBulkScripts ? true : undefined,
+  };
+}
+
+export function validateMigrationLaunch(
+  creds: SessionCreds,
+  formats: ExportFormat[]
+): { title: string; message: string } | null {
+  if (!creds.sourceUrl.trim()) {
+    return { title: 'Source JDBC URL required', message: 'Enter a Source JDBC URL in Step 1.' };
+  }
+  if (formats.length === 0) {
+    return { title: 'Select Output Format', message: 'Pick at least one output format.' };
+  }
+  if (formats.includes('JDBC') && !creds.targetUrl.trim()) {
+    return { title: 'Target JDBC URL required', message: 'Enter a Target Dev/QA JDBC URL in Step 1.' };
+  }
+  return null;
+}
+
+export function formatMigrationTerminalNotice(
+  update: RunStatusResponse
+): { title: string; message: string; color: 'teal' | 'red' } | null {
+  if (update.status !== 'COMPLETED' && update.status !== 'FAILED') return null;
+  return {
+    title: update.status === 'COMPLETED' ? 'Migration Complete' : 'Migration Failed',
+    message:
+      update.status === 'COMPLETED'
+        ? `Copied ${(update.copyMaskAudit?.totalRowsCopied ?? update.rowsEmitted).toLocaleString()} rows & masked ${(update.copyMaskAudit?.totalValuesMasked ?? 0).toLocaleString()} PII values.`
+        : (update.error ?? 'Unknown error'),
+    color: update.status === 'COMPLETED' ? 'teal' : 'red',
+  };
+}
+
+export function buildRollbackRequest(
+  creds: SessionCreds,
+  multiDataSource: boolean
+): Parameters<typeof api.rollbackRun>[1] {
+  const dsKey = multiDataSource ? creds.sourceDsId : 'default';
+  return {
+    jdbcUrl: creds.targetUrl.trim(),
+    username: creds.targetUser,
+    password: creds.targetPass,
+    jdbcTargets: {
+      [dsKey]: {
+        jdbcUrl: creds.targetUrl.trim(),
+        username: creds.targetUser,
+        password: creds.targetPass,
+        loadMode: creds.targetLoadMode,
+      },
+    },
+  };
+}
