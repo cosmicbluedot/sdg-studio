@@ -79,8 +79,8 @@ test.describe('SDG Studio End-to-End Smoke Suite', () => {
     const vp = page.viewportSize();
     expect(box).not.toBeNull();
     expect(vp).not.toBeNull();
-    expect(box!.y).toBeCloseTo(62, 1);
-    expect(box!.height).toBeCloseTo(vp!.height - 62, 2);
+    expect(box!.y).toBeCloseTo(56, 1);
+    expect(box!.height).toBeCloseTo(vp!.height - 56, 2);
     await inspector.getByRole('button', { name: 'Done' }).click();
     await expect(inspector).toBeHidden();
 

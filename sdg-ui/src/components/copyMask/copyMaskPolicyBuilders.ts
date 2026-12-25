@@ -94,6 +94,22 @@ export function mergeDetectedPiiMasks(
   return { tables: nextTables, scopedCount: scopedDetected.length, addedCount };
 }
 
+export function buildAutoMaskPatch(
+  existingTables: Record<string, Record<string, MaskStrategy>> | undefined,
+  targets: { table: string; column: string; strategy: MaskStrategy }[]
+): { tables: Record<string, Record<string, MaskStrategy>>; addedCount: number } {
+  const nextTables: Record<string, Record<string, MaskStrategy>> = { ...(existingTables ?? {}) };
+  let addedCount = 0;
+  for (const item of targets) {
+    nextTables[item.table] = { ...(nextTables[item.table] ?? {}) };
+    if (!nextTables[item.table][item.column]) {
+      nextTables[item.table][item.column] = item.strategy;
+      addedCount++;
+    }
+  }
+  return { tables: nextTables, addedCount };
+}
+
 export async function fetchRunArtifactPreview(
   runId: string,
   relPath: string

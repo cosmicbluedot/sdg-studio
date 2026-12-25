@@ -1,15 +1,16 @@
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from 'react';
 import type { BusinessRuleSectionId } from '../components/BusinessRulesPanel';
 import type { SettingsViewTab } from '../components/ProjectSettingsView';
+import type { RulesAndGatesTab } from '../components/RulesAndGatesView';
 import type { YamlViewTab } from '../components/YamlCiCdView';
 import {
+  type AuthMeResponse,
   formatSqlTableName,
   formatTableId,
-  type AuthMeResponse,
   type SchemaResponse,
   type WorkspaceSummary,
 } from '../types';
-import { buildRoutePath, parseRoute, SECTION_LABELS, type NavSection } from '../utils/routing';
+import { buildRoutePath, type NavSection, parseRoute, SECTION_LABELS } from '../utils/routing';
 
 export interface NavEntry {
   section: NavSection;
@@ -45,6 +46,26 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+const VALID_YAML_TABS = new Set<YamlViewTab>(['yaml', 'cicd', 'webhooks', 'history']);
+
+function resolveInitialSection(): NavSection {
+  const sec = parseRoute().section ?? 'sources';
+  return sec === 'templates' ? 'business-rules' : sec;
+}
+
+function resolveInitialRulesTab(): RulesAndGatesTab {
+  const parsed = parseRoute();
+  return parsed.tab === 'templates' || parsed.section === 'templates' ? 'templates' : 'rules';
+}
+
+function resolveInitialYamlTab(): YamlViewTab {
+  const parsed = parseRoute();
+  if (parsed.section === 'yaml' && parsed.tab && VALID_YAML_TABS.has(parsed.tab as YamlViewTab)) {
+    return parsed.tab as YamlViewTab;
+  }
+  return 'yaml';
+}
+
 export function useWorkspaceNavigation({
   activeWs,
   workspaces,
@@ -63,9 +84,10 @@ export function useWorkspaceNavigation({
   const [selectedTable, setSelectedTable] = useState<string | null>(() => parseRoute().table ?? null);
   const [focusRuleSection, setFocusRuleSection] = useState<BusinessRuleSectionId | null>(null);
   const [focusColumn, setFocusColumn] = useState<string | null>(null);
-  const [section, setSection] = useState<NavSection>(() => parseRoute().section ?? 'sources');
+  const [section, setSection] = useState<NavSection>(resolveInitialSection);
+  const [rulesTab, setRulesTab] = useState<RulesAndGatesTab>(resolveInitialRulesTab);
   const [navHistory, setNavHistory] = useState<NavEntry[]>([]);
-  const [yamlInitialTab, setYamlInitialTab] = useState<YamlViewTab>('yaml');
+  const [yamlInitialTab, setYamlInitialTab] = useState<YamlViewTab>(resolveInitialYamlTab);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsViewTab>('general');
   const applyingRouteRef = useRef(false);
   const prevWsRef = useRef<string | null>(activeWs);
@@ -115,16 +137,22 @@ export function useWorkspaceNavigation({
 
   const navigateTo = useCallback(
     (
-      nextSection: NavSection,
+      rawNextSection: NavSection,
       opts?: {
         table?: string | null;
         focusSection?: BusinessRuleSectionId | null;
         focusColumn?: string | null;
+        rulesTab?: RulesAndGatesTab;
         pushHistory?: boolean;
       }
     ) => {
+      const nextSection: NavSection = rawNextSection === 'templates' ? 'business-rules' : rawNextSection;
+      const nextRulesTab: RulesAndGatesTab | undefined = rawNextSection === 'templates' ? 'templates' : opts?.rulesTab;
       const nextTable = opts?.table !== undefined ? opts.table : selectedTable;
-      const isDifferent = nextSection !== section || (nextSection === 'rules' && nextTable !== selectedTable);
+      const isDifferent =
+        nextSection !== section ||
+        (nextSection === 'rules' && nextTable !== selectedTable) ||
+        (nextSection === 'business-rules' && nextRulesTab !== undefined && nextRulesTab !== rulesTab);
       if (opts?.pushHistory && isDifferent) {
         setNavHistory((prev) => [
           ...prev.slice(-14),
@@ -134,11 +162,16 @@ export function useWorkspaceNavigation({
         setNavHistory([]);
       }
       if (opts?.table !== undefined) setSelectedTable(opts.table);
+      if (nextRulesTab !== undefined) {
+        setRulesTab(nextRulesTab);
+      } else if (nextSection === 'business-rules' && section !== 'business-rules') {
+        setRulesTab('rules');
+      }
       setFocusRuleSection(opts?.focusSection ?? null);
       setFocusColumn(opts?.focusColumn ?? null);
       setSection(nextSection);
     },
-    [describeView, section, selectedTable]
+    [describeView, rulesTab, section, selectedTable]
   );
 
   const handleGoBack = useCallback(() => {
@@ -154,7 +187,7 @@ export function useWorkspaceNavigation({
     setSection(prev.section);
   }, [navHistory, navigateTo]);
 
-  // Global Cmd+K / Ctrl+K command palette & Cmd+Shift+Enter jump to Runs
+  // Global Cmd+K / Ctrl+K command palette & Cmd+Shift+Enter jump to Generate (Runs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -205,34 +238,52 @@ export function useWorkspaceNavigation({
     };
   }, [hasUnsaved, onGlobalSave, onUndoDraft, section, undoCount]);
 
-  // Sync active project, section, and selected table to clean History API URLs
+  // Sync active project, section, tab, and selected table to clean History API URLs
   useEffect(() => {
     if (applyingRouteRef.current || (!activeWs && section !== 'admin')) return;
-    const targetPath = buildRoutePath(activeWs, section, selectedTable);
+    const activeTab = section === 'business-rules' && rulesTab === 'templates' ? 'templates' : null;
+    const targetUrl = buildRoutePath(activeWs, section, selectedTable, activeTab);
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
     const hasLegacyHash = window.location.hash.startsWith('#/');
-    if (window.location.pathname !== targetPath || hasLegacyHash) {
-      if (hasLegacyHash || window.location.pathname === '/') {
-        window.history.replaceState(null, '', targetPath);
+    const parsedCurrent = parseRoute();
+    if (currentUrl !== targetUrl || hasLegacyHash) {
+      if (hasLegacyHash || parsedCurrent.redirected || window.location.pathname === '/') {
+        window.history.replaceState(null, '', targetUrl);
       } else {
-        window.history.pushState(null, '', targetPath);
+        window.history.pushState(null, '', targetUrl);
       }
     }
-  }, [activeWs, section, selectedTable]);
+  }, [activeWs, section, selectedTable, rulesTab]);
 
-  // Honor browser back/forward navigation and legacy hash links
+  // Honor browser back/forward navigation, redirect aliases, and legacy hash links
   useEffect(() => {
     const onRouteChange = () => {
       const parsed = parseRoute();
       if (!parsed.section && !parsed.ws) return;
       applyingRouteRef.current = true;
+
+      const applyParsed = () => {
+        if (parsed.section === 'business-rules') {
+          setRulesTab(parsed.tab === 'templates' ? 'templates' : 'rules');
+        }
+        if (parsed.section === 'yaml' && parsed.tab && VALID_YAML_TABS.has(parsed.tab as YamlViewTab)) {
+          setYamlInitialTab(parsed.tab as YamlViewTab);
+        }
+        if (parsed.table) setSelectedTable(parsed.table);
+        if (parsed.section) setSection(parsed.section);
+        if (parsed.redirected && parsed.ws && parsed.section) {
+          const canonical = buildRoutePath(parsed.ws, parsed.section, parsed.table ?? null, parsed.tab);
+          window.history.replaceState(null, '', canonical);
+        }
+      };
+
       if (parsed.ws && parsed.ws !== activeWs && workspaces.some((w) => w.name === parsed.ws)) {
         void onSwitchProject(parsed.ws, parsed.table).finally(() => {
-          if (parsed.section) setSection(parsed.section);
+          applyParsed();
           applyingRouteRef.current = false;
         });
       } else {
-        if (parsed.table) setSelectedTable(parsed.table);
-        if (parsed.section) setSection(parsed.section);
+        applyParsed();
         window.setTimeout(() => {
           applyingRouteRef.current = false;
         }, 0);
@@ -252,16 +303,19 @@ export function useWorkspaceNavigation({
       document.title = `Sign in · ${appBrandName}`;
       return;
     }
-    const label = SECTION_LABELS[section];
+    const label =
+      section === 'business-rules' && rulesTab === 'templates' ? 'Templates & Quality Gates' : SECTION_LABELS[section];
     const parts = [label];
     if (activeWs && section !== 'admin') parts.push(activeWs);
     parts.push(appBrandName);
     document.title = parts.join(' · ');
-  }, [section, activeWs, appBrandName, authLoaded, authMe]);
+  }, [section, rulesTab, activeWs, appBrandName, authLoaded, authMe]);
 
   return {
     section,
     setSection,
+    rulesTab,
+    setRulesTab,
     selectedTable,
     setSelectedTable,
     focusRuleSection,

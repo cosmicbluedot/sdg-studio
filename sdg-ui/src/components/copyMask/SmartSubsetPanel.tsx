@@ -1,4 +1,3 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -19,12 +18,11 @@ import {
   ThemeIcon,
 } from '@mantine/core';
 import { AlertTriangle, Calculator, GitFork, ShieldCheck } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
-import { withStableKeys } from '../../utils/listKeys';
-import { RuleExamplePopover } from '../RuleExamplePopover';
 import {
-  formatTableId,
   type DialectType,
+  formatTableId,
   type ProjectConfig,
   type StaticSubsetPlan,
   type SubsetConfig,
@@ -32,6 +30,8 @@ import {
   type SubsetSampleMode,
   type TableDef,
 } from '../../types';
+import { withStableKeys } from '../../utils/listKeys';
+import { RuleExamplePopover } from '../RuleExamplePopover';
 
 const DEFAULT_SUBSET: SubsetConfig = {
   enabled: false,

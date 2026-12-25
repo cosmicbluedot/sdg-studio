@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import {
+  assertNoCriticalAxeViolations,
   attachErrorCollectors,
   authenticateIfNeeded,
   cloneProjectViaApi,
@@ -51,10 +52,12 @@ test.describe('Copy & Mask Migration Wizard, Smart Subsetting & Templates', () =
       await expect(page.getByText(/Temporarily disables Target DB FK constraints/i)).toBeVisible();
       await page.getByText('FK-Coherent Subset', { exact: true }).click();
 
-      // Advance to Step 2 (Per-Table PII Policy)
+      // Advance to Step 2 (Per-Table PII Policy & PII Coverage Matrix)
       await page.getByRole('button', { name: /Next: Configure PII Policy/i }).click();
       await expect(page.getByText('Per-Table PII Masking Policy')).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('region', { name: 'PII Coverage Matrix' })).toBeVisible({ timeout: 15_000 });
       await expect(page.getByRole('button', { name: /Auto-Detect PII Columns/i })).toBeVisible();
+      await assertNoCriticalAxeViolations(page, 'Copy & Mask Step 2 PII Matrix');
 
       // Open and dismiss FPE Tester modal
       await page.getByRole('button', { name: /^Test FPE$/i }).click();

@@ -1,26 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
 import { Grid, Stack } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useProjectRunsQuery } from '../hooks/useProjectQueries';
 import { useRunStream } from '../hooks/useRunStream';
 import { queryKeys } from '../queryClient';
 import {
-  resolveProjectScope,
   type DataSourceConfig,
   type ExportFormat,
   type JdbcTargetSpec,
   type RunStatusResponse,
+  resolveProjectScope,
   type TableDef,
   type ValidationIssue,
   type ValidationQuickFix,
 } from '../types';
 import type { LivePreviewLaunchContext } from './preview/LivePreviewDrawer';
-import { ArtifactPreviewModal, type ArtifactPreviewFile } from './runs/RunArtifactsAndModals';
+import { type ArtifactPreviewFile, ArtifactPreviewModal } from './runs/RunArtifactsAndModals';
 import { RunDetailInspectorCard } from './runs/RunDetailInspectorCard';
 import { RunHistoryList } from './runs/RunHistoryList';
-import { RunLauncherCard } from './runs/RunLauncherCard';
+import { DEFAULT_RUN_EXECUTION_OPTIONS, type RunExecutionOptions, RunLauncherCard } from './runs/RunLauncherCard';
 import {
   loadInitialRunTargets as buildInitialTargets,
   persistRunTargetsWithoutPasswords as persistTargetsWithoutPasswords,
@@ -71,6 +71,7 @@ export function RunPanel({
   );
   const [subsetTables, setSubsetTables] = useState<string[]>([]);
   const [includeChildTables, setIncludeChildTables] = useState(false);
+  const [executionOptions, setExecutionOptions] = useState<RunExecutionOptions>(DEFAULT_RUN_EXECUTION_OPTIONS);
 
   const prevWorkspaceRef = useRef(workspace);
   useEffect(() => {
@@ -307,6 +308,11 @@ export function RunPanel({
         jdbcTargets: needsJdbc ? targets : undefined,
         subsetTables: effectiveSubsetTables,
         includeChildTables: scopeMode === 'subset' && subsetTables.length > 0 ? includeChildTables : undefined,
+        workers: executionOptions.workers > 0 ? executionOptions.workers : undefined,
+        parquetCompression:
+          executionOptions.parquetCompression !== 'UNCOMPRESSED' ? executionOptions.parquetCompression : undefined,
+        parquetLogicalTypes: executionOptions.parquetLogicalTypes ? true : undefined,
+        noManifest: executionOptions.noManifest ? true : undefined,
       });
 
       queryClient.setQueryData<RunStatusResponse[]>(queryKeys.projectRuns(workspace), (prev = []) => [
@@ -417,6 +423,8 @@ export function RunPanel({
         onSubsetTablesChange={setSubsetTables}
         includeChildTables={includeChildTables}
         onIncludeChildTablesChange={setIncludeChildTables}
+        executionOptions={executionOptions}
+        onExecutionOptionsChange={(patch) => setExecutionOptions((prev) => ({ ...prev, ...patch }))}
         effectiveSources={effectiveSources}
         targets={targets}
         onUpdateTarget={updateTarget}

@@ -1,7 +1,7 @@
-import { Suspense, lazy, useMemo, useState } from 'react';
 import {
   Alert,
   Badge,
+  Box,
   Button,
   Card,
   Checkbox,
@@ -11,17 +11,21 @@ import {
   NumberInput,
   Paper,
   SegmentedControl,
+  Select,
   SimpleGrid,
   Stack,
   Switch,
   Text,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core';
-import { Play, Users } from 'lucide-react';
+import { ChevronDown, ChevronUp, Play, SlidersHorizontal, Users } from 'lucide-react';
+import { lazy, Suspense, useMemo, useState } from 'react';
+import type { ParquetCompressionCodec } from '../../api/runsApi';
 import {
-  formatTableId,
   type DataSourceConfig,
   type ExportFormat,
+  formatTableId,
   type JdbcTargetSpec,
   type ResolvedProjectScope,
   type TableDef,
@@ -30,8 +34,8 @@ import {
 } from '../../types';
 import { dataSourceColor } from '../DataSourcesView';
 import { RuleExamplePopover } from '../RuleExamplePopover';
-import { ValidationIssuesBanner } from '../ValidationIssuesBanner';
 import { ProjectPageTitle } from '../ui/ProjectNamePill';
+import { ValidationIssuesBanner } from '../ValidationIssuesBanner';
 import { JdbcTargetCard } from './JdbcTargetCard';
 import { isSecretReference } from './runTargetStorage';
 
@@ -47,6 +51,37 @@ const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
   { value: 'PARQUET', label: 'Parquet' },
   { value: 'JDBC', label: 'Direct DB (JDBC)' },
 ];
+
+export interface RunExecutionOptions {
+  workers: number;
+  parquetCompression: ParquetCompressionCodec;
+  parquetLogicalTypes: boolean;
+  noManifest: boolean;
+}
+
+export const DEFAULT_RUN_EXECUTION_OPTIONS: RunExecutionOptions = {
+  workers: 0,
+  parquetCompression: 'UNCOMPRESSED',
+  parquetLogicalTypes: false,
+  noManifest: false,
+};
+
+const WORKER_OPTIONS = [
+  { value: '0', label: 'Auto (0)' },
+  { value: '1', label: '1 (Single-threaded)' },
+  { value: '2', label: '2' },
+  { value: '4', label: '4' },
+  { value: '8', label: '8' },
+];
+const PARQUET_COMPRESSION_OPTIONS: ParquetCompressionCodec[] = ['UNCOMPRESSED', 'SNAPPY', 'GZIP', 'ZSTD'];
+const EMPTY_JDBC_TARGET: JdbcTargetSpec = {
+  jdbcUrl: '',
+  username: '',
+  password: '',
+  loadMode: 'APPEND',
+  allowProdOverride: false,
+  provisionMissingTables: false,
+};
 
 export interface RunLauncherCardProps {
   workspace: string;
@@ -71,6 +106,8 @@ export interface RunLauncherCardProps {
   onSubsetTablesChange: (tables: string[]) => void;
   includeChildTables: boolean;
   onIncludeChildTablesChange: (checked: boolean) => void;
+  executionOptions?: RunExecutionOptions;
+  onExecutionOptionsChange?: (patch: Partial<RunExecutionOptions>) => void;
   effectiveSources: DataSourceConfig[];
   targets: Record<string, JdbcTargetSpec>;
   onUpdateTarget: (dsId: string, patch: Partial<JdbcTargetSpec>) => void;
@@ -82,43 +119,39 @@ export interface RunLauncherCardProps {
   onStartRun: () => void;
 }
 
-export function RunLauncherCard({
-  workspace,
-  tables,
-  projectScope,
-  canRun,
-  canEdit,
-  hasBlockingErrors,
-  hasUnsavedChanges,
-  onSaveDraft,
-  validationIssues,
-  onApplyFix,
-  formats,
-  onFormatsChange,
-  generateBulkScripts,
-  onGenerateBulkScriptsChange,
-  seedOverride,
-  onSeedOverrideChange,
-  scopeMode,
-  onScopeModeChange,
-  subsetTables,
-  onSubsetTablesChange,
-  includeChildTables,
-  onIncludeChildTablesChange,
-  effectiveSources,
-  targets,
-  onUpdateTarget,
-  onApplyFirstCredentialsToAll,
-  testResults,
-  testingDs,
-  onTestTarget,
-  launching,
-  onStartRun,
-}: RunLauncherCardProps) {
+export function RunLauncherCard(props: RunLauncherCardProps) {
+  const {
+    workspace,
+    tables,
+    projectScope,
+    canRun,
+    canEdit,
+    hasBlockingErrors,
+    formats,
+    scopeMode,
+    subsetTables,
+    includeChildTables,
+    executionOptions = DEFAULT_RUN_EXECUTION_OPTIONS,
+    onExecutionOptionsChange,
+    effectiveSources,
+    targets,
+  } = props;
   const [savingDraft, setSavingDraft] = useState(false);
   const [provisionDs, setProvisionDs] = useState<DataSourceConfig | null>(null);
+  const [showEngineOptions, setShowEngineOptions] = useState(false);
   const needsJdbc = formats.includes('JDBC');
-
+  const hasParquet = formats.includes('PARQUET');
+  const activeEngineSummary = [
+    executionOptions.workers > 0 &&
+      `${executionOptions.workers} ${executionOptions.workers === 1 ? 'worker' : 'workers'}`,
+    executionOptions.parquetCompression !== 'UNCOMPRESSED' && executionOptions.parquetCompression,
+    executionOptions.parquetLogicalTypes && 'Logical Types',
+    executionOptions.noManifest && 'No Manifest',
+  ].filter(Boolean);
+  const EngineToggleIcon = showEngineOptions ? ChevronUp : ChevronDown;
+  const provisionSpec = provisionDs ? targets[provisionDs.id] : undefined;
+  const provisionRawPass = provisionSpec?.password ?? '';
+  const provisionPassIsRef = isSecretReference(provisionRawPass);
   const effectiveSubsetTables =
     scopeMode === 'project' && projectScope.hasScope
       ? Array.from(projectScope.coreIds)
@@ -136,44 +169,34 @@ export function RunLauncherCard({
       byId.set(id, t);
       for (const fk of t.foreignKeys) {
         const pid = formatTableId(fk.targetTable);
-        if (pid !== id) {
-          const list = childrenByParent.get(pid) ?? [];
-          list.push(id);
-          childrenByParent.set(pid, list);
-        }
+        if (pid !== id) childrenByParent.set(pid, [...(childrenByParent.get(pid) ?? []), id]);
       }
     }
     const result = new Set<string>(subsetTables);
-    const parentAdded = new Set<string>();
-    const childAdded = new Set<string>();
+    let parents = 0;
+    let children = 0;
     if (includeChildTables) {
-      const q = [...subsetTables];
-      while (q.length > 0) {
-        const cur = q.shift()!;
-        for (const ch of childrenByParent.get(cur) ?? []) {
+      for (const q = [...subsetTables]; q.length > 0; ) {
+        for (const ch of childrenByParent.get(q.shift()!) ?? []) {
           if (!result.has(ch)) {
             result.add(ch);
-            childAdded.add(ch);
+            children++;
             q.push(ch);
           }
         }
       }
     }
-    const pq = [...result];
-    while (pq.length > 0) {
-      const cur = pq.shift()!;
-      const def = byId.get(cur);
-      if (!def) continue;
-      for (const fk of def.foreignKeys) {
+    for (const pq = [...result]; pq.length > 0; ) {
+      for (const fk of byId.get(pq.shift()!)?.foreignKeys ?? []) {
         const pid = formatTableId(fk.targetTable);
         if (byId.has(pid) && !result.has(pid)) {
           result.add(pid);
-          parentAdded.add(pid);
+          parents++;
           pq.push(pid);
         }
       }
     }
-    return { total: result.size, parents: parentAdded.size, children: childAdded.size };
+    return { total: result.size, parents, children };
   }, [scopeMode, subsetTables, includeChildTables, tables]);
 
   return (
@@ -198,8 +221,8 @@ export function RunLauncherCard({
               leftSectionWidth={44}
               w={165}
               className="sdg-num"
-              value={seedOverride}
-              onChange={(v) => onSeedOverrideChange(typeof v === 'number' ? v : undefined)}
+              value={props.seedOverride}
+              onChange={(v) => props.onSeedOverrideChange(typeof v === 'number' ? v : undefined)}
             />
             <Tooltip
               label={
@@ -214,9 +237,9 @@ export function RunLauncherCard({
               <Button
                 size="sm"
                 leftSection={<Play size={15} />}
-                loading={launching}
+                loading={props.launching}
                 disabled={!canRun || hasBlockingErrors}
-                onClick={onStartRun}
+                onClick={props.onStartRun}
               >
                 Run Generator
               </Button>
@@ -224,13 +247,13 @@ export function RunLauncherCard({
           </Group>
         </Group>
 
-        {hasUnsavedChanges && (
+        {props.hasUnsavedChanges && (
           <Alert color="orange" variant="light" py={8}>
             <Group justify="space-between" align="center" gap="xs" wrap="wrap">
               <Text size="xs">
                 You have unsaved rule changes. Save them before running so your latest curves and rules are included.
               </Text>
-              {canEdit && onSaveDraft && (
+              {canEdit && props.onSaveDraft && (
                 <Button
                   size="compact-xs"
                   variant="light"
@@ -239,7 +262,7 @@ export function RunLauncherCard({
                   onClick={async () => {
                     setSavingDraft(true);
                     try {
-                      await onSaveDraft();
+                      await props.onSaveDraft?.();
                     } finally {
                       setSavingDraft(false);
                     }
@@ -252,12 +275,17 @@ export function RunLauncherCard({
           </Alert>
         )}
 
-        {validationIssues.length > 0 && (
-          <ValidationIssuesBanner compact canEdit={canEdit} issues={validationIssues} onApplyFix={onApplyFix} />
+        {props.validationIssues.length > 0 && (
+          <ValidationIssuesBanner
+            compact
+            canEdit={canEdit}
+            issues={props.validationIssues}
+            onApplyFix={props.onApplyFix}
+          />
         )}
 
         <Group justify="space-between" wrap="wrap" gap="sm">
-          <Chip.Group multiple value={formats} onChange={(v) => onFormatsChange(v as ExportFormat[])}>
+          <Chip.Group multiple value={formats} onChange={(v) => props.onFormatsChange(v as ExportFormat[])}>
             <Group gap="xs">
               {FORMAT_OPTIONS.map((opt) => (
                 <Chip key={opt.value} value={opt.value} variant="light" size="sm">
@@ -272,8 +300,8 @@ export function RunLauncherCard({
               <Checkbox
                 size="xs"
                 label="Include offline native bulk loader scripts"
-                checked={generateBulkScripts}
-                onChange={(e) => onGenerateBulkScriptsChange(e.currentTarget.checked)}
+                checked={props.generateBulkScripts}
+                onChange={(e) => props.onGenerateBulkScriptsChange(e.currentTarget.checked)}
               />
               <RuleExamplePopover ruleId="bulk-loader" />
             </Group>
@@ -283,7 +311,7 @@ export function RunLauncherCard({
             <SegmentedControl
               size="xs"
               value={scopeMode}
-              onChange={(v) => onScopeModeChange(v as 'project' | 'all' | 'subset')}
+              onChange={(v) => props.onScopeModeChange(v as 'project' | 'all' | 'subset')}
               data={[
                 ...(projectScope.hasScope
                   ? [{ label: `Project Scope (${projectScope.corePlusFkIds.size})`, value: 'project' }]
@@ -312,7 +340,7 @@ export function RunLauncherCard({
                   size="xs"
                   label="Also include dependent child tables"
                   checked={includeChildTables}
-                  onChange={(e) => onIncludeChildTablesChange(e.currentTarget.checked)}
+                  onChange={(e) => props.onIncludeChildTablesChange(e.currentTarget.checked)}
                 />
               </Group>
               <MultiSelect
@@ -322,7 +350,7 @@ export function RunLauncherCard({
                 placeholder="Pick target tables for this run..."
                 data={tables.map((t) => formatTableId(t.id))}
                 value={subsetTables}
-                onChange={onSubsetTablesChange}
+                onChange={props.onSubsetTablesChange}
               />
               {resolvedSubsetPreview && (
                 <Group gap={6}>
@@ -347,6 +375,82 @@ export function RunLauncherCard({
           </Paper>
         )}
 
+        {/* Calm collapsible Engine & Parquet execution options inset band */}
+        <Box
+          px="sm"
+          py={8}
+          style={{ background: 'var(--sdg-surface-subtle)', borderRadius: 'var(--mantine-radius-md)' }}
+        >
+          <UnstyledButton
+            type="button"
+            w="100%"
+            aria-expanded={showEngineOptions}
+            onClick={() => setShowEngineOptions((open) => !open)}
+          >
+            <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+              <Group gap="xs" align="center" wrap="wrap">
+                <SlidersHorizontal size={14} aria-hidden="true" style={{ color: 'var(--mantine-color-dimmed)' }} />
+                <Text size="xs" fw={600}>
+                  Engine &amp; Parquet Options
+                </Text>
+                {activeEngineSummary.length > 0 && (
+                  <Badge size="xs" variant="light" color="indigo" style={{ textTransform: 'none' }}>
+                    {activeEngineSummary.join(' · ')}
+                  </Badge>
+                )}
+              </Group>
+              <EngineToggleIcon size={14} aria-hidden="true" style={{ color: 'var(--mantine-color-dimmed)' }} />
+            </Group>
+          </UnstyledButton>
+
+          {showEngineOptions && (
+            <Stack gap="sm" mt="sm">
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+                <Select
+                  size="xs"
+                  label="Parallel Workers"
+                  description="Worker threads used during table generation"
+                  data={WORKER_OPTIONS}
+                  value={String(executionOptions.workers)}
+                  allowDeselect={false}
+                  onChange={(v) => onExecutionOptionsChange?.({ workers: Number(v ?? '0') })}
+                />
+                <Select
+                  size="xs"
+                  label="Parquet Compression"
+                  description={
+                    hasParquet ? 'Codec applied to Parquet output' : 'Applies when Parquet format is selected'
+                  }
+                  data={PARQUET_COMPRESSION_OPTIONS}
+                  value={executionOptions.parquetCompression}
+                  allowDeselect={false}
+                  onChange={(v) =>
+                    onExecutionOptionsChange?.({
+                      parquetCompression: (v as ParquetCompressionCodec) ?? 'UNCOMPRESSED',
+                    })
+                  }
+                />
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+                <Switch
+                  size="xs"
+                  label="Parquet Native Logical Types"
+                  description="Emit native DECIMAL / DATE / TIMESTAMP for Snowflake, BigQuery, DuckDB, Spark"
+                  checked={executionOptions.parquetLogicalTypes}
+                  onChange={(e) => onExecutionOptionsChange?.({ parquetLogicalTypes: e.currentTarget.checked })}
+                />
+                <Switch
+                  size="xs"
+                  label="Skip Rollback Manifest"
+                  description={`Disable per-row JDBC rollback manifest for high-volume bulk loads${needsJdbc ? '' : ' (JDBC)'}`}
+                  checked={executionOptions.noManifest}
+                  onChange={(e) => onExecutionOptionsChange?.({ noManifest: e.currentTarget.checked })}
+                />
+              </SimpleGrid>
+            </Stack>
+          )}
+        </Box>
+
         {/* Per-DataSource Direct DB (JDBC) Connection Cards with Test Connection */}
         {needsJdbc && (
           <Stack gap="sm">
@@ -359,66 +463,47 @@ export function RunLauncherCard({
                   size="compact-xs"
                   variant="subtle"
                   leftSection={<Users size={12} />}
-                  onClick={onApplyFirstCredentialsToAll}
+                  onClick={props.onApplyFirstCredentialsToAll}
                 >
                   Copy credentials from {effectiveSources[0].name} to all
                 </Button>
               )}
             </Group>
             <SimpleGrid cols={{ base: 1, md: effectiveSources.length > 1 ? 2 : 1 }} spacing="sm">
-              {effectiveSources.map((ds, idx) => {
-                const spec = targets[ds.id] ?? {
-                  jdbcUrl: '',
-                  username: '',
-                  password: '',
-                  loadMode: 'APPEND' as const,
-                  allowProdOverride: false,
-                  provisionMissingTables: false,
-                };
-                return (
-                  <JdbcTargetCard
-                    key={ds.id}
-                    ds={ds}
-                    color={dataSourceColor(idx)}
-                    spec={spec}
-                    testResult={testResults[ds.id]}
-                    testing={testingDs === ds.id}
-                    onUpdate={(patch) => onUpdateTarget(ds.id, patch)}
-                    onTest={() => onTestTarget(ds)}
-                    onProvision={() => setProvisionDs(ds)}
-                  />
-                );
-              })}
+              {effectiveSources.map((ds, idx) => (
+                <JdbcTargetCard
+                  key={ds.id}
+                  ds={ds}
+                  color={dataSourceColor(idx)}
+                  spec={targets[ds.id] ?? EMPTY_JDBC_TARGET}
+                  testResult={props.testResults[ds.id]}
+                  testing={props.testingDs === ds.id}
+                  onUpdate={(patch) => props.onUpdateTarget(ds.id, patch)}
+                  onTest={() => props.onTestTarget(ds)}
+                  onProvision={() => setProvisionDs(ds)}
+                />
+              ))}
             </SimpleGrid>
           </Stack>
         )}
 
         {provisionDs && (
           <Suspense fallback={null}>
-            {(() => {
-              const spec = targets[provisionDs.id];
-              const rawPass = spec?.password ?? '';
-              const isRef = isSecretReference(rawPass);
-              return (
-                <TargetSchemaProvisionModal
-                  opened
-                  onClose={() => setProvisionDs(null)}
-                  workspace={workspace}
-                  jdbcUrl={spec?.jdbcUrl ?? ''}
-                  username={spec?.username ?? ''}
-                  password={isRef ? undefined : rawPass}
-                  passwordRef={isRef ? rawPass.trim() : undefined}
-                  dialect={provisionDs.dialect}
-                  dataSourceId={effectiveSources.length > 1 ? provisionDs.id : undefined}
-                  subsetTables={effectiveSubsetTables}
-                  includeChildTables={
-                    scopeMode === 'subset' && subsetTables.length > 0 ? includeChildTables : undefined
-                  }
-                  allowProtectedHost={Boolean(spec?.allowProdOverride)}
-                  canEdit={canEdit}
-                />
-              );
-            })()}
+            <TargetSchemaProvisionModal
+              opened
+              onClose={() => setProvisionDs(null)}
+              workspace={workspace}
+              jdbcUrl={provisionSpec?.jdbcUrl ?? ''}
+              username={provisionSpec?.username ?? ''}
+              password={provisionPassIsRef ? undefined : provisionRawPass}
+              passwordRef={provisionPassIsRef ? provisionRawPass.trim() : undefined}
+              dialect={provisionDs.dialect}
+              dataSourceId={effectiveSources.length > 1 ? provisionDs.id : undefined}
+              subsetTables={effectiveSubsetTables}
+              includeChildTables={scopeMode === 'subset' && subsetTables.length > 0 ? includeChildTables : undefined}
+              allowProtectedHost={Boolean(provisionSpec?.allowProdOverride)}
+              canEdit={canEdit}
+            />
           </Suspense>
         )}
       </Stack>

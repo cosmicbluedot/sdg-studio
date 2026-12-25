@@ -814,7 +814,7 @@ describe('useWorkspaceNavigation', () => {
     expect(result.current.selectedTable).toBe('public.ORDERS');
     expect(result.current.describeView('rules', 'public.ORDERS')).toBe('public.ORDERS');
     expect(result.current.describeView('rules', 'MISSING')).toBe('MISSING');
-    expect(result.current.describeView('runs', null)).toBe('Runs');
+    expect(result.current.describeView('runs', null)).toBe('Generate');
 
     // Push history navigation + goBack
     act(() => {
@@ -896,6 +896,60 @@ describe('useWorkspaceNavigation', () => {
     });
     expect(result.current.selectedTable).toBeNull();
     expect(document.title).toBe('Sign in · SDG Studio');
+  });
+
+  it('redirects /templates and /yaml?tab=vending aliases via replaceState', () => {
+    const replaceSpy = vi.spyOn(window.history, 'replaceState');
+    window.history.replaceState(null, '', '/projects/alpha/templates');
+    replaceSpy.mockClear();
+
+    const { result, unmount } = renderHook(() =>
+      useWorkspaceNavigation({
+        activeWs: 'alpha',
+        workspaces: [WORKSPACE_ALPHA],
+        schema: BASE_SCHEMA,
+        preferredTableRef: { current: undefined },
+        authLoaded: true,
+        authMe: null,
+        appBrandName: 'SDG Studio',
+        hasUnsaved: false,
+        undoCount: 0,
+        onSwitchProject: vi.fn().mockResolvedValue(undefined),
+        onGlobalSave: vi.fn().mockResolvedValue(undefined),
+        onUndoDraft: vi.fn(),
+        onToggleCommandPalette: vi.fn(),
+      })
+    );
+
+    expect(result.current.section).toBe('business-rules');
+    expect(result.current.rulesTab).toBe('templates');
+    expect(`${window.location.pathname}${window.location.search}`).toBe('/projects/alpha/business-rules?tab=templates');
+    expect(replaceSpy).toHaveBeenCalledWith(null, '', '/projects/alpha/business-rules?tab=templates');
+    unmount();
+
+    // /yaml?tab=vending redirects cleanly to /vending
+    window.history.replaceState(null, '', '/projects/alpha/yaml?tab=vending');
+    replaceSpy.mockClear();
+    const vendingHook = renderHook(() =>
+      useWorkspaceNavigation({
+        activeWs: 'alpha',
+        workspaces: [WORKSPACE_ALPHA],
+        schema: BASE_SCHEMA,
+        preferredTableRef: { current: undefined },
+        authLoaded: true,
+        authMe: null,
+        appBrandName: 'SDG Studio',
+        hasUnsaved: false,
+        undoCount: 0,
+        onSwitchProject: vi.fn().mockResolvedValue(undefined),
+        onGlobalSave: vi.fn().mockResolvedValue(undefined),
+        onUndoDraft: vi.fn(),
+        onToggleCommandPalette: vi.fn(),
+      })
+    );
+    expect(vendingHook.result.current.section).toBe('vending');
+    expect(`${window.location.pathname}${window.location.search}`).toBe('/projects/alpha/vending');
+    expect(replaceSpy).toHaveBeenCalledWith(null, '', '/projects/alpha/vending');
   });
 });
 

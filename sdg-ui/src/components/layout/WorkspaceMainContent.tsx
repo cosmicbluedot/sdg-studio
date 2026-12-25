@@ -1,6 +1,6 @@
-import { Suspense, lazy } from 'react';
-import { Badge, Button, Center, Group, Loader, Paper, Stack, Text } from '@mantine/core';
-import { Play, Plus, Sparkles } from 'lucide-react';
+import { Button, Card, Center, Loader, Stack, Text } from '@mantine/core';
+import { Plus } from 'lucide-react';
+import { lazy, Suspense } from 'react';
 import type {
   AuthMeResponse,
   DialectType,
@@ -14,26 +14,26 @@ import type {
 import type { NavSection } from '../../utils/routing';
 import type { BusinessRuleSectionId } from '../BusinessRulesPanel';
 import type { SettingsViewTab } from '../ProjectSettingsView';
-import type { YamlViewTab } from '../YamlCiCdView';
 import type { LivePreviewLaunchContext } from '../preview/LivePreviewDrawer';
+import type { RulesAndGatesTab } from '../RulesAndGatesView';
+import type { YamlViewTab } from '../YamlCiCdView';
 
 const AdminPortalView = lazy(() => import('../AdminPortalView').then((m) => ({ default: m.AdminPortalView })));
-const BusinessRulesOverview = lazy(() =>
-  import('../BusinessRulesOverview').then((m) => ({ default: m.BusinessRulesOverview }))
-);
 const ColumnRulesEditor = lazy(() => import('../ColumnRulesEditor').then((m) => ({ default: m.ColumnRulesEditor })));
 const CopyMaskView = lazy(() => import('../CopyMaskView').then((m) => ({ default: m.CopyMaskView })));
 const DataSourcesView = lazy(() => import('../DataSourcesView').then((m) => ({ default: m.DataSourcesView })));
+const DataVendingTab = lazy(() => import('../DataVendingTab').then((m) => ({ default: m.DataVendingTab })));
 const ErDiagram = lazy(() => import('../ErDiagram').then((m) => ({ default: m.ErDiagram })));
 const ProjectSettingsView = lazy(() =>
   import('../ProjectSettingsView').then((m) => ({ default: m.ProjectSettingsView }))
 );
+const RulesAndGatesView = lazy(() => import('../RulesAndGatesView').then((m) => ({ default: m.RulesAndGatesView })));
 const RunPanel = lazy(() => import('../RunPanel').then((m) => ({ default: m.RunPanel })));
-const TemplatesView = lazy(() => import('../TemplatesView').then((m) => ({ default: m.TemplatesView })));
 const YamlCiCdView = lazy(() => import('../YamlCiCdView').then((m) => ({ default: m.YamlCiCdView })));
 
 interface WorkspaceMainContentProps {
   section: NavSection;
+  rulesTab: RulesAndGatesTab;
   activeWs: string | null;
   workspaces: WorkspaceSummary[];
   schema: SchemaResponse | null;
@@ -60,12 +60,14 @@ interface WorkspaceMainContentProps {
   canCreateProjects: boolean;
   canDeleteActive: boolean;
   onSetSection: (sec: NavSection) => void;
+  onRulesTabChange: (tab: RulesAndGatesTab) => void;
   onNavigateTo: (
     nextSection: NavSection,
     opts?: {
       table?: string | null;
       focusSection?: BusinessRuleSectionId | null;
       focusColumn?: string | null;
+      rulesTab?: RulesAndGatesTab;
       pushHistory?: boolean;
     }
   ) => void;
@@ -96,6 +98,7 @@ interface WorkspaceMainContentProps {
 
 export function WorkspaceMainContent({
   section,
+  rulesTab,
   activeWs,
   workspaces,
   schema,
@@ -122,6 +125,7 @@ export function WorkspaceMainContent({
   canCreateProjects,
   canDeleteActive,
   onSetSection,
+  onRulesTabChange,
   onNavigateTo,
   onSwitchProject,
   onLoadWorkspaces,
@@ -170,67 +174,24 @@ export function WorkspaceMainContent({
       ) : activeWs && schema && config ? (
         <>
           {section === 'sources' && (
-            <Stack gap="md">
-              {(schema.tables.length === 0 || Object.keys(config.tables ?? {}).length === 0) && (
-                <Paper withBorder p="md" radius="md" style={{ borderLeft: '4px solid var(--mantine-color-indigo-6)' }}>
-                  <Group justify="space-between" wrap="wrap" gap="sm">
-                    <div>
-                      <Text fw={700} size="sm">
-                        Quick Start Workflow for {activeWs}
-                      </Text>
-                      <Text size="xs" c="dimmed">
-                        1. Upload DDLs or Connect Live DB below → 2. Click Auto-Configure Rules → 3. Generate SQL or
-                        load directly into your DBs.
-                      </Text>
-                    </div>
-                    <Group gap="xs">
-                      <Badge size="sm" color={schema.tables.length > 0 ? 'teal' : 'indigo'} variant="light">
-                        {schema.tables.length > 0 ? `✓ ${schema.tables.length} tables loaded` : '1. Load schema'}
-                      </Badge>
-                      {schema.tables.length > 0 && (
-                        <Button
-                          size="xs"
-                          variant="default"
-                          leftSection={<Sparkles size={13} />}
-                          onClick={onOpenSmartRules}
-                        >
-                          2. Auto-Configure Rules
-                        </Button>
-                      )}
-                      {schema.tables.length > 0 && (
-                        <Button
-                          size="xs"
-                          variant="filled"
-                          color="indigo"
-                          leftSection={<Play size={13} />}
-                          onClick={() => onSetSection('runs')}
-                        >
-                          3. Generate Data
-                        </Button>
-                      )}
-                    </Group>
-                  </Group>
-                </Paper>
-              )}
-
-              <DataSourcesView
-                workspace={activeWs}
-                schema={schema}
-                config={config}
-                canEdit={canEditActive}
-                onRefresh={onRefreshActiveProject}
-                onOpenUploadDdl={onOpenUploadDdl}
-                onOpenLiveDb={onOpenLiveDb}
-                onOpenZeroPiiProfiler={onOpenProfiler}
-                onOpenAutoPii={onOpenPii}
-                onOpenViewSynthesis={onOpenViewSynthesis}
-                onOpenScopeModal={onOpenScopeModal}
-                onUpdateProjectScope={onUpdateProjectScope}
-                onSelectTable={(fq, focusSec) =>
-                  onNavigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })
-                }
-              />
-            </Stack>
+            <DataSourcesView
+              workspace={activeWs}
+              schema={schema}
+              config={config}
+              canEdit={canEditActive}
+              onRefresh={onRefreshActiveProject}
+              onOpenUploadDdl={onOpenUploadDdl}
+              onOpenLiveDb={onOpenLiveDb}
+              onOpenSmartRules={onOpenSmartRules}
+              onOpenZeroPiiProfiler={onOpenProfiler}
+              onOpenAutoPii={onOpenPii}
+              onOpenViewSynthesis={onOpenViewSynthesis}
+              onOpenScopeModal={onOpenScopeModal}
+              onUpdateProjectScope={onUpdateProjectScope}
+              onSelectTable={(fq, focusSec) =>
+                onNavigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })
+              }
+            />
           )}
 
           {section === 'diagram' && (
@@ -253,32 +214,21 @@ export function WorkspaceMainContent({
             />
           )}
 
-          {section === 'business-rules' && (
-            <BusinessRulesOverview
+          {(section === 'business-rules' || section === 'templates') && (
+            <RulesAndGatesView
               workspace={activeWs}
               schema={schema}
               config={config}
               isDirty={isConfigDirty}
               canEdit={canEditActive}
+              activeTab={section === 'templates' ? 'templates' : rulesTab}
+              onTabChange={onRulesTabChange}
               onConfigChange={onConfigDraftChange}
               onSaveConfig={onSaveConfig}
               onRevertConfig={onRevertConfig}
               onJumpToTable={(fq, focusSec) =>
                 onNavigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })
               }
-            />
-          )}
-
-          {section === 'templates' && (
-            <TemplatesView
-              schema={schema}
-              config={config}
-              isDirty={isConfigDirty}
-              canEdit={canEditActive}
-              onConfigChange={onConfigDraftChange}
-              onSaveConfig={onSaveConfig}
-              onRevertConfig={onRevertConfig}
-              onOpenBusinessRules={() => onNavigateTo('business-rules', { pushHistory: true })}
             />
           )}
 
@@ -304,18 +254,27 @@ export function WorkspaceMainContent({
                 }
               />
             ) : (
-              <Text c="dimmed">Select a table from the left sidebar or upload a DDL under Data Sources.</Text>
+              <Text c="dimmed">Select a table from Schema or upload a DDL to configure column rules.</Text>
             ))}
+
+          {section === 'vending' && (
+            <Card withBorder shadow="xs" padding="md">
+              <DataVendingTab
+                workspace={activeWs}
+                tables={schema.tables}
+                canEdit={canEditActive}
+                canRun={canRunActive}
+              />
+            </Card>
+          )}
 
           {section === 'yaml' && (
             <YamlCiCdView
               workspace={activeWs}
               seed={config.seed}
-              tables={schema.tables}
               yamlText={yamlText}
               isYamlDirty={isYamlDirty}
               canEdit={canEditActive}
-              canRun={canRunActive}
               currentVersion={projectVersion}
               storageMode={storageMode}
               storageEngine={storageEngine}

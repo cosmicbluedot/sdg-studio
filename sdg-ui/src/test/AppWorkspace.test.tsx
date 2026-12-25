@@ -307,16 +307,17 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
       expect(screen.getByRole('textbox', { name: 'Active project' })).toHaveValue('alpha-billing');
     });
 
-    // Open New Project modal and close it
-    await user.click(screen.getByRole('button', { name: /New Project/i }));
+    // Open New Project modal via Project options menu and close it
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    await user.click(await screen.findByText('New Project'));
     const newProjDialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
     expect(newProjDialog).toBeVisible();
     const newProjClose = newProjDialog.querySelector('button.mantine-Modal-close') as HTMLButtonElement | null;
     if (newProjClose) await user.click(newProjClose);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    // Open Auto-Configure smart rules modal and close it
-    await user.click(screen.getByRole('button', { name: 'Auto-Configure' }));
+    // Open Auto-Configure smart rules modal from Schema Post-Import Smart Strip and close it
+    await user.click(screen.getByRole('button', { name: /Auto-Configure Rules/i }));
     await waitFor(() => {
       expect(api.suggestSmartRules).toHaveBeenCalledWith('alpha-billing', expect.anything());
     });
@@ -325,37 +326,46 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
     if (smartClose) await user.click(smartClose);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    // Open Zero-PII Profile and Auto-PII Scan modals from Schema toolbar
-    await user.click(screen.getByRole('button', { name: /Zero-PII Profile/i }));
-    const profDialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
+    // Open Zero-PII Profile and Auto-PII Scan modals from Schema Accelerate menu
+    await user.click(screen.getByRole('button', { name: 'Accelerate' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Zero-PII Profile/i }));
+    const profDialog = await screen.findByRole('dialog', {}, { timeout: 10000 });
     expect(profDialog).toBeVisible();
     const profClose = profDialog.querySelector('button.mantine-Modal-close') as HTMLButtonElement | null;
     if (profClose) await user.click(profClose);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: /Auto-PII Scan/i }));
+    await user.click(screen.getByRole('button', { name: 'Accelerate' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Auto-PII Scan/i }));
     await waitFor(() => {
       expect(api.scanPii).toHaveBeenCalled();
     });
-    const piiDialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
+    const piiDialog = await screen.findByRole('dialog', {}, { timeout: 10000 });
     const piiClose = piiDialog.querySelector('button.mantine-Modal-close') as HTMLButtonElement | null;
     if (piiClose) await user.click(piiClose);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    // Toggle light/dark theme button
-    await user.click(screen.getByRole('button', { name: 'Toggle theme' }));
+    // Toggle light/dark theme inside consolidated User Avatar Menu
+    await user.click(screen.getByRole('button', { name: /Alex Admin/i }));
+    await user.click(await screen.findByRole('menuitem', { name: /Toggle theme/i }));
 
-    // Navigate via sidebar to Rules, Templates, Integrate, Settings, and back home via Brand header
-    await user.click(screen.getByText('Rules', { exact: true }));
+    // Navigate via 3-zone sidebar to Rules & Gates, Vending, Integrate, Settings, and back home via Brand header
+    await user.click(screen.getByTestId('nav-business-rules'));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/business-rules'));
+    await user.click(await screen.findByRole('tab', { name: /Templates & Quality Gates/i }));
+    await waitFor(() =>
+      expect(`${window.location.pathname}${window.location.search}`).toBe(
+        '/projects/alpha-billing/business-rules?tab=templates'
+      )
+    );
 
-    await user.click(screen.getByText('Templates', { exact: true }));
-    await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/templates'));
+    await user.click(screen.getByTestId('nav-vending'));
+    await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/vending'));
 
-    await user.click(screen.getByText('Integrate', { exact: true }));
+    await user.click(screen.getByTestId('nav-yaml'));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/yaml'));
 
-    await user.click(screen.getByText('Settings', { exact: true }));
+    await user.click(screen.getByTestId('nav-settings'));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/settings'));
 
     await user.click(screen.getByRole('button', { name: /Go to SDG Studio Home/i }));
@@ -404,12 +414,12 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
     );
     expect(await screen.findByText(/ID is NOT NULL/i, {}, { timeout: 5000 })).toBeVisible();
 
-    // Navigate to Integrate (YAML) and open version history tab via header revision badge
-    await user.click(screen.getByText('Integrate', { exact: true }));
+    // Navigate to Integrate (YAML) and open revision history via Project options dropdown
+    await user.click(screen.getByTestId('nav-yaml'));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/yaml'));
 
-    const versionBadge = screen.getByText('v5');
-    await user.click(versionBadge);
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    await user.click(await screen.findByText('Revision History'));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/yaml'));
 
     // Click Reload from DDLs button on the validation banner
@@ -417,26 +427,22 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
     await user.click(screen.getByRole('button', { name: /Reload from DDLs/i }));
     await waitFor(() => expect(reloadDdlSpy).toHaveBeenCalledWith('alpha-billing'));
 
-    // Open table studio (Columns) -> renders WorkspaceBreadcrumbBar -> navigate back via Back button & Schema
+    // Open table studio (Columns) -> renders WorkspaceBreadcrumbBar -> navigate back via All Business Rules
     const sidebarNav = screen.getByRole('navigation');
-    await user.click(within(sidebarNav).getByText('Schema', { exact: true }));
+    await user.click(within(sidebarNav).getByTestId('nav-sources'));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/sources'));
     await user.click(screen.getByRole('button', { name: 'Columns' }));
     await waitFor(() => expect(window.location.pathname).toContain('/tables/'));
     await user.click(screen.getByRole('button', { name: /All Business Rules/i }));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/business-rules'));
 
-    // Open Command Palette via header button (responsive: "Search or jump..." at >=lg, "Jump to table or page" at <lg)
-    await user.click(screen.getByRole('button', { name: /Search or jump|Jump to table or page/i }));
+    // Open Command Palette via header quiet command trigger and navigate via keyboard
+    await user.click(screen.getAllByRole('button', { name: /Search tables, columns, rules, or actions/i })[0]);
     const cmdDialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
-    const cmdInput = within(cmdDialog).getByRole('textbox');
+    const cmdInput = within(cmdDialog).getByRole('combobox');
     await user.type(cmdInput, 'JDBC Drivers');
-    const driversOption = within(cmdDialog).queryByText(/JDBC Drivers/i);
-    if (driversOption) {
-      await user.click(driversOption);
-    } else {
-      await user.keyboard('{Escape}');
-    }
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/settings'));
   });
 
   it('renders OidcSignInGate and skips workspace fetches when OIDC user is unauthenticated', async () => {

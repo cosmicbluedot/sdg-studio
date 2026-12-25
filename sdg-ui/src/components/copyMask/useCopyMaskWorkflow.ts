@@ -15,8 +15,10 @@ import {
   resolveProjectScope,
   type TableDef,
 } from '../../types';
+import type { AutoMaskFindingTarget } from './CopyMaskPiiMatrix';
 import { buildCopyMaskCliSnippet, loadSessionCreds, type SessionCreds, saveSessionCreds } from './copyMaskConstants';
 import {
+  buildAutoMaskPatch,
   buildClearTableMasksPatch,
   buildColumnFpePatch,
   buildColumnMaskPatch,
@@ -32,6 +34,7 @@ import {
   resolveMigrationScope,
   validateMigrationLaunch,
 } from './copyMaskPolicyBuilders';
+import { useCopyMaskPolicyReport } from './useCopyMaskPolicyReport';
 
 export interface UseCopyMaskWorkflowParams {
   workspace: string;
@@ -93,6 +96,8 @@ export function useCopyMaskWorkflow({
   const { subscribe } = useRunStream(workspace);
 
   const masking: MaskingConfig = config.masking ?? buildDefaultMaskingConfig(config.chunkCommitSize);
+  const maskingExemptions = (masking as MaskingConfig & { exemptions?: Record<string, Record<string, string>> })
+    .exemptions;
 
   const projectScope = useMemo(() => resolveProjectScope(tables, config.projectTables), [tables, config.projectTables]);
   const [tableScopeChoice, setTableScopeChoice] = useState<'project' | 'all' | 'custom'>(() => {
@@ -167,10 +172,42 @@ export function useCopyMaskWorkflow({
     }
   }, [filteredPiiTables, scopedTablesForSource.length, activePiiTable]);
 
+  const { policyReport, policyReportLoading } = useCopyMaskPolicyReport({
+    workspace,
+    enabled: step === 1,
+    includedTables: effectiveIncludedTables,
+    masksByTable: masking.tables,
+    exemptions: maskingExemptions,
+  });
+
   const selectedTableDef = useMemo(
     () => scopedTablesForSource.find((t) => formatTableId(t.id) === activePiiTable) ?? null,
     [scopedTablesForSource, activePiiTable]
   );
+
+  function selectPiiTableFromMatrix(tableFq: string) {
+    if (piiTableSearch.trim() && !tableFq.toLowerCase().includes(piiTableSearch.trim().toLowerCase())) {
+      setPiiTableSearch('');
+    }
+    if (piiTableFilter === 'pii' && Object.keys(masking.tables?.[tableFq] ?? {}).length === 0) {
+      setPiiTableFilter(migrationScopeResolved.ids.has(tableFq) ? 'selected' : 'all');
+    } else if (piiTableFilter === 'selected' && !migrationScopeResolved.ids.has(tableFq)) {
+      setPiiTableFilter('all');
+    }
+    setActivePiiTable(tableFq);
+  }
+
+  function handleAutoMaskUnmasked(targets: AutoMaskFindingTarget[]) {
+    if (targets.length === 0) return;
+    const { tables: nextTables, addedCount } = buildAutoMaskPatch(masking.tables, targets);
+    if (addedCount === 0) return;
+    updateMasking({ tables: nextTables });
+    notifications.show({
+      title: 'Unmasked PII Columns Masked',
+      message: `Applied detected masking strategies to ${addedCount} unmasked PII column${addedCount === 1 ? '' : 's'}. Review and click Save Policy.`,
+      color: 'teal',
+    });
+  }
 
   function invalidateTransientRunState() {
     setPreviewData(null);
@@ -445,12 +482,16 @@ export function useCopyMaskWorkflow({
     totalConfiguredPiiCols,
     filteredPiiTables,
     selectedTableDef,
+    policyReport,
+    policyReportLoading,
     cliSnippet,
     updateCreds,
     updateMasking,
     setColumnMask,
     setColumnFpe,
     clearTableMasks,
+    selectPiiTableFromMatrix,
+    handleAutoMaskUnmasked,
     handleInspectRunFile,
     handleAutoDetectPii,
     handleTestConnection,

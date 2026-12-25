@@ -5,6 +5,7 @@ import {
   authenticateIfNeeded,
   collectBlockingWcag22Violations,
   navigateSection,
+  openSchemaAccelerator,
   selectProject,
   setColorScheme,
 } from './helpers';
@@ -61,7 +62,7 @@ test.describe('SDG Studio v0.3.0 Studio Features (Live Preview, SQL View Synthes
     await selectProject(page, 'enterprise-invariants');
     await navigateSection(page, 'Schema');
 
-    await page.getByRole('button', { name: /From SQL View/i }).click();
+    await openSchemaAccelerator(page, /From SQL View/i);
     const modal = page.getByRole('dialog');
     await expect(modal).toBeVisible();
     await expect(modal.getByText(/Populate Tables from SQL View/i)).toBeVisible();
@@ -166,7 +167,7 @@ test.describe('SDG Studio v0.3.0 Studio Features (Live Preview, SQL View Synthes
     await page.getByRole('button', { name: /Browse All \d+ Tables/i }).click();
 
     // 2. Open Dual-Pane Bulk Scope Manager (no MultiSelect dropdown)
-    await page.getByRole('button', { name: /Bulk Scope/i }).click();
+    await openSchemaAccelerator(page, /Bulk Scope/i);
     const scopeDialog = page.getByRole('dialog');
     await expect(scopeDialog).toBeVisible();
     await expect(scopeDialog.getByText(/Dual-Pane Catalog/i)).toBeVisible();

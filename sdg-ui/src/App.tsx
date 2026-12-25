@@ -1,7 +1,7 @@
-import { useCallback, useState } from 'react';
 import { Alert, AppShell, Text, useMantineColorScheme } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { ShieldCheck } from 'lucide-react';
+import { useCallback, useState } from 'react';
 import { AuthzProvider } from './auth/AuthzContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppHeader } from './components/layout/AppHeader';
@@ -23,7 +23,8 @@ import { formatTableId, type SchemaDiff } from './types';
 
 export function App() {
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
-  const { sidebarWidth, resizingSidebar, handleStartSidebarResize } = useSidebarResize(246, 210, 420);
+  const { sidebarWidth, resizingSidebar, handleStartSidebarResize } = useSidebarResize(220, 200, 420);
+  const [mobileNavOpened, setMobileNavOpened] = useState(false);
 
   // Lightweight modal / overlay toggles
   const [diffOpen, setDiffOpen] = useState(false);
@@ -123,11 +124,17 @@ export function App() {
       role={session.activeUserRole}
       openMode={session.openAuthMode}
     >
-      <AppShell header={{ height: 62 }} navbar={{ width: sidebarWidth, breakpoint: 'sm' }} padding="lg">
+      <AppShell
+        header={{ height: 56 }}
+        navbar={{ width: sidebarWidth, breakpoint: 'sm', collapsed: { mobile: !mobileNavOpened } }}
+        padding="lg"
+      >
         <AppHeader
           appBrandName={session.appBrandName}
           colorScheme={colorScheme}
           onToggleColorScheme={() => toggleColorScheme()}
+          mobileNavOpened={mobileNavOpened}
+          onToggleMobileNav={() => setMobileNavOpened((o) => !o)}
           workspaces={session.workspaces}
           activeWs={session.activeWs}
           activeSummary={session.activeSummary}
@@ -141,7 +148,6 @@ export function App() {
           authMe={session.authMe}
           openAuthMode={session.openAuthMode}
           activeUserRole={session.activeUserRole}
-          canEditActive={session.canEditActive}
           canCreateProjects={session.canCreateProjects}
           onGoHome={() => nav.navigateTo('sources')}
           onSwitchProject={(name) => void session.switchProject(name)}
@@ -155,7 +161,6 @@ export function App() {
           }}
           onOpenLivePreview={handleOpenLivePreview}
           livePreviewTooltip={livePreviewTooltip}
-          onOpenSmartRules={modals.handleOpenSmartRules}
           onOpenNewProject={() => modals.setNewWsOpen(true)}
           onSwitchDevPersona={(email) =>
             void session.handleSwitchDevPersona(email, () => {
@@ -169,10 +174,8 @@ export function App() {
 
         <AppSidebar
           section={nav.section}
-          tableCount={session.schema?.tables.length ?? 0}
-          activeTableDef={activeTableDef}
+          tables={session.schema?.tables ?? []}
           config={draft.config}
-          projectRunCount={session.projectRunCount}
           resizingSidebar={resizingSidebar}
           onStartSidebarResize={handleStartSidebarResize}
           onNavigate={(sec) => nav.navigateTo(sec)}
@@ -184,6 +187,7 @@ export function App() {
             nav.setSettingsInitialTab('general');
             nav.navigateTo('settings');
           }}
+          onCloseMobileNav={() => setMobileNavOpened(false)}
         />
 
         <AppShell.Main>
@@ -247,6 +251,7 @@ export function App() {
 
             <WorkspaceMainContent
               section={nav.section}
+              rulesTab={nav.rulesTab}
               activeWs={session.activeWs}
               workspaces={session.workspaces}
               schema={session.schema}
@@ -273,6 +278,7 @@ export function App() {
               canCreateProjects={session.canCreateProjects}
               canDeleteActive={session.canDeleteActive}
               onSetSection={nav.setSection}
+              onRulesTabChange={nav.setRulesTab}
               onNavigateTo={nav.navigateTo}
               onSwitchProject={session.switchProject}
               onLoadWorkspaces={session.loadWorkspaces}
@@ -389,6 +395,7 @@ export function App() {
           onOpenLivePreview={handleOpenLivePreview}
           onOpenViewSynthesis={() => setViewSynthesisOpen(true)}
           onOpenNewWs={() => modals.setNewWsOpen(true)}
+          onToggleColorScheme={() => toggleColorScheme()}
           onSwitchProject={(name) => void session.switchProject(name)}
           driftDiff={driftDiff}
           onCloseDrift={() => setDriftDiff(null)}

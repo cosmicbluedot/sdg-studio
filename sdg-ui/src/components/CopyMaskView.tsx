@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Group, Stack, Stepper, Text, ThemeIcon } from '@mantine/core';
+import { Badge, Button, Group, Paper, Stack, Stepper, Text, ThemeIcon } from '@mantine/core';
 import { Lock, RotateCcw, Save, ShieldAlert } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import type { DataSourceConfig, MaskStrategy, ProjectConfig, TableDef } from '../types';
@@ -56,53 +56,52 @@ export function CopyMaskView({
 
   return (
     <Stack gap="md">
-      <Card withBorder shadow="xs" padding="md">
-        <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <Group gap="xs" wrap="wrap">
-              <ThemeIcon size="md" variant="light" color="indigo">
-                <ShieldAlert size={16} />
-              </ThemeIcon>
-              <ProjectPageTitle title="Copy & Mask Migration" workspace={workspace} />
-              <Badge size="xs" color="teal" variant="light" leftSection={<Lock size={10} />}>
-                HMAC-SHA256 &amp; FPE · Read-Only Source · Zero Saved Passwords
+      <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Group gap="xs" wrap="wrap">
+            <ThemeIcon size="md" variant="light" color="indigo">
+              <ShieldAlert size={16} aria-hidden="true" />
+            </ThemeIcon>
+            <ProjectPageTitle title="Copy & Mask Migration" workspace={workspace} />
+            <Badge size="xs" color="teal" variant="light" leftSection={<Lock size={10} aria-hidden="true" />}>
+              HMAC-SHA256 &amp; FPE · Read-Only Source · Zero Saved Passwords
+            </Badge>
+            {isDirty && (
+              <Badge size="xs" color="orange" variant="light">
+                Unsaved policy
               </Badge>
-              {isDirty && (
-                <Badge size="xs" color="orange" variant="light">
-                  Unsaved policy
-                </Badge>
-              )}
-            </Group>
-            <Text size="xs" c="dimmed" mt={4}>
-              Copy live data from a Source database to a Target Dev/QA database (or SQL/CSV/Parquet) while
-              deterministically masking PII columns — with FK-coherent subsetting or target FK suspension.
-            </Text>
-          </div>
-          {canEditPolicy && (
-            <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
-              <Button
-                size="xs"
-                variant="default"
-                leftSection={<RotateCcw size={13} />}
-                disabled={!isDirty}
-                onClick={onRevertConfig}
-              >
-                Revert
-              </Button>
-              <Button
-                size="xs"
-                color="indigo"
-                leftSection={<Save size={13} />}
-                disabled={!isDirty}
-                loading={wf.saving}
-                onClick={wf.handleSavePolicy}
-              >
-                Save Policy
-              </Button>
-            </Group>
-          )}
-        </Group>
-      </Card>
+            )}
+          </Group>
+          <Text size="xs" c="dimmed" mt={4}>
+            Copy live data from a Source database to a Target Dev/QA database (or SQL/CSV/Parquet) while
+            deterministically masking PII columns — with FK-coherent subsetting or target FK suspension.
+          </Text>
+        </div>
+        {canEditPolicy && (
+          <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
+            <Button
+              size="xs"
+              variant="default"
+              leftSection={<RotateCcw size={13} aria-hidden="true" />}
+              disabled={!isDirty}
+              onClick={onRevertConfig}
+            >
+              Revert
+            </Button>
+            <Button
+              size="xs"
+              color="indigo"
+              leftSection={<Save size={13} aria-hidden="true" />}
+              disabled={!isDirty}
+              loading={wf.saving}
+              onClick={wf.handleSavePolicy}
+            >
+              Save Policy
+            </Button>
+          </Group>
+        )}
+      </Group>
+
       {!canRun ? (
         <CopyMaskReadOnlyPolicyCard
           workspace={workspace}
@@ -110,29 +109,30 @@ export function CopyMaskView({
           totalConfiguredPiiCols={wf.totalConfiguredPiiCols}
         />
       ) : (
-        <Card withBorder shadow="xs" padding="md">
-          <Stepper
-            active={wf.step === 3 && wf.activeRun?.status === 'COMPLETED' ? 4 : wf.step}
-            onStepClick={wf.setStep}
-            size="sm"
-            color="indigo"
-            mb="lg"
-          >
-            <Stepper.Step
-              label="1. Connections & Scope"
-              description={
-                wf.masking.subset?.enabled && wf.masking.subset.anchorTable
-                  ? `Subset: ${wf.masking.subset.anchorTable}`
-                  : 'Source → Target & FK mode'
-              }
-            />
-            <Stepper.Step
-              label="2. Per-Table PII Policy"
-              description={`${wf.totalConfiguredPiiCols} column${wf.totalConfiguredPiiCols === 1 ? '' : 's'} masked`}
-            />
-            <Stepper.Step label="3. Dry-Run Preview" description="Zero-PII leak & pre-flight" />
-            <Stepper.Step label="4. Run & Audit" description="Live stream & rollback" />
-          </Stepper>
+        <Stack gap="md">
+          <Paper withBorder px="md" py="sm" radius="md">
+            <Stepper
+              active={wf.step === 3 && wf.activeRun?.status === 'COMPLETED' ? 4 : wf.step}
+              onStepClick={wf.setStep}
+              size="sm"
+              color="indigo"
+            >
+              <Stepper.Step
+                label="1. Connections & Scope"
+                description={
+                  wf.masking.subset?.enabled && wf.masking.subset.anchorTable
+                    ? `Subset: ${wf.masking.subset.anchorTable}`
+                    : 'Source → Target & FK mode'
+                }
+              />
+              <Stepper.Step
+                label="2. Per-Table PII Policy"
+                description={`${wf.totalConfiguredPiiCols} column${wf.totalConfiguredPiiCols === 1 ? '' : 's'} masked`}
+              />
+              <Stepper.Step label="3. Dry-Run Preview" description="Zero-PII leak & pre-flight" />
+              <Stepper.Step label="4. Run & Audit" description="Live stream & rollback" />
+            </Stepper>
+          </Paper>
 
           {wf.step === 0 && (
             <CopyMaskStep1Connections
@@ -188,9 +188,13 @@ export function CopyMaskView({
               canEditPolicy={canEditPolicy}
               savedMaskingTables={savedMaskingTables}
               migrationScopeResolved={wf.migrationScopeResolved}
+              policyReport={wf.policyReport}
+              policyReportLoading={wf.policyReportLoading}
               onSearchChange={wf.setPiiTableSearch}
               onFilterChange={wf.setPiiTableFilter}
               onSelectTable={wf.setActivePiiTable}
+              onSelectTableFromMatrix={wf.selectPiiTableFromMatrix}
+              onAutoMaskUnmasked={wf.handleAutoMaskUnmasked}
               onSetColumnMask={wf.setColumnMask}
               onSetColumnFpe={wf.setColumnFpe}
               onClearTableMasks={wf.clearTableMasks}
@@ -236,7 +240,7 @@ export function CopyMaskView({
               onBack={() => wf.setStep(2)}
             />
           )}
-        </Card>
+        </Stack>
       )}
 
       {wf.provisionOpen && (
