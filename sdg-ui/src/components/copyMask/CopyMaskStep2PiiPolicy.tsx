@@ -14,7 +14,7 @@ import {
   TextInput,
   UnstyledButton,
 } from '@mantine/core';
-import { ArrowRight, KeyRound, Lock, Search, Sparkles, Table2 } from 'lucide-react';
+import { KeyRound, Lock, Search, Sparkles, Table2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { PiiPolicyReport } from '../../api/runsApi';
 import { type FpeColumnConfig, formatTableId, type MaskingConfig, type MaskStrategy, type TableDef } from '../../types';
@@ -35,7 +35,8 @@ interface CopyMaskStep2PiiPolicyProps {
   activePiiTable: string | null;
   masking: MaskingConfig;
   piiTableSearch: string;
-  piiTableFilter: 'selected' | 'all' | 'pii';
+  piiTableFilter: 'selected' | 'all' | 'pii' | 'blockers';
+  blockerCount?: number;
   scanningPii: boolean;
   canEditPolicy?: boolean;
   savedMaskingTables?: Record<string, Record<string, MaskStrategy>>;
@@ -43,7 +44,7 @@ interface CopyMaskStep2PiiPolicyProps {
   policyReport?: PiiPolicyReport | null;
   policyReportLoading?: boolean;
   onSearchChange: (val: string) => void;
-  onFilterChange: (val: 'selected' | 'all' | 'pii') => void;
+  onFilterChange: (val: 'selected' | 'all' | 'pii' | 'blockers') => void;
   onSelectTable: (fq: string) => void;
   onSelectTableFromMatrix?: (fq: string) => void;
   onAutoMaskUnmasked?: (targets: AutoMaskFindingTarget[]) => void;
@@ -51,8 +52,6 @@ interface CopyMaskStep2PiiPolicyProps {
   onSetColumnFpe: (tableFq: string, colName: string, cfg: FpeColumnConfig | null) => void;
   onClearTableMasks: (tableFq: string) => void;
   onAutoDetectPii: () => void;
-  onBack: () => void;
-  onNext: () => void;
 }
 
 export function CopyMaskStep2PiiPolicy({
@@ -66,6 +65,7 @@ export function CopyMaskStep2PiiPolicy({
   masking,
   piiTableSearch,
   piiTableFilter,
+  blockerCount = 0,
   scanningPii,
   canEditPolicy = true,
   savedMaskingTables = {},
@@ -81,8 +81,6 @@ export function CopyMaskStep2PiiPolicy({
   onSetColumnFpe,
   onClearTableMasks,
   onAutoDetectPii,
-  onBack,
-  onNext,
 }: CopyMaskStep2PiiPolicyProps) {
   const [testerOpen, setTesterOpen] = useState(false);
   const [testerStrategy, setTesterStrategy] = useState<MaskStrategy>('FPE_FORMAT');
@@ -158,13 +156,14 @@ export function CopyMaskStep2PiiPolicy({
               <SegmentedControl
                 size="xs"
                 value={piiTableFilter}
-                onChange={(v) => onFilterChange(v as 'selected' | 'all' | 'pii')}
+                onChange={(v) => onFilterChange(v as 'selected' | 'all' | 'pii' | 'blockers')}
                 data={[
                   { value: 'selected', label: `In Scope (${migrationScopeResolved.ids.size})` },
                   ...(migrationScopeResolved.isSubset
                     ? [{ value: 'all', label: `All (${scopedTablesForSource.length})` }]
                     : []),
                   { value: 'pii', label: 'Has PII' },
+                  ...(blockerCount > 0 ? [{ value: 'blockers', label: `Blockers (${blockerCount})` }] : []),
                 ]}
               />
               <ScrollArea mah={420}>
@@ -378,15 +377,6 @@ export function CopyMaskStep2PiiPolicy({
           </Paper>
         </Grid.Col>
       </Grid>
-
-      <Group justify="space-between">
-        <Button variant="default" size="xs" onClick={onBack}>
-          Back
-        </Button>
-        <Button rightSection={<ArrowRight size={14} aria-hidden="true" />} color="indigo" onClick={onNext}>
-          Next: Dry-Run Preview
-        </Button>
-      </Group>
 
       <FpeTesterModal
         opened={testerOpen}

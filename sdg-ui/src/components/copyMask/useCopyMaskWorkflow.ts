@@ -37,11 +37,15 @@ import {
 } from './copyMaskPolicyBuilders';
 import { useCopyMaskPolicyReport } from './useCopyMaskPolicyReport';
 
+export type CopyMaskTab = 'scope' | 'policy';
+
 export interface UseCopyMaskWorkflowParams {
   workspace: string;
   dataSources: DataSourceConfig[];
   tables: TableDef[];
   config: ProjectConfig;
+  initialTab?: CopyMaskTab;
+  canRun?: boolean;
   onConfigChange: (updated: ProjectConfig) => void;
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
   onRunCreated?: () => void;
@@ -52,6 +56,8 @@ export function useCopyMaskWorkflow({
   dataSources,
   tables,
   config,
+  initialTab = 'scope',
+  canRun = true,
   onConfigChange,
   onSaveConfig,
   onRunCreated,
@@ -61,7 +67,8 @@ export function useCopyMaskWorkflow({
       ? dataSources
       : [{ id: 'default', name: 'Primary Database', dialect: config.dialect, ddlFiles: [] }];
 
-  const [step, setStep] = useState(0);
+  const [activeTab, setActiveTab] = useState<CopyMaskTab>(initialTab);
+  const [dryRunOpen, setDryRunOpen] = useState(false);
   const [creds, setCreds] = useState<SessionCreds>(() => loadSessionCreds(workspace, effectiveSources));
   const [formats, setFormats] = useState<ExportFormat[]>(['JDBC', 'SQL']);
   const [maskSecret, setMaskSecret] = useState('');
@@ -77,7 +84,7 @@ export function useCopyMaskWorkflow({
   const [targetTestMsg, setTargetTestMsg] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const [piiTableSearch, setPiiTableSearch] = useState('');
-  const [piiTableFilter, setPiiTableFilter] = useState<'selected' | 'all' | 'pii'>('selected');
+  const [piiTableFilter, setPiiTableFilter] = useState<'selected' | 'all' | 'pii' | 'blockers'>('selected');
   const [activePiiTable, setActivePiiTable] = useState<string | null>(null);
   const [scanningPii, setScanningPii] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -132,8 +139,9 @@ export function useCopyMaskWorkflow({
     setTargetTestMsg(null);
     setPreviewData(null);
     setActiveRun(null);
-    setStep(0);
-  }, [workspace]);
+    setActiveTab(initialTab);
+    setDryRunOpen(false);
+  }, [workspace, initialTab]);
 
   const scopedTablesForSource = useMemo(() => {
     if (dataSources.length <= 1) return tables;
@@ -150,6 +158,24 @@ export function useCopyMaskWorkflow({
     [masking.tables, migrationScopeResolved]
   );
 
+  const { policyReport, policyReportLoading } = useCopyMaskPolicyReport({
+    workspace,
+    enabled: canRun,
+    includedTables: effectiveIncludedTables,
+    masksByTable: masking.tables,
+    exemptions: maskingExemptions,
+  });
+
+  const blockerTableKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of policyReport?.findings ?? []) {
+      if (f.status === 'UNMASKED_BLOCKER' || f.fkCoherenceDrift) {
+        set.add(f.table.toUpperCase());
+      }
+    }
+    return set;
+  }, [policyReport]);
+
   const filteredPiiTables = useMemo(
     () =>
       filterScopedPiiTables(
@@ -157,9 +183,10 @@ export function useCopyMaskWorkflow({
         piiTableSearch,
         piiTableFilter,
         masking.tables,
-        migrationScopeResolved
+        migrationScopeResolved,
+        blockerTableKeys
       ),
-    [scopedTablesForSource, piiTableSearch, piiTableFilter, masking.tables, migrationScopeResolved]
+    [scopedTablesForSource, piiTableSearch, piiTableFilter, masking.tables, migrationScopeResolved, blockerTableKeys]
   );
 
   useEffect(() => {
@@ -171,14 +198,6 @@ export function useCopyMaskWorkflow({
     }
   }, [filteredPiiTables, scopedTablesForSource.length, activePiiTable]);
 
-  const { policyReport, policyReportLoading } = useCopyMaskPolicyReport({
-    workspace,
-    enabled: step === 1,
-    includedTables: effectiveIncludedTables,
-    masksByTable: masking.tables,
-    exemptions: maskingExemptions,
-  });
-
   const selectedTableDef = useMemo(
     () => scopedTablesForSource.find((t) => formatTableId(t.id) === activePiiTable) ?? null,
     [scopedTablesForSource, activePiiTable]
@@ -189,6 +208,8 @@ export function useCopyMaskWorkflow({
       setPiiTableSearch('');
     }
     if (piiTableFilter === 'pii' && Object.keys(masking.tables?.[tableFq] ?? {}).length === 0) {
+      setPiiTableFilter(migrationScopeResolved.ids.has(tableFq) ? 'selected' : 'all');
+    } else if (piiTableFilter === 'blockers' && !blockerTableKeys.has(tableFq.toUpperCase())) {
       setPiiTableFilter(migrationScopeResolved.ids.has(tableFq) ? 'selected' : 'all');
     } else if (piiTableFilter === 'selected' && !migrationScopeResolved.ids.has(tableFq)) {
       setPiiTableFilter('all');
@@ -430,8 +451,11 @@ export function useCopyMaskWorkflow({
 
   return {
     effectiveSources,
-    step,
-    setStep,
+    activeTab,
+    setActiveTab,
+    dryRunOpen,
+    setDryRunOpen,
+    blockerTableKeys,
     creds,
     formats,
     setFormats,
