@@ -1,0 +1,170 @@
+package dev.sdg.core.security;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.util.Base64;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class LocalEd25519KeyProviderTest {
+
+    private final JsonMapper mapper = JsonMapper.builder().build();
+
+    @Test
+    void generatesEd25519KeyWithExactRawPublicKeyThumbprintAndOfflineJcaVerification() throws Exception {
+        LocalEd25519KeyProvider provider = LocalEd25519KeyProvider.ephemeral();
+        KeyProvider.SigningKey active = provider.activeSigningKey("compliance-attestation");
+        KeyProvider.PublicJwk jwk = active.publicJwk();
+
+        assertThat(active.alg()).isEqualTo("EdDSA");
+        assertThat(active.kid()).isEqualTo(jwk.kid()).isNotBlank();
+        assertThat(jwk.kty()).isEqualTo("OKP");
+        assertThat(jwk.crv()).isEqualTo("Ed25519");
+        assertThat(jwk.use()).isEqualTo("sig");
+        assertThat(jwk.alg()).isEqualTo("EdDSA");
+        assertThat(jwk.y()).isNull();
+        assertThat(jwk.status()).isEqualTo(KeyProvider.STATUS_ACTIVE);
+
+        byte[] rawX = Base64.getUrlDecoder().decode(jwk.x());
+        assertThat(rawX).hasSize(32);
+        assertThat(jwk.kid()).isEqualTo(LocalEd25519KeyProvider.computeJwkThumbprint(jwk.x()));
+
+        // Serialized JWK omits null 'y' and never contains private key material ('d')
+        JsonNode jwkJson = mapper.readTree(mapper.writeValueAsString(jwk));
+        assertThat(jwkJson.has("y")).isFalse();
+        assertThat(jwkJson.has("d")).isFalse();
+        assertThat(jwkJson.get("kty").asString()).isEqualTo("OKP");
+        assertThat(jwkJson.get("crv").asString()).isEqualTo("Ed25519");
+
+        // Sign and verify both via provider and offline via reconstructed JCA PublicKey from JWK x
+        byte[] payload = "{\"attestationId\":\"att_1\",\"schemaVersion\":2}".getBytes(StandardCharsets.UTF_8);
+        byte[] sig = provider.sign(active.kid(), payload);
+        assertThat(sig).hasSize(64);
+        assertThat(provider.verify(active.kid(), payload, sig)).isTrue();
+
+        PublicKey reconstructed = LocalEd25519KeyProvider.publicKeyFromBase64UrlX(jwk.x());
+        Signature offlineVerifier = Signature.getInstance("Ed25519");
+        offlineVerifier.initVerify(reconstructed);
+        offlineVerifier.update(payload);
+        assertThat(offlineVerifier.verify(sig)).isTrue();
+
+        // Tampered payload, mutated signature, or unknown/null inputs must fail verification
+        byte[] tampered = "{\"attestationId\":\"att_2\",\"schemaVersion\":2}".getBytes(StandardCharsets.UTF_8);
+        assertThat(provider.verify(active.kid(), tampered, sig)).isFalse();
+        byte[] badSig = sig.clone();
+        badSig[0] ^= 0x01;
+        assertThat(provider.verify(active.kid(), payload, badSig)).isFalse();
+        assertThat(provider.verify("unknown-kid", payload, sig)).isFalse();
+        assertThat(provider.verify(null, payload, sig)).isFalse();
+        assertThat(provider.verify(active.kid(), null, sig)).isFalse();
+        assertThat(provider.verify(active.kid(), payload, new byte[0])).isFalse();
+    }
+
+    @Test
+    void extractsExactLast32BytesOfEd25519SubjectPublicKeyInfo() throws Exception {
+        KeyPair kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        byte[] spki = kp.getPublic().getEncoded();
+        assertThat(spki).hasSize(44);
+
+        byte[] raw = LocalEd25519KeyProvider.extractRawPublicKey(kp.getPublic());
+        assertThat(raw).hasSize(32);
+        byte[] expectedLast32 = new byte[32];
+        System.arraycopy(spki, spki.length - 32, expectedLast32, 0, 32);
+        assertThat(raw).isEqualTo(expectedLast32);
+
+        // Deterministic kid across two instances constructed from the same KeyPair
+        LocalEd25519KeyProvider p1 = LocalEd25519KeyProvider.fromKeyPair(kp);
+        LocalEd25519KeyProvider p2 = LocalEd25519KeyProvider.fromKeyPair(kp);
+        assertThat(p1.activeSigningKey("a").kid()).isEqualTo(p2.activeSigningKey("b").kid());
+    }
+
+    @Test
+    void rotatesKeyMovesPreviousKeyToVerifyOnlyAndPreservesVerification() {
+        LocalEd25519KeyProvider provider = LocalEd25519KeyProvider.ephemeral();
+        KeyProvider.SigningKey firstKey = provider.activeSigningKey("attestation");
+        byte[] oldPayload = "old-attestation-canonical-json".getBytes(StandardCharsets.UTF_8);
+        byte[] oldSig = provider.sign(firstKey.kid(), oldPayload);
+
+        KeyProvider.SigningKey secondKey = provider.rotateKey();
+        assertThat(secondKey.kid()).isNotEqualTo(firstKey.kid());
+        assertThat(provider.activeSigningKey("attestation").kid()).isEqualTo(secondKey.kid());
+
+        List<KeyProvider.PublicJwk> keys = provider.verificationKeys();
+        assertThat(keys).hasSize(2);
+        assertThat(keys.get(0).kid()).isEqualTo(secondKey.kid());
+        assertThat(keys.get(0).status()).isEqualTo(KeyProvider.STATUS_ACTIVE);
+        assertThat(keys.get(1).kid()).isEqualTo(firstKey.kid());
+        assertThat(keys.get(1).status()).isEqualTo(KeyProvider.STATUS_VERIFY_ONLY);
+
+        // Old signatures continue to verify after rotation
+        assertThat(provider.verify(firstKey.kid(), oldPayload, oldSig)).isTrue();
+        // New signatures verify under new key (and fail under old key)
+        byte[] newPayload = "new-attestation-canonical-json".getBytes(StandardCharsets.UTF_8);
+        byte[] newSig = provider.sign(secondKey.kid(), newPayload);
+        assertThat(provider.verify(secondKey.kid(), newPayload, newSig)).isTrue();
+        assertThat(provider.verify(firstKey.kid(), newPayload, newSig)).isFalse();
+
+        // Retired verify-only key can no longer sign
+        assertThatThrownBy(() -> provider.sign(firstKey.kid(), newPayload))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("verify-only");
+        assertThatThrownBy(() -> provider.sign("nonexistent-kid", newPayload))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unknown signing key");
+    }
+
+    @Test
+    void loadsAndPersistsPkcs8PemKeypairAcrossRestarts(@TempDir Path tempDir) throws Exception {
+        Path keyFile = tempDir.resolve("keys").resolve("attestation-ed25519.pem");
+        LocalEd25519KeyProvider created = LocalEd25519KeyProvider.loadOrGenerate(keyFile);
+        assertThat(Files.exists(keyFile)).isTrue();
+
+        String kid = created.activeSigningKey("attestation").kid();
+        byte[] payload = "persisted-key-check".getBytes(StandardCharsets.UTF_8);
+        byte[] sig = created.sign(kid, payload);
+
+        LocalEd25519KeyProvider reloaded = LocalEd25519KeyProvider.loadOrGenerate(keyFile);
+        assertThat(reloaded.activeSigningKey("attestation").kid()).isEqualTo(kid);
+        assertThat(reloaded.verify(kid, payload, sig)).isTrue();
+
+        String pem = Files.readString(keyFile, StandardCharsets.UTF_8);
+        LocalEd25519KeyProvider fromPem = LocalEd25519KeyProvider.fromPem(pem);
+        assertThat(fromPem.activeSigningKey("attestation").kid()).isEqualTo(kid);
+        assertThat(fromPem.verify(kid, payload, sig)).isTrue();
+
+        // Mismatched PKCS#8 private key and X.509 public key are rejected
+        KeyPair kp1 = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        KeyPair kp2 = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        assertThatThrownBy(() -> LocalEd25519KeyProvider.fromPkcs8AndX509(
+                kp1.getPrivate().getEncoded(), kp2.getPublic().getEncoded()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("do not match");
+    }
+
+    @Test
+    void defaultIssueDataKeyThrowsUnsupportedOperationAndWrappedDekClonesArrays() {
+        LocalEd25519KeyProvider provider = LocalEd25519KeyProvider.ephemeral();
+        assertThatThrownBy(() -> provider.issueDataKey("secrets", "aad".getBytes(StandardCharsets.UTF_8)))
+                .isInstanceOf(UnsupportedOperationException.class);
+
+        byte[] enc = new byte[]{1, 2, 3};
+        byte[] plain = new byte[]{4, 5, 6};
+        KeyProvider.WrappedDek dek = new KeyProvider.WrappedDek("kms-1", "AES-256-GCM", enc, plain);
+        enc[0] = 99;
+        plain[0] = 88;
+        assertThat(dek.encryptedDek()).containsExactly(1, 2, 3);
+        assertThat(dek.plaintextDek()).containsExactly(4, 5, 6);
+    }
+}

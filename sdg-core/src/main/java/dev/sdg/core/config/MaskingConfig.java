@@ -45,6 +45,8 @@ public class MaskingConfig {
     private Map<String, Integer> tableRowLimits = new LinkedHashMap<>();
     private Map<String, Map<String, DataMasker.MaskStrategy>> tables = new LinkedHashMap<>();
     private Map<String, Map<String, FpeColumnConfig>> fpeOptions = new LinkedHashMap<>();
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    private Map<String, Map<String, String>> exemptions = new LinkedHashMap<>();
     private SubsetConfig subset;
 
     public FkHandlingMode getFkMode() {
@@ -141,6 +143,17 @@ public class MaskingConfig {
 
     public void setFpeOptions(Map<String, Map<String, FpeColumnConfig>> fpeOptions) {
         this.fpeOptions = fpeOptions == null ? new LinkedHashMap<>() : fpeOptions;
+    }
+
+    public Map<String, Map<String, String>> getExemptions() {
+        if (exemptions == null) {
+            exemptions = new LinkedHashMap<>();
+        }
+        return exemptions;
+    }
+
+    public void setExemptions(Map<String, Map<String, String>> exemptions) {
+        this.exemptions = exemptions == null ? new LinkedHashMap<>() : exemptions;
     }
 
     public SubsetConfig getSubset() {

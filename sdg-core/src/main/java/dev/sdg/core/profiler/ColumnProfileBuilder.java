@@ -6,9 +6,10 @@ import dev.sdg.core.profiler.StatisticalProfile.ColumnStatProfile;
 import dev.sdg.core.profiler.StatisticalProfile.PiiFinding;
 import dev.sdg.core.profiler.StatisticalProfile.PrivacySettings;
 import dev.sdg.core.schema.TableDef;
-import dev.sdg.core.stats.DifferentialPrivacy;
+import dev.sdg.core.stats.DiscreteGaussianSampler.EntropySource;
 import dev.sdg.core.stats.DistributionFitter;
 import dev.sdg.core.stats.EmpiricalQuantileDistribution;
+import dev.sdg.core.stats.ZcdpBudgetLedger;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -16,7 +17,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.random.RandomGenerator;
 
 /**
  * Finalizes a single {@link ColumnAccumulator} into a zero-PII {@link ColumnStatProfile},
@@ -69,15 +69,23 @@ final class ColumnProfileBuilder {
 
     private final TableDef table;
     private final PrivacySettings privacy;
-    private final RandomGenerator rng;
+    private final ZcdpBudgetLedger ledger;
+    private final EntropySource entropy;
 
-    ColumnProfileBuilder(TableDef table, PrivacySettings privacy, RandomGenerator rng) {
+    ColumnProfileBuilder(TableDef table, PrivacySettings privacy, ZcdpBudgetLedger ledger, EntropySource entropy) {
         this.table = table;
         this.privacy = privacy;
-        this.rng = rng;
+        this.ledger = ledger;
+        this.entropy = entropy;
     }
 
-    ColumnBuildResult build(ColumnAccumulator st, long observedRows, long releasedRowCount, int reservoirSize) {
+    ColumnBuildResult build(
+            ColumnAccumulator st,
+            long observedRows,
+            long releasedRowCount,
+            int reservoirSize,
+            double colRho
+    ) {
         Optional<PiiFinding> maybePii = PiiClassifier.classifyColumn(table, st.col(), st.piiSamples());
         // Immediately discard raw in-memory PII samples after classification
         st.clearPiiSamples();
@@ -86,16 +94,20 @@ final class ColumnProfileBuilder {
         DataMasker.MaskStrategy piiStrategy = finding != null ? finding.strategy() : null;
 
         boolean dp = privacy.differentialPrivacyEnabled();
-        double eps = privacy.effectiveEpsilon();
+        String colPrefix = table.id().qualifiedName() + "." + st.col().name();
 
         long releasedNonNull = dp
-                ? Math.min(releasedRowCount, PrivacyReleaseSupport.noisedCount(st.nonNull(), eps, rng))
+                ? Math.min(releasedRowCount, PrivacyReleaseSupport.noisedCount(
+                        st.nonNull(), ledger, colRho * 0.10, colPrefix + ".nonNull", entropy))
                 : st.nonNull();
         double rawNullRate = observedRows > 0 ? (double) (observedRows - st.nonNull()) / observedRows : 0.0;
-        double nullRate = PrivacyReleaseSupport.releaseRate(rawNullRate, observedRows, dp, eps, rng);
+        double nullRate = PrivacyReleaseSupport.releaseRate(
+                rawNullRate, observedRows, dp, ledger, colRho * 0.10, colPrefix + ".nullRate", entropy);
 
         long rawDistinct = st.distinctCount();
-        long releasedDistinct = dp ? PrivacyReleaseSupport.noisedCount(rawDistinct, eps, rng) : rawDistinct;
+        long releasedDistinct = dp
+                ? PrivacyReleaseSupport.noisedCount(rawDistinct, ledger, colRho * 0.10, colPrefix + ".distinct", entropy)
+                : rawDistinct;
         st.clearDistinct();
 
         NumericSummary num = NumericSummary.EMPTY;
@@ -103,11 +115,11 @@ final class ColumnProfileBuilder {
         CategoricalSummary cat = CategoricalSummary.EMPTY;
 
         if (st.isNumeric() && st.nonNull() > 0 && st.numericReservoir() != null) {
-            num = buildNumericSummary(st, reservoirSize);
+            num = buildNumericSummary(st, reservoirSize, colPrefix, colRho);
         } else if (st.isTemporal() && st.nonNull() > 0 && st.minDate() != null && st.maxDate() != null) {
-            temp = buildTemporalSummary(st, piiStrategy);
+            temp = buildTemporalSummary(st, piiStrategy, colPrefix, colRho);
         } else if ((st.isText() || st.isBooleanCol()) && st.nonNull() > 0) {
-            cat = buildCategoricalSummary(st, piiStrategy != null);
+            cat = buildCategoricalSummary(st, piiStrategy != null, colPrefix, colRho);
         }
 
         ColumnStatProfile profile = new ColumnStatProfile(
@@ -129,26 +141,34 @@ final class ColumnProfileBuilder {
         return new ColumnBuildResult(profile, finding, cat.piiSuppressed());
     }
 
-    private NumericSummary buildNumericSummary(ColumnAccumulator st, int reservoirSize) {
+    private NumericSummary buildNumericSummary(
+            ColumnAccumulator st,
+            int reservoirSize,
+            String colPrefix,
+            double colRho
+    ) {
         boolean dp = privacy.differentialPrivacyEnabled();
-        double eps = privacy.effectiveEpsilon();
         int k = privacy.kAnonymityThreshold();
 
         double[] sample = extractFinite(st.numericReservoir(), reservoirSize);
         double rawZeroRate = (double) st.zeros() / st.nonNull();
-        double zeroRate = PrivacyReleaseSupport.releaseRate(rawZeroRate, st.nonNull(), dp, eps, rng);
+        double zeroRate = PrivacyReleaseSupport.releaseRate(
+                rawZeroRate, st.nonNull(), dp, ledger, colRho * 0.15, colPrefix + ".zeroRate", entropy);
 
         if (sample.length >= 2) {
             boolean hurdle = rawZeroRate >= 0.15 && rawZeroRate < 1.0;
             double[] active = hurdle ? Arrays.stream(sample).filter(v -> v != 0.0).sorted().toArray() : sample;
             Arrays.sort(sample);
             if (active.length >= 2) {
-                double[] qVals = new double[QUANTILE_GRID.length];
-                for (int qi = 0; qi < QUANTILE_GRID.length; qi++) {
-                    qVals[qi] = sortedPercentile(active, QUANTILE_GRID[qi]);
-                }
+                double[] qVals;
                 if (dp) {
-                    qVals = PrivacyReleaseSupport.privatizeQuantiles(active, qVals, st.rawMin(), k, eps, rng);
+                    qVals = PrivacyReleaseSupport.privatizeQuantiles(
+                            active, QUANTILE_GRID, false, k, ledger, colRho * 0.55, colPrefix + ".quantiles", entropy);
+                } else {
+                    qVals = new double[QUANTILE_GRID.length];
+                    for (int qi = 0; qi < QUANTILE_GRID.length; qi++) {
+                        qVals[qi] = sortedPercentile(active, QUANTILE_GRID[qi]);
+                    }
                 }
                 List<ColumnRuleConfig.QuantilePoint> qList = new ArrayList<>(QUANTILE_GRID.length);
                 for (int qi = 0; qi < QUANTILE_GRID.length; qi++) {
@@ -206,9 +226,13 @@ final class ColumnProfileBuilder {
         return new NumericSummary(zeroRate, null, null, null, null, null, null, null);
     }
 
-    private TemporalSummary buildTemporalSummary(ColumnAccumulator st, DataMasker.MaskStrategy piiStrategy) {
+    private TemporalSummary buildTemporalSummary(
+            ColumnAccumulator st,
+            DataMasker.MaskStrategy piiStrategy,
+            String colPrefix,
+            double colRho
+    ) {
         boolean dp = privacy.differentialPrivacyEnabled();
-        double eps = privacy.effectiveEpsilon();
 
         LocalDate dMin = st.minDate();
         LocalDate dMax = st.maxDate();
@@ -217,8 +241,8 @@ final class ColumnProfileBuilder {
             dMin = LocalDate.of(dMin.getYear(), 1, 1);
             dMax = LocalDate.of(dMax.getYear(), 12, 31);
         } else if (dp) {
-            long s1 = Math.round(Math.clamp(DifferentialPrivacy.laplaceNoise(1.0, eps * 0.5, rng), -14, 14));
-            long s2 = Math.round(Math.clamp(DifferentialPrivacy.laplaceNoise(1.0, eps * 0.5, rng), -14, 14));
+            long s1 = PrivacyReleaseSupport.noisedDayShift(ledger, colRho * 0.125, colPrefix + ".minDate", entropy);
+            long s2 = PrivacyReleaseSupport.noisedDayShift(ledger, colRho * 0.125, colPrefix + ".maxDate", entropy);
             dMin = dMin.plusDays(s1);
             dMax = dMax.plusDays(s2);
             if (dMax.isBefore(dMin)) dMax = dMin;
@@ -227,18 +251,25 @@ final class ColumnProfileBuilder {
         List<Double> monthW = null;
         List<Double> hourW = null;
         if (st.nonNull() >= 50) {
-            dowW = PrivacyReleaseSupport.normalizeSeasonal(st.dowCounts(), dp, eps, 1.25, rng);
-            monthW = PrivacyReleaseSupport.normalizeSeasonal(st.monthCounts(), dp, eps, 1.25, rng);
+            dowW = PrivacyReleaseSupport.normalizeSeasonal(
+                    st.dowCounts(), dp, ledger, colRho * 0.15, colPrefix + ".dow", 1.25, entropy);
+            monthW = PrivacyReleaseSupport.normalizeSeasonal(
+                    st.monthCounts(), dp, ledger, colRho * 0.15, colPrefix + ".month", 1.25, entropy);
             if (st.hasTimeComponent()) {
-                hourW = PrivacyReleaseSupport.normalizeSeasonal(st.hourCounts(), dp, eps, 1.35, rng);
+                hourW = PrivacyReleaseSupport.normalizeSeasonal(
+                        st.hourCounts(), dp, ledger, colRho * 0.15, colPrefix + ".hour", 1.35, entropy);
             }
         }
         return new TemporalSummary(dMin.toString(), dMax.toString(), dowW, monthW, hourW);
     }
 
-    private CategoricalSummary buildCategoricalSummary(ColumnAccumulator st, boolean isPii) {
+    private CategoricalSummary buildCategoricalSummary(
+            ColumnAccumulator st,
+            boolean isPii,
+            String colPrefix,
+            double colRho
+    ) {
         boolean dp = privacy.differentialPrivacyEnabled();
-        double eps = privacy.effectiveEpsilon();
         int k = privacy.kAnonymityThreshold();
         int maxEnum = privacy.maxEnumCardinality();
 
@@ -250,7 +281,8 @@ final class ColumnProfileBuilder {
             histSuppressed = true;
             piiSuppressed = true;
         } else if (!st.freqOverflow() && !st.freq().isEmpty() && st.freq().size() <= maxEnum) {
-            Map<String, Long> privatized = PrivacyReleaseSupport.privatizeCounts(st.freq(), dp, eps, k, rng);
+            Map<String, Long> privatized = PrivacyReleaseSupport.privatizeCounts(
+                    st.freq(), dp, ledger, colRho * 0.70, colPrefix + ".categories", k, entropy);
             if (!privatized.isEmpty()) {
                 categoryCounts = privatized;
             }

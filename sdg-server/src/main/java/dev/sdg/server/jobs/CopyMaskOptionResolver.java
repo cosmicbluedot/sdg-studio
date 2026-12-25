@@ -37,6 +37,7 @@ final class CopyMaskOptionResolver {
             DialectType srcDialect,
             DataMasker masker,
             Map<String, Map<String, DataMasker.MaskStrategy>> masks,
+            Map<String, Map<String, String>> exemptions,
             JdbcCopyAndMaskRunner.CopyMaskOptions opts
     ) {}
 
@@ -49,6 +50,7 @@ final class CopyMaskOptionResolver {
             int effectiveBatchSize,
             int parallelism,
             Map<String, Map<String, DataMasker.MaskStrategy>> masks,
+            Map<String, Map<String, String>> exemptions,
             JdbcCopyAndMaskRunner.CopyMaskOptions opts
     ) {}
 
@@ -77,6 +79,7 @@ final class CopyMaskOptionResolver {
                 ? req.tableWhereClauses()
                 : (saved != null ? saved.getTableWhereClauses() : Map.of());
         Map<String, Map<String, DataMasker.MaskStrategy>> masks = resolveMaskMap(req.masksByTable(), saved, schema);
+        Map<String, Map<String, String>> exemptions = saved != null ? saved.getExemptions() : Map.of();
         SubsetConfig subset = req.subset() != null ? req.subset() : (saved != null ? saved.getSubset() : null);
         Map<String, Map<String, FpeColumnConfig>> fpeOpts = req.fpeOptions() != null
                 ? req.fpeOptions()
@@ -85,7 +88,7 @@ final class CopyMaskOptionResolver {
         JdbcCopyAndMaskRunner.CopyMaskOptions opts = new JdbcCopyAndMaskRunner.CopyMaskOptions(
                 req.sourceDataSourceId(), fkMode, false, 25, 1, included, wheres, Map.of(),
                 withDefaultSeed(subset, seed), fpeOpts);
-        return new ResolvedPreviewOptions(srcDialect, masker, masks, opts);
+        return new ResolvedPreviewOptions(srcDialect, masker, masks, exemptions, opts);
     }
 
     static ResolvedExecutionOptions resolveExecutionOptions(
@@ -133,6 +136,7 @@ final class CopyMaskOptionResolver {
                 ? req.tableRowLimits()
                 : (saved != null ? saved.getTableRowLimits() : Map.of());
         Map<String, Map<String, DataMasker.MaskStrategy>> masks = resolveMaskMap(req.masksByTable(), saved, schema);
+        Map<String, Map<String, String>> exemptions = saved != null ? saved.getExemptions() : Map.of();
         SubsetConfig subset = req.subset() != null ? req.subset() : (saved != null ? saved.getSubset() : null);
         Map<String, Map<String, FpeColumnConfig>> fpeOpts = req.fpeOptions() != null
                 ? req.fpeOptions()
@@ -142,7 +146,7 @@ final class CopyMaskOptionResolver {
                 req.sourceDataSourceId(), fkMode, revalidate, defaultLimit, parallelism, included, wheres, limits,
                 withDefaultSeed(subset, seed), fpeOpts);
         return new ResolvedExecutionOptions(
-                srcDialect, masker, fkMode, revalidate, preserveIds, effectiveBatchSize, parallelism, masks, opts);
+                srcDialect, masker, fkMode, revalidate, preserveIds, effectiveBatchSize, parallelism, masks, exemptions, opts);
     }
 
     static List<RowSink> buildFileSinks(

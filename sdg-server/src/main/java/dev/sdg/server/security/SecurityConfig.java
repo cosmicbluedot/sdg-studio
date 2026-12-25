@@ -1,10 +1,13 @@
 package dev.sdg.server.security;
 
+import dev.sdg.core.security.KeyProvider;
+import dev.sdg.core.security.LocalEd25519KeyProvider;
 import dev.sdg.server.SdgProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
@@ -39,6 +42,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -59,6 +63,19 @@ public class SecurityConfig {
     private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
     public static final String OIDC_REGISTRATION_ID = "sdg";
+
+    @Bean
+    public KeyProvider keyProvider(
+            @Value("${sdg.security.attestation-key-path:}") String attestationKeyPath
+    ) {
+        if (attestationKeyPath != null && !attestationKeyPath.isBlank()) {
+            Path keyPath = Path.of(attestationKeyPath.trim());
+            log.info("Initializing persistent local Ed25519 KeyProvider at {}", keyPath);
+            return LocalEd25519KeyProvider.loadOrGenerate(keyPath);
+        }
+        log.info("Initializing ephemeral in-memory Ed25519 KeyProvider");
+        return LocalEd25519KeyProvider.ephemeral();
+    }
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -117,6 +134,7 @@ public class SecurityConfig {
                                 "/", "/index.html", "/assets/**", "/favicon.ico", "/*.svg", "/*.png",
                                 "/projects", "/projects/**", "/admin", "/admin/**",
                                 "/actuator/health", "/actuator/health/**",
+                                "/.well-known/jwks.json",
                                 "/api/v1/openapi.json", "/api/v1/docs",
                                 "/api/auth/me", "/api/auth/logout",
                                 "/oauth2/**", "/login/**"

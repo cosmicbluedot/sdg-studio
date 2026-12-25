@@ -6,8 +6,9 @@ import dev.sdg.core.profiler.StatisticalProfile.CorrelationEstimate;
 import dev.sdg.core.profiler.StatisticalProfile.NullGroupEstimate;
 import dev.sdg.core.profiler.StatisticalProfile.PrivacySettings;
 import dev.sdg.core.profiler.StatisticalProfile.TimeSeriesEstimate;
-import dev.sdg.core.stats.DifferentialPrivacy;
+import dev.sdg.core.stats.DiscreteGaussianSampler.EntropySource;
 import dev.sdg.core.stats.StatisticalFidelityMonitor;
+import dev.sdg.core.stats.ZcdpBudgetLedger;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -16,7 +17,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.random.RandomGenerator;
 
 /**
  * Estimates table-level multivariate and temporal dependencies from aligned column reservoirs:
@@ -35,7 +35,9 @@ final class MultivariateDependencyEstimator {
     private final long[] reservoirPartHash;
     private final double[] reservoirOrderKey;
     private final PrivacySettings privacy;
-    private final RandomGenerator rng;
+    private final ZcdpBudgetLedger ledger;
+    private final double mvRhoBudget;
+    private final EntropySource entropy;
 
     MultivariateDependencyEstimator(
             ColumnAccumulator[] states,
@@ -45,7 +47,9 @@ final class MultivariateDependencyEstimator {
             long[] reservoirPartHash,
             double[] reservoirOrderKey,
             PrivacySettings privacy,
-            RandomGenerator rng
+            ZcdpBudgetLedger ledger,
+            double mvRhoBudget,
+            EntropySource entropy
     ) {
         this.states = states;
         this.keyColIndices = keyColIndices;
@@ -54,13 +58,14 @@ final class MultivariateDependencyEstimator {
         this.reservoirPartHash = reservoirPartHash;
         this.reservoirOrderKey = reservoirOrderKey;
         this.privacy = privacy;
-        this.rng = rng;
+        this.ledger = ledger;
+        this.mvRhoBudget = mvRhoBudget;
+        this.entropy = entropy;
     }
 
     List<CorrelationEstimate> estimateCorrelations() {
         if (reservoirSize < 30) return List.of();
         boolean dp = privacy.differentialPrivacyEnabled();
-        double eps = privacy.effectiveEpsilon();
 
         List<Integer> candidates = new ArrayList<>();
         for (int i = 0; i < states.length && candidates.size() < MAX_CORR_COLUMNS; i++) {
@@ -72,6 +77,9 @@ final class MultivariateDependencyEstimator {
             candidates.add(i);
         }
         if (candidates.size() < 2) return List.of();
+
+        int totalPairs = (candidates.size() * (candidates.size() - 1)) / 2;
+        double pairRho = dp ? (mvRhoBudget * 0.35) / Math.max(1, totalPairs) : 0.0;
 
         double[] xs = new double[reservoirSize];
         double[] ys = new double[reservoirSize];
@@ -94,7 +102,8 @@ final class MultivariateDependencyEstimator {
                 double estR = StatisticalFidelityMonitor.estimateGaussianCorrelation(xs, ys, n);
                 if (!Double.isFinite(estR)) continue;
                 if (dp) {
-                    estR = Math.clamp(estR + DifferentialPrivacy.laplaceNoise(2.0 / n, eps, rng), -0.98, 0.98);
+                    String label = "corr:" + states[ia].col().name() + ":" + states[ib].col().name();
+                    estR = PrivacyReleaseSupport.noisedCorrelation(estR, n, ledger, pairRho, label, entropy);
                 }
                 if (Math.abs(estR) >= 0.25) {
                     out.add(new CorrelationEstimate(states[ia].col().name(), states[ib].col().name(), estR, n, false));
@@ -151,6 +160,8 @@ final class MultivariateDependencyEstimator {
             groups.computeIfAbsent(find(parent, i), x -> new ArrayList<>()).add(i);
         }
 
+        boolean dp = privacy.differentialPrivacyEnabled();
+        double groupRho = dp ? (mvRhoBudget * 0.10) / Math.max(1, groups.size()) : 0.0;
         List<NullGroupEstimate> out = new ArrayList<>();
         for (List<Integer> members : groups.values()) {
             if (members.size() < 2) continue;
@@ -171,7 +182,11 @@ final class MultivariateDependencyEstimator {
             }
             int support = allNull != null ? allNull.cardinality() : 0;
             if (support >= minSupport) {
-                out.add(new NullGroupEstimate(names, (double) support / reservoirSize, minJ, support));
+                long releasedSupport = dp
+                        ? PrivacyReleaseSupport.noisedCount(support, ledger, groupRho, "nullGroup:" + names.getFirst(), entropy)
+                        : support;
+                double coNullRate = Math.clamp((double) releasedSupport / reservoirSize, 0.0, 1.0);
+                out.add(new NullGroupEstimate(names, coNullRate, minJ, releasedSupport));
             }
         }
         return out;
@@ -182,7 +197,6 @@ final class MultivariateDependencyEstimator {
             List<ColumnStatProfile> colProfiles
     ) {
         boolean dp = privacy.differentialPrivacyEnabled();
-        double eps = privacy.effectiveEpsilon();
         int k = privacy.kAnonymityThreshold();
         int maxEnum = privacy.maxEnumCardinality();
 
@@ -202,12 +216,15 @@ final class MultivariateDependencyEstimator {
         }
         if (cats.size() < 2) return List.of();
 
+        int totalPairs = (cats.size() * (cats.size() - 1)) / 2;
+        double pairRho = dp ? (mvRhoBudget * 0.30) / Math.max(1, totalPairs) : 0.0;
+
         List<CategoricalDepEstimate> out = new ArrayList<>();
         for (int a = 0; a < cats.size(); a++) {
             int ia = cats.get(a);
             for (int b = a + 1; b < cats.size(); b++) {
                 int ib = cats.get(b);
-                CategoricalDepEstimate est = testCategoricalPair(ia, ib, colProfiles, dp, eps, k);
+                CategoricalDepEstimate est = testCategoricalPair(ia, ib, colProfiles, dp, pairRho, k);
                 if (est != null) out.add(est);
             }
         }
@@ -216,7 +233,7 @@ final class MultivariateDependencyEstimator {
     }
 
     private CategoricalDepEstimate testCategoricalPair(
-            int ia, int ib, List<ColumnStatProfile> colProfiles, boolean dp, double eps, int k
+            int ia, int ib, List<ColumnStatProfile> colProfiles, boolean dp, double pairRho, int k
     ) {
         String[] ra = states[ia].catReservoir();
         String[] rb = states[ib].catReservoir();
@@ -277,14 +294,9 @@ final class MultivariateDependencyEstimator {
             rawDirected.computeIfAbsent(vg, x -> new LinkedHashMap<>()).merge(vt, 1L, Long::sum);
         }
 
-        Map<String, Map<String, Long>> released = new LinkedHashMap<>();
-        for (Map.Entry<String, Map<String, Long>> e : rawDirected.entrySet()) {
-            long total = 0L;
-            for (long c : e.getValue().values()) total += c;
-            if (total < k) continue; // never release conditioning key below k
-            Map<String, Long> priv = PrivacyReleaseSupport.privatizeCounts(e.getValue(), dp, eps, k, rng);
-            if (!priv.isEmpty()) released.put(e.getKey(), priv);
-        }
+        String pairLabel = "catDep:" + states[givenIdx].col().name() + "->" + states[targetIdx].col().name();
+        Map<String, Map<String, Long>> released = PrivacyReleaseSupport.privatizeConditionalCounts(
+                rawDirected, dp, ledger, pairRho * 0.85, pairLabel + ".table", k, entropy);
         if (released.size() < 2) return null;
 
         return new CategoricalDepEstimate(
@@ -292,14 +304,13 @@ final class MultivariateDependencyEstimator {
                 states[targetIdx].col().name(),
                 released,
                 v,
-                dp ? PrivacyReleaseSupport.noisedCount(n, eps, rng) : n
+                dp ? PrivacyReleaseSupport.noisedCount(n, ledger, pairRho * 0.15, pairLabel + ".support", entropy) : n
         );
     }
 
     List<TimeSeriesEstimate> estimateTimeSeries() {
         if (reservoirPartHash == null || reservoirOrderKey == null || reservoirSize < 40) return List.of();
         boolean dp = privacy.differentialPrivacyEnabled();
-        double eps = privacy.effectiveEpsilon();
 
         Map<Long, List<Integer>> byPart = new LinkedHashMap<>();
         for (int r = 0; r < reservoirSize; r++) {
@@ -312,6 +323,15 @@ final class MultivariateDependencyEstimator {
                 idxs.sort(Comparator.comparingDouble(r -> reservoirOrderKey[r]));
             }
         }
+
+        int numCandidates = 0;
+        for (int i = 0; i < states.length; i++) {
+            ColumnAccumulator st = states[i];
+            if (st.isNumeric() && !keyColIndices.contains(i) && st.numericReservoir() != null) {
+                numCandidates++;
+            }
+        }
+        double colTsRho = dp ? (mvRhoBudget * 0.25) / Math.max(1, numCandidates) : 0.0;
 
         String partColName = states[partitionColIdx].col().name();
         List<TimeSeriesEstimate> out = new ArrayList<>();
@@ -341,8 +361,9 @@ final class MultivariateDependencyEstimator {
             if (vx <= 1e-9 || vy <= 1e-9) continue;
             double phi = (sumXY / pairs - mx * my) / Math.sqrt(vx * vy);
             if (!Double.isFinite(phi)) continue;
+            String tsLabel = "ts:" + st.col().name();
             if (dp) {
-                phi = Math.clamp(phi + DifferentialPrivacy.laplaceNoise(2.0 / pairs, eps, rng), -0.98, 0.98);
+                phi = PrivacyReleaseSupport.noisedCorrelation(phi, pairs, ledger, colTsRho * 0.85, tsLabel + ".phi", entropy);
             }
             if (Math.abs(phi) < 0.45) continue;
             double meanDelta = sumDelta / pairs;
@@ -352,7 +373,7 @@ final class MultivariateDependencyEstimator {
                     st.col().name(), partColName, phi,
                     PrivacyReleaseSupport.round4(meanDelta),
                     PrivacyReleaseSupport.round4(shock),
-                    dp ? PrivacyReleaseSupport.noisedCount(pairs, eps, rng) : pairs
+                    dp ? PrivacyReleaseSupport.noisedCount(pairs, ledger, colTsRho * 0.15, tsLabel + ".pairs", entropy) : pairs
             ));
         }
         return out;

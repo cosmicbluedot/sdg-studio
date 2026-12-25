@@ -4,7 +4,8 @@ import dev.sdg.core.dialect.DatabaseDialect;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.profiler.StatisticalProfile.*;
 import dev.sdg.core.schema.*;
-import dev.sdg.core.stats.DifferentialPrivacy;
+import dev.sdg.core.stats.DiscreteGaussianSampler.EntropySource;
+import dev.sdg.core.stats.ZcdpBudgetLedger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -54,6 +55,12 @@ public final class ZeroPiiJdbcProfiler {
         List<String> notes = new ArrayList<>();
         int totalSuppressed = 0;
 
+        boolean dp = effectivePrivacy.differentialPrivacyEnabled();
+        ZcdpBudgetLedger ledger = dp ? ZcdpBudgetLedger.fromEpsilon(effectivePrivacy.effectiveEpsilon()) : null;
+        EntropySource entropy = EntropySource.secureRandom();
+        int tableCount = Math.max(1, schema.allTables().size());
+        double perTableRho = dp ? (ledger.rhoTotal() * 0.999999) / tableCount : 0.0;
+
         try {
             for (TableDef table : schema.allTables()) {
                 String fqTable = dialect.formatTableName(table.id());
@@ -66,7 +73,14 @@ public final class ZeroPiiJdbcProfiler {
                     continue;
                 }
 
-                StatisticalAccumulator acc = new StatisticalAccumulator(table, effectivePrivacy);
+                int nonSelfFkCount = 0;
+                for (ForeignKeyDef fk : table.foreignKeys()) {
+                    if (!fk.isSelfReference()) nonSelfFkCount++;
+                }
+                double cardRho = (dp && totalRows > 0 && nonSelfFkCount > 0) ? perTableRho * 0.15 : 0.0;
+                double accRho = dp ? (perTableRho - cardRho) : 0.0;
+
+                StatisticalAccumulator acc = new StatisticalAccumulator(table, effectivePrivacy, ledger, accRho, entropy);
                 acc.setExactTotalRowCount(totalRows);
                 List<ColumnDef> tracked = acc.trackedColumns();
 
@@ -101,7 +115,7 @@ public final class ZeroPiiJdbcProfiler {
                 }
 
                 List<CardinalityEstimate> cardinalities = totalRows > 0
-                        ? profileCardinalities(connection, dialect, table, effectivePrivacy)
+                        ? profileCardinalities(connection, dialect, table, effectivePrivacy, ledger, cardRho, nonSelfFkCount, entropy)
                         : List.of();
 
                 StatisticalAccumulator.FinishedTable done = acc.finish(cardinalities);
@@ -115,11 +129,16 @@ public final class ZeroPiiJdbcProfiler {
             }
         }
 
-        if (effectivePrivacy.differentialPrivacyEnabled()) {
+        PrivacyProfileEnvelope envelope;
+        if (dp) {
+            ZcdpBudgetLedger.ZcdpReceipt receipt = ledger.receipt();
+            envelope = PrivacyProfileEnvelope.serverEnforcedZcdp(receipt);
             notes.add(String.format(Locale.ROOT,
-                    "Differential privacy enabled (ε=%.2f, k=%d): counts and disjoint histogram bins use Laplace(1/ε) noise; quantiles use bounded domain-scaled perturbation with PAVA isotonic monotonicity.",
-                    effectivePrivacy.effectiveEpsilon(), effectivePrivacy.kAnonymityThreshold()));
+                    "Differential privacy enabled (zCDP CKS20 Discrete Gaussian + JointExpQuantiles, target ε=%.2f, effective ε=%.3f at δ=%.0e, ρ=%.5f/%.5f across %d queries, k=%d).",
+                    effectivePrivacy.effectiveEpsilon(), receipt.effectiveEpsilon(), receipt.delta(),
+                    receipt.rhoSpent(), receipt.rhoTotal(), receipt.queryCount(), effectivePrivacy.kAnonymityThreshold()));
         } else {
+            envelope = PrivacyProfileEnvelope.nonDpSummary();
             notes.add("k-anonymity threshold k=" + effectivePrivacy.kAnonymityThreshold()
                     + " applied; rare categories were suppressed.");
         }
@@ -135,7 +154,8 @@ public final class ZeroPiiJdbcProfiler {
                 effectivePrivacy,
                 tables,
                 allFindings,
-                notes
+                notes,
+                envelope
         );
     }
 
@@ -143,12 +163,17 @@ public final class ZeroPiiJdbcProfiler {
             Connection connection,
             DatabaseDialect dialect,
             TableDef child,
-            PrivacySettings privacy
+            PrivacySettings privacy,
+            ZcdpBudgetLedger ledger,
+            double cardRho,
+            int nonSelfFkCount,
+            EntropySource entropy
     ) {
         if (child.foreignKeys().isEmpty()) return List.of();
         List<CardinalityEstimate> out = new ArrayList<>();
         String fqChild = dialect.formatTableName(child.id());
-        SplittableRandom rng = new SplittableRandom(privacy.seed() ^ (child.id().qualifiedName().hashCode() * 31L));
+        boolean dp = privacy.differentialPrivacyEnabled();
+        double perFkRho = dp ? cardRho / Math.max(1, nonSelfFkCount) : 0.0;
 
         for (ForeignKeyDef fk : child.foreignKeys()) {
             if (fk.isSelfReference()) continue;
@@ -183,25 +208,47 @@ public final class ZeroPiiJdbcProfiler {
             if (hist.isEmpty()) continue;
 
             long totalParents = 0L;
-            double sum = 0.0;
-            for (Map.Entry<Integer, Long> e : hist.entrySet()) {
-                totalParents += e.getValue();
-                sum += (double) e.getKey() * e.getValue();
+            for (long p : hist.values()) {
+                totalParents += p;
             }
             if (totalParents == 0) continue;
+
+            int releasedMin;
+            int releasedMax;
+            long releasedParents;
+            if (dp) {
+                String fkLabel = child.id().qualifiedName() + ".fk." + fk.targetTable().qualifiedName();
+                releasedParents = PrivacyReleaseSupport.noisedCount(
+                        totalParents, ledger, perFkRho * 0.25, fkLabel + ".parents", entropy);
+                double[] expanded = expandSortedHistogram(hist, totalParents);
+                double[] qBounds = PrivacyReleaseSupport.privatizeQuantiles(
+                        expanded, new double[]{0.05, 0.95}, true, privacy.kAnonymityThreshold(),
+                        ledger, perFkRho * 0.75, fkLabel + ".bounds", entropy);
+                releasedMin = Math.max(0, (int) Math.floor(qBounds[0]));
+                releasedMax = Math.max(releasedMin, (int) Math.ceil(qBounds[1]));
+            } else {
+                releasedMin = hist.firstKey();
+                releasedMax = hist.lastKey();
+                releasedParents = totalParents;
+            }
+
+            double sum = 0.0;
+            for (Map.Entry<Integer, Long> e : hist.entrySet()) {
+                double c = dp ? Math.clamp(e.getKey(), releasedMin, releasedMax) : e.getKey();
+                sum += c * e.getValue();
+            }
             double mean = sum / totalParents;
             double sumSqDiff = 0.0;
             for (Map.Entry<Integer, Long> e : hist.entrySet()) {
-                double diff = e.getKey() - mean;
+                double c = dp ? Math.clamp(e.getKey(), releasedMin, releasedMax) : e.getKey();
+                double diff = c - mean;
                 sumSqDiff += diff * diff * e.getValue();
             }
             double variance = sumSqDiff / totalParents;
-            int min = hist.firstKey();
-            int max = hist.lastKey();
 
             String recDist = "UNIFORM";
             Double dispersion = null;
-            if (max > min && mean >= 0.2) {
+            if (releasedMax > releasedMin && mean >= 0.2) {
                 if (variance > mean * 1.35) {
                     recDist = "NEGATIVE_BINOMIAL";
                     dispersion = Math.round(Math.clamp((mean * mean) / (variance - mean), 0.1, 200.0) * 100.0) / 100.0;
@@ -210,14 +257,10 @@ public final class ZeroPiiJdbcProfiler {
                 }
             }
 
-            long releasedParents = privacy.differentialPrivacyEnabled()
-                    ? Math.max(0L, Math.round(totalParents + DifferentialPrivacy.laplaceNoise(1.0, privacy.effectiveEpsilon(), rng)))
-                    : totalParents;
-
             out.add(new CardinalityEstimate(
                     fk.targetTable().qualifiedName(),
                     fk.sourceColumns(),
-                    min, max,
+                    releasedMin, releasedMax,
                     Math.round(mean * 100.0) / 100.0,
                     Math.round(variance * 100.0) / 100.0,
                     recDist,
@@ -226,6 +269,35 @@ public final class ZeroPiiJdbcProfiler {
             ));
         }
         return out;
+    }
+
+    private static double[] expandSortedHistogram(TreeMap<Integer, Long> hist, long totalParents) {
+        int cap = 25_000;
+        if (totalParents <= cap) {
+            double[] arr = new double[(int) totalParents];
+            int idx = 0;
+            for (Map.Entry<Integer, Long> e : hist.entrySet()) {
+                long n = e.getValue();
+                for (long i = 0; i < n && idx < arr.length; i++) {
+                    arr[idx++] = e.getKey();
+                }
+            }
+            return arr;
+        }
+        double[] arr = new double[cap];
+        int idx = 0;
+        long cumulative = 0L;
+        for (Map.Entry<Integer, Long> e : hist.entrySet()) {
+            cumulative += e.getValue();
+            int targetIdx = (int) Math.min(cap, Math.round(((double) cumulative / totalParents) * cap));
+            while (idx < targetIdx) {
+                arr[idx++] = e.getKey();
+            }
+        }
+        while (idx < cap) {
+            arr[idx++] = hist.lastKey();
+        }
+        return arr;
     }
 
     private static Object readColumnSafe(ResultSet rs, int index, ColumnDef col) throws SQLException {

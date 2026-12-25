@@ -5,43 +5,73 @@ import dev.sdg.core.config.MaskingConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.generator.DataMasker;
 import dev.sdg.core.profiler.StatisticalProfile;
+import dev.sdg.core.security.KeyProvider;
+import dev.sdg.core.security.LocalEd25519KeyProvider;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.GenerationJobService;
 import dev.sdg.server.WorkspaceService;
 import dev.sdg.server.storage.ContentHashing;
-import dev.sdg.server.webhooks.WebhookService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
+import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.*;
 
 /**
- * Generates auditor-ready, integrity-hashed PII compliance attestation certificates for completed
- * generation / Copy &amp; Mask runs and zero-PII statistical profiles.
+ * Generates auditor-ready, asymmetrically signed ({@code EdDSA} / Ed25519) PII compliance
+ * attestation certificates for completed generation / Copy &amp; Mask runs and zero-PII
+ * statistical profiles.
  *
- * <p>Never includes raw data rows, database passwords, or masking/FPE secrets. When
- * {@code SDG_MASK_SECRET} is configured, also attaches an HMAC-SHA256 signature alongside the
- * canonical SHA-256 body digest.</p>
+ * <p>Never includes raw data rows, database passwords, or masking/FPE secrets. Every certificate
+ * explicitly declares its {@code protectionClassification} so reversible FPE pseudonymization is
+ * never conflated with irreversible GDPR/HIPAA anonymization, and signs deterministic sorted-key
+ * canonical JSON via {@link KeyProvider} verifiable against {@code /.well-known/jwks.json}.</p>
  */
 @Service
 public class ComplianceAttestationService {
 
+    public static final int SCHEMA_VERSION = 2;
+    public static final String JWKS_PATH = "/.well-known/jwks.json";
+    public static final String SIGNING_SCOPE = "compliance-attestation";
+
+    public static final String CLASSIFICATION_PSEUDONYMIZED_REVERSIBLE_FPE = "PSEUDONYMIZED_REVERSIBLE_FPE";
+    public static final String CLASSIFICATION_PSEUDONYMIZED_HMAC = "PSEUDONYMIZED_HMAC";
+    public static final String CLASSIFICATION_SYNTHETIC_GENERATED = "SYNTHETIC_GENERATED";
+    public static final String CLASSIFICATION_ANONYMIZED_ZCDP_PROFILE = "ANONYMIZED_ZCDP_PROFILE";
+    public static final String CLASSIFICATION_UNVERIFIED_CLIENT_IMPORT = "UNVERIFIED_CLIENT_IMPORT";
+
     private final GenerationJobService jobService;
     private final WorkspaceService workspaceService;
-    private final JsonMapper mapper = JsonMapper.builder().build();
+    private final KeyProvider keyProvider;
+    private final JsonMapper canonicalMapper = JsonMapper.builder()
+            .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
+            .build();
 
     public ComplianceAttestationService(GenerationJobService jobService, WorkspaceService workspaceService) {
+        this(jobService, workspaceService, LocalEd25519KeyProvider.ephemeral());
+    }
+
+    @Autowired
+    public ComplianceAttestationService(
+            GenerationJobService jobService,
+            WorkspaceService workspaceService,
+            KeyProvider keyProvider
+    ) {
         this.jobService = jobService;
         this.workspaceService = workspaceService;
+        this.keyProvider = Objects.requireNonNull(keyProvider, "keyProvider must not be null");
     }
 
     public Map<String, Object> buildRunAttestation(String runId) {
         ApiDtos.RunStatusResponse run = jobService.getRun(runId); // enforces RUN_READ
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("attestationId", "att_run_" + run.runId());
-        body.put("schemaVersion", 1);
+        body.put("schemaVersion", SCHEMA_VERSION);
         body.put("kind", "RUN_EXECUTION");
         body.put("generatedAt", Instant.now().toString());
         body.put("project", run.workspace());
@@ -73,12 +103,18 @@ public class ComplianceAttestationService {
             body.put("maskedColumns", List.of());
         }
 
+        MaskingConfig masking = null;
         try {
             ProjectConfig cfg = workspaceService.getConfig(run.workspace());
-            body.put("configuredMaskingPolicies", summarizeMaskingPolicies(cfg != null ? cfg.getMasking() : null));
+            masking = cfg != null ? cfg.getMasking() : null;
+            body.put("configuredMaskingPolicies", summarizeMaskingPolicies(masking));
         } catch (Exception ignored) {
             body.put("configuredMaskingPolicies", List.of());
         }
+
+        String classification = classifyRunProtection(run, masking);
+        body.put("protectionClassification", classification);
+        body.put("protectionPostureNotice", postureNotice(classification));
 
         return seal(body);
     }
@@ -97,6 +133,10 @@ public class ComplianceAttestationService {
         privacy.put("maxSampleRowsPerTable", p.maxSampleRowsPerTable());
         privacy.put("suppressPiiHistograms", p.suppressPiiHistograms());
         privacy.put("seed", p.seed());
+        if (profile != null && profile.privacyEnvelope() != null) {
+            privacy.put("trustTier", profile.privacyEnvelope().trustTier().name());
+            privacy.put("algorithmVersion", profile.privacyEnvelope().algorithmVersion());
+        }
 
         List<Map<String, Object>> findings = new ArrayList<>();
         if (profile != null && profile.piiFindings() != null) {
@@ -111,9 +151,10 @@ public class ComplianceAttestationService {
             }
         }
 
+        String classification = classifyProfileProtection(profile);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("attestationId", "att_prof_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
-        body.put("schemaVersion", 1);
+        body.put("schemaVersion", SCHEMA_VERSION);
         body.put("kind", "ZERO_PII_PROFILE");
         body.put("generatedAt", Instant.now().toString());
         body.put("project", safe);
@@ -121,26 +162,150 @@ public class ComplianceAttestationService {
         body.put("dialect", profile != null ? profile.dialect() : "UNKNOWN");
         body.put("tablesProfiled", profile != null ? profile.tables().size() : 0);
         body.put("rawRowsRetained", 0);
+        body.put("protectionClassification", classification);
+        body.put("protectionPostureNotice", postureNotice(classification));
         body.put("privacy", privacy);
         body.put("piiFindings", findings);
         return seal(body);
     }
 
+    /**
+     * Verifies a sealed v2 compliance attestation certificate's canonical SHA-256 digest and
+     * asymmetric {@code EdDSA} signature against the configured {@link KeyProvider} (including
+     * retained {@code verify-only} rotated keys).
+     */
+    public boolean verifyAttestation(Map<String, Object> attestation) {
+        if (attestation == null) {
+            return false;
+        }
+        Object rawIntegrity = attestation.get("integrity");
+        if (!(rawIntegrity instanceof Map<?, ?> integrity)) {
+            return false;
+        }
+        String algorithm = asNonBlankString(integrity.get("algorithm"));
+        String kid = asNonBlankString(integrity.get("kid"));
+        String recordedSha256 = asNonBlankString(integrity.get("canonicalSha256"));
+        String signatureB64Url = asNonBlankString(integrity.get("signature"));
+        if (!"EdDSA".equals(algorithm) || kid == null || recordedSha256 == null || signatureB64Url == null) {
+            return false;
+        }
+
+        Map<String, Object> bodyWithoutIntegrity = new LinkedHashMap<>(attestation);
+        bodyWithoutIntegrity.remove("integrity");
+        String canonicalJson = canonicalMapper.writeValueAsString(bodyWithoutIntegrity);
+        byte[] canonicalBytes = canonicalJson.getBytes(StandardCharsets.UTF_8);
+        String actualSha256 = ContentHashing.sha256Hex(canonicalJson);
+        if (!MessageDigest.isEqual(
+                actualSha256.getBytes(StandardCharsets.UTF_8),
+                recordedSha256.getBytes(StandardCharsets.UTF_8))) {
+            return false;
+        }
+
+        byte[] signatureBytes;
+        try {
+            signatureBytes = Base64.getUrlDecoder().decode(signatureB64Url);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        return keyProvider.verify(kid, canonicalBytes, signatureBytes);
+    }
+
     private Map<String, Object> seal(Map<String, Object> body) {
-        String canonicalJson = mapper.writeValueAsString(body);
+        String canonicalJson = canonicalMapper.writeValueAsString(body);
+        byte[] canonicalBytes = canonicalJson.getBytes(StandardCharsets.UTF_8);
         String sha256 = ContentHashing.sha256Hex(canonicalJson);
+        KeyProvider.SigningKey activeKey = keyProvider.activeSigningKey(SIGNING_SCOPE);
+        byte[] signatureBytes = keyProvider.sign(activeKey.kid(), canonicalBytes);
+        String signatureB64Url = Base64.getUrlEncoder().withoutPadding().encodeToString(signatureBytes);
+
         Map<String, Object> sealed = new LinkedHashMap<>(body);
         Map<String, Object> integrity = new LinkedHashMap<>();
+        integrity.put("algorithm", activeKey.alg());
+        integrity.put("kid", activeKey.kid());
         integrity.put("canonicalSha256", sha256);
-        String hmacKey = System.getenv("SDG_MASK_SECRET");
-        if (hmacKey != null && !hmacKey.isBlank()) {
-            integrity.put("signatureMode", "HMAC-SHA256");
-            integrity.put("hmacSha256", WebhookService.computeHmacSha256(hmacKey, sha256));
-        } else {
-            integrity.put("signatureMode", "SHA-256");
-        }
+        integrity.put("signature", signatureB64Url);
+        integrity.put("jwksPath", JWKS_PATH);
         sealed.put("integrity", integrity);
         return sealed;
+    }
+
+    private static String classifyRunProtection(ApiDtos.RunStatusResponse run, MaskingConfig masking) {
+        if (run.copyMaskAudit() == null) {
+            return CLASSIFICATION_SYNTHETIC_GENERATED;
+        }
+        if (hasFpePolicy(masking)) {
+            return CLASSIFICATION_PSEUDONYMIZED_REVERSIBLE_FPE;
+        }
+        return CLASSIFICATION_PSEUDONYMIZED_HMAC;
+    }
+
+    private static String classifyProfileProtection(StatisticalProfile profile) {
+        if (profile == null || profile.privacy() == null) {
+            return CLASSIFICATION_UNVERIFIED_CLIENT_IMPORT;
+        }
+        StatisticalProfile.PrivacyProfileEnvelope env = profile.privacyEnvelope();
+        if (env != null && (env.trustTier() == StatisticalProfile.PrivacyTrustTier.UNVERIFIED_CLIENT_IMPORT
+                || env.trustTier() == StatisticalProfile.PrivacyTrustTier.NON_DP_SUMMARY)) {
+            return CLASSIFICATION_UNVERIFIED_CLIENT_IMPORT;
+        }
+        String src = profile.sourceKind();
+        if (src == null || src.isBlank()
+                || "UNKNOWN".equalsIgnoreCase(src)
+                || "CLIENT_IMPORT".equalsIgnoreCase(src)) {
+            return CLASSIFICATION_UNVERIFIED_CLIENT_IMPORT;
+        }
+        StatisticalProfile.PrivacySettings p = profile.privacy();
+        boolean dpActive = p.differentialPrivacyEnabled()
+                && p.epsilon() != null
+                && Double.isFinite(p.epsilon())
+                && p.epsilon() > 0.0;
+        if (dpActive && p.suppressPiiHistograms() && p.kAnonymityThreshold() >= 2) {
+            return CLASSIFICATION_ANONYMIZED_ZCDP_PROFILE;
+        }
+        return CLASSIFICATION_UNVERIFIED_CLIENT_IMPORT;
+    }
+
+    private static boolean hasFpePolicy(MaskingConfig masking) {
+        if (masking == null || masking.getTables() == null) {
+            return false;
+        }
+        for (Map<String, DataMasker.MaskStrategy> tableCols : masking.getTables().values()) {
+            if (tableCols == null) {
+                continue;
+            }
+            for (DataMasker.MaskStrategy strategy : tableCols.values()) {
+                if (strategy != null && DataMasker.isFpe(strategy)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String postureNotice(String classification) {
+        return switch (classification) {
+            case CLASSIFICATION_PSEUDONYMIZED_REVERSIBLE_FPE ->
+                    "Reversible format-preserving encryption (pseudonymization under GDPR Art. 4(5)); "
+                            + "NOT equivalent to irreversible GDPR/HIPAA anonymization while encryption keys exist.";
+            case CLASSIFICATION_PSEUDONYMIZED_HMAC ->
+                    "Keyed HMAC pseudonymization; NOT equivalent to irreversible anonymization while "
+                            + "masking secrets or linkable mappings remain accessible.";
+            case CLASSIFICATION_SYNTHETIC_GENERATED ->
+                    "Synthetically generated from schema/rules with zero copied production rows.";
+            case CLASSIFICATION_ANONYMIZED_ZCDP_PROFILE ->
+                    "Zero-PII statistical profile with differential privacy, k-anonymity suppression, "
+                            + "and PII histogram suppression.";
+            default ->
+                    "Client-supplied or non-differentially-private statistical profile; anonymization "
+                            + "guarantees are not server-verified.";
+        };
+    }
+
+    private static String asNonBlankString(Object value) {
+        if (value instanceof String s && !s.isBlank()) {
+            return s;
+        }
+        return null;
     }
 
     private static List<Map<String, Object>> summarizeMaskingPolicies(MaskingConfig masking) {
@@ -177,6 +342,12 @@ public class ComplianceAttestationService {
         sb.append("- **Attestation ID:** `").append(cert.get("attestationId")).append("`\n");
         sb.append("- **Kind:** `").append(cert.get("kind")).append("`\n");
         sb.append("- **Project:** `").append(cert.get("project")).append("`\n");
+        if (cert.get("protectionClassification") != null) {
+            sb.append("- **Protection Classification:** `").append(cert.get("protectionClassification")).append("`\n");
+        }
+        if (cert.get("protectionPostureNotice") != null) {
+            sb.append("- **Protection Posture Notice:** ").append(cert.get("protectionPostureNotice")).append("\n");
+        }
         sb.append("- **Generated At:** ").append(cert.get("generatedAt")).append("\n");
         if (cert.get("runId") != null) {
             sb.append("- **Run ID:** `").append(cert.get("runId")).append("`\n");
@@ -212,10 +383,17 @@ public class ComplianceAttestationService {
         }
         if (cert.get("integrity") instanceof Map<?, ?> integrity) {
             sb.append("\n## Integrity Verification\n\n");
-            sb.append("- **Signature Mode:** `").append(integrity.get("signatureMode")).append("`\n");
+            Object alg = integrity.get("algorithm");
+            sb.append("- **Algorithm:** `").append(alg != null ? alg : "—").append("`\n");
+            if (integrity.get("kid") != null) {
+                sb.append("- **Key ID (kid):** `").append(integrity.get("kid")).append("`\n");
+            }
             sb.append("- **Canonical SHA-256:** `").append(integrity.get("canonicalSha256")).append("`\n");
-            if (integrity.get("hmacSha256") != null) {
-                sb.append("- **HMAC-SHA256:** `").append(integrity.get("hmacSha256")).append("`\n");
+            if (integrity.get("signature") != null) {
+                sb.append("- **Signature:** `").append(integrity.get("signature")).append("`\n");
+            }
+            if (integrity.get("jwksPath") != null) {
+                sb.append("- **JWKS Path:** `").append(integrity.get("jwksPath")).append("`\n");
             }
         }
         return sb.toString();
@@ -228,6 +406,9 @@ public class ComplianceAttestationService {
         addKv(rows, "Attestation ID", cert.get("attestationId"));
         addKv(rows, "Kind", cert.get("kind"));
         addKv(rows, "Project", cert.get("project"));
+        if (cert.get("protectionClassification") != null) {
+            addKv(rows, "Protection Classification", cert.get("protectionClassification"));
+        }
         addKv(rows, "Generated At", cert.get("generatedAt"));
         if (cert.get("runId") != null) {
             addKv(rows, "Run ID", cert.get("runId"));
@@ -244,6 +425,17 @@ public class ComplianceAttestationService {
             if (priv.get("epsilon") != null) addKv(rows, "Epsilon (ε)", priv.get("epsilon"));
             addKv(rows, "k-Anonymity Threshold", priv.get("kAnonymityThreshold"));
             addKv(rows, "Raw Rows Retained", 0);
+        }
+        StringBuilder sealDetails = new StringBuilder();
+        sealDetails.append("<code>SHA-256: ").append(esc(integrity.get("canonicalSha256"))).append("</code>");
+        if (integrity.get("kid") != null) {
+            sealDetails.append("<br/><code>Key ID: ").append(esc(integrity.get("kid"))).append("</code>");
+        }
+        if (integrity.get("signature") != null) {
+            sealDetails.append("<br/><code>Signature: ").append(esc(integrity.get("signature"))).append("</code>");
+        }
+        if (integrity.get("jwksPath") != null) {
+            sealDetails.append("<br/><code>JWKS: ").append(esc(integrity.get("jwksPath"))).append("</code>");
         }
         return """
                 <!doctype html>
@@ -273,9 +465,8 @@ public class ComplianceAttestationService {
                 """ + rows + """
                     </tbody></table>
                     <div class="seal">
-                      <strong>Integrity (""" + esc(integrity.get("signatureMode")) + ")</strong><br/>"
-                + "<code>SHA-256: " + esc(integrity.get("canonicalSha256")) + "</code>"
-                + (integrity.get("hmacSha256") != null ? "<br/><code>HMAC-SHA256: " + esc(integrity.get("hmacSha256")) + "</code>" : "")
+                      <strong>Integrity (""" + esc(integrity.get("algorithm")) + ")</strong><br/>"
+                + sealDetails
                 + """
                     </div>
                   </div>
