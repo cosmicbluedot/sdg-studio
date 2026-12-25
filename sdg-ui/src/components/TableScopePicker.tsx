@@ -1,10 +1,8 @@
-import { useMemo, useState } from 'react';
 import {
   Alert,
   Badge,
   Box,
   Button,
-  Checkbox,
   Divider,
   Group,
   ScrollArea,
@@ -18,8 +16,11 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { ClipboardPaste, GitBranch, Network, Search, Sparkles, Table2, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { api } from '../api';
 import type { DialectType } from '../types';
+import { TableScopeRow } from './tableScope/TableScopeRow';
+import { matchesWildcardOrSubstr, matchPastedTableNames } from './tableScope/tableScopeMatching';
 
 interface TableScopePickerProps {
   discoveredTables: string[];
@@ -35,23 +36,6 @@ interface TableScopePickerProps {
 }
 
 const PAGE_SIZE = 100;
-
-function matchesWildcardOrSubstr(tableName: string, query: string): boolean {
-  const q = query.trim();
-  if (!q) return true;
-  if (q.includes('*') || q.includes('?')) {
-    const escaped = q
-      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-      .replace(/\*/g, '.*')
-      .replace(/\?/g, '.');
-    try {
-      return new RegExp(`^${escaped}$`, 'i').test(tableName) || new RegExp(escaped, 'i').test(tableName);
-    } catch {
-      return tableName.toLowerCase().includes(q.toLowerCase());
-    }
-  }
-  return tableName.toLowerCase().includes(q.toLowerCase());
-}
 
 export function TableScopePicker({
   discoveredTables,
@@ -97,59 +81,7 @@ export function TableScopePicker({
   }, [allTables, search, selectedOnly, selectedUpper]);
 
   // Bulk paste matcher: matches both SCHEMA.TABLE and bare TABLE names case-insensitively
-  const pastePreview = useMemo(() => {
-    const rawTokens = pasteText
-      .split(/[\r\n,;\t\s]+/)
-      .map((s) => s.replace(/["`[\]]/g, '').trim())
-      .filter(Boolean);
-    if (rawTokens.length === 0) return { matched: [] as string[], unmatched: [] as string[] };
-
-    const byFull = new Map<string, string>();
-    const byBare = new Map<string, string[]>();
-    for (const t of allTables) {
-      byFull.set(t.toUpperCase(), t);
-      const bare = (t.includes('.') ? t.slice(t.indexOf('.') + 1) : t).toUpperCase();
-      const arr = byBare.get(bare) ?? [];
-      arr.push(t);
-      byBare.set(bare, arr);
-    }
-
-    const matched: string[] = [];
-    const matchedUpper = new Set<string>();
-    const unmatched: string[] = [];
-
-    for (const tok of rawTokens) {
-      const upper = tok.toUpperCase();
-      if (allTables.length === 0) {
-        // Catalog not discovered yet: accept raw pasted names directly!
-        if (!matchedUpper.has(upper)) {
-          matchedUpper.add(upper);
-          matched.push(tok);
-        }
-        continue;
-      }
-      const exact = byFull.get(upper);
-      if (exact) {
-        if (!matchedUpper.has(exact.toUpperCase())) {
-          matchedUpper.add(exact.toUpperCase());
-          matched.push(exact);
-        }
-      } else {
-        const bareHits = byBare.get(upper);
-        if (bareHits && bareHits.length > 0) {
-          for (const h of bareHits) {
-            if (!matchedUpper.has(h.toUpperCase())) {
-              matchedUpper.add(h.toUpperCase());
-              matched.push(h);
-            }
-          }
-        } else {
-          unmatched.push(tok);
-        }
-      }
-    }
-    return { matched, unmatched };
-  }, [pasteText, allTables]);
+  const pastePreview = useMemo(() => matchPastedTableNames(pasteText, allTables), [pasteText, allTables]);
 
   function toggleTable(tableName: string) {
     const u = tableName.toUpperCase();
@@ -377,50 +309,17 @@ export function TableScopePicker({
               <Stack gap={0} p={4}>
                 {filteredTables.slice(0, visibleLimit).map((tbl) => {
                   const upper = tbl.toUpperCase();
-                  const checked = selectedUpper.has(upper);
-                  const isParent = parentSet.has(upper);
-                  const isChild = childSet.has(upper);
                   const reason = reasons[tbl] ?? Object.entries(reasons).find(([k]) => k.toUpperCase() === upper)?.[1];
                   return (
-                    <Group
+                    <TableScopeRow
                       key={tbl}
-                      justify="space-between"
-                      wrap="nowrap"
-                      px={8}
-                      py={4}
-                      style={{
-                        borderRadius: 6,
-                        cursor: 'pointer',
-                        background: checked ? 'var(--mantine-color-indigo-light)' : undefined,
-                      }}
-                      onClick={() => toggleTable(tbl)}
-                    >
-                      <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
-                        <Checkbox size="xs" checked={checked} onChange={() => {}} style={{ pointerEvents: 'none' }} />
-                        <Text size="xs" ff="monospace" fw={checked ? 600 : 400} truncate>
-                          {tbl}
-                        </Text>
-                      </Group>
-                      <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
-                        {reason && (
-                          <Tooltip label={reason}>
-                            <Text size="xs" c="dimmed" truncate maw={180}>
-                              {reason}
-                            </Text>
-                          </Tooltip>
-                        )}
-                        {isParent && (
-                          <Badge size="xs" color="teal" variant="light">
-                            Parent FK
-                          </Badge>
-                        )}
-                        {isChild && (
-                          <Badge size="xs" color="gray" variant="light">
-                            Child
-                          </Badge>
-                        )}
-                      </Group>
-                    </Group>
+                      tableName={tbl}
+                      checked={selectedUpper.has(upper)}
+                      isParent={parentSet.has(upper)}
+                      isChild={childSet.has(upper)}
+                      reason={reason}
+                      onToggle={toggleTable}
+                    />
                   );
                 })}
                 {filteredTables.length > visibleLimit && (
