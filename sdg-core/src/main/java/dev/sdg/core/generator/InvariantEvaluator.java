@@ -48,7 +48,11 @@ final class InvariantEvaluator {
     private final Map<String, Long> rowInvariantViolations = new LinkedHashMap<>();
 
     InvariantEvaluator(GenerationPlan plan, ProjectConfig config) {
-        if (config.getInvariants().isEmpty()) return;
+        this(plan, config, config.getInvariants());
+    }
+
+    InvariantEvaluator(GenerationPlan plan, ProjectConfig config, List<BusinessInvariantConfig> invariants) {
+        if (invariants == null || invariants.isEmpty()) return;
 
         List<TablePlan> insertOrder = plan.insertOrder();
         Map<TableId, TablePlan> byId = new HashMap<>(insertOrder.size() * 2);
@@ -64,7 +68,7 @@ final class InvariantEvaluator {
             byNameUpper.putIfAbsent(id.name().toUpperCase(Locale.ROOT), tp);
         }
 
-        for (BusinessInvariantConfig inv : config.getInvariants()) {
+        for (BusinessInvariantConfig inv : invariants) {
             TablePlan primaryTp = lookupTablePlan(byNameUpper, inv.getTable());
             if (primaryTp == null) {
                 addStaticMonitor(new MissingTableMonitor(inv));

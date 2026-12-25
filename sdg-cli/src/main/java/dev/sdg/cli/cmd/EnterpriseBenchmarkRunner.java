@@ -32,6 +32,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 
 /**
  * Executes the reproducible Enterprise Chaos Benchmark ({@code sdg benchmark --profile enterprise})
@@ -50,6 +52,7 @@ final class EnterpriseBenchmarkRunner {
             DialectType dialect,
             List<String> formats,
             long seed,
+            Integer workers,
             String jdbcUrl,
             String user,
             String password,
@@ -66,6 +69,9 @@ final class EnterpriseBenchmarkRunner {
         // Phase 1: Build schema + rules workload
         long t0 = System.nanoTime();
         EnterpriseChaosSpec.Workload workload = EnterpriseChaosWorkloadBuilder.build(opts);
+        if (workers != null) {
+            workload.config().setWorkers(workers);
+        }
         long buildMs = (System.nanoTime() - t0) / 1_000_000L;
 
         // Phase 2: Config validation (strict O(T + R) check)
@@ -215,8 +221,8 @@ final class EnterpriseBenchmarkRunner {
 
         long durationMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
         long usedAfterMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
-        long peakUsedMb = Math.max(counting.peakUsedHeapMb, usedAfterMb);
-        long rows = Math.max(counting.rows, qr.totalRowsGenerated());
+        long peakUsedMb = Math.max(counting.peakUsedHeapMb.get(), usedAfterMb);
+        long rows = Math.max(counting.rows.sum(), qr.totalRowsGenerated());
         int totalInv = qr.assertions().size();
         int passedInv = (int) qr.assertions().stream().filter(QualityReport.AssertionResult::passed).count();
         List<String> failedSamples = qr.assertions().stream()
@@ -228,7 +234,7 @@ final class EnterpriseBenchmarkRunner {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("sink", fmt);
         out.put("rowsGenerated", rows);
-        out.put("deferredUpdates", counting.deferredUpdates);
+        out.put("deferredUpdates", counting.deferredUpdates.sum());
         out.put("durationMs", durationMs);
         out.put("rowsPerSec", Math.round((rows * 1000.0) / durationMs));
         out.put("peakUsedHeapMb", peakUsedMb);
@@ -326,33 +332,84 @@ final class EnterpriseBenchmarkRunner {
     }
 
     private static final class SamplingSink implements RowSink {
-        long rows = 0;
-        long deferredUpdates = 0;
-        long peakUsedHeapMb = 0;
+        final LongAdder rows = new LongAdder();
+        final LongAdder deferredUpdates = new LongAdder();
+        final AtomicLong peakUsedHeapMb = new AtomicLong(0);
+
+        @Override
+        public boolean supportsParallelComponents() {
+            return true;
+        }
+
+        @Override
+        public RowSink forkForComponent(int componentIndex) {
+            return new WorkerSamplingSink(this);
+        }
 
         @Override
         public void onRow(GeneratedRow row) {
-            rows++;
-            if ((rows & 0xFFFFL) == 0L) {
-                Runtime rt = Runtime.getRuntime();
-                long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
-                if (usedMb > peakUsedHeapMb) peakUsedHeapMb = usedMb;
+            rows.increment();
+        }
+
+        @Override
+        public void onDeferredUpdate(TableId tableId, Map<String, Object> pkValues, Map<String, Object> fkUpdates) {
+            deferredUpdates.increment();
+        }
+
+        void sampleHeap() {
+            Runtime rt = Runtime.getRuntime();
+            long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
+            peakUsedHeapMb.accumulateAndGet(usedMb, Math::max);
+        }
+    }
+
+    private static final class WorkerSamplingSink implements RowSink, AutoCloseable {
+        private final SamplingSink parent;
+        private long localRows;
+        private long localDeferred;
+
+        WorkerSamplingSink(SamplingSink parent) {
+            this.parent = parent;
+        }
+
+        @Override
+        public void onRow(GeneratedRow row) {
+            localRows++;
+            if ((localRows & 0xFFFFL) == 0L) {
+                parent.sampleHeap();
             }
         }
 
         @Override
         public void onDeferredUpdate(TableId tableId, Map<String, Object> pkValues, Map<String, Object> fkUpdates) {
-            deferredUpdates++;
+            localDeferred++;
+        }
+
+        @Override
+        public void close() {
+            parent.rows.add(localRows);
+            parent.deferredUpdates.add(localDeferred);
+            parent.sampleHeap();
         }
     }
 
-    private static final class TeeSink implements RowSink {
+    private static final class TeeSink implements RowSink, AutoCloseable {
         private final RowSink primary;
-        private final SamplingSink observer;
+        private final RowSink observer;
 
-        TeeSink(RowSink primary, SamplingSink observer) {
+        TeeSink(RowSink primary, RowSink observer) {
             this.primary = primary;
             this.observer = observer;
+        }
+
+        @Override
+        public boolean supportsParallelComponents() {
+            return primary.supportsParallelComponents() && observer.supportsParallelComponents();
+        }
+
+        @Override
+        public RowSink forkForComponent(int componentIndex) {
+            return new TeeSink(primary.forkForComponent(componentIndex), observer.forkForComponent(componentIndex));
         }
 
         @Override
@@ -375,6 +432,18 @@ final class EnterpriseBenchmarkRunner {
         public void onDeferredUpdate(TableId tableId, Map<String, Object> pkValues, Map<String, Object> fkUpdates) {
             primary.onDeferredUpdate(tableId, pkValues, fkUpdates);
             observer.onDeferredUpdate(tableId, pkValues, fkUpdates);
+        }
+
+        @Override
+        public void flush() {
+            primary.flush();
+            observer.flush();
+        }
+
+        @Override
+        public void close() throws Exception {
+            if (primary instanceof AutoCloseable ac) ac.close();
+            if (observer instanceof AutoCloseable ac) ac.close();
         }
     }
 }

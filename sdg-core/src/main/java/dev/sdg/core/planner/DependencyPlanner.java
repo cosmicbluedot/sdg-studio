@@ -80,40 +80,111 @@ public final class DependencyPlanner {
         // 3. Detect & break multi-table cycles via nullable foreign keys
         breakCycles(graph, schema, activeFksByTable, deferredFksByTable, allDeferred);
 
-        // 4. Component-grouped deterministic topological sort:
-        //    Finish each weakly connected component completely before starting the next so parent pools,
-        //    rollups, and deferred cycle buffers are evicted per component (O(1) peak heap across pods).
-        //    For single-component schemas, this produces the exact same order as a global min-heap topo sort.
-        List<TableId> orderedIds = componentGroupedTopologicalOrder(graph);
-        List<TablePlan> insertOrder = new ArrayList<>(orderedIds.size());
+        // 4. Component-grouped deterministic topological sort over the COMPLETE connectivity graph
+        //    (active FKs, deferred cycle FKs, polymorphic FKs, rollup child links, and cross-table invariants)
+        //    so each component is 100% isolated for O(1)-per-pod heap AND deterministic multi-core execution.
+        Map<TableId, Set<TableId>> undirectedCouplings = buildCompleteCouplings(
+                graph, includedTables, schema, config, allDeferred);
+        List<List<TableId>> componentIdLists = componentGroupedTopologicalOrder(graph, undirectedCouplings);
+        List<TablePlan> insertOrder = new ArrayList<>(includedTables.size());
+        List<List<TablePlan>> componentPlans = new ArrayList<>(componentIdLists.size());
 
-        for (TableId tableId : orderedIds) {
-            TableDef table = schema.requireTable(tableId);
-            TableConfig tc = config.findTableConfig(tableId).orElse(null);
-            TableMode mode = tc != null ? tc.getMode() : TableMode.GENERATE;
-            int rows = (tc != null && tc.getRows() != null) ? tc.getRows() : config.getDefaultRows();
-            if (mode == TableMode.SKIP || mode == TableMode.EXISTING_DB || mode == TableMode.SEED_FILE) {
-                rows = 0;
+        for (List<TableId> compIds : componentIdLists) {
+            List<TablePlan> compPlan = new ArrayList<>(compIds.size());
+            for (TableId tableId : compIds) {
+                TableDef table = schema.requireTable(tableId);
+                TableConfig tc = config.findTableConfig(tableId).orElse(null);
+                TableMode mode = tc != null ? tc.getMode() : TableMode.GENERATE;
+                int rows = (tc != null && tc.getRows() != null) ? tc.getRows() : config.getDefaultRows();
+                if (mode == TableMode.SKIP || mode == TableMode.EXISTING_DB || mode == TableMode.SEED_FILE) {
+                    rows = 0;
+                }
+                TablePlan tp = new TablePlan(
+                        table,
+                        mode,
+                        rows,
+                        List.copyOf(activeFksByTable.getOrDefault(tableId, List.of())),
+                        List.copyOf(selfRefsByTable.getOrDefault(tableId, List.of())),
+                        List.copyOf(deferredFksByTable.getOrDefault(tableId, List.of()))
+                );
+                insertOrder.add(tp);
+                compPlan.add(tp);
             }
-            insertOrder.add(new TablePlan(
-                    table,
-                    mode,
-                    rows,
-                    List.copyOf(activeFksByTable.getOrDefault(tableId, List.of())),
-                    List.copyOf(selfRefsByTable.getOrDefault(tableId, List.of())),
-                    List.copyOf(deferredFksByTable.getOrDefault(tableId, List.of()))
-            ));
+            if (!compPlan.isEmpty()) {
+                componentPlans.add(List.copyOf(compPlan));
+            }
         }
 
         List<TableId> deleteOrder = GenerationPlan.reverseOf(insertOrder);
-        return new GenerationPlan(insertOrder, deleteOrder, allDeferred);
+        return new GenerationPlan(insertOrder, deleteOrder, allDeferred, componentPlans);
     }
 
-    private static List<TableId> componentGroupedTopologicalOrder(Graph<TableId, DefaultEdge> graph) {
+    private static Map<TableId, Set<TableId>> buildCompleteCouplings(
+            Graph<TableId, DefaultEdge> graph,
+            Set<TableId> includedTables,
+            SchemaModel schema,
+            ProjectConfig config,
+            List<ForeignKeyDef> deferredFks
+    ) {
+        Map<TableId, Set<TableId>> adj = HashMap.newHashMap(includedTables.size());
+        for (TableId v : includedTables) {
+            adj.put(v, new LinkedHashSet<>());
+        }
+        for (DefaultEdge e : graph.edgeSet()) {
+            TableId u = graph.getEdgeSource(e);
+            TableId v = graph.getEdgeTarget(e);
+            if (!u.equals(v)) {
+                adj.get(u).add(v);
+                adj.get(v).add(u);
+            }
+        }
+        for (ForeignKeyDef fk : deferredFks) {
+            TableId u = fk.sourceTable();
+            TableId v = fk.targetTable();
+            if (includedTables.contains(u) && includedTables.contains(v) && !u.equals(v)) {
+                adj.get(u).add(v);
+                adj.get(v).add(u);
+            }
+        }
+        if (config != null) {
+            for (TableId parentId : includedTables) {
+                TableConfig tc = config.findTableConfig(parentId).orElse(null);
+                if (tc != null && !tc.getRollups().isEmpty()) {
+                    for (var r : tc.getRollups()) {
+                        if (r.getChildTable() == null) continue;
+                        schema.findTable(r.getChildTable()).ifPresent(child -> {
+                            if (includedTables.contains(child.id()) && !child.id().equals(parentId)) {
+                                adj.get(parentId).add(child.id());
+                                adj.get(child.id()).add(parentId);
+                            }
+                        });
+                    }
+                }
+            }
+            for (var inv : config.getInvariants()) {
+                if (inv == null || inv.getTable() == null || inv.getChildTable() == null) continue;
+                Optional<TableDef> t1 = schema.findTable(inv.getTable());
+                Optional<TableDef> t2 = schema.findTable(inv.getChildTable());
+                if (t1.isPresent() && t2.isPresent()) {
+                    TableId u = t1.get().id();
+                    TableId v = t2.get().id();
+                    if (includedTables.contains(u) && includedTables.contains(v) && !u.equals(v)) {
+                        adj.get(u).add(v);
+                        adj.get(v).add(u);
+                    }
+                }
+            }
+        }
+        return adj;
+    }
+
+    private static List<List<TableId>> componentGroupedTopologicalOrder(
+            Graph<TableId, DefaultEdge> graph,
+            Map<TableId, Set<TableId>> undirectedCouplings
+    ) {
         Set<TableId> vertices = graph.vertexSet();
         if (vertices.isEmpty()) return List.of();
 
-        // Discover weakly connected components via BFS over incoming + outgoing edges
         Set<TableId> visited = new HashSet<>(vertices.size() * 2);
         List<Set<TableId>> components = new ArrayList<>();
         Deque<TableId> bfs = new ArrayDeque<>();
@@ -124,13 +195,8 @@ public final class DependencyPlanner {
             while (!bfs.isEmpty()) {
                 TableId cur = bfs.poll();
                 comp.add(cur);
-                for (DefaultEdge e : graph.outgoingEdgesOf(cur)) {
-                    TableId next = graph.getEdgeTarget(e);
-                    if (visited.add(next)) bfs.add(next);
-                }
-                for (DefaultEdge e : graph.incomingEdgesOf(cur)) {
-                    TableId prev = graph.getEdgeSource(e);
-                    if (visited.add(prev)) bfs.add(prev);
+                for (TableId neighbor : undirectedCouplings.getOrDefault(cur, Set.of())) {
+                    if (visited.add(neighbor)) bfs.add(neighbor);
                 }
             }
             components.add(comp);
@@ -141,12 +207,12 @@ public final class DependencyPlanner {
             TopologicalOrderIterator<TableId, DefaultEdge> topo =
                     new TopologicalOrderIterator<>(graph, Comparator.naturalOrder());
             while (topo.hasNext()) ordered.add(topo.next());
-            return ordered;
+            return List.of(ordered);
         }
 
         // Deterministically sort components by minimum canonical TableId and Kahn-sort each component
         components.sort(Comparator.comparing(Collections::min));
-        List<TableId> ordered = new ArrayList<>(vertices.size());
+        List<List<TableId>> result = new ArrayList<>(components.size());
         for (Set<TableId> comp : components) {
             Map<TableId, Integer> inDegree = new HashMap<>(comp.size() * 2);
             PriorityQueue<TableId> ready = new PriorityQueue<>(Comparator.naturalOrder());
@@ -155,6 +221,7 @@ public final class DependencyPlanner {
                 inDegree.put(v, deg);
                 if (deg == 0) ready.add(v);
             }
+            List<TableId> ordered = new ArrayList<>(comp.size());
             while (!ready.isEmpty()) {
                 TableId cur = ready.poll();
                 ordered.add(cur);
@@ -168,8 +235,9 @@ public final class DependencyPlanner {
                     }
                 }
             }
+            result.add(ordered);
         }
-        return ordered;
+        return result;
     }
 
     public static SchemaModel enrichWithLogicalForeignKeys(SchemaModel schema, ProjectConfig config) {

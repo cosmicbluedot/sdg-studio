@@ -276,6 +276,21 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
     }
 
     @Override
+    public boolean supportsParallelComponents() {
+        return !singleFile && inMemoryBuffers == null && outputDir != null;
+    }
+
+    @Override
+    public RowSink forkForComponent(int componentIndex) {
+        if (!supportsParallelComponents()) return this;
+        try {
+            return new SqlScriptExporter(outputDir, defaultDialectType, dataSourceDialects, false, commitInterval);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Override
     public void close() throws IOException {
         List<WriterState> toClose = new ArrayList<>(writersByBucket.values());
         if (!singleFile) {

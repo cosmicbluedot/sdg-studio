@@ -100,6 +100,20 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
     }
 
     @Override
+    public boolean supportsParallelComponents() {
+        return true;
+    }
+
+    @Override
+    public RowSink forkForComponent(int componentIndex) {
+        try {
+            return new ParquetExporter(outputDir, compressionCodec, typeMode);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Override
     public void close() throws IOException {
         closeActive();
     }

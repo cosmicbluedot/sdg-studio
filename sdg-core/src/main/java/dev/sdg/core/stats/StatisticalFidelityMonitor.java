@@ -143,14 +143,62 @@ public final class StatisticalFidelityMonitor {
     private final List<RuleFidelitySupplier> ruleSuppliers = new ArrayList<>();
     private final List<RuleFidelity> staticRules = new ArrayList<>();
     private final Map<String, RetryTracker> retryTrackers = new LinkedHashMap<>();
-    private final SplittableRandom reservoirRng;
+    private final long baseSeed;
 
     public StatisticalFidelityMonitor(long seed) {
-        this.reservoirRng = new SplittableRandom(seed ^ 0x6A09E667F3BCC909L);
+        this.baseSeed = seed ^ 0x6A09E667F3BCC909L;
+    }
+
+    private SplittableRandom trackerRng(String kind, String table, String name) {
+        long h = baseSeed ^ 0x9E3779B97F4A7C15L;
+        h = mixString(h, kind);
+        h = mixString(h, table == null ? "" : table.toLowerCase(Locale.ROOT));
+        h = mixString(h, name == null ? "" : name.toLowerCase(Locale.ROOT));
+        return new SplittableRandom(h ^ (h >>> 31));
+    }
+
+    private static long mixString(long h, String s) {
+        for (int i = 0; i < s.length(); i++) {
+            h = (h ^ s.charAt(i)) * 0xBF58476D1CE4E5B9L;
+        }
+        return (h ^ 0xFFL) * 0x94D049BB133111EBL;
+    }
+
+    /**
+     * Deterministically merges a component-scoped monitor into this root monitor in canonical
+     * component order so single-threaded and multi-core component runs emit identical summaries.
+     */
+    public void mergeFrom(StatisticalFidelityMonitor other) {
+        if (other == null || other == this) return;
+        for (ColumnFidelityTrackers.ColumnTracker ct : other.columnTrackers) {
+            columnTrackers.add(ct);
+            columnTrackersByTable.computeIfAbsent(ct.table.toLowerCase(Locale.ROOT), _ -> new ArrayList<>()).add(ct);
+        }
+        for (ColumnFidelityTrackers.PairTracker pt : other.pairTrackers) {
+            pairTrackers.add(pt);
+            pairTrackersByTable.computeIfAbsent(pt.table.toLowerCase(Locale.ROOT), _ -> new ArrayList<>()).add(pt);
+        }
+        for (ColumnFidelityTrackers.CategoricalTracker ct : other.catTrackers) {
+            catTrackers.add(ct);
+            catTrackersByTable.computeIfAbsent(ct.table.toLowerCase(Locale.ROOT), _ -> new ArrayList<>()).add(ct);
+        }
+        for (ColumnFidelityTrackers.SeasonalTracker st : other.seasonalTrackers) {
+            seasonalTrackers.add(st);
+            seasonalTrackersByTable.computeIfAbsent(st.table.toLowerCase(Locale.ROOT), _ -> new ArrayList<>()).add(st);
+        }
+        ruleSuppliers.addAll(other.ruleSuppliers);
+        staticRules.addAll(other.staticRules);
+        for (Map.Entry<String, RetryTracker> e : other.retryTrackers.entrySet()) {
+            RetryTracker dst = retryTrackers.computeIfAbsent(e.getKey(), _ -> new RetryTracker());
+            dst.totalRows += e.getValue().totalRows;
+            dst.totalAttempts += e.getValue().totalAttempts;
+            dst.retriedRows += e.getValue().retriedRows;
+        }
     }
 
     public void registerColumn(String table, String column, UnivariateDistribution target) {
-        ColumnFidelityTrackers.ColumnTracker ct = new ColumnFidelityTrackers.ColumnTracker(table, column, target);
+        ColumnFidelityTrackers.ColumnTracker ct = new ColumnFidelityTrackers.ColumnTracker(
+                table, column, target, trackerRng("COL", table, column));
         columnTrackers.add(ct);
         columnTrackersByTable.computeIfAbsent(table.toLowerCase(Locale.ROOT), _ -> new ArrayList<>()).add(ct);
     }
@@ -162,8 +210,9 @@ public final class StatisticalFidelityMonitor {
     public void registerCorrelationPair(
             String table, String ruleName, String columnA, String columnB, double targetR, Double tailDegreesOfFreedom
     ) {
-        ColumnFidelityTrackers.PairTracker pt =
-                new ColumnFidelityTrackers.PairTracker(table, ruleName, columnA, columnB, targetR, tailDegreesOfFreedom);
+        ColumnFidelityTrackers.PairTracker pt = new ColumnFidelityTrackers.PairTracker(
+                table, ruleName, columnA, columnB, targetR, tailDegreesOfFreedom,
+                trackerRng("PAIR", table, ruleName + "|" + columnA + "|" + columnB));
         pairTrackers.add(pt);
         pairTrackersByTable.computeIfAbsent(table.toLowerCase(Locale.ROOT), _ -> new ArrayList<>()).add(pt);
     }
@@ -198,7 +247,8 @@ public final class StatisticalFidelityMonitor {
     public CountCurveHandle registerCountCurve(
             String table, String ruleName, String targetLabel, UnivariateDistribution target
     ) {
-        CountCurveHandle h = new CountCurveHandle(table, ruleName, targetLabel, target, reservoirRng);
+        CountCurveHandle h = new CountCurveHandle(
+                table, ruleName, targetLabel, target, trackerRng("CNT", table, ruleName));
         ruleSuppliers.add(h);
         return h;
     }
@@ -206,7 +256,8 @@ public final class StatisticalFidelityMonitor {
     public DayLagHandle registerDayLag(
             String table, String ruleName, int minDays, int maxDays, String distribution, Double median, Double p90
     ) {
-        DayLagHandle h = new DayLagHandle(table, ruleName, minDays, maxDays, distribution, median, p90, reservoirRng);
+        DayLagHandle h = new DayLagHandle(
+                table, ruleName, minDays, maxDays, distribution, median, p90, trackerRng("LAG", table, ruleName));
         ruleSuppliers.add(h);
         return h;
     }
@@ -233,7 +284,7 @@ public final class StatisticalFidelityMonitor {
         if (!Double.isFinite(numeric)) return;
         for (ColumnFidelityTrackers.ColumnTracker ct : list) {
             if (ct.columnLower.equals(columnLower)) {
-                ct.add(numeric, reservoirRng);
+                ct.add(numeric);
             }
         }
     }
@@ -244,7 +295,7 @@ public final class StatisticalFidelityMonitor {
         if (cols != null) {
             for (ColumnFidelityTrackers.ColumnTracker ct : cols) {
                 Double v = resolvedNumericValues.get(ct.columnLower);
-                if (v != null && Double.isFinite(v)) ct.add(v, reservoirRng);
+                if (v != null && Double.isFinite(v)) ct.add(v);
             }
         }
         List<ColumnFidelityTrackers.PairTracker> pairs = pairTrackersByTable.get(key);
@@ -253,7 +304,7 @@ public final class StatisticalFidelityMonitor {
                 Double a = resolvedNumericValues.get(pt.colALower);
                 Double b = resolvedNumericValues.get(pt.colBLower);
                 if (a != null && b != null && Double.isFinite(a) && Double.isFinite(b)) {
-                    pt.add(a, b, reservoirRng);
+                    pt.add(a, b);
                 }
             }
         }
@@ -395,39 +446,11 @@ public final class StatisticalFidelityMonitor {
 
     /** Computes Spearman rank correlation and converts to latent Gaussian-copula correlation r. */
     public static double estimateGaussianCorrelation(double[] xs, double[] ys, int n) {
-        if (n < 3) return 0.0;
-        double[] rx = averageRanks(xs, n);
-        double[] ry = averageRanks(ys, n);
-        double mx = 0.0, my = 0.0;
-        for (int i = 0; i < n; i++) { mx += rx[i]; my += ry[i]; }
-        mx /= n; my /= n;
-        double cov = 0.0, vx = 0.0, vy = 0.0;
-        for (int i = 0; i < n; i++) {
-            double dx = rx[i] - mx;
-            double dy = ry[i] - my;
-            cov += dx * dy;
-            vx += dx * dx;
-            vy += dy * dy;
-        }
-        if (vx <= 1e-12 || vy <= 1e-12) return 0.0;
-        double spearman = cov / Math.sqrt(vx * vy);
-        return NormalMath.spearmanToGaussianR(spearman);
+        return ColumnFidelityTrackers.estimateGaussianCorrelation(xs, ys, n);
     }
 
     static double[] averageRanks(double[] values, int n) {
-        Integer[] order = new Integer[n];
-        for (int i = 0; i < n; i++) order[i] = i;
-        Arrays.sort(order, Comparator.comparingDouble(i -> values[i]));
-        double[] ranks = new double[n];
-        int i = 0;
-        while (i < n) {
-            int j = i;
-            while (j + 1 < n && values[order[j + 1]] == values[order[i]]) j++;
-            double avg = 0.5 * (i + j) + 1.0;
-            for (int k = i; k <= j; k++) ranks[order[k]] = avg;
-            i = j + 1;
-        }
-        return ranks;
+        return ColumnFidelityTrackers.averageRanks(values, n);
     }
 
     static double round1(double v) { return Math.round(v * 10.0) / 10.0; }
@@ -464,78 +487,40 @@ public final class StatisticalFidelityMonitor {
     /** Streaming bounded-memory panel lag-1 autocorrelation &amp; step-drift verifier for AR(1) / Random Walk. */
     public static final class TimeSeriesHandle implements RuleFidelitySupplier {
         private final RuleFidelityTrackers.TimeSeriesTracker delegate;
-
         TimeSeriesHandle(String table, String ruleName, double targetPhi, double driftPerStep, double driftPctPerStep) {
             this.delegate = new RuleFidelityTrackers.TimeSeriesTracker(table, ruleName, targetPhi, driftPerStep, driftPctPerStep);
         }
-
-        public void recordCommitted(String partitionKey, double value, double anchor) {
-            delegate.recordCommitted(partitionKey, value, anchor);
-        }
-
-        @Override
-        public RuleFidelity evaluate() {
-            return delegate.evaluate();
-        }
+        public void recordCommitted(String partitionKey, double value, double anchor) { delegate.recordCommitted(partitionKey, value, anchor); }
+        @Override public RuleFidelity evaluate() { return delegate.evaluate(); }
     }
 
     /** Streaming sample-weighted conditional TVD verifier for a Conditional Probability Table (CPT). */
     public static final class CategoricalDepHandle implements RuleFidelitySupplier {
         private final RuleFidelityTrackers.CategoricalDepTracker delegate;
-
-        CategoricalDepHandle(
-                String table, String ruleName, String label, Map<String, Map<String, Double>> expectedByKey
-        ) {
+        CategoricalDepHandle(String table, String ruleName, String label, Map<String, Map<String, Double>> expectedByKey) {
             this.delegate = new RuleFidelityTrackers.CategoricalDepTracker(table, ruleName, label, expectedByKey);
         }
-
-        public void record(String matchedKey, String observedValue) {
-            delegate.record(matchedKey, observedValue);
-        }
-
-        @Override
-        public RuleFidelity evaluate() {
-            return delegate.evaluate();
-        }
+        public void record(String matchedKey, String observedValue) { delegate.record(matchedKey, observedValue); }
+        @Override public RuleFidelity evaluate() { return delegate.evaluate(); }
     }
 
     /** Streaming verifier for Poisson / Negative Binomial parent-child count curves. */
     public static final class CountCurveHandle implements RuleFidelitySupplier {
         private final RuleFidelityTrackers.CountCurveTracker delegate;
-
         CountCurveHandle(String table, String ruleName, String targetLabel, UnivariateDistribution target, SplittableRandom rng) {
             this.delegate = new RuleFidelityTrackers.CountCurveTracker(table, ruleName, targetLabel, target, rng);
         }
-
-        public void record(int count) {
-            delegate.record(count);
-        }
-
-        @Override
-        public RuleFidelity evaluate() {
-            return delegate.evaluate();
-        }
+        public void record(int count) { delegate.record(count); }
+        @Override public RuleFidelity evaluate() { return delegate.evaluate(); }
     }
 
     /** Streaming verifier for curved RELATIVE_DATE, lifecycle step, and state-machine day lags. */
     public static final class DayLagHandle implements RuleFidelitySupplier {
         private final RuleFidelityTrackers.DayLagTracker delegate;
-
-        DayLagHandle(
-                String table, String ruleName, int minDays, int maxDays,
-                String distribution, Double median, Double p90, SplittableRandom rng
-        ) {
-            this.delegate = new RuleFidelityTrackers.DayLagTracker(
-                    table, ruleName, minDays, maxDays, distribution, median, p90, rng);
+        DayLagHandle(String table, String ruleName, int minDays, int maxDays, String distribution, Double median, Double p90, SplittableRandom rng) {
+            this.delegate = new RuleFidelityTrackers.DayLagTracker(table, ruleName, minDays, maxDays, distribution, median, p90, rng);
         }
-
-        public void record(int lagDays) {
-            delegate.record(lagDays);
-        }
-
-        @Override
-        public RuleFidelity evaluate() {
-            return delegate.evaluate();
-        }
+        public void record(int lagDays) { delegate.record(lagDays); }
+        @Override public RuleFidelity evaluate() { return delegate.evaluate(); }
     }
 }

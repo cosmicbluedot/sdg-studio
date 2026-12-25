@@ -46,6 +46,25 @@ public final class CompositeRowSink implements RowSink, AutoCloseable {
     }
 
     @Override
+    public boolean supportsParallelComponents() {
+        if (delegates.isEmpty()) return false;
+        for (RowSink sink : delegates) {
+            if (!sink.supportsParallelComponents()) return false;
+        }
+        return true;
+    }
+
+    @Override
+    public RowSink forkForComponent(int componentIndex) {
+        if (!supportsParallelComponents()) return this;
+        List<RowSink> forked = new java.util.ArrayList<>(delegates.size());
+        for (RowSink sink : delegates) {
+            forked.add(sink.forkForComponent(componentIndex));
+        }
+        return new CompositeRowSink(forked);
+    }
+
+    @Override
     public void close() throws Exception {
         Exception first = null;
         for (RowSink sink : delegates) {

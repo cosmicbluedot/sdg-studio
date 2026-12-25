@@ -29,6 +29,23 @@ public interface RowSink {
     default void flush() {}
 
     /**
+     * Returns {@code true} if this sink can safely write disjoint weakly-connected schema
+     * components concurrently via {@link #forkForComponent(int)}.
+     */
+    default boolean supportsParallelComponents() {
+        return false;
+    }
+
+    /**
+     * Creates an independent component-scoped sink instance for parallel multi-core component
+     * execution. If the returned sink is distinct from {@code this} and implements
+     * {@link AutoCloseable}, the generator closes it when that component completes.
+     */
+    default RowSink forkForComponent(int componentIndex) {
+        return this;
+    }
+
+    /**
      * Convenience sink retaining generated rows in memory (ideal for previews and tests).
      */
     final class InMemory implements RowSink {

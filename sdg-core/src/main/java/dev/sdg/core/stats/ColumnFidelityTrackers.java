@@ -15,18 +15,20 @@ final class ColumnFidelityTrackers {
         final String column;
         final String columnLower;
         final UnivariateDistribution target;
+        final SplittableRandom rng;
         final double[] reservoir = new double[StatisticalFidelityMonitor.RESERVOIR_CAP];
         long seen;
         int filled;
 
-        ColumnTracker(String table, String column, UnivariateDistribution target) {
+        ColumnTracker(String table, String column, UnivariateDistribution target, SplittableRandom rng) {
             this.table = table;
             this.column = column;
             this.columnLower = column.toLowerCase(Locale.ROOT);
             this.target = target;
+            this.rng = rng;
         }
 
-        void add(double v, SplittableRandom rng) {
+        void add(double v) {
             seen++;
             if (filled < StatisticalFidelityMonitor.RESERVOIR_CAP) {
                 reservoir[filled++] = v;
@@ -91,12 +93,13 @@ final class ColumnFidelityTrackers {
         final String colBLower;
         final double targetR;
         final Double tailDegreesOfFreedom;
+        final SplittableRandom rng;
         final double[] xs = new double[StatisticalFidelityMonitor.RESERVOIR_CAP];
         final double[] ys = new double[StatisticalFidelityMonitor.RESERVOIR_CAP];
         long seen;
         int filled;
 
-        PairTracker(String table, String ruleName, String columnA, String columnB, double targetR, Double tailDegreesOfFreedom) {
+        PairTracker(String table, String ruleName, String columnA, String columnB, double targetR, Double tailDegreesOfFreedom, SplittableRandom rng) {
             this.table = table;
             this.ruleName = ruleName;
             this.columnA = columnA;
@@ -108,9 +111,10 @@ final class ColumnFidelityTrackers {
                     && tailDegreesOfFreedom > 2.0 && tailDegreesOfFreedom <= 200.0)
                     ? tailDegreesOfFreedom
                     : null;
+            this.rng = rng;
         }
 
-        void add(double a, double b, SplittableRandom rng) {
+        void add(double a, double b) {
             seen++;
             if (filled < StatisticalFidelityMonitor.RESERVOIR_CAP) {
                 xs[filled] = a;
@@ -260,5 +264,40 @@ final class ColumnFidelityTrackers {
                     table, column, distribution, total, StatisticalFidelityMonitor.round3(tvd),
                     StatisticalFidelityMonitor.round1(score), status);
         }
+    }
+
+    static double estimateGaussianCorrelation(double[] xs, double[] ys, int n) {
+        if (n < 3) return 0.0;
+        double[] rx = averageRanks(xs, n);
+        double[] ry = averageRanks(ys, n);
+        double mx = 0.0, my = 0.0;
+        for (int i = 0; i < n; i++) { mx += rx[i]; my += ry[i]; }
+        mx /= n; my /= n;
+        double cov = 0.0, vx = 0.0, vy = 0.0;
+        for (int i = 0; i < n; i++) {
+            double dx = rx[i] - mx;
+            double dy = ry[i] - my;
+            cov += dx * dy;
+            vx += dx * dx;
+            vy += dy * dy;
+        }
+        if (vx <= 1e-12 || vy <= 1e-12) return 0.0;
+        return NormalMath.spearmanToGaussianR(cov / Math.sqrt(vx * vy));
+    }
+
+    static double[] averageRanks(double[] values, int n) {
+        Integer[] order = new Integer[n];
+        for (int i = 0; i < n; i++) order[i] = i;
+        Arrays.sort(order, Comparator.comparingDouble(i -> values[i]));
+        double[] ranks = new double[n];
+        int i = 0;
+        while (i < n) {
+            int j = i;
+            while (j + 1 < n && values[order[j + 1]] == values[order[i]]) j++;
+            double avg = 0.5 * (i + j) + 1.0;
+            for (int k = i; k <= j; k++) ranks[order[k]] = avg;
+            i = j + 1;
+        }
+        return ranks;
     }
 }

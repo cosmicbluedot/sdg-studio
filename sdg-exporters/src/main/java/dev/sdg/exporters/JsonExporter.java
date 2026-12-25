@@ -109,6 +109,20 @@ public final class JsonExporter implements RowSink, AutoCloseable {
     }
 
     @Override
+    public boolean supportsParallelComponents() {
+        return true;
+    }
+
+    @Override
+    public RowSink forkForComponent(int componentIndex) {
+        try {
+            return new JsonExporter(outputDir, ndjson);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Override
     public void close() throws IOException {
         closeActive();
     }

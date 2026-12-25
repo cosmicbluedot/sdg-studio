@@ -161,26 +161,32 @@ final class Scd2PlanManager {
     }
 
     void recordFirstVersionState(TablePlan tp, Slot slot, Map<String, Object> rowValues) {
-        if (!slot.isFirstVersion()) return;
-        if (config.getEntityKeyColumn() != null && !config.getEntityKeyColumn().isBlank()) {
-            table.findColumn(config.getEntityKeyColumn()).ifPresent(c -> {
-                if (rowValues.containsKey(c.name())) {
-                    entityKeys.put(slot.entityIdx(), rowValues.get(c.name()));
-                }
-            });
-        }
-        if (!tp.activeForeignKeys().isEmpty()) {
-            Map<String, Object> fkSnap = new LinkedHashMap<>();
-            for (ForeignKeyDef fk : tp.activeForeignKeys()) {
-                for (String srcCol : fk.sourceColumns()) {
-                    table.findColumn(srcCol).ifPresent(c -> {
-                        if (rowValues.containsKey(c.name())) {
-                            fkSnap.put(c.name(), rowValues.get(c.name()));
-                        }
-                    });
-                }
+        if (slot.isFirstVersion()) {
+            if (config.getEntityKeyColumn() != null && !config.getEntityKeyColumn().isBlank()) {
+                table.findColumn(config.getEntityKeyColumn()).ifPresent(c -> {
+                    if (rowValues.containsKey(c.name())) {
+                        entityKeys.put(slot.entityIdx(), rowValues.get(c.name()));
+                    }
+                });
             }
-            if (!fkSnap.isEmpty()) entityFks.put(slot.entityIdx(), fkSnap);
+            if (!tp.activeForeignKeys().isEmpty()) {
+                Map<String, Object> fkSnap = new LinkedHashMap<>();
+                for (ForeignKeyDef fk : tp.activeForeignKeys()) {
+                    for (String srcCol : fk.sourceColumns()) {
+                        table.findColumn(srcCol).ifPresent(c -> {
+                            if (rowValues.containsKey(c.name())) {
+                                fkSnap.put(c.name(), rowValues.get(c.name()));
+                            }
+                        });
+                    }
+                }
+                if (!fkSnap.isEmpty()) entityFks.put(slot.entityIdx(), fkSnap);
+            }
+        }
+        // Evict entity state once the final/current version of this entity has been emitted (O(1) live memory)
+        if (slot.isCurrent()) {
+            entityKeys.remove(slot.entityIdx());
+            entityFks.remove(slot.entityIdx());
         }
     }
 

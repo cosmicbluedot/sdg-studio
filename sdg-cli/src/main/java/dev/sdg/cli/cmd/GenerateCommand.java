@@ -42,6 +42,7 @@ public final class GenerateCommand implements Callable<Integer> {
             description = "Export format(s): JDBC, SQL, CSV, JSON, NDJSON, PARQUET") List<ExportFormat> formats;
     @Option(names = {"-o", "--output"}, defaultValue = "./output", description = "Output directory for file exports") Path outputDir;
     @Option(names = "--seed", description = "Override deterministic seed") Long seedOverride;
+    @Option(names = "--workers", description = "Parallel worker threads for disjoint schema components (1 = single-threaded, 0 = auto)") Integer workers;
     @Option(names = "--jdbc-url", description = "Target JDBC URL (required for JDBC format or EXISTING_DB mode)") String jdbcUrl;
     @Option(names = "--user") String user;
     @Option(names = "--password", description = "DB password (or env:VAR)") String password;
@@ -75,6 +76,7 @@ public final class GenerateCommand implements Callable<Integer> {
         ProjectConfigLoader loader = new ProjectConfigLoader();
         ProjectConfig cfg = loader.load(projectFile);
         if (seedOverride != null) cfg.setSeed(seedOverride);
+        if (workers != null) cfg.setWorkers(workers);
 
         SchemaModel schema = CliContext.loadSchema(
                 introspectLive ? null : projectFile,

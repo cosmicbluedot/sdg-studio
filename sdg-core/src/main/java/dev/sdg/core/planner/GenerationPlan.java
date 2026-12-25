@@ -11,12 +11,31 @@ import java.util.*;
 public record GenerationPlan(
         List<TablePlan> insertOrder,
         List<TableId> deleteOrder,
-        List<ForeignKeyDef> deferredCycleUpdates
+        List<ForeignKeyDef> deferredCycleUpdates,
+        List<List<TablePlan>> components
 ) {
+    public GenerationPlan(
+            List<TablePlan> insertOrder,
+            List<TableId> deleteOrder,
+            List<ForeignKeyDef> deferredCycleUpdates
+    ) {
+        this(insertOrder, deleteOrder, deferredCycleUpdates,
+                (insertOrder == null || insertOrder.isEmpty()) ? List.of() : List.of(List.copyOf(insertOrder)));
+    }
+
     public GenerationPlan {
         insertOrder = List.copyOf(insertOrder);
         deleteOrder = List.copyOf(deleteOrder);
         deferredCycleUpdates = List.copyOf(deferredCycleUpdates);
+        if (components == null || components.isEmpty()) {
+            components = insertOrder.isEmpty() ? List.of() : List.of(insertOrder);
+        } else {
+            List<List<TablePlan>> copy = new ArrayList<>(components.size());
+            for (List<TablePlan> c : components) {
+                copy.add(List.copyOf(c));
+            }
+            components = List.copyOf(copy);
+        }
     }
 
     /**
