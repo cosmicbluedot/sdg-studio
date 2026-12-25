@@ -7,6 +7,8 @@ import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
+import dev.sdg.core.stats.DiscreteGaussianSampler.EntropySource;
+import dev.sdg.core.stats.ZcdpBudgetLedger;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -75,6 +77,11 @@ public final class CsvProfileExtractor {
         List<String> notes = new ArrayList<>();
         int totalSuppressed = 0;
 
+        boolean dp = effectivePrivacy.differentialPrivacyEnabled();
+        ZcdpBudgetLedger ledger = dp ? ZcdpBudgetLedger.fromEpsilon(effectivePrivacy.effectiveEpsilon()) : null;
+        EntropySource entropy = EntropySource.secureRandom();
+        double perTableRho = dp ? (ledger.rhoTotal() * 0.999999) / Math.max(1, tableToStream.size()) : 0.0;
+
         for (Map.Entry<String, InputStream> entry : tableToStream.entrySet()) {
             String rawTableName = stripCsvExtension(entry.getKey());
             BufferedReader reader = new BufferedReader(new InputStreamReader(entry.getValue(), StandardCharsets.UTF_8));
@@ -106,7 +113,7 @@ public final class CsvProfileExtractor {
                         + bufferedRows.size() + " row(s).");
             }
 
-            StatisticalAccumulator acc = new StatisticalAccumulator(tableDef, effectivePrivacy);
+            StatisticalAccumulator acc = new StatisticalAccumulator(tableDef, effectivePrivacy, ledger, perTableRho, entropy);
             List<ColumnDef> tracked = acc.trackedColumns();
             int[] headerIdxForTracked = new int[tracked.size()];
             Arrays.fill(headerIdxForTracked, -1);
@@ -140,11 +147,16 @@ public final class CsvProfileExtractor {
             totalSuppressed += done.suppressedHistograms();
         }
 
-        if (effectivePrivacy.differentialPrivacyEnabled()) {
+        PrivacyProfileEnvelope envelope;
+        if (dp) {
+            ZcdpBudgetLedger.ZcdpReceipt receipt = ledger.receipt();
+            envelope = PrivacyProfileEnvelope.serverEnforcedZcdp(receipt);
             notes.add(String.format(Locale.ROOT,
-                    "Differential privacy enabled (ε=%.2f, k=%d): counts and disjoint histogram bins use Laplace(1/ε) noise; quantiles use bounded domain-scaled perturbation with PAVA isotonic monotonicity.",
-                    effectivePrivacy.effectiveEpsilon(), effectivePrivacy.kAnonymityThreshold()));
+                    "Differential privacy enabled (zCDP CKS20 Discrete Gaussian + JointExpQuantiles, target ε=%.2f, effective ε=%.3f at δ=%.0e, ρ=%.5f/%.5f across %d queries, k=%d).",
+                    effectivePrivacy.effectiveEpsilon(), receipt.effectiveEpsilon(), receipt.delta(),
+                    receipt.rhoSpent(), receipt.rhoTotal(), receipt.queryCount(), effectivePrivacy.kAnonymityThreshold()));
         } else {
+            envelope = PrivacyProfileEnvelope.nonDpSummary();
             notes.add("k-anonymity threshold k=" + effectivePrivacy.kAnonymityThreshold()
                     + " applied; categories appearing fewer than " + effectivePrivacy.kAnonymityThreshold() + " times were suppressed.");
         }
@@ -161,7 +173,8 @@ public final class CsvProfileExtractor {
                 effectivePrivacy,
                 tables,
                 allFindings,
-                notes
+                notes,
+                envelope
         );
     }
 

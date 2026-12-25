@@ -166,6 +166,7 @@ class CopyMaskOrchestratorTest {
         Map<String, Map<String, MaskStrategy>> masks = new LinkedHashMap<>();
         masks.put("CUSTOMERS", Map.of(
                 "ID", MaskStrategy.FPE_INTEGER,
+                "FULL_NAME", MaskStrategy.FULL_NAME,
                 "EMAIL", MaskStrategy.EMAIL,
                 "ACCT_CODE", MaskStrategy.FPE_FORMAT,
                 "SSN", MaskStrategy.HASH_PRESERVE_FORMAT,
@@ -328,7 +329,12 @@ class CopyMaskOrchestratorTest {
                 MaskingConfig.FkHandlingMode.FK_COHERENT, false, true,
                 formats, 77L, "par-secret", 100, 10, 2,
                 List.of(), Map.of(), Map.of(),
-                Map.of("CUSTOMERS", Map.of("EMAIL", MaskStrategy.EMAIL, "FULL_NAME", MaskStrategy.FULL_NAME)),
+                Map.of("CUSTOMERS", Map.of(
+                        "EMAIL", MaskStrategy.EMAIL,
+                        "FULL_NAME", MaskStrategy.FULL_NAME,
+                        "SSN", MaskStrategy.SSN,
+                        "BIRTH_DATE", MaskStrategy.DATE_SHIFT,
+                        "NOTES", MaskStrategy.TEXT_REDACT)),
                 null, Map.of(),
                 BulkLoadMode.AUTO, false, false
         );
@@ -571,7 +577,12 @@ class CopyMaskOrchestratorTest {
                 MaskingConfig.FkHandlingMode.DISABLE_TARGET_FKS, false, true,
                 List.of(ExportFormat.JDBC), 42L, "s", 100, 10, 1,
                 List.of(), Map.of(), Map.of(),
-                Map.of("CUSTOMERS", Map.of("EMAIL", MaskStrategy.EMAIL)),
+                Map.of("CUSTOMERS", Map.of(
+                        "EMAIL", MaskStrategy.EMAIL,
+                        "FULL_NAME", MaskStrategy.FULL_NAME,
+                        "SSN", MaskStrategy.SSN,
+                        "BIRTH_DATE", MaskStrategy.DATE_SHIFT,
+                        "NOTES", MaskStrategy.TEXT_REDACT)),
                 null, Map.of(),
                 BulkLoadMode.JDBC_BATCH, false, false
         );
@@ -593,7 +604,7 @@ class CopyMaskOrchestratorTest {
                 JdbcBatchExporter.LoadMode.APPEND, true, false,
                 MaskingConfig.FkHandlingMode.FK_COHERENT, false, true,
                 List.of(ExportFormat.JDBC), 42L, "s", 100, 10, 2,
-                List.of(), Map.of(), Map.of(), Map.of(), null, Map.of(),
+                List.of(), Map.of(), Map.of(), null, null, Map.of(),
                 BulkLoadMode.NATIVE_ONLY, false, false
         );
         seedSourceAndTarget(nativeOnlyReq.sourceJdbcUrl(), freshH2Url("unused_tgt"));
@@ -614,7 +625,7 @@ class CopyMaskOrchestratorTest {
                 null, true, false,
                 MaskingConfig.FkHandlingMode.FK_COHERENT, false, true,
                 List.of(ExportFormat.SQL), 42L, "s", 100, 10, 1,
-                List.of(), Map.of(), Map.of(), Map.of(), null, Map.of(),
+                List.of(), Map.of(), Map.of(), null, null, Map.of(),
                 BulkLoadMode.AUTO, false, false
         );
         assertThatThrownBy(() -> orchestrator.execute(connFailRec, cfg, missingDbReq))
@@ -636,7 +647,7 @@ class CopyMaskOrchestratorTest {
                 null, true, false,
                 MaskingConfig.FkHandlingMode.FK_COHERENT, false, true,
                 List.of(ExportFormat.SQL), 42L, "s", 100, 10, 1,
-                List.of(), Map.of(), Map.of(), Map.of(), null, Map.of(),
+                List.of(), Map.of(), Map.of(), null, null, Map.of(),
                 BulkLoadMode.AUTO, false, false
         );
         assertThatThrownBy(() -> orchestrator.execute(cancelRec, cfg, cancelReq))

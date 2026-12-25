@@ -13,6 +13,8 @@ import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.ForeignKeyDef;
 import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.schema.TableDef;
+import dev.sdg.core.stats.DiscreteGaussianSampler.EntropySource;
+import dev.sdg.core.stats.ZcdpBudgetLedger;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -41,6 +43,9 @@ final class StatisticalAccumulator {
     private final TableDef table;
     private final List<ColumnDef> columns;
     private final PrivacySettings privacy;
+    private final ZcdpBudgetLedger ledger;
+    private final double tableRhoBudget;
+    private final EntropySource entropy;
     private final int reservoirCap;
     private final RandomGenerator rng;
     private final Set<Integer> keyColIndices = new HashSet<>();
@@ -56,8 +61,21 @@ final class StatisticalAccumulator {
     private final double[] reservoirOrderKey;
 
     StatisticalAccumulator(TableDef table, PrivacySettings privacy) {
+        this(table, privacy, createLocalLedger(privacy), localBudget(privacy), EntropySource.secureRandom());
+    }
+
+    StatisticalAccumulator(
+            TableDef table,
+            PrivacySettings privacy,
+            ZcdpBudgetLedger ledger,
+            double tableRhoBudget,
+            EntropySource entropy
+    ) {
         this.table = Objects.requireNonNull(table, "table must not be null");
         this.privacy = privacy == null ? PrivacySettings.defaults() : privacy;
+        this.ledger = ledger;
+        this.tableRhoBudget = Math.max(0.0, tableRhoBudget);
+        this.entropy = entropy == null ? EntropySource.secureRandom() : entropy;
         this.reservoirCap = this.privacy.maxSampleRowsPerTable();
         long tableSeed = this.privacy.seed() ^ (table.id().qualifiedName().hashCode() * 0x9E3779B97F4A7C15L);
         this.rng = new SplittableRandom(tableSeed);
@@ -152,14 +170,30 @@ final class StatisticalAccumulator {
         }
     }
 
+    private static ZcdpBudgetLedger createLocalLedger(PrivacySettings privacy) {
+        PrivacySettings eff = privacy == null ? PrivacySettings.defaults() : privacy;
+        return eff.differentialPrivacyEnabled() ? ZcdpBudgetLedger.fromEpsilon(eff.effectiveEpsilon()) : null;
+    }
+
+    private static double localBudget(PrivacySettings privacy) {
+        PrivacySettings eff = privacy == null ? PrivacySettings.defaults() : privacy;
+        if (!eff.differentialPrivacyEnabled()) return 0.0;
+        return ZcdpBudgetLedger.rhoFromEpsilonDelta(eff.effectiveEpsilon(), ZcdpBudgetLedger.DEFAULT_DELTA) * 0.999999;
+    }
+
     FinishedTable finish(List<CardinalityEstimate> cardinalities) {
         boolean dp = privacy.differentialPrivacyEnabled();
-        double eps = privacy.effectiveEpsilon();
+        double rowRho = dp ? tableRhoBudget * 0.04 : 0.0;
+        double mvRho = (dp && reservoirSize >= 30) ? tableRhoBudget * 0.26 : 0.0;
+        double colsRho = dp ? (tableRhoBudget - rowRho - mvRho) : 0.0;
+        double perColRho = (dp && states.length > 0) ? (colsRho / states.length) : 0.0;
 
         long rawRowCount = exactTotalRowCountOverride != null ? exactTotalRowCountOverride : observedRows;
-        long releasedRowCount = dp ? PrivacyReleaseSupport.noisedCount(rawRowCount, eps, rng) : rawRowCount;
+        long releasedRowCount = dp
+                ? PrivacyReleaseSupport.noisedCount(rawRowCount, ledger, rowRho, table.id().qualifiedName() + ".rowCount", entropy)
+                : rawRowCount;
 
-        ColumnProfileBuilder columnBuilder = new ColumnProfileBuilder(table, privacy, rng);
+        ColumnProfileBuilder columnBuilder = new ColumnProfileBuilder(table, privacy, ledger, entropy);
         List<ColumnStatProfile> colProfiles = new ArrayList<>(states.length);
         List<PiiFinding> findings = new ArrayList<>();
         Set<Integer> suppressedPiiIndices = new HashSet<>();
@@ -167,7 +201,7 @@ final class StatisticalAccumulator {
 
         for (int i = 0; i < states.length; i++) {
             ColumnProfileBuilder.ColumnBuildResult res =
-                    columnBuilder.build(states[i], observedRows, releasedRowCount, reservoirSize);
+                    columnBuilder.build(states[i], observedRows, releasedRowCount, reservoirSize, perColRho);
             colProfiles.add(res.profile());
             if (res.piiFinding() != null) {
                 findings.add(res.piiFinding());
@@ -181,7 +215,7 @@ final class StatisticalAccumulator {
         MultivariateDependencyEstimator depEstimator = new MultivariateDependencyEstimator(
                 states, keyColIndices, reservoirSize,
                 partitionColIdx, reservoirPartHash, reservoirOrderKey,
-                privacy, rng
+                privacy, ledger, mvRho, entropy
         );
         List<CorrelationEstimate> correlations = depEstimator.estimateCorrelations();
         List<NullGroupEstimate> nullGroups = depEstimator.estimateNullGroups();

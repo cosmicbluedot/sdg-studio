@@ -3,10 +3,12 @@ package dev.sdg.core.profiler;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.sdg.core.config.ColumnRuleConfig;
 import dev.sdg.core.generator.DataMasker;
+import dev.sdg.core.stats.ZcdpBudgetLedger.ZcdpReceipt;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
@@ -23,6 +25,7 @@ import java.util.*;
  * estimates are ever serialized. Zero raw rows or unredacted PII values are stored here.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record StatisticalProfile(
         int schemaVersion,
         String generatedAt,
@@ -31,9 +34,11 @@ public record StatisticalProfile(
         PrivacySettings privacy,
         List<TableStatProfile> tables,
         List<PiiFinding> piiFindings,
-        List<String> notes
+        List<String> notes,
+        PrivacyProfileEnvelope privacyEnvelope
 ) {
     public static final int CURRENT_SCHEMA_VERSION = 1;
+    public static final String CURRENT_PRIVACY_ALGORITHM_VERSION = "zcdp-cks20-v1";
     public static final String SUPPRESSED_BUCKET = "__OTHER__";
 
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
@@ -48,7 +53,70 @@ public record StatisticalProfile(
         notes = notes == null ? List.of() : List.copyOf(notes);
     }
 
+    /** Backward-compatible 8-argument constructor preserving all legacy callers. */
+    public StatisticalProfile(
+            int schemaVersion,
+            String generatedAt,
+            String sourceKind,
+            String dialect,
+            PrivacySettings privacy,
+            List<TableStatProfile> tables,
+            List<PiiFinding> piiFindings,
+            List<String> notes
+    ) {
+        this(schemaVersion, generatedAt, sourceKind, dialect, privacy, tables, piiFindings, notes, null);
+    }
+
+    /** Trust tier attesting how privacy guarantees on a {@link StatisticalProfile} were produced. */
+    public enum PrivacyTrustTier {
+        SERVER_ENFORCED_ZCDP,
+        CLIENT_SELF_ATTESTED_ZCDP,
+        UNVERIFIED_CLIENT_IMPORT,
+        NON_DP_SUMMARY
+    }
+
+    /** Immutable privacy provenance envelope recording trust tier, zCDP receipt, and algorithm version. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PrivacyProfileEnvelope(
+            PrivacyTrustTier trustTier,
+            ZcdpReceipt zcdpReceipt,
+            String algorithmVersion
+    ) {
+        public PrivacyProfileEnvelope {
+            trustTier = trustTier == null ? PrivacyTrustTier.UNVERIFIED_CLIENT_IMPORT : trustTier;
+            algorithmVersion = (algorithmVersion == null || algorithmVersion.isBlank())
+                    ? CURRENT_PRIVACY_ALGORITHM_VERSION
+                    : algorithmVersion;
+        }
+
+        public static PrivacyProfileEnvelope serverEnforcedZcdp(ZcdpReceipt receipt) {
+            return new PrivacyProfileEnvelope(
+                    PrivacyTrustTier.SERVER_ENFORCED_ZCDP,
+                    Objects.requireNonNull(receipt, "receipt must not be null"),
+                    CURRENT_PRIVACY_ALGORITHM_VERSION
+            );
+        }
+
+        public static PrivacyProfileEnvelope nonDpSummary() {
+            return new PrivacyProfileEnvelope(
+                    PrivacyTrustTier.NON_DP_SUMMARY,
+                    null,
+                    CURRENT_PRIVACY_ALGORITHM_VERSION
+            );
+        }
+
+        public static PrivacyProfileEnvelope unverifiedImport() {
+            return new PrivacyProfileEnvelope(
+                    PrivacyTrustTier.UNVERIFIED_CLIENT_IMPORT,
+                    null,
+                    CURRENT_PRIVACY_ALGORITHM_VERSION
+            );
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record PrivacySettings(
             boolean differentialPrivacyEnabled,
             Double epsilon,

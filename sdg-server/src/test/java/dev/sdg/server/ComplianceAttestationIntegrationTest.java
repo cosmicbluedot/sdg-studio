@@ -81,12 +81,25 @@ class ComplianceAttestationIntegrationTest {
         MvcResult jsonRes = mvc.perform(get("/api/v1/runs/" + runId + "/attestation?format=json")
                         .header(DevPersonaFilter.HEADER_NAME, "admin"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.schemaVersion").value(2))
                 .andExpect(jsonPath("$.kind").value("RUN_EXECUTION"))
+                .andExpect(jsonPath("$.protectionClassification").value("SYNTHETIC_GENERATED"))
                 .andExpect(jsonPath("$.piiLeakChecksFailed").value(0))
+                .andExpect(jsonPath("$.integrity.algorithm").value("EdDSA"))
+                .andExpect(jsonPath("$.integrity.kid").isNotEmpty())
+                .andExpect(jsonPath("$.integrity.signature").isNotEmpty())
+                .andExpect(jsonPath("$.integrity.jwksPath").value("/.well-known/jwks.json"))
                 .andExpect(jsonPath("$.integrity.canonicalSha256").isNotEmpty())
                 .andReturn();
         JsonNode cert = mapper.readTree(jsonRes.getResponse().getContentAsString());
-        assertThat(cert.get("integrity").get("canonicalSha256").asText()).hasSize(64);
+        assertThat(cert.get("integrity").get("canonicalSha256").asString()).hasSize(64);
+        String kid = cert.get("integrity").get("kid").asString();
+
+        // Verify the signing key ID is published on the public JWKS endpoint
+        mvc.perform(get("/.well-known/jwks.json"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.keys[0].kid").value(kid))
+                .andExpect(jsonPath("$.keys[0].alg").value("EdDSA"));
 
         mvc.perform(get("/api/v1/runs/" + runId + "/attestation?format=markdown")
                         .header(DevPersonaFilter.HEADER_NAME, "admin"))
@@ -122,9 +135,13 @@ class ComplianceAttestationIntegrationTest {
                                 }
                                 """))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.schemaVersion").value(2))
                 .andExpect(jsonPath("$.kind").value("ZERO_PII_PROFILE"))
+                .andExpect(jsonPath("$.protectionClassification").value("ANONYMIZED_ZCDP_PROFILE"))
                 .andExpect(jsonPath("$.rawRowsRetained").value(0))
                 .andExpect(jsonPath("$.privacy.epsilon").value(1.5))
+                .andExpect(jsonPath("$.integrity.algorithm").value("EdDSA"))
+                .andExpect(jsonPath("$.integrity.signature").isNotEmpty())
                 .andExpect(jsonPath("$.integrity.canonicalSha256").isNotEmpty());
     }
 }

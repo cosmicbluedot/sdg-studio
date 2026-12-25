@@ -6,8 +6,10 @@ import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.RowSink;
 import dev.sdg.core.generator.RunCancelledException;
+import dev.sdg.core.masking.PiiPolicyGateEvaluator;
 import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
+import dev.sdg.core.safety.ProductionGuard;
 import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
@@ -23,9 +25,11 @@ import dev.sdg.exporters.TargetFkManager;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
+import dev.sdg.server.security.AuthorizationService;
 import dev.sdg.server.security.ServerSecretService;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.nio.file.Path;
@@ -52,6 +56,7 @@ public class CopyMaskOrchestrator {
     private final RunEventBroadcaster broadcaster;
     private final SdgProperties props;
     private final ServerSecretService secrets;
+    private final AuthorizationService authz;
 
     public CopyMaskOrchestrator(
             WorkspaceService workspaceService,
@@ -60,11 +65,24 @@ public class CopyMaskOrchestrator {
             SdgProperties props,
             ServerSecretService secrets
     ) {
+        this(workspaceService, runStore, broadcaster, props, secrets, null);
+    }
+
+    @Autowired
+    public CopyMaskOrchestrator(
+            WorkspaceService workspaceService,
+            RunStore runStore,
+            RunEventBroadcaster broadcaster,
+            SdgProperties props,
+            ServerSecretService secrets,
+            AuthorizationService authz
+    ) {
         this.workspaceService = workspaceService;
         this.runStore = runStore;
         this.broadcaster = broadcaster;
         this.props = props;
         this.secrets = secrets;
+        this.authz = authz;
     }
 
     public void validateRequest(ApiDtos.CopyMaskRequest req) {
@@ -89,6 +107,9 @@ public class CopyMaskOrchestrator {
     ) throws Exception {
         String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceName);
         ProjectConfig cfg = workspaceService.getConfig(safeWs);
+        if (authz != null) {
+            authz.enforcePiiSeparationOfDuties(safeWs, cfg, req.masksByTable());
+        }
         SchemaModel schema = workspaceService.resolveSchema(safeWs, cfg);
         GenerationPlan plan = new DependencyPlanner().plan(schema, cfg);
 
@@ -99,6 +120,12 @@ public class CopyMaskOrchestrator {
 
         CopyMaskOptionResolver.ResolvedPreviewOptions resolved =
                 CopyMaskOptionResolver.resolvePreviewOptions(cfg, schema, req, secrets);
+
+        JdbcCopyAndMaskRunner runner = new JdbcCopyAndMaskRunner();
+        List<String> scopedTableNames = runner.resolveTargetTables(plan, resolved.opts())
+                .stream().map(t -> t.id().qualifiedName()).toList();
+        PiiPolicyGateEvaluator.PiiPolicyReport policyReport = PiiPolicyGateEvaluator.evaluate(
+                schema, resolved.masks(), resolved.exemptions(), scopedTableNames);
 
         Connection targetConn = null;
         DialectType tgtDialect = resolved.srcDialect();
@@ -114,11 +141,12 @@ public class CopyMaskOrchestrator {
                         secrets.resolve(req.targetUsername()),
                         secrets.resolve(req.targetPassword()));
             }
-            return new JdbcCopyAndMaskRunner().previewAndPreflight(
+            JdbcCopyAndMaskRunner.DryRunPreview rawPreview = runner.previewAndPreflight(
                     sourceConn, resolved.srcDialect(), targetConn, tgtDialect, plan,
                     resolved.opts(), resolved.masks(), resolved.masker(),
                     req.sampleRows() != null ? req.sampleRows() : 5
             );
+            return attachPolicyWarnings(rawPreview, policyReport);
         } finally {
             if (targetConn != null) {
                 try { targetConn.close(); } catch (Exception ignored) {}
@@ -131,6 +159,24 @@ public class CopyMaskOrchestrator {
             ProjectConfig cfg,
             ApiDtos.CopyMaskRequest req
     ) throws Exception {
+        boolean allowLocalInfile = Boolean.TRUE.equals(req.allowLocalInfile());
+        if (allowLocalInfile && !props.isMysqlLocalInfileAllowed()) {
+            throw new SecurityException(
+                    "MySQL LOAD DATA LOCAL INFILE is disabled by server policy (set SDG_ALLOW_MYSQL_LOCAL_INFILE=true to enable).");
+        }
+        if (authz != null && authz.currentPrincipalOptional().isPresent()) {
+            authz.enforcePiiSeparationOfDuties(record.workspace(), cfg, req.masksByTable());
+        }
+
+        boolean hasTargetJdbc = record.formats().contains(ExportFormat.JDBC);
+        String resolvedTargetUrl = hasTargetJdbc ? secrets.resolve(req.targetJdbcUrl()) : null;
+        if (hasTargetJdbc) {
+            ProductionGuard.assertSafeTarget(
+                    resolvedTargetUrl,
+                    cfg.getProtectedHostPatterns(),
+                    Boolean.TRUE.equals(req.allowProdOverride()));
+        }
+
         record.setStatus("RUNNING");
         broadcaster.broadcast(record);
 
@@ -142,20 +188,23 @@ public class CopyMaskOrchestrator {
 
         JdbcCopyAndMaskRunner runner = new JdbcCopyAndMaskRunner();
         List<TableDef> scopedTables = runner.resolveTargetTables(plan, resolved.opts());
+
+        // Fail-closed PII policy gate: ALWAYS evaluate against the full scoped schema before copying any data.
+        List<String> scopedTableNames = scopedTables.stream().map(t -> t.id().qualifiedName()).toList();
+        PiiPolicyGateEvaluator.PiiPolicyReport policyReport = PiiPolicyGateEvaluator.evaluate(
+                schema, resolved.masks(), resolved.exemptions(), scopedTableNames);
+        if (policyReport.unmaskedBlockers() > 0) {
+            throw new IllegalArgumentException(formatPolicyBlockerMessage(policyReport));
+        }
+
         List<TableId> scopedDeleteOrder = new ArrayList<>(scopedTables.stream().map(TableDef::id).toList());
         Collections.reverse(scopedDeleteOrder);
 
-        boolean hasTargetJdbc = record.formats().contains(ExportFormat.JDBC);
-        DialectType tgtDialect = hasTargetJdbc ? DialectRegistry.detectFromJdbcUrl(req.targetJdbcUrl()) : resolved.srcDialect();
-        boolean allowLocalInfile = Boolean.TRUE.equals(req.allowLocalInfile());
-        if (allowLocalInfile && !props.isMysqlLocalInfileAllowed()) {
-            throw new SecurityException(
-                    "MySQL LOAD DATA LOCAL INFILE is disabled by server policy (set SDG_ALLOW_MYSQL_LOCAL_INFILE=true to enable).");
-        }
+        DialectType tgtDialect = hasTargetJdbc ? DialectRegistry.detectFromJdbcUrl(resolvedTargetUrl) : resolved.srcDialect();
         BulkLoadOptions bulkOpts = BulkLoadOptions.of(
                 req.bulkLoadMode(), resolved.effectiveBatchSize(), resolved.preserveIds(), allowLocalInfile);
         String optimizedTargetUrl = hasTargetJdbc
-                ? BulkLoadOptions.optimizeJdbcUrl(req.targetJdbcUrl(), tgtDialect, bulkOpts) : null;
+                ? BulkLoadOptions.optimizeJdbcUrl(resolvedTargetUrl, tgtDialect, bulkOpts) : null;
 
         List<RowSink> fileSinks = CopyMaskOptionResolver.buildFileSinks(
                 record, resolved.srcDialect(), schema, resolved.effectiveBatchSize());
@@ -256,6 +305,11 @@ public class CopyMaskOrchestrator {
             }
 
             List<String> allWarnings = new ArrayList<>(summary.warnings());
+            for (PiiPolicyGateEvaluator.PiiColumnFinding drift : policyReport.fkDriftFindings()) {
+                if (drift.fkCoherenceDetail() != null) {
+                    allWarnings.add("[FK_DRIFT_WARNING] " + drift.fkCoherenceDetail());
+                }
+            }
             if (coordFkManager != null) {
                 coordFkManager.close();
                 allWarnings.addAll(coordFkManager.warnings());
@@ -329,5 +383,55 @@ public class CopyMaskOrchestrator {
             } catch (Exception ignored) {}
         }
         return liveCounts;
+    }
+
+    private static String formatPolicyBlockerMessage(PiiPolicyGateEvaluator.PiiPolicyReport report) {
+        List<String> details = report.blockerFindings().stream()
+                .map(f -> f.qualifiedColumn()
+                        + " (detected=" + (f.detectedStrategy() != null ? f.detectedStrategy().name() : "PII") + ")")
+                .toList();
+        return "PII Policy Gate blocked Copy & Mask execution: " + report.unmaskedBlockers()
+                + " unmasked PII column(s) detected without a masking strategy or DPO-signed exemption: "
+                + String.join(", ", details)
+                + ". Configure masking strategies under masking.tables or add approved exemptions under masking.exemptions.";
+    }
+
+    private static JdbcCopyAndMaskRunner.DryRunPreview attachPolicyWarnings(
+            JdbcCopyAndMaskRunner.DryRunPreview raw,
+            PiiPolicyGateEvaluator.PiiPolicyReport report
+    ) {
+        if (report.unmaskedBlockers() == 0 && report.fkDriftWarnings() == 0) {
+            return raw;
+        }
+        Map<String, List<String>> warningsByTable = new LinkedHashMap<>();
+        for (PiiPolicyGateEvaluator.PiiColumnFinding f : report.findings()) {
+            if (f.status() == PiiPolicyGateEvaluator.ColumnPolicyStatus.UNMASKED_BLOCKER) {
+                warningsByTable.computeIfAbsent(f.table().toUpperCase(java.util.Locale.ROOT), _ -> new ArrayList<>())
+                        .add("[PII_POLICY_BLOCKER] Unmasked PII column " + f.qualifiedColumn()
+                                + " (detected=" + (f.detectedStrategy() != null ? f.detectedStrategy().name() : "PII")
+                                + ") will block Copy & Mask execution unless masked or exempted.");
+            }
+            if (f.fkCoherenceDrift() && f.fkCoherenceDetail() != null) {
+                warningsByTable.computeIfAbsent(f.table().toUpperCase(java.util.Locale.ROOT), _ -> new ArrayList<>())
+                        .add("[FK_DRIFT_WARNING] " + f.fkCoherenceDetail());
+            }
+        }
+        List<JdbcCopyAndMaskRunner.TablePreview> enriched = new ArrayList<>(raw.tables().size());
+        for (JdbcCopyAndMaskRunner.TablePreview tp : raw.tables()) {
+            List<String> extra = warningsByTable.get(tp.table().toUpperCase(java.util.Locale.ROOT));
+            if (extra == null || extra.isEmpty()) {
+                enriched.add(tp);
+            } else {
+                List<String> merged = new ArrayList<>(tp.targetWarnings());
+                merged.addAll(extra);
+                enriched.add(new JdbcCopyAndMaskRunner.TablePreview(
+                        tp.table(), tp.columns(), tp.maskedColumns(), tp.maskedRows(),
+                        tp.sourcePreviewed(), tp.piiLeaksDetected(), tp.targetTableExists(), List.copyOf(merged)
+                ));
+            }
+        }
+        return new JdbcCopyAndMaskRunner.DryRunPreview(
+                raw.fkMode(), raw.targetChecked(), raw.zeroPiiLeakVerified(), raw.plannedFkStatements(), List.copyOf(enriched)
+        );
     }
 }

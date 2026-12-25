@@ -4,6 +4,7 @@ import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.generator.DataMasker;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.storage.AuditStore;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -181,8 +182,9 @@ public class AuthorizationService {
             return;
         }
 
-        // RUNNER without PII_POLICY_EDIT: if caller didn't override masksByTable, saved policy will be used -> safe.
-        if (requestedMasksByTable == null || requestedMasksByTable.isEmpty()) {
+        // RUNNER without PII_POLICY_EDIT: only null (no override) is safe because saved policy is used.
+        // An explicit empty map {} or partial map would drop/weaken saved masks and MUST be rejected.
+        if (requestedMasksByTable == null) {
             return;
         }
 
@@ -197,13 +199,18 @@ public class AuthorizationService {
         List<String> weakened = new ArrayList<>();
         for (Map.Entry<String, Map<String, DataMasker.MaskStrategy>> tableEntry : savedPolicy.entrySet()) {
             String table = tableEntry.getKey();
+            if (tableEntry.getValue() == null) continue;
             Map<String, DataMasker.MaskStrategy> reqTable = findCaseInsensitive(requestedMasksByTable, table);
             for (Map.Entry<String, DataMasker.MaskStrategy> colEntry : tableEntry.getValue().entrySet()) {
-                if (colEntry.getValue() == null) continue;
+                DataMasker.MaskStrategy savedStrategy = colEntry.getValue();
+                if (savedStrategy == null) continue;
                 String col = colEntry.getKey();
                 DataMasker.MaskStrategy reqStrategy = reqTable != null ? findColCaseInsensitive(reqTable, col) : null;
                 if (reqStrategy == null) {
-                    weakened.add(table + "." + col);
+                    weakened.add(table + "." + col + " (removed; saved=" + savedStrategy.name() + ")");
+                } else if (reqStrategy != savedStrategy) {
+                    weakened.add(table + "." + col + " (changed from " + savedStrategy.name()
+                            + " to " + reqStrategy.name() + ")");
                 }
             }
         }
@@ -213,8 +220,8 @@ public class AuthorizationService {
                     principal.userId(), principal.email(), "PII_POLICY_VIOLATION_BLOCKED", projectName, null,
                     Map.of("role", role.map(Enum::name).orElse("UNKNOWN"), "weakenedColumns", weakened)
             );
-            throw new SecurityException(
-                    "PII Separation of Duties violation: RUNNER accounts cannot disable or weaken saved PII masking on "
+            throw new AccessDeniedException(
+                    "PII Separation of Duties violation: RUNNER accounts cannot disable, remove, or alter saved PII masking on "
                             + String.join(", ", weakened) + ". Ask an EDITOR or PROJECT_ADMIN to update the policy.");
         }
     }
