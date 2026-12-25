@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useState } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -8,7 +7,6 @@ import {
   CopyButton,
   Group,
   Loader,
-  Modal,
   NumberInput,
   ScrollArea,
   SegmentedControl,
@@ -22,9 +20,11 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Check, Copy, KeyRound, Plus, ShieldCheck, Trash2, Users } from 'lucide-react';
-import { roleBadgeColor } from '../../utils/projectHelpers';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api';
 import type { ApiTokenRecord, AuthMeResponse, CreatedApiToken, MembershipRecord, ProjectRole } from '../../types';
+import { roleBadgeColor } from '../../utils/projectHelpers';
+import { StudioDrawer } from '../ui';
 
 interface AccessControlModalProps {
   opened: boolean;
@@ -161,20 +161,16 @@ export function AccessControlModal({ opened, workspace, authMe, onClose }: Acces
   }
 
   return (
-    <Modal
+    <StudioDrawer
       opened={opened}
       onClose={onClose}
-      size="xl"
-      title={
-        <Group gap="xs" wrap="nowrap">
-          <ShieldCheck size={16} />
-          <Text fw={700} size="sm">
-            Access Control &amp; API Tokens{workspace ? ` — ${workspace}` : ''}
-          </Text>
-          <Badge size="xs" variant="light" color={roleBadgeColor(authMe?.user?.appAdmin ? 'APP_ADMIN' : myRole)}>
-            {authMe?.user?.appAdmin ? 'APP_ADMIN' : myRole}
-          </Badge>
-        </Group>
+      tier="wide"
+      title={`Access Control & API Tokens${workspace ? ` — ${workspace}` : ''}`}
+      icon={<ShieldCheck size={16} aria-hidden="true" />}
+      badge={
+        <Badge size="xs" variant="light" color={roleBadgeColor(authMe?.user?.appAdmin ? 'APP_ADMIN' : myRole)}>
+          {authMe?.user?.appAdmin ? 'APP_ADMIN' : myRole}
+        </Badge>
       }
     >
       <Tabs value={tab} onChange={(v) => setTab(v ?? 'memberships')}>
@@ -455,6 +451,6 @@ export function AccessControlModal({ opened, workspace, authMe, onClose }: Acces
           </Stack>
         </Tabs.Panel>
       </Tabs>
-    </Modal>
+    </StudioDrawer>
   );
 }

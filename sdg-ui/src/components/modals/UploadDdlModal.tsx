@@ -1,7 +1,8 @@
 import '@mantine/dropzone/styles.css';
-import { Button, Group, Modal, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Button, Group, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { Dropzone } from '@mantine/dropzone';
 import { Upload } from 'lucide-react';
+import { StudioDrawer } from '../ui';
 
 interface UploadDdlModalProps {
   opened: boolean;
@@ -16,7 +17,7 @@ interface UploadDdlModalProps {
 }
 
 /**
- * Lazy-loaded DDL upload & paste modal so `@mantine/dropzone` (~65 kB) is deferred until opened.
+ * Lazy-loaded DDL upload & paste drawer so `@mantine/dropzone` (~65 kB) is deferred until opened.
  */
 export function UploadDdlModal({
   opened,
@@ -30,11 +31,22 @@ export function UploadDdlModal({
   onPasteSubmit,
 }: UploadDdlModalProps) {
   return (
-    <Modal
+    <StudioDrawer
       opened={opened}
       onClose={onClose}
+      tier="narrow"
       title={`Upload or Paste SQL DDL${targetDs ? ` (${targetDs})` : ''}`}
-      size="lg"
+      icon={<Upload size={16} aria-hidden="true" />}
+      footer={
+        <>
+          <Button size="xs" variant="default" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button size="xs" color="indigo" onClick={onPasteSubmit} disabled={!pasteSql.trim()}>
+            Parse &amp; Save DDL
+          </Button>
+        </>
+      }
     >
       <Stack gap="md">
         <Dropzone onDrop={onDropFiles} accept={['text/plain', '.sql']}>
@@ -63,12 +75,7 @@ export function UploadDdlModal({
           value={pasteSql}
           onChange={(e) => onPasteSqlChange(e.currentTarget.value)}
         />
-        <Group justify="flex-end">
-          <Button onClick={onPasteSubmit} disabled={!pasteSql.trim()}>
-            Parse &amp; Save DDL
-          </Button>
-        </Group>
       </Stack>
-    </Modal>
+    </StudioDrawer>
   );
 }

@@ -1,8 +1,9 @@
-import { useMemo } from 'react';
-import { Badge, Box, Button, Group, Modal, ScrollArea, Stack, Text } from '@mantine/core';
+import { Badge, Box, Button, Group, ScrollArea, Stack, Text } from '@mantine/core';
 import { GitCompareArrows, Save } from 'lucide-react';
+import { useMemo } from 'react';
 import { collapseDiffContext, computeLineDiff } from '../../utils/lineDiff';
 import { withStableKeys } from '../../utils/listKeys';
+import { StudioDrawer } from '../ui';
 
 interface ConfigDiffModalProps {
   opened: boolean;
@@ -28,27 +29,40 @@ export function ConfigDiffModal({
   const hasChanges = diff.added > 0 || diff.removed > 0;
 
   return (
-    <Modal
+    <StudioDrawer
       opened={opened}
       onClose={onClose}
-      size="xl"
-      title={
-        <Group gap="xs">
-          <GitCompareArrows size={16} />
-          <Text fw={600} size="sm">
-            {title}
-          </Text>
-          {hasChanges && (
-            <Group gap={4}>
-              <Badge size="xs" color="teal" variant="light">
-                +{diff.added}
-              </Badge>
-              <Badge size="xs" color="red" variant="light">
-                -{diff.removed}
-              </Badge>
-            </Group>
-          )}
-        </Group>
+      tier="wide"
+      title={title}
+      icon={<GitCompareArrows size={16} aria-hidden="true" />}
+      badge={
+        hasChanges ? (
+          <Group gap={4} wrap="nowrap">
+            <Badge size="xs" color="teal" variant="light">
+              +{diff.added}
+            </Badge>
+            <Badge size="xs" color="red" variant="light">
+              -{diff.removed}
+            </Badge>
+          </Group>
+        ) : null
+      }
+      footer={
+        <>
+          <Button size="xs" variant="default" onClick={onClose}>
+            Close
+          </Button>
+          <Button
+            size="xs"
+            color="indigo"
+            leftSection={<Save size={13} aria-hidden="true" />}
+            disabled={!hasChanges}
+            loading={saving}
+            onClick={onSave}
+          >
+            Save Changes
+          </Button>
+        </>
       }
     >
       <Stack gap="sm">
@@ -133,22 +147,7 @@ export function ConfigDiffModal({
             </Box>
           </ScrollArea>
         )}
-        <Group justify="flex-end" gap="xs">
-          <Button size="xs" variant="default" onClick={onClose}>
-            Close
-          </Button>
-          <Button
-            size="xs"
-            color="indigo"
-            leftSection={<Save size={13} />}
-            disabled={!hasChanges}
-            loading={saving}
-            onClick={onSave}
-          >
-            Save Changes
-          </Button>
-        </Group>
       </Stack>
-    </Modal>
+    </StudioDrawer>
   );
 }

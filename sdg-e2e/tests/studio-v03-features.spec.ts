@@ -157,33 +157,25 @@ test.describe('SDG Studio v0.3.0 Studio Features (Live Preview, SQL View Synthes
     await selectProject(page, 'enterprise-invariants');
     await navigateSection(page, 'Schema');
 
-    // 1. Dedicated Project Scope & All Tables tabs (verify clean empty state when no scope is configured)
-    const scopeTab = page.getByRole('tab', { name: /Project Scope/i });
-    await expect(scopeTab).toBeVisible();
-    await expect(page.getByRole('tab', { name: /All Tables/i })).toBeVisible();
-    await scopeTab.click();
-    await expect(page.getByText('No Scope Filter Active')).toBeVisible();
-    expect(await collectBlockingWcag22Violations(page, 'Project Scope Empty State')).toEqual([]);
-    await page.getByRole('button', { name: /Browse All \d+ Tables/i }).click();
+    // 1. Decluttered 2-tab Schema Hub (Tables + Logical Mappings — no redundant Project Scope tab)
+    await expect(page.getByRole('tab', { name: /Tables/i })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Logical Mappings/i })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Schema tables list' })).toBeVisible();
+    await expect(page.getByText(/Showing/i)).toBeVisible();
 
-    // 2. Open Dual-Pane Bulk Scope Manager (no MultiSelect dropdown)
+    // 2. Open Dual-Pane Bulk Scope Drawer (no MultiSelect dropdown)
     await openSchemaAccelerator(page, /Bulk Scope/i);
     const scopeDialog = page.getByRole('dialog');
     await expect(scopeDialog).toBeVisible();
     await expect(scopeDialog.getByText(/Dual-Pane Catalog/i)).toBeVisible();
     await expect(scopeDialog.getByText(/Bulk Paste Table List/i)).toBeVisible();
-    expect(await collectBlockingWcag22Violations(page, 'Dual-Pane Bulk Scope Modal')).toEqual([]);
+    expect(await collectBlockingWcag22Violations(page, 'Dual-Pane Bulk Scope Drawer')).toEqual([]);
 
     // Switch to Bulk Paste tab and close without mutating sample project
     await scopeDialog.getByText('Bulk Paste Table List', { exact: true }).click();
     await expect(scopeDialog.getByLabel(/Bulk paste table names/i)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(scopeDialog).toBeHidden();
-
-    // 3. Switch to List view on All Tables and verify pagination bar + inline Add Scope controls
-    await page.getByText('List', { exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Schema tables list' })).toBeVisible();
-    await expect(page.getByText(/Showing/i)).toBeVisible();
 
     // 4. Open Project Settings -> Audit Log -> verify fixed-layout paginated table & detail modal
     await navigateSection(page, 'Settings');

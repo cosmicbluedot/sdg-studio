@@ -96,7 +96,7 @@ test.describe('RBAC Persona Switching, Security Boundaries & Admin Portal', () =
       await switchPersona(page, 'dev@sdg.local');
       await expect(page.getByText(/read-only/i)).toBeHidden();
       await navigateSection(page, 'Rules');
-      await expect(page.getByText(/Add a New Business Rule/i)).toBeVisible();
+      await expect(page.getByRole('button', { name: /New Business Rule/i })).toBeVisible();
 
       const editorProject = (await page.getByRole('textbox', { name: 'Active project' }).inputValue())
         .replace(/\s*\(Sample\)\s*$/i, '')

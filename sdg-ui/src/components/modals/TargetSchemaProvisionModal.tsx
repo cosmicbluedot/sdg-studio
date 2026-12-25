@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -7,7 +6,6 @@ import {
   Code,
   Group,
   Loader,
-  Modal,
   SegmentedControl,
   Stack,
   Text,
@@ -15,15 +13,17 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { AlertTriangle, CheckCircle2, Database, RefreshCw, ShieldAlert } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import {
-  formatDialectLabel,
   type DialectType,
+  formatDialectLabel,
   type ProvisionMode,
   type ProvisionPlan,
   type ProvisionResult,
 } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
+import { StudioDrawer } from '../ui';
 import { TargetSchemaPlanView } from './TargetSchemaPlanView';
 
 export interface TargetSchemaProvisionModalProps {
@@ -222,28 +222,42 @@ export function TargetSchemaProvisionModal({
   }
 
   return (
-    <Modal
+    <StudioDrawer
       opened={opened}
       onClose={onClose}
-      size="min(980px, 94vw)"
-      closeButtonProps={{ 'aria-label': 'Close Target Schema Provisioning' }}
-      title={
-        <Group gap="xs" wrap="wrap">
-          <Database size={17} color="var(--mantine-color-indigo-6)" aria-hidden="true" />
-          <Text fw={700} size="sm">
-            Target Schema DDL Provisioning
-          </Text>
-          {plan && (
+      tier="wide"
+      title="Target Schema DDL Provisioning"
+      icon={<Database size={17} color="var(--mantine-color-indigo-6)" aria-hidden="true" />}
+      badge={
+        plan ? (
+          <Group gap={6} wrap="nowrap">
             <Badge size="xs" variant="light" color="indigo">
               {formatDialectLabel(plan.dialect as DialectType)}
             </Badge>
-          )}
-          {plan?.targetDatabaseToken && (
-            <Badge size="xs" variant="outline" color="gray" ff="monospace">
-              Target: {plan.targetDatabaseToken}
-            </Badge>
-          )}
-        </Group>
+            {plan.targetDatabaseToken && (
+              <Badge size="xs" variant="outline" color="gray" ff="monospace">
+                Target: {plan.targetDatabaseToken}
+              </Badge>
+            )}
+          </Group>
+        ) : null
+      }
+      footer={
+        <>
+          <Button size="xs" variant="default" onClick={onClose}>
+            Close
+          </Button>
+          <Button
+            size="xs"
+            color={isDestructive ? 'red' : 'indigo'}
+            loading={applying}
+            disabled={!plan || !hasPendingChanges || planning || !destructiveConfirmed}
+            leftSection={<Database size={13} aria-hidden="true" />}
+            onClick={() => void handleApply()}
+          >
+            {isDestructive ? 'Drop & Recreate Schema' : 'Create Missing Tables'}
+          </Button>
+        </>
       }
     >
       <Stack gap="sm">
@@ -404,23 +418,7 @@ export function TargetSchemaProvisionModal({
             )}
           </Stack>
         ) : null}
-
-        <Group justify="flex-end" gap="xs" mt="xs">
-          <Button size="xs" variant="default" onClick={onClose}>
-            Close
-          </Button>
-          <Button
-            size="xs"
-            color={isDestructive ? 'red' : 'indigo'}
-            loading={applying}
-            disabled={!plan || !hasPendingChanges || planning || !destructiveConfirmed}
-            leftSection={<Database size={13} aria-hidden="true" />}
-            onClick={() => void handleApply()}
-          >
-            {isDestructive ? 'Drop & Recreate Schema' : 'Create Missing Tables'}
-          </Button>
-        </Group>
       </Stack>
-    </Modal>
+    </StudioDrawer>
   );
 }

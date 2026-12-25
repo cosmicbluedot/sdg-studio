@@ -1,17 +1,6 @@
-import {
-  Badge,
-  Button,
-  Checkbox,
-  Code,
-  Group,
-  Modal,
-  PasswordInput,
-  ScrollArea,
-  Stack,
-  Text,
-  TextInput,
-} from '@mantine/core';
+import { Badge, Button, Checkbox, Code, Group, PasswordInput, ScrollArea, Stack, Text, TextInput } from '@mantine/core';
 import type { VendCheckoutResponse, VendLeaseView } from '../../types';
+import { StudioDrawer } from '../ui';
 import { formatOutputPreview, summarizeRowCounts } from './vendingHelpers';
 
 interface VendCheckoutModalProps {
@@ -21,10 +10,10 @@ interface VendCheckoutModalProps {
 
 export function VendCheckoutModal({ checkoutResult, onClose }: VendCheckoutModalProps) {
   return (
-    <Modal
+    <StudioDrawer
       opened={checkoutResult != null}
       onClose={onClose}
-      size="lg"
+      tier="medium"
       title={checkoutResult ? `Checked Out · ${checkoutResult.lease.leaseId}` : 'Checked Out'}
     >
       {checkoutResult && (
@@ -40,7 +29,7 @@ export function VendCheckoutModal({ checkoutResult, onClose }: VendCheckoutModal
               {summarizeRowCounts(checkoutResult.lease.rowCounts)}
             </Badge>
           </Group>
-          <ScrollArea.Autosize mah={360} offsetScrollbars>
+          <ScrollArea.Autosize mah={520} offsetScrollbars>
             <Code block fz="11px">
               {formatOutputPreview(
                 checkoutResult.format,
@@ -52,7 +41,7 @@ export function VendCheckoutModal({ checkoutResult, onClose }: VendCheckoutModal
           </ScrollArea.Autosize>
         </Stack>
       )}
-    </Modal>
+    </StudioDrawer>
   );
 }
 
@@ -86,7 +75,29 @@ export function VendReleaseModal({
   onClose,
 }: VendReleaseModalProps) {
   return (
-    <Modal opened={releaseTarget != null} onClose={onClose} size="md" title="Release DB-Seeded Lease">
+    <StudioDrawer
+      opened={releaseTarget != null}
+      onClose={onClose}
+      tier="narrow"
+      title="Release DB-Seeded Lease"
+      footer={
+        releaseTarget ? (
+          <>
+            <Button size="xs" variant="default" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              size="xs"
+              color="orange"
+              loading={releasing}
+              onClick={() => onExecuteRelease(releaseTarget.leaseId)}
+            >
+              {skipRollback ? 'Mark Consumed' : jdbcUrl.trim() ? 'Rollback & Release' : 'Flag Pending Rollback'}
+            </Button>
+          </>
+        ) : null
+      }
+    >
       {releaseTarget && (
         <Stack gap="xs">
           <Text size="xs" c="dimmed">
@@ -124,21 +135,8 @@ export function VendReleaseModal({
               </Group>
             </>
           )}
-          <Group justify="flex-end" mt="xs">
-            <Button size="xs" variant="default" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              size="xs"
-              color="orange"
-              loading={releasing}
-              onClick={() => onExecuteRelease(releaseTarget.leaseId)}
-            >
-              {skipRollback ? 'Mark Consumed' : jdbcUrl.trim() ? 'Rollback & Release' : 'Flag Pending Rollback'}
-            </Button>
-          </Group>
         </Stack>
       )}
-    </Modal>
+    </StudioDrawer>
   );
 }

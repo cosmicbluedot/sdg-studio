@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Badge,
   Button,
   Group,
-  Modal,
   Pagination,
   Paper,
   ScrollArea,
@@ -18,8 +16,10 @@ import {
   TextInput,
 } from '@mantine/core';
 import { Check, ClipboardPaste, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { formatTableId, resolveProjectScope, type TableDef } from '../../types';
 import { extractDistinctSchemas, matchesTablePattern, parseBulkTablePaste } from '../sources/tableScopeMatch';
+import { StudioDrawer } from '../ui';
 
 const CATALOG_PAGE_SIZE = 50;
 const MAX_BULK_ADD = 500;
@@ -139,20 +139,30 @@ export function ProjectScopeModal({
   const hiddenCount = preview.hasScope ? Math.max(0, tables.length - preview.corePlusFkIds.size) : 0;
 
   return (
-    <Modal
+    <StudioDrawer
       opened={opened}
       onClose={onClose}
-      size="min(980px, 95vw)"
-      closeButtonProps={{ 'aria-label': 'Close Project Table Scope Manager' }}
-      title={
-        <Group gap="xs" wrap="wrap">
-          <SlidersHorizontal size={16} color="var(--mantine-color-indigo-6)" aria-hidden="true" />
-          <Text fw={700} size="sm">
-            Manage Project Table Scope
-          </Text>
-          <Badge size="xs" variant="light" color="gray">
-            {tables.length.toLocaleString()} catalog tables
-          </Badge>
+      tier="wide"
+      title="Manage Project Table Scope"
+      icon={<SlidersHorizontal size={16} color="var(--mantine-color-indigo-6)" aria-hidden="true" />}
+      badge={
+        <Badge size="xs" variant="light" color="gray">
+          {tables.length.toLocaleString()} catalog tables
+        </Badge>
+      }
+      footer={
+        <Group justify="space-between" w="100%" wrap="wrap" gap="xs">
+          <Button variant="subtle" size="xs" color="gray" onClick={() => onChange([])}>
+            Clear Scope (Show All)
+          </Button>
+          <Group gap="xs">
+            <Button variant="default" size="xs" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button color="indigo" size="xs" loading={saving} onClick={onSave}>
+              Save Project Scope
+            </Button>
+          </Group>
         </Group>
       }
     >
@@ -504,21 +514,7 @@ export function ProjectScopeModal({
             </Group>
           </Stack>
         )}
-
-        <Group justify="space-between" mt="xs">
-          <Button variant="subtle" size="xs" color="gray" onClick={() => onChange([])}>
-            Clear Scope (Show All)
-          </Button>
-          <Group gap="xs">
-            <Button variant="default" size="xs" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button color="indigo" size="xs" loading={saving} onClick={onSave}>
-              Save Project Scope
-            </Button>
-          </Group>
-        </Group>
       </Stack>
-    </Modal>
+    </StudioDrawer>
   );
 }

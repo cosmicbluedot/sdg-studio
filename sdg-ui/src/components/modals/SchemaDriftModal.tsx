@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Badge, Button, Divider, Group, Loader, Modal, ScrollArea, Stack, Text } from '@mantine/core';
+import { Alert, Badge, Button, Divider, Group, Loader, ScrollArea, Stack, Text } from '@mantine/core';
 import { AlertTriangle, CheckCircle2, Wrench } from 'lucide-react';
 import { api } from '../../api';
 import { withStableKeys } from '../../utils/listKeys';
 import { RuleExamplePopover } from '../RuleExamplePopover';
+import { StudioDrawer } from '../ui';
 import {
   formatTableId,
   type ImpactedRule,
@@ -78,9 +79,10 @@ export function SchemaDriftModal({
     healedActions === null;
 
   return (
-    <Modal
+    <StudioDrawer
       opened={driftDiff != null}
       onClose={onClose}
+      tier="medium"
       title={
         <Group gap="xs">
           <Text fw={700} size="sm">
@@ -89,7 +91,26 @@ export function SchemaDriftModal({
           <RuleExamplePopover ruleId="schema-drift" size="sm" />
         </Group>
       }
-      size="lg"
+      footer={
+        <Group justify="space-between" w="100%" wrap="wrap" gap="xs">
+          <div>
+            {showAutoHeal && (
+              <Button
+                size="xs"
+                variant="default"
+                loading={healing}
+                leftSection={<Wrench size={14} />}
+                onClick={handleAutoHeal}
+              >
+                Auto-Heal Draft Rules
+              </Button>
+            )}
+          </div>
+          <Button size="xs" color="indigo" onClick={onClose}>
+            Acknowledge
+          </Button>
+        </Group>
+      }
     >
       {driftDiff && (
         <Stack gap="sm">
@@ -216,27 +237,8 @@ export function SchemaDriftModal({
               )}
             </>
           )}
-
-          <Group justify="space-between" wrap="wrap" gap="xs">
-            <div>
-              {showAutoHeal && (
-                <Button
-                  size="xs"
-                  variant="default"
-                  loading={healing}
-                  leftSection={<Wrench size={14} />}
-                  onClick={handleAutoHeal}
-                >
-                  Auto-Heal Draft Rules
-                </Button>
-              )}
-            </div>
-            <Button size="xs" onClick={onClose}>
-              Acknowledge
-            </Button>
-          </Group>
         </Stack>
       )}
-    </Modal>
+    </StudioDrawer>
   );
 }

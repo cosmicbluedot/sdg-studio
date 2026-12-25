@@ -11,6 +11,7 @@ interface AppSidebarProps {
   resizingSidebar: boolean;
   onStartSidebarResize: (e: MouseEvent) => void;
   onNavigate: (section: NavSection) => void;
+  onOpenCopyMaskPolicy?: () => void;
   onOpenYaml: () => void;
   onOpenSettings: () => void;
   onCloseMobileNav?: () => void;
@@ -43,6 +44,7 @@ export function AppSidebar({
   resizingSidebar,
   onStartSidebarResize,
   onNavigate,
+  onOpenCopyMaskPolicy,
   onOpenYaml,
   onOpenSettings,
   onCloseMobileNav,
@@ -136,13 +138,20 @@ export function AppSidebar({
             leftSection={<ShieldAlert size={15} aria-hidden="true" />}
             rightSection={
               unmaskedPii ? (
-                <Tooltip label="Unmasked PII columns detected" withArrow>
+                <Tooltip label="Unmasked PII columns detected — click to open PII Policy" withArrow>
                   <Box
                     component="span"
                     role="img"
                     className="sdg-pii-dot"
                     aria-label="Unmasked PII columns detected"
                     data-testid="copy-mask-pii-dot"
+                    style={{ cursor: 'pointer' }}
+                    onClick={(e) => {
+                      if (!onOpenCopyMaskPolicy) return;
+                      e.stopPropagation();
+                      onOpenCopyMaskPolicy();
+                      onCloseMobileNav?.();
+                    }}
                   />
                 </Tooltip>
               ) : null

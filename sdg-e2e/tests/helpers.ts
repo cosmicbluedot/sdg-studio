@@ -215,6 +215,7 @@ export async function navigateSection(
     | 'Rules'
     | 'Rules & Gates'
     | 'Templates'
+    | 'Quality Gates'
     | 'Integrate'
     | 'Runs'
     | 'Generate'
@@ -229,6 +230,7 @@ export async function navigateSection(
     Rules: 'nav-business-rules',
     'Rules & Gates': 'nav-business-rules',
     Templates: 'nav-business-rules',
+    'Quality Gates': 'nav-business-rules',
     Runs: 'nav-runs',
     Generate: 'nav-runs',
     Migrate: 'nav-copy-mask',
@@ -244,9 +246,13 @@ export async function navigateSection(
       await rulesTab.click();
     }
   } else if (sectionLabel === 'Templates') {
-    const tplTab = page.getByRole('tab', { name: /Templates & Quality Gates/i });
+    const tplTab = page.getByRole('tab', { name: /Column Templates/i });
     await expect(tplTab).toBeVisible({ timeout: 10_000 });
     await tplTab.click();
+  } else if (sectionLabel === 'Quality Gates') {
+    const gatesTab = page.getByRole('tab', { name: /Quality Gates/i });
+    await expect(gatesTab).toBeVisible({ timeout: 10_000 });
+    await gatesTab.click();
   }
 }
 

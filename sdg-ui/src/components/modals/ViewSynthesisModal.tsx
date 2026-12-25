@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Badge,
   Button,
   Code,
   Group,
-  Modal,
   NumberInput,
   Paper,
   SegmentedControl,
@@ -16,9 +14,11 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { AlertTriangle, CheckCircle2, Code2, Database, Pencil, Play, Sparkles, Wand2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { DataSourceConfig, ProjectConfig, TableDef, ViewAnalyzeResponse, ViewApplyMode } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
+import { StudioDrawer } from '../ui';
 import { LiveViewImportPanel } from './LiveViewImportPanel';
 import { ViewSynthesisResultsPanel } from './ViewSynthesisResultsPanel';
 import { buildSampleViewSql } from './viewSynthesisHelpers';
@@ -134,21 +134,34 @@ export function ViewSynthesisModal({
   }
 
   return (
-    <Modal
+    <StudioDrawer
       opened={opened}
       onClose={onClose}
-      size="min(1080px, 95vw)"
-      closeButtonProps={{ 'aria-label': 'Close SQL View Synthesis' }}
-      title={
-        <Group gap="xs" wrap="wrap">
-          <Wand2 size={17} color="var(--mantine-color-indigo-6)" aria-hidden="true" />
-          <Text fw={700} size="sm">
-            Populate Tables from SQL View
-          </Text>
-          <Badge size="xs" variant="light" color="indigo">
-            View-Driven Synthesis
-          </Badge>
-        </Group>
+      tier="wide"
+      title="Populate Tables from SQL View"
+      icon={<Wand2 size={17} color="var(--mantine-color-indigo-6)" aria-hidden="true" />}
+      badge={
+        <Badge size="xs" variant="light" color="indigo">
+          View-Driven Synthesis
+        </Badge>
+      }
+      footer={
+        <>
+          <Button size="xs" variant="default" onClick={onClose}>
+            Close
+          </Button>
+          <Tooltip label="Requires EDITOR or PROJECT_ADMIN role to modify project draft" disabled={canEdit}>
+            <Button
+              size="xs"
+              color="indigo"
+              disabled={!canEdit || !result}
+              leftSection={<Wand2 size={13} aria-hidden="true" />}
+              onClick={handleApply}
+            >
+              {applyMode === 'SAVE_SCENARIO' ? 'Save Scenario to Draft' : 'Apply to Draft'}
+            </Button>
+          </Tooltip>
+        </>
       }
     >
       <Stack gap="sm">
@@ -378,24 +391,7 @@ export function ViewSynthesisModal({
         </div>
 
         {result && <ViewSynthesisResultsPanel result={result} />}
-
-        <Group justify="flex-end" gap="xs" mt="xs">
-          <Button size="xs" variant="default" onClick={onClose}>
-            Close
-          </Button>
-          <Tooltip label="Requires EDITOR or PROJECT_ADMIN role to modify project draft" disabled={canEdit}>
-            <Button
-              size="xs"
-              color="indigo"
-              disabled={!canEdit || !result}
-              leftSection={<Wand2 size={13} aria-hidden="true" />}
-              onClick={handleApply}
-            >
-              {applyMode === 'SAVE_SCENARIO' ? 'Save Scenario to Draft' : 'Apply to Draft'}
-            </Button>
-          </Tooltip>
-        </Group>
       </Stack>
-    </Modal>
+    </StudioDrawer>
   );
 }

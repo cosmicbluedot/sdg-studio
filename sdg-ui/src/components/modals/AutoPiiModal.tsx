@@ -7,7 +7,6 @@ import {
   Checkbox,
   Group,
   Loader,
-  Modal,
   ScrollArea,
   SegmentedControl,
   Stack,
@@ -20,6 +19,7 @@ import {
 import { AlertTriangle, Info, RefreshCw, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { api } from '../../api';
 import { RuleExamplePopover } from '../RuleExamplePopover';
+import { StudioDrawer } from '../ui';
 import type { PiiFinding, ProjectConfig, ValidationIssue } from '../../types';
 
 interface AutoPiiModalProps {
@@ -162,23 +162,44 @@ export function AutoPiiModal({ opened, workspace, config, canEdit, onApplyDraft,
   );
 
   return (
-    <Modal
+    <StudioDrawer
       opened={opened}
       onClose={onClose}
-      size="min(1080px, 94vw)"
+      tier="wide"
       title={
-        <Group gap="xs">
-          <ShieldAlert size={17} color="var(--mantine-color-orange-6)" />
+        <Group gap="xs" wrap="nowrap">
           <Text fw={700} size="sm">
             Auto-PII Classification &amp; Rule Binding
           </Text>
           <RuleExamplePopover ruleId="auto-pii" size="sm" />
-          {findings.length > 0 && (
-            <Badge size="xs" variant="light" color="orange">
-              {findings.length} detected
-            </Badge>
-          )}
         </Group>
+      }
+      icon={<ShieldAlert size={17} color="var(--mantine-color-orange-6)" aria-hidden="true" />}
+      badge={
+        findings.length > 0 ? (
+          <Badge size="xs" variant="light" color="orange">
+            {findings.length} detected
+          </Badge>
+        ) : null
+      }
+      footer={
+        <>
+          <Button size="xs" variant="default" onClick={onClose}>
+            Close
+          </Button>
+          {findings.length > 0 && (
+            <Button
+              size="xs"
+              color="indigo"
+              loading={applying}
+              disabled={!canEdit || selected.size === 0 || (!applyGen && !applyMask)}
+              leftSection={<ShieldCheck size={14} />}
+              onClick={handleApply}
+            >
+              Apply Selected ({selected.size})
+            </Button>
+          )}
+        </>
       }
     >
       <Stack gap="sm">
@@ -351,25 +372,7 @@ export function AutoPiiModal({ opened, workspace, config, canEdit, onApplyDraft,
             </Group>
           </>
         )}
-
-        <Group justify="flex-end" gap="xs">
-          <Button size="xs" variant="default" onClick={onClose}>
-            Close
-          </Button>
-          {findings.length > 0 && (
-            <Button
-              size="xs"
-              color="indigo"
-              loading={applying}
-              disabled={!canEdit || selected.size === 0 || (!applyGen && !applyMask)}
-              leftSection={<ShieldCheck size={14} />}
-              onClick={handleApply}
-            >
-              Apply Selected ({selected.size})
-            </Button>
-          )}
-        </Group>
       </Stack>
-    </Modal>
+    </StudioDrawer>
   );
 }
