@@ -16,6 +16,7 @@ import {
   type ValidationIssue,
   type ValidationQuickFix,
 } from '../types';
+import { fetchRunArtifactPreview } from './copyMask/copyMaskPolicyBuilders';
 import type { LivePreviewLaunchContext } from './preview/LivePreviewDrawer';
 import { type ArtifactPreviewFile, ArtifactPreviewModal } from './runs/RunArtifactsAndModals';
 import { RunDetailInspectorCard } from './runs/RunDetailInspectorCard';
@@ -223,16 +224,7 @@ export function RunPanel({
   async function handleInspectArtifact(runId: string, path: string) {
     setPreviewLoadingPath(path);
     try {
-      const res = await fetch(`/api/v1/runs/${encodeURIComponent(runId)}/files/${path}`);
-      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-      const fullText = await res.text();
-      const lines = fullText.split('\n');
-      const truncated = lines.length > 250;
-      setPreviewFile({
-        path,
-        content: truncated ? lines.slice(0, 250).join('\n') : fullText,
-        truncated,
-      });
+      setPreviewFile(await fetchRunArtifactPreview(runId, path));
     } catch (e) {
       notifications.show({ title: 'Preview failed', message: String(e), color: 'red' });
     } finally {

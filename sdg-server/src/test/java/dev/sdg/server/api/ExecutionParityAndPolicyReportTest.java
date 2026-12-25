@@ -384,6 +384,51 @@ class ExecutionParityAndPolicyReportTest {
         throw new AssertionError("Timed out waiting for run " + runId + " to complete");
     }
 
+    @Test
+    void streamsBoundedArtifactPreviewAndServesProperContentTypes() throws Exception {
+        String project = "artifact-preview-" + shortId();
+        createProjectWithDdl(project);
+
+        String runId = startAndAwaitRun(project, """
+                { "formats": ["SQL"], "seedOverride": 7 }
+                """);
+        MvcResult runRes = mvc.perform(get("/api/v1/runs/" + runId)
+                        .header(DevPersonaFilter.HEADER_NAME, ADMIN))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode completed = MAPPER.readTree(runRes.getResponse().getContentAsString());
+
+        String sqlPath = null;
+        for (JsonNode f : completed.path("exportedFiles")) {
+            if (f.asString().endsWith(".sql")) {
+                sqlPath = f.asString();
+                break;
+            }
+        }
+        assertThat(sqlPath).isNotNull();
+
+        // 1. Bounded preview reads strictly maxBytes bytes with inline disposition and truncation headers
+        MvcResult preview = mvc.perform(get("/api/v1/runs/{runId}/files/" + sqlPath, runId)
+                        .param("maxBytes", "128")
+                        .header(DevPersonaFilter.HEADER_NAME, ADMIN))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(preview.getResponse().getContentType()).contains("text/plain");
+        assertThat(preview.getResponse().getHeader("Content-Disposition")).startsWith("inline;");
+        assertThat(preview.getResponse().getHeader("X-SDG-Truncated")).isEqualTo("true");
+        assertThat(preview.getResponse().getContentAsByteArray().length).isLessThanOrEqualTo(128);
+        assertThat(Long.parseLong(preview.getResponse().getHeader("X-SDG-Total-Bytes"))).isGreaterThan(128L);
+
+        // 2. Full download serves text/plain;charset=UTF-8 (not application/octet-stream) with attachment disposition
+        MvcResult full = mvc.perform(get("/api/v1/runs/{runId}/files/" + sqlPath, runId)
+                        .header(DevPersonaFilter.HEADER_NAME, ADMIN))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(full.getResponse().getContentType()).contains("text/plain");
+        assertThat(full.getResponse().getHeader("Content-Disposition")).startsWith("attachment;");
+        assertThat(full.getResponse().getContentAsByteArray().length).isGreaterThan(128);
+    }
+
     private static String shortId() {
         return UUID.randomUUID().toString().substring(0, 8);
     }
