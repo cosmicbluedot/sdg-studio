@@ -212,6 +212,11 @@ final class InvariantEvaluator {
         }
     }
 
+    boolean hasMonitorsForTable(TableId tableId) {
+        List<Monitor> tableMonitors = monitorsByTable.get(tableId);
+        return tableMonitors != null && !tableMonitors.isEmpty();
+    }
+
     void recordRow(TableDef table, Map<String, Object> row, ParentContext parentCtx) {
         List<Monitor> tableMonitors = monitorsByTable.get(table.id());
         if (tableMonitors == null) return;

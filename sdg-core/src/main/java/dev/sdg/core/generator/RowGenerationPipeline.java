@@ -48,432 +48,484 @@ final class RowGenerationPipeline {
             QualityReport.Accumulator acc,
             BooleanSupplier isCancelled
     ) throws IOException {
-        TableDef table = tp.table();
-        long tableSeed = TableGenerationPlanner.deriveSeed(config.getSeed(), table.id().canonicalKey());
-        RandomGenerator tableRng = new SplittableRandom(tableSeed);
-        Faker tableFaker = new Faker(Locale.forLanguageTag(config.getLocale()), new Random(tableSeed));
+        long tableSeed = TableGenerationPlanner.deriveSeed(config.getSeed(), tp.table().id().canonicalKey());
+        Locale locale = Locale.forLanguageTag(config.getLocale());
+        TableExecutionContext ctx = new TableExecutionContext(
+                tp, tc, config, workspaceDir, runReferenceTime,
+                retainedColumnsByTable, parentPools, marginalsByTable,
+                invariantEvaluator, fidelityMonitor, valueGenerator, resolveMaxRetries(tc),
+                () -> new Faker(locale, new Random(tableSeed)));
+        acc.bindLayout(ctx.layout);
 
-        List<RowAssignmentPlanner.RowAssignment> assignments =
-                RowAssignmentPlanner.plan(tp, tc, parentPools, runReferenceTime, tableRng, fidelityMonitor);
-        int scenarioRowsTotal = tc.getScenarios().stream().mapToInt(TableConfig.ScenarioConfig::getCount).sum();
-        int totalTargetRows = Math.max(assignments.size(), scenarioRowsTotal);
+        IndexedRow scratchRow = new IndexedRow(ctx.layout);
+        Set<String> overflowEdgeCols = ctx.layout.size() > 64 ? new HashSet<>(4) : null;
+        int totalRows = ctx.totalTargetRows;
+        List<RowAssignmentPlanner.RowAssignment> assignments = ctx.assignments;
+        int assignCount = assignments.size();
 
-        List<TableConfig.ScenarioConfig> scenarioByRow =
-                TableGenerationPlanner.buildScenarioSchedule(tc.getScenarios(), totalTargetRows);
-        UniqueConstraintGuard uniqueGuard = new UniqueConstraintGuard(table, tc.getLogicalUniqueKeys());
-        SelfReferenceHierarchyTracker hierarchyTracker = new SelfReferenceHierarchyTracker(tc.getSelfRefHierarchy());
-        ScopedForeignKeyIndex scopedFkIndex = ScopedForeignKeyIndex.build(tp, tc, parentPools);
-        IntervalSchedulePlanner intervalPlanner = IntervalSchedulePlanner.create(table, tc.getNonOverlappingRanges());
-        Set<String> intervalPartitionColsUpper = intervalPlanner.requiredPartitionColumnsUpper();
-        TableCopulaRuntime copulaRuntime = TableCopulaRuntime.build(
-                tp, tc, config, runReferenceTime, parentPools, marginalsByTable, fidelityMonitor);
-        marginalsByTable.put(table.id(), copulaRuntime.explicitMarginals());
-        ForeignKeyDef drivingFk = ParentProjectionAnalyzer.resolveDrivingFk(tp, tc);
-        NullGroupEnforcer nullGroupEnforcer = NullGroupEnforcer.create(table, tc.getNullGroups(), fidelityMonitor);
-        TimeSeriesDriftTracker driftTracker = TimeSeriesDriftTracker.create(table, tc.getTimeSeriesDrifts(), config, drivingFk, fidelityMonitor);
-        Set<String> driftPartitionColsUpper = driftTracker.requiredLocalPartitionColumnsUpper();
-        CategoricalDependencySampler catDepSampler = CategoricalDependencySampler.create(table, tc.getCategoricalDependencies(), fidelityMonitor);
-        ExclusiveGroupEnforcer.SummaryTracker xorSummary = ExclusiveGroupEnforcer.SummaryTracker.create(table, tc.getExclusiveGroups());
-
-        Set<String> retained = retainedColumnsByTable.getOrDefault(table.id(), Set.of());
-        boolean keepOwnPool = !retained.isEmpty() || !tp.selfReferencingForeignKeys().isEmpty();
-        Set<String> colsToKeep = keepOwnPool ? new LinkedHashSet<>(retained) : Set.of();
-        if (keepOwnPool) {
-            for (ForeignKeyDef sfk : tp.selfReferencingForeignKeys()) {
-                colsToKeep.addAll(sfk.targetColumns());
-            }
-        }
-        ColumnarRowPool ownPool = keepOwnPool ? new ColumnarRowPool(table, colsToKeep) : null;
-        List<DeferredRowRef> ownDeferred = tp.deferredForeignKeys().isEmpty() ? List.of() : new ArrayList<>();
-
-        List<ColumnDef> orderedCols = TableGenerationPlanner.orderColumnsForGeneration(table, config, catDepSampler);
-        Set<String> fkBoundCols = TableGenerationPlanner.collectFkColumns(tp, tc);
-        Map<String, ColumnRuleConfig> baseRules = new HashMap<>(orderedCols.size() * 2);
-        ColumnRuleConfig[] orderedBaseRules = new ColumnRuleConfig[orderedCols.size()];
-        boolean[] orderedIsFkBound = new boolean[orderedCols.size()];
-        for (int ci = 0; ci < orderedCols.size(); ci++) {
-            ColumnDef col = orderedCols.get(ci);
-            ColumnRuleConfig resolved = config.resolveColumnRule(table.id(), col.name()).orElse(null);
-            orderedBaseRules[ci] = resolved;
-            if (resolved != null) baseRules.put(col.name(), resolved);
-            orderedIsFkBound[ci] = fkBoundCols.contains(col.name().toUpperCase(Locale.ROOT));
-        }
-        Map<ForeignKeyDef, List<Map<String, Object>>> filteredFkPools =
-                ForeignKeyRowPopulator.precomputeFilteredFkPools(tp, tc, parentPools);
-        List<LookupGroupSampler> lookupGroups = LookupGroupSampler.loadForTable(tc, table, workspaceDir);
-        Scd2PlanManager scd2Manager = Scd2PlanManager.createIfConfigured(
-                tc.getScd2(), table, totalTargetRows, assignments, runReferenceTime.toLocalDate(), tableRng);
-
-        int maxRetries = resolveMaxRetries(tc);
-
-        for (int r = 0; r < totalTargetRows; r++) {
+        for (int r = 0; r < totalRows; r++) {
             if (isCancelled.getAsBoolean()) {
                 throw new RunCancelledException();
             }
-            long rowSeed = TableGenerationPlanner.deriveSeed(tableSeed, r);
-            RandomGenerator rowRng = new SplittableRandom(rowSeed);
-            TableConfig.ScenarioConfig activeScenario = scenarioByRow.get(r);
-            RowAssignmentPlanner.RowAssignment assignment = (r < assignments.size())
+            TableConfig.ScenarioConfig activeScenario = ctx.scenarioSchedule.forRow(r);
+            RowAssignmentPlanner.RowAssignment assignment = (r < assignCount)
                     ? assignments.get(r)
                     : RowAssignmentPlanner.RowAssignment.UNASSIGNED;
-            Scd2PlanManager.Slot scd2Slot = scd2Manager != null ? scd2Manager.slotForRow(r) : null;
+            Scd2PlanManager.Slot scd2Slot = ctx.scd2Manager != null ? ctx.scd2Manager.slotForRow(r) : null;
 
-            Map<String, Object> rowValues = new LinkedHashMap<>();
-            Set<String> edgeCols = new HashSet<>();
-            ParentContext finalParentCtx = ParentContext.EMPTY;
-            IntervalSchedulePlanner.PendingSlots finalPendingIntervals = IntervalSchedulePlanner.PendingSlots.EMPTY;
-            TimeSeriesDriftTracker.PendingUpdates finalPendingDrift = TimeSeriesDriftTracker.PendingUpdates.EMPTY;
-            int chosenSelfParentIdx = -1;
-            int attemptsUsed = 0;
+            generateSingleRow(
+                    ctx, r, activeScenario, assignment, scd2Slot,
+                    scratchRow, overflowEdgeCols, parentPools,
+                    rollupTracker, invariantEvaluator, fidelityMonitor, sink, acc, isCancelled);
+        }
 
-            for (int attempt = 0; attempt <= maxRetries; attempt++) {
-                if (isCancelled.getAsBoolean()) {
-                    throw new RunCancelledException();
-                }
-                attemptsUsed = attempt + 1;
-                rowValues.clear();
-                edgeCols.clear();
-                chosenSelfParentIdx = -1;
-                finalPendingIntervals = IntervalSchedulePlanner.PendingSlots.EMPTY;
-                finalPendingDrift = TimeSeriesDriftTracker.PendingUpdates.EMPTY;
-                RandomGenerator attemptRng = (attempt == 0)
-                        ? rowRng
-                        : new SplittableRandom(TableGenerationPlanner.deriveSeed(rowSeed, attempt * 31L + 7));
+        ctx.xorSummary.emitTo(ctx.tableQualifiedName, fidelityMonitor);
+        parentPools.put(ctx.table.id(), (!ctx.retained.isEmpty() && ctx.ownPool != null) ? ctx.ownPool : List.of());
+        if (!ctx.ownDeferred.isEmpty()) {
+            deferredRowsByTable.put(ctx.table.id(), ctx.ownDeferred);
+        }
+        sink.onTableEnd(ctx.table, totalRows);
+        return totalRows;
+    }
 
-                // 1. Pre-populate constructive lifecycle & sibling-split values
-                if (!assignment.prePopulatedValues().isEmpty()) {
-                    rowValues.putAll(assignment.prePopulatedValues());
-                }
+    private void generateSingleRow(
+            TableExecutionContext ctx,
+            int r,
+            TableConfig.ScenarioConfig activeScenario,
+            RowAssignmentPlanner.RowAssignment assignment,
+            Scd2PlanManager.Slot scd2Slot,
+            IndexedRow rowValues,
+            Set<String> overflowEdgeCols,
+            Map<TableId, List<Map<String, Object>>> parentPools,
+            RollupTracker rollupTracker,
+            InvariantEvaluator invariantEvaluator,
+            StatisticalFidelityMonitor fidelityMonitor,
+            RowSink sink,
+            QualityReport.Accumulator acc,
+            BooleanSupplier isCancelled
+    ) {
+        long rowSeed = TableGenerationPlanner.deriveSeed(ctx.tableSeed, r);
+        RandomGenerator rowRng = new SplittableRandom(rowSeed);
+        ParentContext finalParentCtx = ParentContext.EMPTY;
+        IntervalSchedulePlanner.PendingSlots finalPendingIntervals = IntervalSchedulePlanner.PendingSlots.EMPTY;
+        TimeSeriesDriftTracker.PendingUpdates finalPendingDrift = TimeSeriesDriftTracker.PendingUpdates.EMPTY;
+        int chosenSelfParentIdx = -1;
+        int attemptsUsed = 0;
+        long edgeMask = 0L;
 
-                // 2. Determine XOR exclusive-group winner & unconditional "Blank Together" null groups
-                ExclusiveGroupEnforcer.Selection xorSelection =
-                        ExclusiveGroupEnforcer.selectForRow(table, tc.getExclusiveGroups(), attemptRng);
-                if (nullGroupEnforcer.hasUnconditional()) {
-                    xorSelection = nullGroupEnforcer.mergeUnconditional(xorSelection, attemptRng);
-                }
+        for (int attempt = 0; attempt <= ctx.maxRetries; attempt++) {
+            if (isCancelled.getAsBoolean()) {
+                throw new RunCancelledException();
+            }
+            attemptsUsed = attempt + 1;
+            rowValues.clear();
+            edgeMask = 0L;
+            if (overflowEdgeCols != null && !overflowEdgeCols.isEmpty()) {
+                overflowEdgeCols.clear();
+            }
+            chosenSelfParentIdx = -1;
+            finalPendingIntervals = IntervalSchedulePlanner.PendingSlots.EMPTY;
+            finalPendingDrift = TimeSeriesDriftTracker.PendingUpdates.EMPTY;
+            RandomGenerator attemptRng = (attempt == 0)
+                    ? rowRng
+                    : new SplittableRandom(TableGenerationPlanner.deriveSeed(rowSeed, attempt * 31L + 7));
 
-                // 3. Correlated groups, custom lookup CSVs, and SCD2 pre-fields
-                for (TableConfig.CorrelatedGroupConfig group : tc.getCorrelatedGroups()) {
-                    CorrelatedGroupGenerator.populateGroup(group, table, r, attempt, attemptRng, tableFaker, rowValues);
-                }
-                for (LookupGroupSampler lg : lookupGroups) {
-                    lg.populateRow(attemptRng, rowValues);
-                }
-                if (scd2Slot != null) {
-                    scd2Manager.applyPreFields(scd2Slot, rowValues);
-                }
+            // 1. Pre-populate constructive lifecycle & sibling-split values
+            if (!assignment.prePopulatedValues().isEmpty()) {
+                rowValues.putAll(assignment.prePopulatedValues());
+            }
 
-                // 4. Populate active FKs & build cross-table ParentContext (#parent, #fk, #step)
-                ParentContext.Builder parentCtxBuilder = ParentContext.builder();
+            // 2. XOR exclusive-group winner & unconditional "Blank Together" null groups
+            ExclusiveGroupEnforcer.Selection xorSelection = ctx.hasExclusiveGroups
+                    ? ExclusiveGroupEnforcer.selectForRow(ctx.table, ctx.tc.getExclusiveGroups(), attemptRng)
+                    : ExclusiveGroupEnforcer.Selection.EMPTY;
+            if (ctx.nullGroupEnforcer.hasUnconditional()) {
+                xorSelection = ctx.nullGroupEnforcer.mergeUnconditional(xorSelection, attemptRng);
+            }
+
+            // 3. Correlated groups, custom lookup CSVs, and SCD2 pre-fields
+            if (ctx.hasCorrelatedGroups) {
+                List<TableConfig.CorrelatedGroupConfig> groups = ctx.tc.getCorrelatedGroups();
+                for (int i = 0; i < groups.size(); i++) {
+                    CorrelatedGroupGenerator.populateGroup(
+                            groups.get(i), ctx.table, r, attempt, attemptRng, ctx.faker(), rowValues);
+                }
+            }
+            for (int i = 0; i < ctx.lookupGroups.size(); i++) {
+                ctx.lookupGroups.get(i).populateRow(attemptRng, rowValues);
+            }
+            if (scd2Slot != null) {
+                ctx.scd2Manager.applyPreFields(scd2Slot, rowValues);
+            }
+
+            // 4. Populate active, polymorphic, self-ref, and deferred FKs
+            ParentContext.Builder parentCtxBuilder = ctx.needsParentContext ? ParentContext.builder() : null;
+            if (parentCtxBuilder != null) {
                 if (assignment.drivingParentRow() != null) {
                     parentCtxBuilder.drivingParent(assignment.drivingParentRow());
                 }
                 if (!assignment.stepMetadata().isEmpty()) {
                     parentCtxBuilder.stepMetadata(assignment.stepMetadata());
                 }
+            }
 
-                if (scd2Slot == null || !scd2Manager.applySharedEntityFksIfSubsequent(scd2Slot, rowValues)) {
-                    // Pass 1: driving & unscoped FKs so local owner columns (e.g. org_id) are populated first
-                    for (ForeignKeyDef fk : tp.activeForeignKeys()) {
-                        if (scopedFkIndex.isScoped(fk)) continue;
-                        if (isFkSuppressedByXor(table, fk, xorSelection)) {
-                            for (String col : fk.sourceColumns()) {
-                                rowValues.put(TableGenerationPlanner.canonicalName(table, col), null);
-                            }
-                            continue;
-                        }
-                        Map<String, Object> chosenParent = ForeignKeyRowPopulator.populateForeignKey(
-                                table, fk, tc, assignment, parentPools, filteredFkPools, attemptRng, rowValues);
-                        if (chosenParent != null) {
-                            parentCtxBuilder.registerFkParent(fk, chosenParent);
-                        }
-                    }
-
-                    // If any scoped FK matches on a non-FK local column not yet populated, generate it now
-                    if (!tc.getScopedForeignKeys().isEmpty()) {
-                        ParentContext interimCtx = parentCtxBuilder.build();
-                        for (ScopedForeignKeyConfig sfk : tc.getScopedForeignKeys()) {
-                            String localCol = sfk.getLocalColumn();
-                            if (localCol == null || localCol.isBlank()) continue;
-                            String canon = TableGenerationPlanner.canonicalName(table, localCol);
-                            if (!rowValues.containsKey(canon) && !fkBoundCols.contains(canon.toUpperCase(Locale.ROOT))) {
-                                ColumnDef localColDef = table.findColumn(canon).orElse(null);
-                                if (localColDef != null) {
-                                    ColumnRuleConfig rule = resolveEffectiveRule(localColDef, baseRules.get(localColDef.name()), assignment, activeScenario);
-                                    ColumnValueGenerator.GeneratedValue gv = valueGenerator.generate(
-                                            table, localColDef, rule, r + (long) attempt * Math.max(1, totalTargetRows),
-                                            attemptRng, tableFaker, rowValues, config.getEdgeCaseRate(),
-                                            runReferenceTime, interimCtx, xorSelection.isRequiredNonNull(localColDef.name())
-                                    );
-                                    rowValues.put(localColDef.name(), gv.value());
-                                    if (gv.edgeCase()) edgeCols.add(localColDef.name());
-                                }
-                            }
-                        }
-                    }
-
-                    // Pass 2: tenant-scoped / diamond-consistent ("same-owner") FKs resolved in O(1)
-                    for (ForeignKeyDef fk : tp.activeForeignKeys()) {
-                        if (!scopedFkIndex.isScoped(fk)) continue;
-                        if (isFkSuppressedByXor(table, fk, xorSelection)) {
-                            for (String col : fk.sourceColumns()) {
-                                rowValues.put(TableGenerationPlanner.canonicalName(table, col), null);
-                            }
-                            continue;
-                        }
-                        Map<String, Object> chosenParent = scopedFkIndex.resolveScopedParent(
-                                table, fk, tc, rowValues, attemptRng);
-                        if (chosenParent == null) {
-                            for (String col : fk.sourceColumns()) {
-                                rowValues.put(TableGenerationPlanner.canonicalName(table, col), null);
-                            }
-                        } else {
-                            for (int i = 0; i < fk.sourceColumns().size(); i++) {
-                                String srcCol = TableGenerationPlanner.canonicalName(table, fk.sourceColumns().get(i));
-                                rowValues.put(srcCol, CaseInsensitiveRowView.getCI(chosenParent, fk.targetColumns().get(i)));
-                            }
-                            parentCtxBuilder.registerFkParent(fk, chosenParent);
-                        }
-                    }
-                }
-                for (TableConfig.PolymorphicForeignKeyConfig pfk : tc.getPolymorphicForeignKeys()) {
-                    if (xorSelection.isSuppressed(pfk.getTargetColumn())) {
-                        rowValues.put(TableGenerationPlanner.canonicalName(table, pfk.getDiscriminatorColumn()), null);
-                        rowValues.put(TableGenerationPlanner.canonicalName(table, pfk.getTargetColumn()), null);
-                        continue;
-                    }
-                    ForeignKeyRowPopulator.populatePolymorphicFk(table, pfk, parentPools, attemptRng, rowValues);
-                }
-                for (ForeignKeyDef selfFk : tp.selfReferencingForeignKeys()) {
+            long attemptRowIdx = r + (long) attempt * Math.max(1, ctx.totalTargetRows);
+            edgeMask = populateForeignKeys(
+                    ctx, r, attemptRowIdx, activeScenario, assignment, scd2Slot,
+                    xorSelection, attemptRng, rowValues, parentCtxBuilder, parentPools,
+                    edgeMask, overflowEdgeCols);
+            if (ctx.hasSelfRefFks) {
+                List<ForeignKeyDef> selfFks = ctx.tp.selfReferencingForeignKeys();
+                for (int i = 0; i < selfFks.size(); i++) {
                     chosenSelfParentIdx = ForeignKeyRowPopulator.populateSelfRefFk(
-                            table, selfFk, ownPool, hierarchyTracker, r, attemptRng, rowValues);
+                            ctx.table, selfFks.get(i), ctx.ownPool, ctx.hierarchyTracker, r, attemptRng, rowValues);
                 }
-                for (ForeignKeyDef defFk : tp.deferredForeignKeys()) {
-                    for (String col : defFk.sourceColumns()) {
-                        rowValues.put(TableGenerationPlanner.canonicalName(table, col), null);
+            }
+            if (ctx.hasDeferredFks) {
+                for (int i = 0; i < ctx.deferredFkColIndices.length; i++) {
+                    int[] cols = ctx.deferredFkColIndices[i];
+                    for (int j = 0; j < cols.length; j++) {
+                        if (cols[j] >= 0) rowValues.putByIndex(cols[j], null);
                     }
                 }
-
-                // Enforce NULL on all non-selected XOR sibling columns
+            }
+            if (!xorSelection.suppressedColumnsUpper().isEmpty()) {
                 for (String supUpper : xorSelection.suppressedColumnsUpper()) {
-                    for (ColumnDef col : table.columns()) {
-                        if (col.name().equalsIgnoreCase(supUpper)) {
-                            rowValues.put(col.name(), null);
-                        }
-                    }
+                    int idx = ctx.layout.indexOf(supUpper);
+                    if (idx >= 0) rowValues.putByIndex(idx, null);
                 }
+            }
 
-                ParentContext parentCtx = parentCtxBuilder.build();
-                finalParentCtx = parentCtx;
+            ParentContext parentCtx = parentCtxBuilder != null ? parentCtxBuilder.build() : ParentContext.EMPTY;
+            finalParentCtx = parentCtx;
 
-                // 4b. Pre-generate any non-FK partition columns needed for Non-Overlapping Date Intervals, then schedule
-                if (!intervalPlanner.isEmpty()) {
-                    for (int ci = 0; ci < orderedCols.size(); ci++) {
-                        ColumnDef col = orderedCols.get(ci);
-                        if (!orderedIsFkBound[ci]
-                                && intervalPartitionColsUpper.contains(col.name().toUpperCase(Locale.ROOT))
-                                && !rowValues.containsKey(col.name())) {
-                            ColumnRuleConfig rule = resolveEffectiveRule(col, orderedBaseRules[ci], assignment, activeScenario);
-                            ColumnValueGenerator.GeneratedValue gv = valueGenerator.generate(
-                                    table, col, rule, r + (long) attempt * Math.max(1, totalTargetRows),
-                                    attemptRng, tableFaker, rowValues, config.getEdgeCaseRate(),
-                                    runReferenceTime, parentCtx, xorSelection.isRequiredNonNull(col.name())
-                            );
-                            rowValues.put(col.name(), gv.value());
-                            if (gv.edgeCase()) edgeCols.add(col.name());
-                        }
-                    }
-                    finalPendingIntervals = intervalPlanner.previewForRow(rowValues, parentCtx, runReferenceTime, attemptRng);
+            // 4b. Non-Overlapping Date Intervals
+            if (!ctx.intervalPlanner.isEmpty()) {
+                edgeMask = populatePartitionCols(
+                        ctx, ctx.intervalPartitionColsUpper, attemptRowIdx, activeScenario, assignment,
+                        xorSelection, parentCtx, attemptRng, rowValues, edgeMask, overflowEdgeCols);
+                finalPendingIntervals = ctx.intervalPlanner.previewForRow(
+                        rowValues, parentCtx, ctx.runReferenceTime, attemptRng);
+            }
+
+            // 4c. Unified same-table & cross-table Conditional Copula
+            if (ctx.copulaRuntime.hasCopulas()) {
+                ctx.copulaRuntime.populateRow(
+                        rowValues, parentCtx, assignment, activeScenario,
+                        xorSelection, ctx.fkBoundCols, ctx.tableSeed, attemptRng);
+            }
+
+            // 4d. Sequential AR(1) / Random-Walk time-series drift
+            if (!ctx.driftTracker.isEmpty()) {
+                edgeMask = populatePartitionCols(
+                        ctx, ctx.driftPartitionColsUpper, attemptRowIdx, activeScenario, assignment,
+                        xorSelection, parentCtx, attemptRng, rowValues, edgeMask, overflowEdgeCols);
+                finalPendingDrift = ctx.driftTracker.previewForRow(rowValues, parentCtx, attemptRng);
+            }
+
+            // 5. Generate remaining columns in dependency order
+            edgeMask = populateRemainingColumns(
+                    ctx, attemptRowIdx, activeScenario, assignment,
+                    xorSelection, parentCtx, attemptRng, rowValues, edgeMask, overflowEdgeCols);
+
+            // 5b. Conditional "Blank Together" null groups
+            if (ctx.nullGroupEnforcer.hasConditional()) {
+                applyConditionalNullGroups(
+                        ctx, attemptRowIdx, activeScenario, assignment, parentCtx, attemptRng, rowValues);
+            }
+
+            // 6. Verify PK/UNIQUE/logicalUniqueKeys AND generation-time rowInvariants
+            boolean uniqueOk = ctx.uniqueGuard.allSatisfied(rowValues);
+            String failedInvariant = ctx.hasRowInvariants
+                    ? ctx.findFirstFailedRowInvariant(rowValues, parentCtx)
+                    : null;
+
+            if (uniqueOk && failedInvariant == null) {
+                ctx.uniqueGuard.record(rowValues);
+                break;
+            } else if (attempt == ctx.maxRetries) {
+                if (!uniqueOk) {
+                    ctx.uniqueGuard.applyFallback(ctx.table, rowValues, r);
                 }
-
-                // 4c. Sample linked numeric/date columns via unified same-table & cross-table Conditional Copula
-                if (copulaRuntime.hasCopulas()) {
-                    copulaRuntime.populateRow(
-                            rowValues, parentCtx, assignment, activeScenario,
-                            xorSelection, fkBoundCols, tableSeed, attemptRng);
-                }
-
-                // 4d. Sequential AR(1) / Random-Walk time-series drift (committed only after row passes checks)
-                if (!driftTracker.isEmpty()) {
-                    for (int ci = 0; ci < orderedCols.size(); ci++) {
-                        ColumnDef col = orderedCols.get(ci);
-                        if (!orderedIsFkBound[ci]
-                                && driftPartitionColsUpper.contains(col.name().toUpperCase(Locale.ROOT))
-                                && !rowValues.containsKey(col.name())) {
-                            ColumnRuleConfig rule = resolveEffectiveRule(col, orderedBaseRules[ci], assignment, activeScenario);
-                            ColumnValueGenerator.GeneratedValue gv = valueGenerator.generate(
-                                    table, col, rule, r + (long) attempt * Math.max(1, totalTargetRows),
-                                    attemptRng, tableFaker, rowValues, config.getEdgeCaseRate(),
-                                    runReferenceTime, parentCtx, xorSelection.isRequiredNonNull(col.name())
-                            );
-                            rowValues.put(col.name(), gv.value());
-                            if (gv.edgeCase()) edgeCols.add(col.name());
-                        }
-                    }
-                    finalPendingDrift = driftTracker.previewForRow(rowValues, parentCtx, attemptRng);
-                }
-
-                // 5. Generate remaining columns in dependency order (including topologically sorted CPT rules)
-                for (int ci = 0; ci < orderedCols.size(); ci++) {
-                    if (orderedIsFkBound[ci]) continue;
-                    ColumnDef col = orderedCols.get(ci);
-                    if (rowValues.containsKey(col.name())) continue;
-                    if (!catDepSampler.isEmpty()
-                            && catDepSampler.tryPopulateColumn(col, rowValues, parentCtx, runReferenceTime, attemptRng)) {
-                        continue;
-                    }
-                    ColumnRuleConfig rule = resolveEffectiveRule(col, orderedBaseRules[ci], assignment, activeScenario);
-                    ColumnValueGenerator.GeneratedValue gv = valueGenerator.generate(
-                            table, col, rule, r + (long) attempt * Math.max(1, totalTargetRows),
-                            attemptRng, tableFaker, rowValues, config.getEdgeCaseRate(),
-                            runReferenceTime, parentCtx, xorSelection.isRequiredNonNull(col.name())
-                    );
-                    rowValues.put(col.name(), gv.value());
-                    if (gv.edgeCase()) edgeCols.add(col.name());
-                }
-
-                // 5b. Apply conditional "Blank Together" null groups once all columns are populated
-                if (nullGroupEnforcer.hasConditional()) {
-                    final long rowIdxForNull = r + (long) attempt * Math.max(1, totalTargetRows);
-                    final RandomGenerator rngForNull = attemptRng;
-                    final ParentContext pCtxForNull = parentCtx;
-                    nullGroupEnforcer.applyConditional(rowValues, parentCtx, attemptRng, col -> {
-                        if (!catDepSampler.isEmpty()
-                                && catDepSampler.tryPopulateColumn(col, rowValues, pCtxForNull, runReferenceTime, rngForNull)) {
-                            Object picked = rowValues.get(col.name());
-                            if (picked != null) return picked;
-                        }
-                        ColumnRuleConfig rule = resolveEffectiveRule(col, baseRules.get(col.name()), assignment, activeScenario);
-                        return valueGenerator.generate(
-                                table, col, rule, rowIdxForNull, rngForNull, tableFaker, rowValues,
-                                config.getEdgeCaseRate(), runReferenceTime, pCtxForNull, true
-                        ).value();
-                    });
-                }
-
-                // 6. Verify PK/UNIQUE/logicalUniqueKeys AND generation-time rowInvariants
-                boolean uniqueOk = uniqueGuard.allSatisfied(rowValues);
-                String failedInvariant = findFirstFailedRowInvariant(tc.getRowInvariants(), rowValues, parentCtx);
-
-                if (uniqueOk && failedInvariant == null) {
-                    uniqueGuard.record(rowValues);
-                    break;
-                } else if (attempt == maxRetries) {
-                    if (!uniqueOk) {
-                        uniqueGuard.applyFallback(table, rowValues, r);
-                    }
-                    uniqueGuard.record(rowValues);
-                    String postFallbackFailure = findFirstFailedRowInvariant(tc.getRowInvariants(), rowValues, parentCtx);
+                ctx.uniqueGuard.record(rowValues);
+                if (ctx.hasRowInvariants) {
+                    String postFallbackFailure = ctx.findFirstFailedRowInvariant(rowValues, parentCtx);
                     if (postFallbackFailure != null) {
-                        invariantEvaluator.recordRowInvariantExhausted(table.id(), postFallbackFailure);
+                        invariantEvaluator.recordRowInvariantExhausted(ctx.table.id(), postFallbackFailure);
                     }
                 }
             }
-
-            if (!intervalPlanner.isEmpty()) {
-                intervalPlanner.commit(finalPendingIntervals);
-            }
-            if (!driftTracker.isEmpty()) {
-                driftTracker.commit(finalPendingDrift);
-            }
-            if (scd2Slot != null) {
-                scd2Manager.recordFirstVersionState(tp, scd2Slot, rowValues);
-            }
-
-            GeneratedRow genRow = new GeneratedRow(
-                    table.id(), r, rowValues,
-                    activeScenario != null ? activeScenario.getName() : null
-            );
-            sink.onRow(genRow);
-            acc.recordRow(genRow, edgeCols);
-
-            if (ownPool != null) {
-                if (!tp.selfReferencingForeignKeys().isEmpty()) {
-                    hierarchyTracker.recordNode(ownPool.size(), chosenSelfParentIdx);
-                }
-                ownPool.addProjected(rowValues);
-            }
-            if (!tp.deferredForeignKeys().isEmpty()) {
-                ownDeferred.add(new DeferredRowRef(
-                        r, TableGenerationPlanner.projectColumns(rowValues, Set.copyOf(table.primaryKeyColumns()))));
-            }
-            rollupTracker.recordRow(table, rowValues);
-            invariantEvaluator.recordRow(table, rowValues, finalParentCtx);
-            copulaRuntime.recordRowForFidelity(rowValues, finalParentCtx, fidelityMonitor);
-            nullGroupEnforcer.recordCommitted(rowValues, finalParentCtx);
-            catDepSampler.recordCommitted(rowValues, finalParentCtx);
-            xorSummary.recordCommitted(rowValues);
-            fidelityMonitor.recordRowAttempts(table.id().qualifiedName(), attemptsUsed);
         }
 
-        xorSummary.emitTo(table.id().qualifiedName(), fidelityMonitor);
-
-        parentPools.put(table.id(), (!retained.isEmpty() && ownPool != null) ? ownPool : List.of());
-        if (!ownDeferred.isEmpty()) {
-            deferredRowsByTable.put(table.id(), ownDeferred);
+        if (!ctx.intervalPlanner.isEmpty()) {
+            ctx.intervalPlanner.commit(finalPendingIntervals);
         }
-        sink.onTableEnd(table, totalTargetRows);
-        return totalTargetRows;
+        if (!ctx.driftTracker.isEmpty()) {
+            ctx.driftTracker.commit(finalPendingDrift);
+        }
+        if (scd2Slot != null) {
+            ctx.scd2Manager.recordFirstVersionState(ctx.tp, scd2Slot, rowValues);
+        }
+
+        FrozenIndexedRow frozen = rowValues.freeze();
+        GeneratedRow genRow = new GeneratedRow(
+                ctx.table.id(), r, frozen,
+                activeScenario != null ? activeScenario.getName() : null);
+        sink.onRow(genRow);
+        acc.recordFrozenRow(genRow, frozen, edgeMask, overflowEdgeCols);
+
+        if (ctx.ownPool != null) {
+            if (ctx.hasSelfRefFks) {
+                ctx.hierarchyTracker.recordNode(ctx.ownPool.size(), chosenSelfParentIdx);
+            }
+            ctx.ownPool.addProjected(rowValues, ctx.ownPoolLayoutIndices);
+        }
+        if (ctx.hasDeferredFks) {
+            ctx.ownDeferred.add(new DeferredRowRef(
+                    r, TableGenerationPlanner.projectColumns(rowValues, Set.copyOf(ctx.table.primaryKeyColumns()))));
+        }
+        rollupTracker.recordRow(ctx.table, rowValues);
+        invariantEvaluator.recordRow(ctx.table, rowValues, finalParentCtx);
+        ctx.copulaRuntime.recordRowForFidelity(rowValues, finalParentCtx, fidelityMonitor);
+        ctx.nullGroupEnforcer.recordCommitted(rowValues, finalParentCtx);
+        ctx.catDepSampler.recordCommitted(rowValues, finalParentCtx);
+        ctx.xorSummary.recordCommitted(rowValues);
+        fidelityMonitor.recordRowAttempts(ctx.tableQualifiedName, attemptsUsed);
     }
 
-    private static boolean isFkSuppressedByXor(
-            TableDef table, ForeignKeyDef fk, ExclusiveGroupEnforcer.Selection xorSelection
+    private long populateForeignKeys(
+            TableExecutionContext ctx,
+            int r,
+            long attemptRowIdx,
+            TableConfig.ScenarioConfig activeScenario,
+            RowAssignmentPlanner.RowAssignment assignment,
+            Scd2PlanManager.Slot scd2Slot,
+            ExclusiveGroupEnforcer.Selection xorSelection,
+            RandomGenerator attemptRng,
+            IndexedRow rowValues,
+            ParentContext.Builder parentCtxBuilder,
+            Map<TableId, List<Map<String, Object>>> parentPools,
+            long edgeMask,
+            Set<String> overflowEdgeCols
     ) {
-        if (xorSelection.suppressedColumnsUpper().isEmpty() || !table.isForeignKeyNullable(fk)) {
-            return false;
+        if (scd2Slot == null || !ctx.scd2Manager.applySharedEntityFksIfSubsequent(scd2Slot, rowValues)) {
+            TableExecutionContext.CompiledFkPlan[] plans = ctx.activeFkPlans;
+            for (int i = 0; i < plans.length; i++) {
+                TableExecutionContext.CompiledFkPlan plan = plans[i];
+                if (plan.scoped) continue;
+                if (ForeignKeyRowPopulator.isFkSuppressedByXor(plan, xorSelection)) {
+                    ForeignKeyRowPopulator.clearFkColumns(plan, rowValues);
+                    continue;
+                }
+                Map<String, Object> chosenParent = ForeignKeyRowPopulator.populateCompiledFk(
+                        ctx.table, plan, assignment, attemptRng, rowValues, parentCtxBuilder != null);
+                if (parentCtxBuilder != null && chosenParent != null) {
+                    parentCtxBuilder.registerFkParent(plan.fk, chosenParent);
+                }
+            }
+
+            if (ctx.hasScopedFks) {
+                ParentContext interimCtx = parentCtxBuilder != null ? parentCtxBuilder.build() : ParentContext.EMPTY;
+                List<ScopedForeignKeyConfig> sfks = ctx.tc.getScopedForeignKeys();
+                for (int i = 0; i < sfks.size(); i++) {
+                    String localCol = sfks.get(i).getLocalColumn();
+                    if (localCol == null || localCol.isBlank()) continue;
+                    String canon = TableGenerationPlanner.canonicalName(ctx.table, localCol);
+                    int idx = ctx.layout.indexOf(canon);
+                    if (idx >= 0 && !rowValues.isSet(idx) && !ctx.fkBoundCols.contains(canon.toUpperCase(Locale.ROOT))) {
+                        ColumnDef localColDef = ctx.table.findColumn(canon).orElse(null);
+                        if (localColDef != null) {
+                            ColumnRuleConfig rule = TableExecutionContext.resolveEffectiveRule(
+                                    localColDef, ctx.baseRules.get(localColDef.name()), assignment, activeScenario);
+                            ColumnValueGenerator.GeneratedValue gv = valueGenerator.generate(
+                                    ctx.table, localColDef, rule, attemptRowIdx, attemptRng, ctx.faker(),
+                                    rowValues, ctx.config.getEdgeCaseRate(), ctx.runReferenceTime,
+                                    interimCtx, xorSelection.isRequiredNonNull(localColDef.name()));
+                            rowValues.putByIndex(idx, gv.value());
+                            if (gv.edgeCase()) edgeMask = markEdge(idx, localColDef.name(), edgeMask, overflowEdgeCols);
+                        }
+                    }
+                }
+                for (int i = 0; i < plans.length; i++) {
+                    TableExecutionContext.CompiledFkPlan plan = plans[i];
+                    if (!plan.scoped) continue;
+                    if (ForeignKeyRowPopulator.isFkSuppressedByXor(plan, xorSelection)) {
+                        ForeignKeyRowPopulator.clearFkColumns(plan, rowValues);
+                        continue;
+                    }
+                    Map<String, Object> chosenParent = ctx.scopedFkIndex.resolveScopedParent(
+                            ctx.table, plan.fk, ctx.tc, rowValues, attemptRng);
+                    if (chosenParent == null) {
+                        ForeignKeyRowPopulator.clearFkColumns(plan, rowValues);
+                    } else {
+                        for (int c = 0; c < plan.srcColIndices.length; c++) {
+                            Object val = CaseInsensitiveRowView.getCI(chosenParent, plan.targetColNames[c]);
+                            if (plan.srcColIndices[c] >= 0) rowValues.putByIndex(plan.srcColIndices[c], val);
+                            else rowValues.put(plan.srcColNames[c], val);
+                        }
+                        if (parentCtxBuilder != null) {
+                            parentCtxBuilder.registerFkParent(plan.fk, chosenParent);
+                        }
+                    }
+                }
+            }
         }
-        for (String col : fk.sourceColumns()) {
-            if (xorSelection.isSuppressed(col)) return true;
+
+        if (ctx.hasPolymorphicFks) {
+            List<TableConfig.PolymorphicForeignKeyConfig> pfks = ctx.tc.getPolymorphicForeignKeys();
+            for (int i = 0; i < pfks.size(); i++) {
+                TableConfig.PolymorphicForeignKeyConfig pfk = pfks.get(i);
+                if (xorSelection.isSuppressed(pfk.getTargetColumn())) {
+                    rowValues.put(TableGenerationPlanner.canonicalName(ctx.table, pfk.getDiscriminatorColumn()), null);
+                    rowValues.put(TableGenerationPlanner.canonicalName(ctx.table, pfk.getTargetColumn()), null);
+                    continue;
+                }
+                ForeignKeyRowPopulator.populatePolymorphicFk(ctx.table, pfk, parentPools, attemptRng, rowValues);
+            }
         }
-        return false;
+        return edgeMask;
+    }
+
+    private long populatePartitionCols(
+            TableExecutionContext ctx,
+            Set<String> partitionColsUpper,
+            long attemptRowIdx,
+            TableConfig.ScenarioConfig activeScenario,
+            RowAssignmentPlanner.RowAssignment assignment,
+            ExclusiveGroupEnforcer.Selection xorSelection,
+            ParentContext parentCtx,
+            RandomGenerator attemptRng,
+            IndexedRow rowValues,
+            long edgeMask,
+            Set<String> overflowEdgeCols
+    ) {
+        CompiledColumnPlan[] cols = ctx.compiledCols;
+        for (int ci = 0; ci < cols.length; ci++) {
+            if (ctx.orderedIsFkBound[ci]) continue;
+            CompiledColumnPlan plan = cols[ci];
+            if (!rowValues.isSet(plan.layoutIndex)
+                    && partitionColsUpper.contains(plan.column.name().toUpperCase(Locale.ROOT))) {
+                edgeMask = populateSingleColumn(
+                        ctx, plan, attemptRowIdx, activeScenario, assignment,
+                        xorSelection, parentCtx, attemptRng, rowValues, edgeMask, overflowEdgeCols);
+            }
+        }
+        return edgeMask;
+    }
+
+    private long populateRemainingColumns(
+            TableExecutionContext ctx,
+            long attemptRowIdx,
+            TableConfig.ScenarioConfig activeScenario,
+            RowAssignmentPlanner.RowAssignment assignment,
+            ExclusiveGroupEnforcer.Selection xorSelection,
+            ParentContext parentCtx,
+            RandomGenerator attemptRng,
+            IndexedRow rowValues,
+            long edgeMask,
+            Set<String> overflowEdgeCols
+    ) {
+        CompiledColumnPlan[] cols = ctx.compiledCols;
+        boolean hasCpt = !ctx.catDepSampler.isEmpty();
+        boolean hasOverrides = !assignment.ruleOverrides().isEmpty()
+                || (activeScenario != null && activeScenario.getColumnOverrides() != null
+                && !activeScenario.getColumnOverrides().isEmpty());
+        for (int ci = 0; ci < cols.length; ci++) {
+            if (ctx.orderedIsFkBound[ci]) continue;
+            CompiledColumnPlan plan = cols[ci];
+            if (rowValues.isSet(plan.layoutIndex)) continue;
+            if (hasCpt && ctx.catDepSampler.tryPopulateColumn(
+                    plan.column, rowValues, parentCtx, ctx.runReferenceTime, attemptRng)) {
+                continue;
+            }
+            boolean forceNonNull = xorSelection.isRequiredNonNull(plan.column.name());
+            if (!hasOverrides) {
+                boolean isEdge = plan.populateDirect(
+                        ctx.table, rowValues, attemptRowIdx, attemptRng, ctx.fakerSupplier,
+                        ctx.config.getEdgeCaseRate(), ctx.runReferenceTime, parentCtx,
+                        forceNonNull, valueGenerator);
+                if (isEdge) edgeMask = markEdge(plan.layoutIndex, plan.column.name(), edgeMask, overflowEdgeCols);
+            } else {
+                edgeMask = populateSingleColumn(
+                        ctx, plan, attemptRowIdx, activeScenario, assignment,
+                        xorSelection, parentCtx, attemptRng, rowValues, edgeMask, overflowEdgeCols);
+            }
+        }
+        return edgeMask;
+    }
+
+    private long populateSingleColumn(
+            TableExecutionContext ctx,
+            CompiledColumnPlan plan,
+            long attemptRowIdx,
+            TableConfig.ScenarioConfig activeScenario,
+            RowAssignmentPlanner.RowAssignment assignment,
+            ExclusiveGroupEnforcer.Selection xorSelection,
+            ParentContext parentCtx,
+            RandomGenerator attemptRng,
+            IndexedRow rowValues,
+            long edgeMask,
+            Set<String> overflowEdgeCols
+    ) {
+        boolean forceNonNull = xorSelection.isRequiredNonNull(plan.column.name());
+        ColumnRuleConfig rule = TableExecutionContext.resolveEffectiveRule(
+                plan.column, plan.baseRule, assignment, activeScenario);
+        if (rule == plan.baseRule) {
+            boolean isEdge = plan.populateDirect(
+                    ctx.table, rowValues, attemptRowIdx, attemptRng, ctx.fakerSupplier,
+                    ctx.config.getEdgeCaseRate(), ctx.runReferenceTime, parentCtx,
+                    forceNonNull, valueGenerator);
+            return isEdge ? markEdge(plan.layoutIndex, plan.column.name(), edgeMask, overflowEdgeCols) : edgeMask;
+        }
+        ColumnValueGenerator.GeneratedValue gv = valueGenerator.generate(
+                ctx.table, plan.column, rule, attemptRowIdx, attemptRng, ctx.faker(),
+                rowValues, ctx.config.getEdgeCaseRate(), ctx.runReferenceTime, parentCtx, forceNonNull);
+        rowValues.putByIndex(plan.layoutIndex, gv.value());
+        return gv.edgeCase() ? markEdge(plan.layoutIndex, plan.column.name(), edgeMask, overflowEdgeCols) : edgeMask;
+    }
+
+    private void applyConditionalNullGroups(
+            TableExecutionContext ctx,
+            long attemptRowIdx,
+            TableConfig.ScenarioConfig activeScenario,
+            RowAssignmentPlanner.RowAssignment assignment,
+            ParentContext parentCtx,
+            RandomGenerator attemptRng,
+            IndexedRow rowValues
+    ) {
+        ctx.nullGroupEnforcer.applyConditional(rowValues, parentCtx, attemptRng, col -> {
+            if (!ctx.catDepSampler.isEmpty()
+                    && ctx.catDepSampler.tryPopulateColumn(col, rowValues, parentCtx, ctx.runReferenceTime, attemptRng)) {
+                Object picked = rowValues.get(col.name());
+                if (picked != null) return picked;
+            }
+            ColumnRuleConfig rule = TableExecutionContext.resolveEffectiveRule(
+                    col, ctx.baseRules.get(col.name()), assignment, activeScenario);
+            return valueGenerator.generate(
+                    ctx.table, col, rule, attemptRowIdx, attemptRng, ctx.faker(), rowValues,
+                    ctx.config.getEdgeCaseRate(), ctx.runReferenceTime, parentCtx, true).value();
+        });
+    }
+
+    private static long markEdge(int colIdx, String colName, long edgeMask, Set<String> overflowEdgeCols) {
+        if (colIdx >= 0 && colIdx < 64) {
+            return edgeMask | (1L << colIdx);
+        }
+        if (overflowEdgeCols != null) {
+            overflowEdgeCols.add(colName);
+        }
+        return edgeMask;
     }
 
     private static int resolveMaxRetries(TableConfig tc) {
         int max = MAX_UNIQUE_RETRIES;
-        for (RowInvariantConfig ri : tc.getRowInvariants()) {
+        List<RowInvariantConfig> invariants = tc.getRowInvariants();
+        for (int i = 0; i < invariants.size(); i++) {
+            RowInvariantConfig ri = invariants.get(i);
             if (ri.getMaxRetries() != null && ri.getMaxRetries() > max) {
                 max = ri.getMaxRetries();
             }
         }
         return max;
-    }
-
-    private static String findFirstFailedRowInvariant(
-            List<RowInvariantConfig> rowInvariants,
-            Map<String, Object> rowValues,
-            ParentContext parentCtx
-    ) {
-        if (rowInvariants.isEmpty()) return null;
-        for (int i = 0; i < rowInvariants.size(); i++) {
-            RowInvariantConfig ri = rowInvariants.get(i);
-            if (!SpelExpressionEvaluator.SHARED.evaluateBoolean(ri.getExpression(), rowValues, parentCtx)) {
-                return (ri.getName() != null && !ri.getName().isBlank()) ? ri.getName() : "rowInvariant #" + (i + 1);
-            }
-        }
-        return null;
-    }
-
-    private ColumnRuleConfig resolveEffectiveRule(
-            ColumnDef col, ColumnRuleConfig baseRule,
-            RowAssignmentPlanner.RowAssignment assignment, TableConfig.ScenarioConfig activeScenario
-    ) {
-        ColumnRuleConfig rule = baseRule;
-        if (assignment != null && !assignment.ruleOverrides().isEmpty()) {
-            for (Map.Entry<String, ColumnRuleConfig> e : assignment.ruleOverrides().entrySet()) {
-                if (e.getKey().equalsIgnoreCase(col.name())) {
-                    rule = e.getValue().mergeOver(rule);
-                    break;
-                }
-            }
-        }
-        if (activeScenario != null && activeScenario.getColumnOverrides() != null) {
-            for (Map.Entry<String, ColumnRuleConfig> e : activeScenario.getColumnOverrides().entrySet()) {
-                if (e.getKey().equalsIgnoreCase(col.name())) {
-                    rule = e.getValue().mergeOver(rule);
-                    break;
-                }
-            }
-        }
-        return rule;
     }
 }

@@ -105,15 +105,54 @@ final class TableGenerationPlanner {
         return cols;
     }
 
-    static List<TableConfig.ScenarioConfig> buildScenarioSchedule(List<TableConfig.ScenarioConfig> scenarios, int totalRows) {
-        List<TableConfig.ScenarioConfig> schedule = new ArrayList<>(Collections.nCopies(totalRows, null));
-        int cursor = 0;
-        for (TableConfig.ScenarioConfig sc : scenarios) {
-            for (int i = 0; i < sc.getCount() && cursor < totalRows; i++) {
-                schedule.set(cursor++, sc);
-            }
+    /**
+     * O(1)-memory prefix-range scenario schedule replacing O(totalRows) {@code List} allocations.
+     */
+    static final class ScenarioSchedule {
+        static final ScenarioSchedule EMPTY = new ScenarioSchedule(new long[0], new TableConfig.ScenarioConfig[0]);
+
+        private final long[] endOffsets;
+        private final TableConfig.ScenarioConfig[] scenarios;
+
+        private ScenarioSchedule(long[] endOffsets, TableConfig.ScenarioConfig[] scenarios) {
+            this.endOffsets = endOffsets;
+            this.scenarios = scenarios;
         }
-        return schedule;
+
+        static ScenarioSchedule build(List<TableConfig.ScenarioConfig> configs, long totalRows) {
+            if (configs == null || configs.isEmpty() || totalRows <= 0L) return EMPTY;
+            List<TableConfig.ScenarioConfig> active = new ArrayList<>(configs.size());
+            long[] ends = new long[configs.size()];
+            int n = 0;
+            long cursor = 0L;
+            for (int i = 0; i < configs.size() && cursor < totalRows; i++) {
+                TableConfig.ScenarioConfig sc = configs.get(i);
+                int cnt = sc.getCount();
+                if (cnt <= 0) continue;
+                cursor = Math.min(totalRows, cursor + cnt);
+                ends[n] = cursor;
+                active.add(sc);
+                n++;
+            }
+            if (n == 0) return EMPTY;
+            return new ScenarioSchedule(Arrays.copyOf(ends, n), active.toArray(TableConfig.ScenarioConfig[]::new));
+        }
+
+        TableConfig.ScenarioConfig forRow(long rowIndex) {
+            if (scenarios.length == 0 || rowIndex >= endOffsets[endOffsets.length - 1]) {
+                return null;
+            }
+            for (int i = 0; i < endOffsets.length; i++) {
+                if (rowIndex < endOffsets[i]) {
+                    return scenarios[i];
+                }
+            }
+            return null;
+        }
+    }
+
+    static ScenarioSchedule buildScenarioSchedule(List<TableConfig.ScenarioConfig> scenarios, long totalRows) {
+        return ScenarioSchedule.build(scenarios, totalRows);
     }
 
     static ProjectConfig copyForPreview(

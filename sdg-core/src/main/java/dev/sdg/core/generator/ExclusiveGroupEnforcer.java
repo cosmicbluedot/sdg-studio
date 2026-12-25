@@ -20,11 +20,15 @@ final class ExclusiveGroupEnforcer {
         static final Selection EMPTY = new Selection(Set.of(), Set.of());
 
         boolean isSuppressed(String columnName) {
-            return columnName != null && suppressedColumnsUpper.contains(columnName.toUpperCase(Locale.ROOT));
+            return !suppressedColumnsUpper.isEmpty()
+                    && columnName != null
+                    && suppressedColumnsUpper.contains(columnName.toUpperCase(Locale.ROOT));
         }
 
         boolean isRequiredNonNull(String columnName) {
-            return columnName != null && requiredNonNullColumnsUpper.contains(columnName.toUpperCase(Locale.ROOT));
+            return !requiredNonNullColumnsUpper.isEmpty()
+                    && columnName != null
+                    && requiredNonNullColumnsUpper.contains(columnName.toUpperCase(Locale.ROOT));
         }
     }
 

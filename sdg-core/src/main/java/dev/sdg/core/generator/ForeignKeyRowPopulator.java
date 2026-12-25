@@ -129,4 +129,72 @@ final class ForeignKeyRowPopulator {
         }
         return parentIdx;
     }
+
+    static Map<String, Object> populateCompiledFk(
+            TableDef table,
+            TableExecutionContext.CompiledFkPlan plan,
+            RowAssignmentPlanner.RowAssignment assignment,
+            RandomGenerator rng,
+            IndexedRow rowValues,
+            boolean needParentRowObject
+    ) {
+        if (assignment != null && assignment.drivingFk() != null
+                && assignment.drivingFk().equals(plan.fk) && assignment.drivingParentRow() != null) {
+            Map<String, Object> driving = assignment.drivingParentRow();
+            for (int i = 0; i < plan.srcColIndices.length; i++) {
+                Object val = CaseInsensitiveRowView.getCI(driving, plan.targetColNames[i]);
+                if (plan.srcColIndices[i] >= 0) rowValues.putByIndex(plan.srcColIndices[i], val);
+                else rowValues.put(plan.srcColNames[i], val);
+            }
+            return driving;
+        }
+        List<Map<String, Object>> pool = plan.targetPool;
+        int poolSize = pool.size();
+        if (poolSize == 0) {
+            if (plan.nullable) {
+                clearFkColumns(plan, rowValues);
+                return null;
+            }
+            throw new IllegalStateException("Parent pool empty for FK " + plan.fk.name()
+                    + " (" + table.id() + " -> " + plan.fk.targetTable() + ")");
+        }
+        int pickedIdx = (plan.zipf && poolSize > 1)
+                ? Math.min(poolSize - 1, (int) Math.floor(Math.pow(rng.nextDouble(), 2.2) * poolSize))
+                : rng.nextInt(poolSize);
+
+        if (!needParentRowObject && plan.columnarPool != null) {
+            for (int i = 0; i < plan.srcColIndices.length; i++) {
+                Object val = plan.columnarPool.getValue(pickedIdx, plan.columnarTargetIndices[i]);
+                if (plan.srcColIndices[i] >= 0) rowValues.putByIndex(plan.srcColIndices[i], val);
+                else rowValues.put(plan.srcColNames[i], val);
+            }
+            return null;
+        }
+        Map<String, Object> chosenParent = pool.get(pickedIdx);
+        for (int i = 0; i < plan.srcColIndices.length; i++) {
+            Object val = CaseInsensitiveRowView.getCI(chosenParent, plan.targetColNames[i]);
+            if (plan.srcColIndices[i] >= 0) rowValues.putByIndex(plan.srcColIndices[i], val);
+            else rowValues.put(plan.srcColNames[i], val);
+        }
+        return chosenParent;
+    }
+
+    static void clearFkColumns(TableExecutionContext.CompiledFkPlan plan, IndexedRow rowValues) {
+        for (int i = 0; i < plan.srcColIndices.length; i++) {
+            if (plan.srcColIndices[i] >= 0) rowValues.putByIndex(plan.srcColIndices[i], null);
+            else rowValues.put(plan.srcColNames[i], null);
+        }
+    }
+
+    static boolean isFkSuppressedByXor(
+            TableExecutionContext.CompiledFkPlan plan, ExclusiveGroupEnforcer.Selection xorSelection
+    ) {
+        if (!plan.nullable || xorSelection.suppressedColumnsUpper().isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < plan.srcColNames.length; i++) {
+            if (xorSelection.isSuppressed(plan.srcColNames[i])) return true;
+        }
+        return false;
+    }
 }

@@ -18,7 +18,10 @@ final class UniqueConstraintGuard {
         final List<String> columns;
         final boolean primaryKey;
         final String wherePredicate;
+        final FastSpelCompiler.FastEvaluator compiledWhere;
         final boolean singleColumn;
+        final int singleColIdx;
+        final int[] colIndices;
 
         // O(1)-memory arithmetic progression fast path for sequential single-column Integer/Long keys
         private boolean progressionMode;
@@ -32,24 +35,46 @@ final class UniqueConstraintGuard {
         private Set<Object> singleSeen;
         private Set<List<Object>> compositeSeen;
 
-        Tracker(List<String> columns, boolean primaryKey, String wherePredicate) {
+        Tracker(List<String> columns, boolean primaryKey, String wherePredicate, TableColumnLayout layout) {
             this.columns = List.copyOf(columns);
             this.primaryKey = primaryKey;
             this.wherePredicate = (wherePredicate != null && !wherePredicate.isBlank()) ? wherePredicate : null;
+            this.compiledWhere = (this.wherePredicate != null && layout != null)
+                    ? FastSpelCompiler.tryCompileForLayout(this.wherePredicate, layout)
+                    : null;
             this.singleColumn = this.columns.size() == 1;
+            this.colIndices = new int[this.columns.size()];
+            for (int i = 0; i < this.columns.size(); i++) {
+                this.colIndices[i] = layout != null ? layout.indexOf(this.columns.get(i)) : -1;
+            }
+            this.singleColIdx = this.singleColumn ? this.colIndices[0] : -1;
             this.progressionMode = this.singleColumn && this.wherePredicate == null;
             this.compositeSeen = this.singleColumn ? null : new HashSet<>();
         }
 
         boolean applies(Map<String, Object> row) {
             if (wherePredicate == null) return true;
+            if (compiledWhere != null) {
+                Object val = compiledWhere.eval(row, ParentContext.EMPTY);
+                if (val instanceof Boolean b) return b;
+                if (val instanceof Number n) return n.doubleValue() != 0.0;
+                if (val instanceof String s) return Boolean.parseBoolean(s.trim());
+                return false;
+            }
             return SpelExpressionEvaluator.SHARED.evaluateBoolean(wherePredicate, row, ParentContext.EMPTY);
+        }
+
+        private Object readColumn(Map<String, Object> row, int colIdx, String colName) {
+            if (colIdx >= 0 && row instanceof IndexedRow ir) {
+                return ir.getByIndex(colIdx);
+            }
+            return CaseInsensitiveRowView.getCI(row, colName);
         }
 
         boolean isAvailable(Map<String, Object> row) {
             if (!applies(row)) return true;
             if (singleColumn) {
-                Object val = CaseInsensitiveRowView.getCI(row, columns.getFirst());
+                Object val = readColumn(row, singleColIdx, columns.getFirst());
                 if (!primaryKey && val == null) {
                     return true; // SQL UNIQUE allows multiple NULLs
                 }
@@ -59,7 +84,7 @@ final class UniqueConstraintGuard {
                 return singleSeen == null || !singleSeen.contains(val);
             }
             List<Object> key = extractKey(row);
-            if (!primaryKey && key.stream().allMatch(Objects::isNull)) {
+            if (!primaryKey && allNull(key)) {
                 return true; // SQL UNIQUE allows multiple all-NULL tuples
             }
             return !compositeSeen.contains(key);
@@ -68,7 +93,7 @@ final class UniqueConstraintGuard {
         void record(Map<String, Object> row) {
             if (!applies(row)) return;
             if (singleColumn) {
-                Object val = CaseInsensitiveRowView.getCI(row, columns.getFirst());
+                Object val = readColumn(row, singleColIdx, columns.getFirst());
                 if (!primaryKey && val == null) {
                     return;
                 }
@@ -84,9 +109,16 @@ final class UniqueConstraintGuard {
                 return;
             }
             List<Object> key = extractKey(row);
-            if (primaryKey || key.stream().anyMatch(Objects::nonNull)) {
+            if (primaryKey || !allNull(key)) {
                 compositeSeen.add(key);
             }
+        }
+
+        private static boolean allNull(List<Object> key) {
+            for (int i = 0; i < key.size(); i++) {
+                if (key.get(i) != null) return false;
+            }
+            return true;
         }
 
         private boolean isAvailableInProgression(Object val) {
@@ -159,52 +191,57 @@ final class UniqueConstraintGuard {
         }
 
         private List<Object> extractKey(Map<String, Object> row) {
-            List<Object> tuple = new ArrayList<>(columns.size());
-            for (String col : columns) {
-                tuple.add(CaseInsensitiveRowView.getCI(row, col));
+            int n = columns.size();
+            List<Object> tuple = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                tuple.add(readColumn(row, colIndices[i], columns.get(i)));
             }
             return tuple;
         }
     }
 
-    private final List<Tracker> trackers;
+    private final Tracker[] trackers;
 
     UniqueConstraintGuard(TableDef table) {
-        this(table, List.of());
+        this(table, List.of(), null);
     }
 
     UniqueConstraintGuard(TableDef table, List<LogicalUniqueKeyConfig> logicalUniqueKeys) {
+        this(table, logicalUniqueKeys, null);
+    }
+
+    UniqueConstraintGuard(TableDef table, List<LogicalUniqueKeyConfig> logicalUniqueKeys, TableColumnLayout layout) {
         List<Tracker> all = new ArrayList<>();
         boolean hasPrimaryKeyTracker = false;
         for (UniqueConstraintDef uc : table.uniqueConstraints()) {
             if (uc.primaryKey()) {
                 hasPrimaryKeyTracker = true;
             }
-            all.add(new Tracker(uc.columns(), uc.primaryKey(), null));
+            all.add(new Tracker(uc.columns(), uc.primaryKey(), null, layout));
         }
         if (!hasPrimaryKeyTracker && !table.primaryKeyColumns().isEmpty()) {
-            all.add(new Tracker(table.primaryKeyColumns(), true, null));
+            all.add(new Tracker(table.primaryKeyColumns(), true, null, layout));
         }
         if (logicalUniqueKeys != null) {
             for (LogicalUniqueKeyConfig luk : logicalUniqueKeys) {
                 if (luk != null && !luk.getColumns().isEmpty()) {
-                    all.add(new Tracker(luk.getColumns(), false, luk.getWhere()));
+                    all.add(new Tracker(luk.getColumns(), false, luk.getWhere(), layout));
                 }
             }
         }
-        this.trackers = List.copyOf(all);
+        this.trackers = all.toArray(Tracker[]::new);
     }
 
     boolean allSatisfied(Map<String, Object> row) {
-        for (Tracker t : trackers) {
-            if (!t.isAvailable(row)) return false;
+        for (int i = 0; i < trackers.length; i++) {
+            if (!trackers[i].isAvailable(row)) return false;
         }
         return true;
     }
 
     void record(Map<String, Object> row) {
-        for (Tracker t : trackers) {
-            t.record(row);
+        for (int i = 0; i < trackers.length; i++) {
+            trackers[i].record(row);
         }
     }
 

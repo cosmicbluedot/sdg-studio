@@ -211,11 +211,48 @@ public record QualityReport(
         private long deferredUpdates;
         private final Map<String, Long> scenarioCounts = new LinkedHashMap<>();
         private final Map<String, ColAcc> columns = new LinkedHashMap<>();
+        private TableColumnLayout boundLayout;
+        private ColAcc[] layoutColumns;
         private List<ColumnQualityStats> sealedColumns;
 
         Accumulator(TableId tableId, TableMode mode) {
             this.tableId = tableId;
             this.mode = mode;
+        }
+
+        void bindLayout(TableColumnLayout layout) {
+            if (layout != null && boundLayout == null) {
+                this.boundLayout = layout;
+                this.layoutColumns = new ColAcc[layout.size()];
+            }
+        }
+
+        void recordFrozenRow(GeneratedRow row, FrozenIndexedRow frozen, long edgeMask, Set<String> overflowEdgeCols) {
+            rows++;
+            if (row.scenarioName() != null) {
+                scenarioCounts.merge(row.scenarioName(), 1L, Long::sum);
+            }
+            ColAcc[] cols = this.layoutColumns;
+            int n = frozen.slotCount();
+            for (int i = 0; i < n; i++) {
+                if (!frozen.isSet(i)) continue;
+                ColAcc acc = cols[i];
+                if (acc == null) {
+                    acc = new ColAcc();
+                    cols[i] = acc;
+                }
+                boolean isEdge = i < 64
+                        ? ((edgeMask & (1L << i)) != 0L)
+                        : (overflowEdgeCols != null && overflowEdgeCols.contains(boundLayout.nameAt(i)));
+                acc.record(frozen.getByIndex(i), isEdge);
+            }
+            Map<String, Object> overflow = frozen.overflow();
+            if (overflow != null && !overflow.isEmpty()) {
+                for (Map.Entry<String, Object> e : overflow.entrySet()) {
+                    ColAcc acc = columns.computeIfAbsent(e.getKey(), _ -> new ColAcc());
+                    acc.record(e.getValue(), overflowEdgeCols != null && overflowEdgeCols.contains(e.getKey()));
+                }
+            }
         }
 
         void recordRow(GeneratedRow row, Set<String> edgeCaseColumns) {
@@ -239,7 +276,17 @@ public record QualityReport(
          */
         void sealColumns() {
             if (sealedColumns != null) return;
-            List<ColumnQualityStats> colStats = new ArrayList<>(columns.size());
+            List<ColumnQualityStats> colStats = new ArrayList<>(
+                    (layoutColumns != null ? layoutColumns.length : 0) + columns.size());
+            if (layoutColumns != null) {
+                for (int i = 0; i < layoutColumns.length; i++) {
+                    if (layoutColumns[i] != null) {
+                        colStats.add(layoutColumns[i].build(boundLayout.nameAt(i)));
+                        layoutColumns[i] = null;
+                    }
+                }
+                layoutColumns = null;
+            }
             for (Map.Entry<String, ColAcc> e : columns.entrySet()) {
                 colStats.add(e.getValue().build(e.getKey()));
             }
@@ -248,6 +295,9 @@ public record QualityReport(
         }
 
         TableQualityStats build() {
+            if (sealedColumns == null && layoutColumns != null) {
+                sealColumns();
+            }
             List<ColumnQualityStats> colStats = sealedColumns != null
                     ? sealedColumns
                     : columns.entrySet().stream()
