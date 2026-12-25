@@ -3,6 +3,7 @@ package dev.sdg.core.stats;
 import dev.sdg.core.config.LinkedColumnsConfig;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.random.RandomGenerator;
 
 /**
@@ -42,7 +43,7 @@ public final class ConditionalGaussianCopula {
     private final double[][] correlationMatrix;
     private final double withinParentConsistency;
     private final Double tailDegreesOfFreedom; // null or > 200 => Gaussian; (2, 200] => Student-t copula
-    private final Map<Integer, MatrixMath.ConditionalGaussianFactor> factorCache = new HashMap<>();
+    private final Map<Integer, MatrixMath.ConditionalGaussianFactor> factorCache = new ConcurrentHashMap<>();
 
     public ConditionalGaussianCopula(
             List<String> childColumns,

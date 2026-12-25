@@ -139,12 +139,9 @@ public final class BenchmarkCommand implements Callable<Integer> {
             description = "Enterprise profile: instances per business rule family (default: 100)")
     int rulesPerType;
 
-    @Option(names = "--dialect", defaultValue = "POSTGRESQL",
-            description = "Enterprise profile SQL dialect: POSTGRESQL, MYSQL, SQL_SERVER, ORACLE, DB2_LUW, DB2_ZOS")
-    DialectType enterpriseDialect;
-
-    @Option(names = "--markdown", description = "Optional path to write a Markdown benchmark report")
-    Path markdownOut;
+    @Option(names = "--dialect", defaultValue = "POSTGRESQL", description = "Enterprise profile SQL dialect: POSTGRESQL, MYSQL, SQL_SERVER, ORACLE, DB2_LUW, DB2_ZOS") DialectType enterpriseDialect;
+    @Option(names = "--workers", description = "Parallel worker threads for enterprise components (1 = single-threaded, 0 = auto)") Integer workers;
+    @Option(names = "--markdown", description = "Optional path to write a Markdown benchmark report") Path markdownOut;
 
     @Override
     public Integer call() throws Exception {
@@ -155,7 +152,7 @@ public final class BenchmarkCommand implements Callable<Integer> {
             String resolvedPass = SecretResolver.resolve(password, passwordEnv, false, Path.of("."));
             return EnterpriseBenchmarkRunner.run(
                     ctx, enterpriseTables, rulesPerType, targetRows, enterpriseDialect,
-                    formats, seed, jdbcUrl, user, resolvedPass, markdownOut);
+                    formats, seed, workers, jdbcUrl, user, resolvedPass, markdownOut);
         }
         int measuredRuns = Math.max(1, iterations);
         int warmupRuns = Math.max(0, warmup);

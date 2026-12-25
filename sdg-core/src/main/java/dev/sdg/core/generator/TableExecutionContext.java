@@ -29,7 +29,7 @@ final class TableExecutionContext {
         final String[] srcColNames;
         final String[] targetColNames;
         final List<Map<String, Object>> targetPool;
-        final ColumnarRowPool columnarPool;
+        final ParentRowPool columnarPool;
         final int[] columnarTargetIndices;
 
         CompiledFkPlan(
@@ -55,7 +55,7 @@ final class TableExecutionContext {
                 this.targetColNames[i] = fk.targetColumns().get(i);
             }
             this.targetPool = targetPool;
-            if (targetPool instanceof ColumnarRowPool cp) {
+            if (targetPool instanceof ParentRowPool cp) {
                 int[] tIdx = new int[n];
                 boolean allFound = true;
                 for (int i = 0; i < n; i++) {
@@ -80,8 +80,9 @@ final class TableExecutionContext {
     final String tableQualifiedName;
 
     final TableColumnLayout layout;
-    final List<RowAssignmentPlanner.RowAssignment> assignments;
-    final int totalTargetRows;
+    final RowAssignmentStream assignmentStream;
+    final long scenarioRowsTotal;
+    final long retryStrideRows;
     final TableGenerationPlanner.ScenarioSchedule scenarioSchedule;
     final UniqueConstraintGuard uniqueGuard;
     final SelfReferenceHierarchyTracker hierarchyTracker;
@@ -96,7 +97,7 @@ final class TableExecutionContext {
     final ExclusiveGroupEnforcer.SummaryTracker xorSummary;
 
     final Set<String> retained;
-    final ColumnarRowPool ownPool;
+    final ParentRowPool ownPool;
     final int[] ownPoolLayoutIndices;
     final List<RowGenerationPipeline.DeferredRowRef> ownDeferred;
 
@@ -152,14 +153,17 @@ final class TableExecutionContext {
         RandomGenerator tableRng = new SplittableRandom(tableSeed);
         this.layout = TableColumnLayout.forTable(table);
 
-        this.assignments = RowAssignmentPlanner.plan(tp, tc, parentPools, runReferenceTime, tableRng, fidelityMonitor);
-        int scenarioRowsTotal = 0;
+        this.assignmentStream = RowAssignmentStream.create(tp, tc, parentPools, runReferenceTime, tableRng, fidelityMonitor);
+        long scenTotal = 0L;
         List<TableConfig.ScenarioConfig> scenarios = tc.getScenarios();
         for (int i = 0; i < scenarios.size(); i++) {
-            scenarioRowsTotal += scenarios.get(i).getCount();
+            scenTotal += scenarios.get(i).getCount();
         }
-        this.totalTargetRows = Math.max(assignments.size(), scenarioRowsTotal);
-        this.scenarioSchedule = TableGenerationPlanner.buildScenarioSchedule(scenarios, totalTargetRows);
+        this.scenarioRowsTotal = scenTotal;
+        long knownTotal = assignmentStream.knownTotalRows();
+        long scheduleCap = knownTotal >= 0L ? Math.max(knownTotal, scenTotal) : Long.MAX_VALUE;
+        this.retryStrideRows = knownTotal >= 0L ? Math.max(1L, Math.max(knownTotal, scenTotal)) : 1_000_000_000L;
+        this.scenarioSchedule = TableGenerationPlanner.buildScenarioSchedule(scenarios, scheduleCap);
 
         this.uniqueGuard = new UniqueConstraintGuard(table, tc.getLogicalUniqueKeys(), layout);
         this.hierarchyTracker = new SelfReferenceHierarchyTracker(tc.getSelfRefHierarchy());
@@ -184,7 +188,14 @@ final class TableExecutionContext {
                 colsToKeep.addAll(tp.selfReferencingForeignKeys().get(i).targetColumns());
             }
         }
-        this.ownPool = keepOwnPool ? new ColumnarRowPool(table, colsToKeep) : null;
+        if (!keepOwnPool) {
+            this.ownPool = null;
+        } else if (VirtualSequencePool.isEligible(table, colsToKeep, !tp.selfReferencingForeignKeys().isEmpty())) {
+            ColumnDef pkCol = table.findColumn(colsToKeep.iterator().next()).orElseThrow();
+            this.ownPool = new VirtualSequencePool(table, pkCol);
+        } else {
+            this.ownPool = new ColumnarRowPool(table, colsToKeep);
+        }
         this.ownPoolLayoutIndices = ownPool != null ? ownPool.mapLayoutIndices(layout) : null;
         this.ownDeferred = tp.deferredForeignKeys().isEmpty() ? List.of() : new ArrayList<>();
 
@@ -227,8 +238,9 @@ final class TableExecutionContext {
         }
 
         this.lookupGroups = LookupGroupSampler.loadForTable(tc, table, workspaceDir);
+        int scd2Rows = knownTotal >= 0L ? (int) Math.min(Integer.MAX_VALUE, Math.max(knownTotal, scenTotal)) : 0;
         this.scd2Manager = Scd2PlanManager.createIfConfigured(
-                tc.getScd2(), table, totalTargetRows, assignments, runReferenceTime.toLocalDate(), tableRng);
+                tc.getScd2(), table, scd2Rows, assignmentStream.materializedOrEmpty(), runReferenceTime.toLocalDate(), tableRng);
 
         List<RowInvariantConfig> rowInvariants = tc.getRowInvariants();
         this.rowInvariantFastEvals = new FastSpelCompiler.FastEvaluator[rowInvariants.size()];

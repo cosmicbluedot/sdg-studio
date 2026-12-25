@@ -245,12 +245,13 @@ final class UniqueConstraintGuard {
         }
     }
 
-    void applyFallback(TableDef table, Map<String, Object> row, int rowIndex) {
-        for (Tracker t : trackers) {
+    void applyFallback(TableDef table, Map<String, Object> row, long rowIndex) {
+        for (int i = 0; i < trackers.length; i++) {
+            Tracker t = trackers[i];
             if (!t.isAvailable(row) && !t.columns.isEmpty()) {
                 String lastColName = t.columns.getLast();
                 table.findColumn(lastColName).ifPresent(col -> {
-                    String suffix = Integer.toString(rowIndex + 1);
+                    String suffix = Long.toString(rowIndex + 1L);
                     if (col.logicalType() == LogicalType.STRING || col.logicalType() == LogicalType.CHAR) {
                         int maxLen = col.effectiveMaxLength(16);
                         String fallback = suffix.length() > maxLen
@@ -258,7 +259,7 @@ final class UniqueConstraintGuard {
                                 : "0".repeat(Math.max(0, Math.min(maxLen, 8) - suffix.length())) + suffix;
                         row.put(col.name(), fallback);
                     } else if (col.logicalType() == LogicalType.INTEGER) {
-                        row.put(col.name(), 1_000_000 + rowIndex);
+                        row.put(col.name(), (int) (1_000_000L + rowIndex));
                     } else if (col.logicalType() == LogicalType.BIGINT) {
                         row.put(col.name(), 1_000_000_000L + rowIndex);
                     }

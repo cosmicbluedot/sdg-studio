@@ -116,6 +116,21 @@ public final class CsvExporter implements RowSink, AutoCloseable {
     }
 
     @Override
+    public boolean supportsParallelComponents() {
+        return inMemoryBuffers == null && outputDir != null;
+    }
+
+    @Override
+    public RowSink forkForComponent(int componentIndex) {
+        if (!supportsParallelComponents()) return this;
+        try {
+            return new CsvExporter(outputDir, fieldSeparator, includeHeader);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Override
     public void close() throws IOException {
         closeActive();
     }

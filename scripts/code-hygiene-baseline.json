@@ -25,7 +25,7 @@
     }
   },
   "ratchetBaseline": {
-    "sdg-cli/src/main/java/dev/sdg/cli/cmd/BenchmarkCommand.java": 559,
+    "sdg-cli/src/main/java/dev/sdg/cli/cmd/BenchmarkCommand.java": 556,
     "sdg-core/src/main/java/dev/sdg/core/config/ProjectConfigLoader.java": 657,
     "sdg-core/src/main/java/dev/sdg/core/generator/RowAssignmentPlanner.java": 704,
     "sdg-core/src/main/java/dev/sdg/core/generator/TableCopulaRuntime.java": 556,

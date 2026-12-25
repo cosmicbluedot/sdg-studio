@@ -16,7 +16,7 @@ import java.util.*;
  * while avoiding per-row {@link HashMap} node allocations (typically 5–10× lower heap usage on
  * large parent pools).</p>
  */
-public final class ColumnarRowPool extends AbstractList<Map<String, Object>> implements RandomAccess {
+public final class ColumnarRowPool extends AbstractList<Map<String, Object>> implements RandomAccess, ParentRowPool {
 
     public static final int CHUNK_SIZE = 4_096;
 
@@ -97,7 +97,8 @@ public final class ColumnarRowPool extends AbstractList<Map<String, Object>> imp
      * Builds a mapping from this pool's column ordinals to a {@link TableColumnLayout}'s slot indices
      * so {@link #addProjected(IndexedRow, int[])} copies directly without hash lookups.
      */
-    int[] mapLayoutIndices(TableColumnLayout layout) {
+    @Override
+    public int[] mapLayoutIndices(TableColumnLayout layout) {
         int[] indices = new int[columnNames.length];
         for (int c = 0; c < columnNames.length; c++) {
             indices[c] = layout.indexOf(columnNames[c]);
@@ -105,7 +106,8 @@ public final class ColumnarRowPool extends AbstractList<Map<String, Object>> imp
         return indices;
     }
 
-    void addProjected(IndexedRow row, int[] layoutIndices) {
+    @Override
+    public void addProjected(IndexedRow row, int[] layoutIndices) {
         int r = rowCount;
         int chunkIdx = r / CHUNK_SIZE;
         int offset = r % CHUNK_SIZE;

@@ -59,24 +59,24 @@ final class RowGenerationPipeline {
 
         IndexedRow scratchRow = new IndexedRow(ctx.layout);
         Set<String> overflowEdgeCols = ctx.layout.size() > 64 ? new HashSet<>(4) : null;
-        int totalRows = ctx.totalTargetRows;
-        List<RowAssignmentPlanner.RowAssignment> assignments = ctx.assignments;
-        int assignCount = assignments.size();
+        RowAssignmentStream stream = ctx.assignmentStream;
+        long r = 0L;
 
-        for (int r = 0; r < totalRows; r++) {
+        while (stream.hasNext() || r < ctx.scenarioRowsTotal) {
             if (isCancelled.getAsBoolean()) {
                 throw new RunCancelledException();
             }
             TableConfig.ScenarioConfig activeScenario = ctx.scenarioSchedule.forRow(r);
-            RowAssignmentPlanner.RowAssignment assignment = (r < assignCount)
-                    ? assignments.get(r)
+            RowAssignmentPlanner.RowAssignment assignment = stream.hasNext()
+                    ? stream.next()
                     : RowAssignmentPlanner.RowAssignment.UNASSIGNED;
-            Scd2PlanManager.Slot scd2Slot = ctx.scd2Manager != null ? ctx.scd2Manager.slotForRow(r) : null;
+            Scd2PlanManager.Slot scd2Slot = ctx.scd2Manager != null ? ctx.scd2Manager.slotForRow((int) r) : null;
 
             generateSingleRow(
                     ctx, r, activeScenario, assignment, scd2Slot,
                     scratchRow, overflowEdgeCols, parentPools,
                     rollupTracker, invariantEvaluator, fidelityMonitor, sink, acc, isCancelled);
+            r++;
         }
 
         ctx.xorSummary.emitTo(ctx.tableQualifiedName, fidelityMonitor);
@@ -84,13 +84,13 @@ final class RowGenerationPipeline {
         if (!ctx.ownDeferred.isEmpty()) {
             deferredRowsByTable.put(ctx.table.id(), ctx.ownDeferred);
         }
-        sink.onTableEnd(ctx.table, totalRows);
-        return totalRows;
+        sink.onTableEnd(ctx.table, r);
+        return r;
     }
 
     private void generateSingleRow(
             TableExecutionContext ctx,
-            int r,
+            long r,
             TableConfig.ScenarioConfig activeScenario,
             RowAssignmentPlanner.RowAssignment assignment,
             Scd2PlanManager.Slot scd2Slot,
@@ -148,7 +148,7 @@ final class RowGenerationPipeline {
                 List<TableConfig.CorrelatedGroupConfig> groups = ctx.tc.getCorrelatedGroups();
                 for (int i = 0; i < groups.size(); i++) {
                     CorrelatedGroupGenerator.populateGroup(
-                            groups.get(i), ctx.table, r, attempt, attemptRng, ctx.faker(), rowValues);
+                            groups.get(i), ctx.table, (int) r, attempt, attemptRng, ctx.faker(), rowValues);
                 }
             }
             for (int i = 0; i < ctx.lookupGroups.size(); i++) {
@@ -169,16 +169,16 @@ final class RowGenerationPipeline {
                 }
             }
 
-            long attemptRowIdx = r + (long) attempt * Math.max(1, ctx.totalTargetRows);
+            long attemptRowIdx = r + (long) attempt * ctx.retryStrideRows;
             edgeMask = populateForeignKeys(
-                    ctx, r, attemptRowIdx, activeScenario, assignment, scd2Slot,
+                    ctx, attemptRowIdx, activeScenario, assignment, scd2Slot,
                     xorSelection, attemptRng, rowValues, parentCtxBuilder, parentPools,
                     edgeMask, overflowEdgeCols);
             if (ctx.hasSelfRefFks) {
                 List<ForeignKeyDef> selfFks = ctx.tp.selfReferencingForeignKeys();
                 for (int i = 0; i < selfFks.size(); i++) {
                     chosenSelfParentIdx = ForeignKeyRowPopulator.populateSelfRefFk(
-                            ctx.table, selfFks.get(i), ctx.ownPool, ctx.hierarchyTracker, r, attemptRng, rowValues);
+                            ctx.table, selfFks.get(i), ctx.ownPool, ctx.hierarchyTracker, (int) r, attemptRng, rowValues);
                 }
             }
             if (ctx.hasDeferredFks) {
@@ -282,7 +282,7 @@ final class RowGenerationPipeline {
         }
         if (ctx.hasDeferredFks) {
             ctx.ownDeferred.add(new DeferredRowRef(
-                    r, TableGenerationPlanner.projectColumns(rowValues, Set.copyOf(ctx.table.primaryKeyColumns()))));
+                    (int) r, TableGenerationPlanner.projectColumns(rowValues, Set.copyOf(ctx.table.primaryKeyColumns()))));
         }
         rollupTracker.recordRow(ctx.table, rowValues);
         invariantEvaluator.recordRow(ctx.table, rowValues, finalParentCtx);
@@ -295,7 +295,6 @@ final class RowGenerationPipeline {
 
     private long populateForeignKeys(
             TableExecutionContext ctx,
-            int r,
             long attemptRowIdx,
             TableConfig.ScenarioConfig activeScenario,
             RowAssignmentPlanner.RowAssignment assignment,

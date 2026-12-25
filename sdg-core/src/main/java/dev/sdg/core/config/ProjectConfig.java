@@ -30,6 +30,7 @@ public class ProjectConfig {
     private int defaultRows = 100;
     private double edgeCaseRate = 0.0;
     private int chunkCommitSize = 2000;
+    private Integer workers;
     private List<String> ddlFiles = new ArrayList<>();
     private List<DataSourceConfig> dataSources = new ArrayList<>();
     private List<String> projectTables = new ArrayList<>();
@@ -302,6 +303,8 @@ public class ProjectConfig {
     public void setEdgeCaseRate(double edgeCaseRate) { this.edgeCaseRate = edgeCaseRate; }
     public int getChunkCommitSize() { return chunkCommitSize; }
     public void setChunkCommitSize(int chunkCommitSize) { this.chunkCommitSize = chunkCommitSize; }
+    public Integer getWorkers() { return workers; }
+    public void setWorkers(Integer workers) { this.workers = workers; }
     public List<String> getDdlFiles() { return ddlFiles; }
     public void setDdlFiles(List<String> ddlFiles) { this.ddlFiles = ddlFiles; }
     public List<DataSourceConfig> getDataSources() { return dataSources; }

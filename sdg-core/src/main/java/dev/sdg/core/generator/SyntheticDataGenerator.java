@@ -70,6 +70,42 @@ public final class SyntheticDataGenerator {
         LocalDateTime runReferenceTime = TableGenerationPlanner.resolveReferenceDateTime(config);
 
         GenerationPlan plan = planner.plan(schema, config);
+
+        int configuredWorkers = config.getWorkers() != null ? config.getWorkers() : 0;
+        int resolvedWorkers = configuredWorkers > 0
+                ? configuredWorkers
+                : Math.min(Runtime.getRuntime().availableProcessors(), 8);
+
+        if (plan.components().size() >= 2 && resolvedWorkers > 1 && sink.supportsParallelComponents()) {
+            ComponentParallelExecutor.ParallelRunOutcome outcome = ComponentParallelExecutor.execute(
+                    plan, config, sink, workspaceDir, existingKeyProvider,
+                    runReferenceTime, rowPipeline, resolvedWorkers, isCancelled);
+            sink.flush();
+            long durationMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
+            double rps = (outcome.totalRows() * 1000.0) / durationMs;
+            List<QualityReport.TableQualityStats> tableStats = outcome.reportAccumulators().values().stream()
+                    .map(QualityReport.Accumulator::build)
+                    .toList();
+            List<QualityReport.AssertionResult> assertionResults = new ArrayList<>(
+                    QualityAssertionEvaluator.evaluate(config.getAssertions(), tableStats));
+            assertionResults.addAll(outcome.invariantAssertions());
+            boolean allAssertionsPassed = assertionResults.stream().allMatch(QualityReport.AssertionResult::passed);
+            StatisticalFidelityMonitor.FidelitySummary fidelitySummary = outcome.fidelityMonitor().summarize();
+            return new QualityReport(
+                    config.getName(),
+                    config.getSeed(),
+                    startedAt,
+                    durationMs,
+                    outcome.totalRows(),
+                    rps,
+                    true,
+                    tableStats,
+                    List.copyOf(assertionResults),
+                    allAssertionsPassed,
+                    fidelitySummary.isEmpty() ? null : fidelitySummary
+            );
+        }
+
         ParentProjectionAnalyzer.ProjectionPlan projectionPlan = ParentProjectionAnalyzer.analyze(plan, config);
         Map<TableId, Set<String>> retainedColumnsByTable = projectionPlan.retainedColumnsByTable();
         RollupTracker rollupTracker = new RollupTracker(plan, config, retainedColumnsByTable);
@@ -319,7 +355,7 @@ public final class SyntheticDataGenerator {
         }
     }
 
-    private static void evictFinishedParentPools(
+    static void evictFinishedParentPools(
             Map<TableId, List<Map<String, Object>>> parentPools,
             Map<TableId, Map<String, ConditionalGaussianCopula.MarginalAdapter>> marginalsByTable,
             ParentProjectionAnalyzer.ProjectionPlan projectionPlan,
@@ -336,7 +372,7 @@ public final class SyntheticDataGenerator {
         }
     }
 
-    private long streamSeedFileTable(
+    static long streamSeedFileTable(
             TableDef table,
             TableConfig tc,
             Path workspaceDir,
@@ -374,7 +410,7 @@ public final class SyntheticDataGenerator {
         return idx;
     }
 
-    private static Map<Integer, List<ForeignKeyDef>> indexDeferredCyclesByReadyStep(GenerationPlan plan) {
+    static Map<Integer, List<ForeignKeyDef>> indexDeferredCyclesByReadyStep(GenerationPlan plan) {
         if (plan.deferredCycleUpdates().isEmpty()) return new HashMap<>();
         Map<TableId, Integer> stepById = new HashMap<>(plan.insertOrder().size() * 2);
         for (int i = 0; i < plan.insertOrder().size(); i++) {
@@ -389,7 +425,7 @@ public final class SyntheticDataGenerator {
         return byStep;
     }
 
-    private static Map<TableId, Integer> countDeferredBySource(GenerationPlan plan) {
+    static Map<TableId, Integer> countDeferredBySource(GenerationPlan plan) {
         Map<TableId, Integer> counts = new HashMap<>();
         for (ForeignKeyDef fk : plan.deferredCycleUpdates()) {
             counts.merge(fk.sourceTable(), 1, Integer::sum);
@@ -397,7 +433,7 @@ public final class SyntheticDataGenerator {
         return counts;
     }
 
-    private void flushDeferredCyclesAtStep(
+    static void flushDeferredCyclesAtStep(
             int completedStepIdx,
             Map<Integer, List<ForeignKeyDef>> deferredCyclesByReadyStep,
             Map<TableId, Integer> remainingDeferredCountBySource,
@@ -418,7 +454,7 @@ public final class SyntheticDataGenerator {
         }
     }
 
-    private void emitSingleDeferredCycleUpdate(
+    static void emitSingleDeferredCycleUpdate(
             ForeignKeyDef defFk,
             ProjectConfig config,
             Map<TableId, List<Map<String, Object>>> parentPools,
