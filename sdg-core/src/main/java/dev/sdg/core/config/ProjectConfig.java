@@ -22,6 +22,12 @@ import java.util.Optional;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class ProjectConfig {
 
+    /** Current {@code sdg-project.yaml} schema version emitted by this SDG Studio release. */
+    public static final String CURRENT_SCHEMA_VERSION = "0.6";
+    /** Implicit schema version assumed for legacy YAML files that omit {@code schemaVersion}. */
+    public static final String LEGACY_DEFAULT_SCHEMA_VERSION = "0.5";
+
+    private String schemaVersion;
     private String name = "default-project";
     private DialectType dialect = DialectType.GENERIC;
     private String locale = "en-US";
@@ -286,6 +292,16 @@ public class ProjectConfig {
             p++;
         }
         return p == pLen;
+    }
+
+    public String getSchemaVersion() { return schemaVersion; }
+    public void setSchemaVersion(String schemaVersion) {
+        this.schemaVersion = (schemaVersion == null || schemaVersion.isBlank()) ? null : schemaVersion.trim();
+    }
+
+    @JsonIgnore
+    public String effectiveSchemaVersion() {
+        return schemaVersion == null || schemaVersion.isBlank() ? LEGACY_DEFAULT_SCHEMA_VERSION : schemaVersion.trim();
     }
 
     public String getName() { return name; }

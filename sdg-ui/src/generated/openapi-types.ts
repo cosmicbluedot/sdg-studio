@@ -4,7 +4,7 @@
 
 export const OPENAPI_SPEC_VERSION = '3.1.0' as const;
 export const OPENAPI_API_VERSION = '0.5.0' as const;
-export const OPENAPI_SCHEMA_COUNT = 47 as const;
+export const OPENAPI_SCHEMA_COUNT = 50 as const;
 
 export interface CursorPage<T = Record<string, unknown>> {
   data: T[];
@@ -150,6 +150,11 @@ export interface ApiSchemas {
     revNo: number;
     revisionId: string;
   };
+  CopyMaskPolicyReportRequest: {
+    exemptions?: Record<string, unknown>;
+    includedTables?: string[];
+    masksByTable?: Record<string, unknown>;
+  };
   CopyMaskStartRequest: {
     fkMode?: string;
     formats?: string[];
@@ -229,6 +234,29 @@ export interface ApiSchemas {
       schema?: string | null;
     })[];
     warnings: string[];
+  };
+  PiiColumnFinding: {
+    column: string;
+    configuredStrategy?: string | null;
+    detectedStrategy?: string | null;
+    exempted: boolean;
+    exemptionReason?: string | null;
+    fkCoherenceDetail?: string | null;
+    fkCoherenceDrift: boolean;
+    piiCategory: string;
+    status: "MASKED_FPE" | "MASKED_HMAC" | "MASKED_SYNTHETIC" | "EXEMPTED" | "UNMASKED_BLOCKER" | "FK_DRIFT_WARNING";
+    table: string;
+  };
+  PiiPolicyReport: {
+    detectedPiiColumns: number;
+    exemptedColumns: number;
+    findings: ApiSchemas['PiiColumnFinding'][];
+    fkDriftWarnings: number;
+    maskedColumns: number;
+    passed: boolean;
+    passedStrict: boolean;
+    totalTablesEvaluated: number;
+    unmaskedBlockers: number;
   };
   PreviewRequest: {
     draftConfig?: ApiSchemas['ProjectConfigDocument'];
@@ -403,11 +431,15 @@ export interface ApiSchemas {
     includeChildTables?: boolean;
     jdbcUrl?: string;
     loadMode?: string;
+    noManifest?: boolean;
+    parquetCompression?: "UNCOMPRESSED" | "SNAPPY" | "GZIP" | "ZSTD";
+    parquetLogicalTypes?: boolean;
     password?: string;
     provisionMissingTables?: boolean;
     seedOverride?: number;
     subsetTables?: string[];
     username?: string;
+    workers?: number;
   };
   StatisticalProfileDocument: {
     dialect?: string | null;
@@ -1089,6 +1121,15 @@ export interface ApiPaths {
       requestBody: ApiSchemas['CopyMaskStartRequest'];
       responses: {
         202: ApiSchemas['RunStatus'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/copy-mask/policy-report': {
+    post: {
+      pathParams: { project: string };
+      requestBody: ApiSchemas['CopyMaskPolicyReportRequest'];
+      responses: {
+        200: ApiSchemas['PiiPolicyReport'];
       };
     };
   };

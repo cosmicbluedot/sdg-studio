@@ -225,6 +225,14 @@ public class ProjectV1Controller {
                 .body(run);
     }
 
+    @PostMapping("/projects/{project}/copy-mask/policy-report")
+    public ApiDtos.PiiPolicyReportResponse evaluateCopyMaskPolicyReport(
+            @PathVariable String project,
+            @RequestBody(required = false) ApiDtos.CopyMaskPolicyReportRequest req
+    ) throws IOException {
+        return jobService.evaluateCopyMaskPolicyReport(project, req);
+    }
+
     @GetMapping("/runs")
     public CursorPage<ApiDtos.RunStatusResponse> listRuns(
             @RequestParam(required = false) String project,

@@ -4,6 +4,7 @@ import dev.sdg.core.config.MaskingConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.generator.DataMasker;
 import dev.sdg.core.generator.RowSink;
 import dev.sdg.core.generator.RunCancelledException;
 import dev.sdg.core.masking.PiiPolicyGateEvaluator;
@@ -26,6 +27,7 @@ import dev.sdg.server.ApiDtos;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
 import dev.sdg.server.security.AuthorizationService;
+import dev.sdg.server.security.Permission;
 import dev.sdg.server.security.ServerSecretService;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
@@ -99,6 +101,27 @@ public class CopyMaskOrchestrator {
             JdbcSecurityValidator.assertDistinctSourceAndTarget(
                     req.sourceJdbcUrl(), req.targetJdbcUrl(), Boolean.TRUE.equals(req.allowSameDatabase()));
         }
+    }
+
+    public ApiDtos.PiiPolicyReportResponse evaluatePolicyReport(
+            String workspaceName,
+            ApiDtos.CopyMaskPolicyReportRequest req
+    ) throws java.io.IOException {
+        WorkspaceService.WorkspaceContext ctx =
+                workspaceService.loadWorkspaceContext(workspaceName, null, Permission.PROJECT_READ);
+        MaskingConfig saved = ctx.savedConfig().getMasking();
+        List<String> included = req != null && req.includedTables() != null
+                ? req.includedTables()
+                : (saved != null ? saved.getIncludedTables() : List.of());
+        Map<String, Map<String, DataMasker.MaskStrategy>> masks = req != null && req.masksByTable() != null
+                ? req.masksByTable()
+                : (saved != null && saved.getTables() != null ? saved.getTables() : Map.of());
+        Map<String, Map<String, String>> exemptions = req != null && req.exemptions() != null
+                ? req.exemptions()
+                : (saved != null && saved.getExemptions() != null ? saved.getExemptions() : Map.of());
+        PiiPolicyGateEvaluator.PiiPolicyReport report =
+                PiiPolicyGateEvaluator.evaluate(ctx.schema(), masks, exemptions, included);
+        return ApiDtos.PiiPolicyReportResponse.from(report);
     }
 
     public JdbcCopyAndMaskRunner.DryRunPreview preview(

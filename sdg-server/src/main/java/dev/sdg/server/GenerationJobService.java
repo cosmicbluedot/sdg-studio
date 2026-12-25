@@ -107,19 +107,13 @@ public class GenerationJobService {
         this.props = props;
         this.runSlots = new Semaphore(props.effectiveMaxConcurrentRuns());
 
-        this.runsStarted = Counter.builder("sdg.runs.started")
-                .description("Total generation and copy-mask runs started").register(meters);
-        this.runsCompleted = Counter.builder("sdg.runs.completed")
-                .description("Total runs completed successfully").register(meters);
-        this.runsFailed = Counter.builder("sdg.runs.failed")
-                .description("Total runs that ended in FAILED").register(meters);
-        this.runsCancelled = Counter.builder("sdg.runs.cancelled")
-                .description("Total runs cancelled cooperatively").register(meters);
-        this.runsRows = Counter.builder("sdg.runs.rows")
-                .description("Total rows emitted across completed runs").register(meters);
+        this.runsStarted = Counter.builder("sdg.runs.started").description("Total generation and copy-mask runs started").register(meters);
+        this.runsCompleted = Counter.builder("sdg.runs.completed").description("Total runs completed successfully").register(meters);
+        this.runsFailed = Counter.builder("sdg.runs.failed").description("Total runs that ended in FAILED").register(meters);
+        this.runsCancelled = Counter.builder("sdg.runs.cancelled").description("Total runs cancelled cooperatively").register(meters);
+        this.runsRows = Counter.builder("sdg.runs.rows").description("Total rows emitted across completed runs").register(meters);
         Gauge.builder("sdg.runs.active", activeLocalRuns, ConcurrentHashMap::size)
-                .description("Currently active generation and copy-mask runs on this replica")
-                .register(meters);
+                .description("Currently active generation and copy-mask runs on this replica").register(meters);
     }
 
     @PreDestroy
@@ -146,69 +140,50 @@ public class GenerationJobService {
     }
 
     public ApiDtos.RunStatusResponse startGeneration(
-            String workspaceName,
-            ApiDtos.GenerateRequest req,
-            String idempotencyKey
+            String workspaceName, ApiDtos.GenerateRequest req, String idempotencyKey
     ) throws IOException {
+        ApiDtos.GenerateRequest effectiveReq = req != null ? req : ApiDtos.GenerateRequest.empty();
         String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceName);
         authz.requirePermission(safeWs, Permission.RUN_EXECUTE);
-        generationOrchestrator.validateRequest(req);
+        generationOrchestrator.validateRequest(effectiveReq);
         SdgPrincipal caller = authz.currentPrincipal();
 
         String cleanKey = IdempotencyStore.normalizeKey(idempotencyKey);
         String idemScope = "gen:" + safeWs;
-        String reqHash = cleanKey != null ? hashRequest(req) : null;
+        String reqHash = cleanKey != null ? hashRequest(effectiveReq) : null;
         if (cleanKey != null) {
             Optional<ApiDtos.RunStatusResponse> replay = lookupIdempotentRun(idemScope, cleanKey, reqHash);
             if (replay.isPresent()) return replay.get();
         }
 
         ProjectConfig cfg = workspaceService.getConfig(safeWs);
-        if (req.seedOverride() != null) cfg.setSeed(req.seedOverride());
-        if (req.subsetTables() != null && !req.subsetTables().isEmpty()) {
-            cfg.setSubsetTables(List.copyOf(req.subsetTables()));
-            if (req.includeChildTables() != null) {
-                cfg.setIncludeChildTables(req.includeChildTables());
-            }
+        if (effectiveReq.seedOverride() != null) cfg.setSeed(effectiveReq.seedOverride());
+        if (effectiveReq.workers() != null) cfg.setWorkers(effectiveReq.workers());
+        if (effectiveReq.subsetTables() != null && !effectiveReq.subsetTables().isEmpty()) {
+            cfg.setSubsetTables(List.copyOf(effectiveReq.subsetTables()));
+            if (effectiveReq.includeChildTables() != null) cfg.setIncludeChildTables(effectiveReq.includeChildTables());
         }
-
-        List<ExportFormat> formats = (req.formats() == null || req.formats().isEmpty())
-                ? List.of(ExportFormat.SQL)
-                : List.copyOf(req.formats());
+        List<ExportFormat> formats = effectiveFormats(effectiveReq.formats());
 
         acquireRunSlot();
         String registeredRunId = null;
-        RunRecord record;
         try {
-            String runId = generateReadableRunId("run");
-            Path runOutDir = runStore.allocateOutputDir(safeWs, runId);
-
-            record = new RunRecord(runId, safeWs, formats, runOutDir);
-            record.setTriggeredBy(caller.actorLabel());
-            runStore.register(record);
-            activeLocalRuns.put(runId, record);
-            registeredRunId = runId;
-            runsStarted.increment();
-
+            RunRecord record = registerRun("run", safeWs, formats, caller);
+            registeredRunId = record.runId();
             ApiDtos.RunStatusResponse initial = record.toResponse();
-            if (cleanKey != null) {
-                idempotencyStore.save(idemScope, cleanKey, reqHash, 200,
-                        mapper.writeValueAsString(initial), RUN_IDEMPOTENCY_TTL);
-            }
+            saveIdempotentRun(idemScope, cleanKey, reqHash, initial);
             auditStore.record(caller.userId(), caller.email(), "RUN_GENERATE_START", safeWs, null,
-                    Map.of("runId", runId, "formats", formats.toString()));
+                    Map.of("runId", registeredRunId, "formats", formats.toString()));
 
             String reqId = MDC.get(RequestIdFilter.MDC_KEY);
             virtualExecutor.submit(() -> runWithRequestId(reqId, () -> {
                 try {
-                    generationOrchestrator.execute(record, cfg, req);
+                    generationOrchestrator.execute(record, cfg, effectiveReq);
                     recordTerminalMetrics(record);
-                    auditStore.record(caller.userId(), caller.email(), "RUN_GENERATE_" + record.status(), safeWs, null, Map.of(
-                            "runId", runId,
-                            "rowsEmitted", record.rowsEmitted().get()
-                    ));
+                    auditStore.record(caller.userId(), caller.email(), "RUN_GENERATE_" + record.status(), safeWs, null,
+                            Map.of("runId", record.runId(), "rowsEmitted", record.rowsEmitted().get()));
                 } finally {
-                    activeLocalRuns.remove(runId);
+                    activeLocalRuns.remove(record.runId());
                     runSlots.release();
                 }
             }));
@@ -311,9 +286,14 @@ public class GenerationJobService {
         return result;
     }
 
+    public ApiDtos.PiiPolicyReportResponse evaluateCopyMaskPolicyReport(
+            String workspaceName, ApiDtos.CopyMaskPolicyReportRequest req
+    ) throws IOException {
+        return copyMaskOrchestrator.evaluatePolicyReport(workspaceName, req);
+    }
+
     public JdbcCopyAndMaskRunner.DryRunPreview previewCopyAndMask(
-            String workspaceName,
-            ApiDtos.CopyMaskPreviewRequest req
+            String workspaceName, ApiDtos.CopyMaskPreviewRequest req
     ) throws Exception {
         String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceName);
         ProjectConfig cfg = workspaceService.getConfig(safeWs);
@@ -322,16 +302,13 @@ public class GenerationJobService {
     }
 
     public ApiDtos.RunStatusResponse startCopyAndMaskAsync(
-            String workspaceName,
-            ApiDtos.CopyMaskRequest req
+            String workspaceName, ApiDtos.CopyMaskRequest req
     ) throws Exception {
         return startCopyAndMaskAsync(workspaceName, req, null);
     }
 
     public ApiDtos.RunStatusResponse startCopyAndMaskAsync(
-            String workspaceName,
-            ApiDtos.CopyMaskRequest req,
-            String idempotencyKey
+            String workspaceName, ApiDtos.CopyMaskRequest req, String idempotencyKey
     ) throws Exception {
         String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceName);
         ProjectConfig cfg = workspaceService.getConfig(safeWs);
@@ -347,44 +324,24 @@ public class GenerationJobService {
             if (replay.isPresent()) return replay.get();
         }
 
-        List<ExportFormat> formats = (req.formats() == null || req.formats().isEmpty())
-                ? List.of(ExportFormat.SQL)
-                : List.copyOf(req.formats());
-
+        List<ExportFormat> formats = effectiveFormats(req.formats());
         acquireRunSlot();
         String registeredRunId = null;
         try {
-            String runId = generateReadableRunId("mask");
-            Path runOutDir = runStore.allocateOutputDir(safeWs, runId);
-
-            RunRecord record = new RunRecord(runId, safeWs, formats, runOutDir);
-            record.setTriggeredBy(caller.actorLabel());
-            runStore.register(record);
-            activeLocalRuns.put(runId, record);
-            registeredRunId = runId;
-            runsStarted.increment();
-
+            RunRecord record = registerRun("mask", safeWs, formats, caller);
+            registeredRunId = record.runId();
             ApiDtos.RunStatusResponse initial = record.toResponse();
-            if (cleanKey != null) {
-                idempotencyStore.save(idemScope, cleanKey, reqHash, 200,
-                        mapper.writeValueAsString(initial), RUN_IDEMPOTENCY_TTL);
-            }
+            saveIdempotentRun(idemScope, cleanKey, reqHash, initial);
             auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_START", safeWs, null, Map.of(
-                    "runId", runId,
-                    "fkMode", req.fkMode() != null ? req.fkMode().name() : "FK_COHERENT"
-            ));
+                    "runId", registeredRunId,
+                    "fkMode", req.fkMode() != null ? req.fkMode().name() : "FK_COHERENT"));
 
             String reqId = MDC.get(RequestIdFilter.MDC_KEY);
             virtualExecutor.submit(() -> runWithRequestId(reqId, () -> {
                 try {
                     JdbcCopyAndMaskRunner.CopyMaskSummary summary = copyMaskOrchestrator.execute(record, cfg, req);
                     recordTerminalMetrics(record);
-                    auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_COMPLETED", safeWs, null, Map.of(
-                            "runId", runId,
-                            "rowsCopied", summary.totalRowsCopied(),
-                            "valuesMasked", summary.totalValuesMasked(),
-                            "piiLeaksFailed", summary.piiLeakChecksFailed()
-                    ));
+                    auditCopyMaskCompleted(caller, safeWs, record.runId(), summary);
                 } catch (RunCancelledException cancelled) {
                     if (!"CANCELLED".equals(record.status())) {
                         record.setStatus("CANCELLED");
@@ -395,7 +352,7 @@ public class GenerationJobService {
                     }
                     recordTerminalMetrics(record);
                     auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_CANCELLED", safeWs, null,
-                            Map.of("runId", runId));
+                            Map.of("runId", record.runId()));
                 } catch (Throwable t) {
                     record.setStatus("FAILED");
                     record.setFinishedAt(Instant.now());
@@ -404,13 +361,12 @@ public class GenerationJobService {
                     broadcaster.complete(record);
                     recordTerminalMetrics(record);
                     auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_FAILED", safeWs, null,
-                            Map.of("runId", runId));
+                            Map.of("runId", record.runId()));
                 } finally {
-                    activeLocalRuns.remove(runId);
+                    activeLocalRuns.remove(record.runId());
                     runSlots.release();
                 }
             }));
-
             return initial;
         } catch (Throwable t) {
             if (registeredRunId != null) activeLocalRuns.remove(registeredRunId);
@@ -426,48 +382,49 @@ public class GenerationJobService {
         SdgPrincipal caller = authz.currentPrincipal();
         copyMaskOrchestrator.validateRequest(req);
 
-        List<ExportFormat> formats = (req.formats() == null || req.formats().isEmpty())
-                ? List.of(ExportFormat.SQL)
-                : List.copyOf(req.formats());
-
+        List<ExportFormat> formats = effectiveFormats(req.formats());
         acquireRunSlot();
-        String runId = generateReadableRunId("mask");
+        RunRecord record = null;
         try {
-            Path runOutDir = runStore.allocateOutputDir(safeWs, runId);
-
-            RunRecord record = new RunRecord(runId, safeWs, formats, runOutDir);
-            record.setTriggeredBy(caller.actorLabel());
-            runStore.register(record);
-            activeLocalRuns.put(runId, record);
-            runsStarted.increment();
-
+            record = registerRun("mask", safeWs, formats, caller);
             JdbcCopyAndMaskRunner.CopyMaskSummary summary = copyMaskOrchestrator.execute(record, cfg, req);
             recordTerminalMetrics(record);
-            auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_COMPLETED", safeWs, null, Map.of(
-                    "runId", runId,
-                    "rowsCopied", summary.totalRowsCopied(),
-                    "valuesMasked", summary.totalValuesMasked(),
-                    "piiLeaksFailed", summary.piiLeakChecksFailed()
-            ));
+            auditCopyMaskCompleted(caller, safeWs, record.runId(), summary);
             return new ApiDtos.CopyMaskResponse(
-                    runId,
-                    summary.totalRowsCopied(),
-                    summary.totalValuesMasked(),
-                    summary.piiLeakChecksFailed(),
-                    summary.durationMs(),
-                    summary.rowsPerSecond(),
-                    summary.parallelismUsed(),
-                    summary.fkMode(),
-                    summary.rowsByTable(),
-                    summary.maskedColumns(),
-                    summary.warnings(),
-                    record.exportedFiles(),
-                    record.bulkLoadReport()
-            );
+                    record.runId(), summary.totalRowsCopied(), summary.totalValuesMasked(),
+                    summary.piiLeakChecksFailed(), summary.durationMs(), summary.rowsPerSecond(),
+                    summary.parallelismUsed(), summary.fkMode(), summary.rowsByTable(),
+                    summary.maskedColumns(), summary.warnings(), record.exportedFiles(), record.bulkLoadReport());
         } finally {
-            activeLocalRuns.remove(runId);
+            if (record != null) activeLocalRuns.remove(record.runId());
             runSlots.release();
         }
+    }
+
+    private RunRecord registerRun(String prefix, String safeWs, List<ExportFormat> formats, SdgPrincipal caller) throws IOException {
+        String runId = generateReadableRunId(prefix);
+        RunRecord record = new RunRecord(runId, safeWs, formats, runStore.allocateOutputDir(safeWs, runId));
+        record.setTriggeredBy(caller.actorLabel());
+        runStore.register(record);
+        activeLocalRuns.put(runId, record);
+        runsStarted.increment();
+        return record;
+    }
+
+    private void saveIdempotentRun(String scope, String cleanKey, String reqHash, ApiDtos.RunStatusResponse initial) {
+        if (cleanKey != null) {
+            idempotencyStore.save(scope, cleanKey, reqHash, 200, mapper.writeValueAsString(initial), RUN_IDEMPOTENCY_TTL);
+        }
+    }
+
+    private void auditCopyMaskCompleted(SdgPrincipal caller, String safeWs, String runId, JdbcCopyAndMaskRunner.CopyMaskSummary s) {
+        auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_COMPLETED", safeWs, null, Map.of(
+                "runId", runId, "rowsCopied", s.totalRowsCopied(),
+                "valuesMasked", s.totalValuesMasked(), "piiLeaksFailed", s.piiLeakChecksFailed()));
+    }
+
+    private static List<ExportFormat> effectiveFormats(List<ExportFormat> formats) {
+        return (formats == null || formats.isEmpty()) ? List.of(ExportFormat.SQL) : List.copyOf(formats);
     }
 
     private void acquireRunSlot() {

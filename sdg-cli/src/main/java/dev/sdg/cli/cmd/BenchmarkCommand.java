@@ -92,6 +92,14 @@ public final class BenchmarkCommand implements Callable<Integer> {
     @Option(names = "--workers", description = "Parallel worker threads for enterprise components (1 = single-threaded, 0 = auto)") Integer workers;
     @Option(names = "--markdown", description = "Optional path to write a Markdown benchmark report") Path markdownOut;
 
+    @Option(names = "--compare-baseline",
+            description = "JSON baseline file from a previous 'sdg benchmark --json' run for A/B throughput regression gating")
+    Path compareBaseline;
+
+    @Option(names = "--max-regression-pct", defaultValue = "10.0",
+            description = "Maximum allowed median throughput drop percent vs baseline before failing with exit code 1 (default: 10.0)")
+    double maxRegressionPct;
+
     @Override
     public Integer call() throws Exception {
         CliContext ctx = parent.ctx;
@@ -102,6 +110,14 @@ public final class BenchmarkCommand implements Callable<Integer> {
             return EnterpriseBenchmarkRunner.run(
                     ctx, enterpriseTables, rulesPerType, targetRows, enterpriseDialect,
                     formats, seed, workers, jdbcUrl, user, resolvedPass, markdownOut);
+        }
+        Map<String, Double> baselineByFormat = null;
+        if (compareBaseline != null) {
+            if (Double.isNaN(maxRegressionPct) || Double.isInfinite(maxRegressionPct) || maxRegressionPct < 0.0) {
+                throw new IllegalArgumentException(
+                        "--max-regression-pct must be a finite number >= 0, got: " + maxRegressionPct);
+            }
+            baselineByFormat = BenchmarkRegressionGate.loadBaseline(compareBaseline);
         }
         int measuredRuns = Math.max(1, iterations);
         int warmupRuns = Math.max(0, warmup);
@@ -175,9 +191,20 @@ public final class BenchmarkCommand implements Callable<Integer> {
         Map<String, Object> payload = BenchmarkReportFormatter.buildPayload(env, generationResults, fpeResults, jdbcResults);
         BenchmarkReportFormatter.writeMarkdownIfRequested(ctx, markdownOut, env, generationResults, fpeResults, jdbcResults);
 
+        int exitCode = 0;
+        if (baselineByFormat != null) {
+            BenchmarkRegressionGate.RegressionReport regression = BenchmarkRegressionGate.evaluate(
+                    compareBaseline, baselineByFormat, generationResults, maxRegressionPct);
+            payload.put("regression", regression.toMap());
+            BenchmarkRegressionGate.printReport(ctx, regression);
+            if (!regression.passed()) {
+                exitCode = 1;
+            }
+        }
+
         if (ctx.json) {
             ctx.printJson(payload);
         }
-        return 0;
+        return exitCode;
     }
 }

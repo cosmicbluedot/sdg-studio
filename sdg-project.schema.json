@@ -1,91 +1,1806 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sdg-studio.dev/schemas/sdg-project.schema.json",
-  "title": "SDG Studio Project Configuration",
-  "description": "Schema for sdg-project.yaml — validated by the SDG Studio Web UI, REST API v1, CLI, and IDE YAML language servers.",
-  "type": "object",
-  "properties": {
-    "name": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 64,
-      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$",
-      "description": "Canonical project slug."
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "$id" : "https://sdg-studio.dev/schemas/sdg-project.schema.json",
+  "title" : "SDG Studio Project Configuration",
+  "description" : "Schema for sdg-project.yaml — auto-generated from ProjectConfig and validated by SDG Studio Web UI, REST API v1, CLI, and IDE YAML language servers.",
+  "type" : "object",
+  "additionalProperties" : false,
+  "properties" : {
+    "assertions" : {
+      "type" : "array",
+      "items" : {
+        "$ref" : "#/$defs/AssertionConfig"
+      }
     },
-    "dialect": {
-      "type": "string",
-      "enum": ["POSTGRESQL", "MYSQL", "SQL_SERVER", "DB2_ZOS", "DB2_LUW", "ORACLE", "GENERIC"],
-      "description": "Primary SQL dialect."
+    "chunkCommitSize" : {
+      "type" : "integer",
+      "minimum" : 1,
+      "default" : 2000
     },
-    "seed": { "type": "integer", "description": "Deterministic PRNG root seed." },
-    "locale": { "type": "string", "default": "en-US", "description": "BCP-47 locale for Datafaker 3 generators." },
-    "defaultRows": { "type": "integer", "minimum": 0, "default": 50 },
-    "edgeCaseRate": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
-    "chunkCommitSize": { "type": "integer", "minimum": 1, "default": 2000 },
-    "referenceDate": { "type": "string", "description": "Optional anchor ISO date or offset (e.g. 2026-01-01, TODAY-30d)." },
-    "ddlFiles": { "type": "array", "items": { "type": "string" } },
-    "projectTables": { "type": "array", "items": { "type": "string" }, "description": "Core table scope for large schemas." },
-    "protectedHostPatterns": { "type": "array", "items": { "type": "string" }, "description": "Regex patterns blocked from writes by ProductionGuard." },
-    "dataSources": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["id", "dialect"],
-        "properties": {
-          "id": { "type": "string" },
-          "name": { "type": "string" },
-          "dialect": { "type": "string", "enum": ["POSTGRESQL", "MYSQL", "SQL_SERVER", "DB2_ZOS", "DB2_LUW", "ORACLE", "GENERIC"] },
-          "ddlFiles": { "type": "array", "items": { "type": "string" } },
-          "jdbcUrl": { "type": "string" }
+    "dataSources" : {
+      "type" : "array",
+      "items" : {
+        "$ref" : "#/$defs/DataSourceConfig"
+      }
+    },
+    "ddlFiles" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string"
+      }
+    },
+    "defaultRows" : {
+      "type" : "integer",
+      "minimum" : 0,
+      "default" : 100
+    },
+    "dialect" : {
+      "$ref" : "#/$defs/DialectType",
+      "description" : "Primary SQL dialect."
+    },
+    "edgeCaseRate" : {
+      "type" : "number",
+      "minimum" : 0,
+      "maximum" : 1,
+      "default" : 0
+    },
+    "includeChildTables" : {
+      "type" : "boolean"
+    },
+    "invariants" : {
+      "type" : "array",
+      "items" : {
+        "$ref" : "#/$defs/BusinessInvariantConfig"
+      }
+    },
+    "locale" : {
+      "type" : "string",
+      "default" : "en-US",
+      "description" : "BCP-47 locale for Datafaker generators."
+    },
+    "logicalForeignKeys" : {
+      "type" : "array",
+      "items" : {
+        "$ref" : "#/$defs/LogicalForeignKeyConfig"
+      }
+    },
+    "masking" : {
+      "$ref" : "#/$defs/MaskingConfig"
+    },
+    "name" : {
+      "type" : "string",
+      "minLength" : 1,
+      "maxLength" : 64,
+      "pattern" : "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$",
+      "description" : "Canonical project slug."
+    },
+    "projectTables" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string"
+      },
+      "description" : "Core table scope for large schemas."
+    },
+    "protectedHostPatterns" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string"
+      },
+      "description" : "Regex patterns blocked from writes by ProductionGuard."
+    },
+    "referenceDate" : {
+      "type" : "string",
+      "description" : "Optional anchor ISO date or offset (e.g. 2026-01-01, TODAY-30d)."
+    },
+    "schemaVersion" : {
+      "type" : "string",
+      "pattern" : "^\\d+\\.\\d+(?:\\.\\d+)?$",
+      "default" : "0.6",
+      "description" : "Configuration schema version (major.minor). Legacy files omitting this field default to 0.5."
+    },
+    "seed" : {
+      "type" : "integer",
+      "description" : "Deterministic PRNG root seed."
+    },
+    "sharding" : {
+      "$ref" : "#/$defs/ShardConfig"
+    },
+    "subsetTables" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string"
+      }
+    },
+    "tables" : {
+      "type" : "object",
+      "additionalProperties" : {
+        "$ref" : "#/$defs/TableConfig"
+      }
+    },
+    "templateColumnPatterns" : {
+      "type" : "object",
+      "additionalProperties" : {
+        "type" : "string"
+      }
+    },
+    "templates" : {
+      "type" : "object",
+      "additionalProperties" : {
+        "$ref" : "#/$defs/ColumnRuleConfig"
+      }
+    },
+    "workers" : {
+      "type" : "integer",
+      "minimum" : 1,
+      "description" : "Optional parallel table-generation worker count."
+    }
+  },
+  "$defs" : {
+    "AnomalyWindow" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "endDate" : {
+          "type" : "string"
+        },
+        "label" : {
+          "type" : "string"
+        },
+        "multiplier" : {
+          "type" : "number"
+        },
+        "startDate" : {
+          "type" : "string"
         }
       }
     },
-    "logicalForeignKeys": { "type": "array", "items": { "type": "object" } },
-    "templates": { "type": "object", "additionalProperties": { "type": "object" } },
-    "tables": {
-      "type": "object",
-      "additionalProperties": {
-        "type": "object",
-        "properties": {
-          "mode": { "type": "string", "enum": ["GENERATE", "SKIP", "EXISTING_DB", "SEED_FILE"] },
-          "rows": { "type": "integer", "minimum": 0 },
-          "seedFile": { "type": "string" },
-          "parentTable": { "type": "string" },
-          "columns": { "type": "object", "additionalProperties": { "type": "object" } },
-          "parentCardinalityRules": { "type": "array", "items": { "type": "object" } },
-          "lifecycleChain": { "type": "object" },
-          "stateMachine": { "type": "object" },
-          "siblingSplits": { "type": "array", "items": { "type": "object" } },
-          "scopedForeignKeys": { "type": "array", "items": { "type": "object" } },
-          "nonOverlappingRanges": { "type": "array", "items": { "type": "object" } },
-          "exclusiveGroups": { "type": "array", "items": { "type": "object" } },
-          "logicalUniqueKeys": { "type": "array", "items": { "type": "object" } },
-          "rowInvariants": { "type": "array", "items": { "type": "object" } },
-          "linkedColumns": { "type": "array", "items": { "type": "object" } },
-          "nullGroups": { "type": "array", "items": { "type": "object" } },
-          "timeSeriesDrifts": { "type": "array", "items": { "type": "object" } },
-          "categoricalDependencies": { "type": "array", "items": { "type": "object" } },
-          "selfRefHierarchy": { "type": "object" },
-          "rollups": { "type": "array", "items": { "type": "object" } },
-          "scd2": { "type": "object" },
-          "scenarios": { "type": "array", "items": { "type": "object" } }
+    "AssertionConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "column" : {
+          "type" : "string"
+        },
+        "maxNullRate" : {
+          "type" : "number"
+        },
+        "maxRows" : {
+          "type" : "integer"
+        },
+        "minDistinct" : {
+          "type" : "integer"
+        },
+        "minRows" : {
+          "type" : "integer"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "table" : {
+          "type" : "string"
         }
       }
     },
-    "masking": {
-      "type": "object",
-      "properties": {
-        "fkMode": { "type": "string", "enum": ["FK_COHERENT", "DISABLE_TARGET_FKS", "IGNORE_FKS"] },
-        "seed": { "type": "integer" },
-        "defaultMaxRowsPerTable": { "type": "integer", "minimum": 0 },
-        "batchCommitSize": { "type": "integer", "minimum": 1 },
-        "parallelism": { "type": "integer", "minimum": 1, "maximum": 8 },
-        "tables": { "type": "object" },
-        "fpeOptions": { "type": "object" },
-        "subset": { "type": "object" }
+    "BusinessInvariantConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "allowedTransitions" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "childTable" : {
+          "type" : "string"
+        },
+        "columns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "endColumn" : {
+          "type" : "string"
+        },
+        "expectedTotal" : {
+          "type" : "number"
+        },
+        "expectedTotalExpression" : {
+          "type" : "string"
+        },
+        "expression" : {
+          "type" : "string"
+        },
+        "firstMatchExpression" : {
+          "type" : "string"
+        },
+        "fkColumns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "initialState" : {
+          "type" : "string"
+        },
+        "lastMatchExpression" : {
+          "type" : "string"
+        },
+        "localColumn" : {
+          "type" : "string"
+        },
+        "matchColumn" : {
+          "type" : "string"
+        },
+        "maxConcurrent" : {
+          "type" : "integer"
+        },
+        "maxCount" : {
+          "type" : "integer"
+        },
+        "minCount" : {
+          "type" : "integer"
+        },
+        "monotonicDateColumn" : {
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "orderByColumn" : {
+          "type" : "string"
+        },
+        "required" : {
+          "type" : "boolean"
+        },
+        "startColumn" : {
+          "type" : "string"
+        },
+        "stateColumn" : {
+          "type" : "string"
+        },
+        "sumColumn" : {
+          "type" : "string"
+        },
+        "table" : {
+          "type" : "string"
+        },
+        "terminalStates" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "tolerance" : {
+          "type" : "number"
+        },
+        "type" : {
+          "$ref" : "#/$defs/InvariantType"
+        },
+        "when" : {
+          "type" : "string"
+        }
       }
     },
-    "assertions": { "type": "array", "items": { "type": "object" } },
-    "invariants": { "type": "array", "items": { "type": "object" } }
+    "CategoricalDependencyConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "distributions" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/$defs/WeightedValue"
+            }
+          }
+        },
+        "givenColumns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "targetColumn" : {
+          "type" : "string"
+        }
+      }
+    },
+    "ColumnRuleConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "afterColumn" : {
+          "type" : "string"
+        },
+        "alpha" : {
+          "type" : "number"
+        },
+        "asNumber" : {
+          "type" : "boolean"
+        },
+        "beta" : {
+          "type" : "number"
+        },
+        "businessDaysOnly" : {
+          "type" : "boolean"
+        },
+        "cases" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/ConditionalBranch"
+          }
+        },
+        "charset" : {
+          "type" : "string"
+        },
+        "constantValue" : { },
+        "dispersion" : {
+          "type" : "number"
+        },
+        "distribution" : {
+          "type" : "string"
+        },
+        "edgeCaseRate" : {
+          "type" : "number"
+        },
+        "elseRule" : {
+          "$ref" : "#/$defs/ColumnRuleConfig"
+        },
+        "endDate" : {
+          "type" : "string"
+        },
+        "expression" : {
+          "type" : "string"
+        },
+        "format" : {
+          "type" : "string"
+        },
+        "mask" : {
+          "type" : "string"
+        },
+        "max" : {
+          "type" : "number"
+        },
+        "maxDays" : {
+          "type" : "integer"
+        },
+        "maxLength" : {
+          "type" : "integer"
+        },
+        "mean" : {
+          "type" : "number"
+        },
+        "median" : {
+          "type" : "number"
+        },
+        "min" : {
+          "type" : "number"
+        },
+        "minDays" : {
+          "type" : "integer"
+        },
+        "minLength" : {
+          "type" : "integer"
+        },
+        "nullRate" : {
+          "type" : "number"
+        },
+        "p10" : {
+          "type" : "number"
+        },
+        "p90" : {
+          "type" : "number"
+        },
+        "payloadFormat" : {
+          "type" : "string"
+        },
+        "payloadTemplate" : {
+          "type" : "string"
+        },
+        "provider" : {
+          "type" : "string"
+        },
+        "quantiles" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/QuantilePoint"
+          }
+        },
+        "regex" : {
+          "type" : "string"
+        },
+        "scale" : {
+          "type" : "integer"
+        },
+        "seasonalPattern" : {
+          "$ref" : "#/$defs/SeasonalPatternConfig"
+        },
+        "start" : {
+          "type" : "integer"
+        },
+        "startDate" : {
+          "type" : "string"
+        },
+        "stdDev" : {
+          "type" : "number"
+        },
+        "step" : {
+          "type" : "integer"
+        },
+        "template" : {
+          "type" : "string"
+        },
+        "thenRule" : {
+          "$ref" : "#/$defs/ColumnRuleConfig"
+        },
+        "type" : {
+          "$ref" : "#/$defs/GeneratorType"
+        },
+        "unique" : {
+          "type" : "boolean"
+        },
+        "values" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/WeightedValue"
+          }
+        },
+        "variants" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/WeightedVariant"
+          }
+        },
+        "whatIf" : {
+          "$ref" : "#/$defs/WhatIfOverlay"
+        },
+        "when" : {
+          "type" : "string"
+        },
+        "zeroRate" : {
+          "type" : "number"
+        }
+      }
+    },
+    "ConditionalBranch" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "thenRule" : {
+          "$ref" : "#/$defs/ColumnRuleConfig"
+        },
+        "when" : {
+          "type" : "string"
+        }
+      }
+    },
+    "CorrelatedGroupConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "columns" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "type" : "string"
+          }
+        },
+        "type" : {
+          "type" : "string"
+        }
+      }
+    },
+    "CorrelationPair" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "columnA" : {
+          "type" : "string"
+        },
+        "columnB" : {
+          "type" : "string"
+        },
+        "r" : {
+          "type" : "number"
+        }
+      }
+    },
+    "DataSourceConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "required" : [
+        "id"
+      ],
+      "properties" : {
+        "ddlFiles" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "dialect" : {
+          "$ref" : "#/$defs/DialectType"
+        },
+        "id" : {
+          "type" : "string"
+        },
+        "includeTables" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "jdbcUrl" : {
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "schemas" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        }
+      }
+    },
+    "DialectType" : {
+      "description" : "SQL dialect (built-in enum or ServiceLoader dialect plugin identifier).",
+      "anyOf" : [
+        {
+          "enum" : [
+            "DB2_ZOS",
+            "DB2_LUW",
+            "SQL_SERVER",
+            "POSTGRESQL",
+            "MYSQL",
+            "ORACLE",
+            "GENERIC"
+          ]
+        },
+        {
+          "type" : "string",
+          "pattern" : "^[A-Z0-9_]+$"
+        }
+      ]
+    },
+    "ExclusiveGroupConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "columns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "required" : {
+          "type" : "boolean"
+        },
+        "weights" : {
+          "type" : "array",
+          "items" : {
+            "type" : "integer"
+          }
+        }
+      }
+    },
+    "FallbackPolicy" : {
+      "type" : "string",
+      "enum" : [
+        "NULL_IF_NULLABLE",
+        "ANY_PARENT",
+        "ERROR"
+      ]
+    },
+    "FilteredForeignKeyConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "fkColumns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "parentAllowedValues" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "parentFilterColumn" : {
+          "type" : "string"
+        }
+      }
+    },
+    "FkHandlingMode" : {
+      "type" : "string",
+      "enum" : [
+        "FK_COHERENT",
+        "DISABLE_TARGET_FKS",
+        "IGNORE_FKS"
+      ]
+    },
+    "FpeAlgorithm" : {
+      "type" : "string",
+      "enum" : [
+        "FF1",
+        "LEGACY_FEISTEL"
+      ]
+    },
+    "FpeColumnConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "algorithm" : {
+          "$ref" : "#/$defs/FpeAlgorithm"
+        },
+        "maxValue" : {
+          "type" : "integer"
+        },
+        "minValue" : {
+          "type" : "integer"
+        },
+        "preserveCheckDigit" : {
+          "type" : "boolean"
+        },
+        "preservePrefix" : {
+          "type" : "integer"
+        },
+        "preserveSuffix" : {
+          "type" : "integer"
+        },
+        "tweak" : {
+          "type" : "string"
+        }
+      }
+    },
+    "GeneratorType" : {
+      "type" : "string",
+      "enum" : [
+        "AUTO",
+        "PATTERN",
+        "REGEX",
+        "SEQUENCE",
+        "STRING",
+        "CODE_SET",
+        "RANGE",
+        "RELATIVE_DATE",
+        "LEGACY_DATE",
+        "PAYLOAD",
+        "FAKER",
+        "CONDITIONAL",
+        "WEIGHTED_MIX",
+        "COMPUTED",
+        "CONSTANT"
+      ]
+    },
+    "InvariantType" : {
+      "type" : "string",
+      "enum" : [
+        "ROW_PREDICATE",
+        "PARENT_CHILD_CARDINALITY",
+        "LIFECYCLE_ORDER",
+        "SIBLING_SUM",
+        "LOGICAL_UNIQUE",
+        "EXCLUSIVE_GROUP",
+        "SCOPED_FK",
+        "STATE_MACHINE",
+        "NON_OVERLAPPING_RANGE"
+      ]
+    },
+    "LifecycleChainConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "anchorDateExpression" : {
+          "type" : "string"
+        },
+        "businessDaysOnly" : {
+          "type" : "boolean"
+        },
+        "dateColumn" : {
+          "type" : "string"
+        },
+        "parentTable" : {
+          "type" : "string"
+        },
+        "sequenceColumn" : {
+          "type" : "string"
+        },
+        "steps" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/LifecycleStepConfig"
+          }
+        }
+      }
+    },
+    "LifecycleStepConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "columnOverrides" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "$ref" : "#/$defs/ColumnRuleConfig"
+          }
+        },
+        "dayGapDistribution" : {
+          "type" : "string"
+        },
+        "dayGapMax" : {
+          "type" : "integer"
+        },
+        "dayGapMedian" : {
+          "type" : "number"
+        },
+        "dayGapMin" : {
+          "type" : "integer"
+        },
+        "dayGapP90" : {
+          "type" : "number"
+        },
+        "maxCount" : {
+          "type" : "integer"
+        },
+        "minCount" : {
+          "type" : "integer"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "probability" : {
+          "type" : "number"
+        },
+        "when" : {
+          "type" : "string"
+        }
+      }
+    },
+    "LinkedColumnsConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "autoRepairMatrix" : {
+          "type" : "boolean"
+        },
+        "columns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "correlations" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/CorrelationPair"
+          }
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "parentColumns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "tailDegreesOfFreedom" : {
+          "type" : "number"
+        },
+        "withinParentConsistency" : {
+          "type" : "number"
+        }
+      }
+    },
+    "LogicalForeignKeyConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "name" : {
+          "type" : "string"
+        },
+        "sourceColumns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "sourceTable" : {
+          "type" : "string"
+        },
+        "targetColumns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "targetTable" : {
+          "type" : "string"
+        }
+      }
+    },
+    "LogicalUniqueKeyConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "columns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "where" : {
+          "type" : "string"
+        }
+      }
+    },
+    "LookupGroupConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "columnMapping" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "type" : "string"
+          }
+        },
+        "csvFile" : {
+          "type" : "string"
+        },
+        "weightColumn" : {
+          "type" : "string"
+        }
+      }
+    },
+    "MaskStrategy" : {
+      "type" : "string",
+      "enum" : [
+        "FIRST_NAME",
+        "LAST_NAME",
+        "FULL_NAME",
+        "EMAIL",
+        "EMAIL_PRESERVE_DOMAIN",
+        "PHONE",
+        "SSN",
+        "ADDRESS",
+        "CITY",
+        "ZIP",
+        "COMPANY",
+        "ACCOUNT_CODE",
+        "CREDIT_CARD",
+        "DATE_SHIFT",
+        "NUMERIC_NOISE",
+        "NULLIFY",
+        "CONSTANT",
+        "TEXT_REDACT",
+        "HASH_PRESERVE_FORMAT",
+        "FPE_FORMAT",
+        "FPE_CREDIT_CARD",
+        "FPE_SSN",
+        "FPE_IBAN",
+        "FPE_INTEGER"
+      ]
+    },
+    "MaskingConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "batchCommitSize" : {
+          "type" : "integer",
+          "minimum" : 1
+        },
+        "defaultMaxRowsPerTable" : {
+          "type" : "integer",
+          "minimum" : 0
+        },
+        "exemptions" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          },
+          "description" : "Per-table, per-column PII masking policy exemptions with justification notes."
+        },
+        "fkMode" : {
+          "$ref" : "#/$defs/FkHandlingMode"
+        },
+        "fpeOptions" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "$ref" : "#/$defs/FpeColumnConfig"
+            }
+          }
+        },
+        "includedTables" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "parallelism" : {
+          "type" : "integer",
+          "minimum" : 1,
+          "maximum" : 8
+        },
+        "preserveSourceIds" : {
+          "type" : "boolean"
+        },
+        "revalidateConstraints" : {
+          "type" : "boolean"
+        },
+        "seed" : {
+          "type" : "integer"
+        },
+        "subset" : {
+          "$ref" : "#/$defs/SubsetConfig"
+        },
+        "tableRowLimits" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "type" : "integer"
+          }
+        },
+        "tableWhereClauses" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "type" : "string"
+          }
+        },
+        "tables" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "$ref" : "#/$defs/MaskStrategy"
+            }
+          }
+        }
+      }
+    },
+    "NonOverlappingRangeConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "anchorDateExpression" : {
+          "type" : "string"
+        },
+        "blackoutDates" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "businessDaysOnly" : {
+          "type" : "boolean"
+        },
+        "contiguous" : {
+          "type" : "boolean"
+        },
+        "endColumn" : {
+          "type" : "string"
+        },
+        "maxConcurrent" : {
+          "type" : "integer"
+        },
+        "maxDurationDays" : {
+          "type" : "integer"
+        },
+        "maxGapDays" : {
+          "type" : "integer"
+        },
+        "minDurationDays" : {
+          "type" : "integer"
+        },
+        "minGapDays" : {
+          "type" : "integer"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "parentTable" : {
+          "type" : "string"
+        },
+        "partitionColumns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "startColumn" : {
+          "type" : "string"
+        }
+      }
+    },
+    "NullGroupConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "columns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "inverseWhenFalse" : {
+          "type" : "boolean"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "nullRate" : {
+          "type" : "number"
+        },
+        "when" : {
+          "type" : "string"
+        }
+      }
+    },
+    "ParentCardinalityRuleConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "cardinalityDispersion" : {
+          "type" : "number"
+        },
+        "cardinalityDistribution" : {
+          "type" : "string"
+        },
+        "cardinalityMean" : {
+          "type" : "number"
+        },
+        "columnOverrides" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "$ref" : "#/$defs/ColumnRuleConfig"
+          }
+        },
+        "maxPerParent" : {
+          "type" : "integer"
+        },
+        "minPerParent" : {
+          "type" : "integer"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "when" : {
+          "type" : "string"
+        }
+      }
+    },
+    "PolymorphicForeignKeyConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "discriminatorColumn" : {
+          "type" : "string"
+        },
+        "targetColumn" : {
+          "type" : "string"
+        },
+        "targets" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "$ref" : "#/$defs/PolymorphicTarget"
+          }
+        }
+      }
+    },
+    "PolymorphicTarget" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "column" : {
+          "type" : "string"
+        },
+        "table" : {
+          "type" : "string"
+        }
+      }
+    },
+    "QuantilePoint" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "p" : {
+          "type" : "number"
+        },
+        "value" : {
+          "type" : "number"
+        }
+      }
+    },
+    "RollupRuleConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "childColumn" : {
+          "type" : "string"
+        },
+        "childFkColumns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "childTable" : {
+          "type" : "string"
+        },
+        "function" : {
+          "type" : "string"
+        },
+        "orderByColumn" : {
+          "type" : "string"
+        },
+        "targetColumn" : {
+          "type" : "string"
+        },
+        "where" : {
+          "type" : "string"
+        }
+      }
+    },
+    "RowInvariantConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "expression" : {
+          "type" : "string"
+        },
+        "maxRetries" : {
+          "type" : "integer"
+        },
+        "name" : {
+          "type" : "string"
+        }
+      }
+    },
+    "SampleMode" : {
+      "type" : "string",
+      "enum" : [
+        "PERCENT",
+        "ROW_COUNT",
+        "WHERE_ONLY"
+      ]
+    },
+    "Scd2Config" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "currentFlagColumn" : {
+          "type" : "string"
+        },
+        "currentFlagFalse" : {
+          "type" : "string"
+        },
+        "currentFlagTrue" : {
+          "type" : "string"
+        },
+        "effectiveDateColumn" : {
+          "type" : "string"
+        },
+        "entityKeyColumn" : {
+          "type" : "string"
+        },
+        "expirationDateColumn" : {
+          "type" : "string"
+        },
+        "maxVersions" : {
+          "type" : "integer"
+        },
+        "minVersions" : {
+          "type" : "integer"
+        },
+        "openEndDate" : {
+          "type" : "string"
+        },
+        "startDate" : {
+          "type" : "string"
+        }
+      }
+    },
+    "ScenarioConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "columnOverrides" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "$ref" : "#/$defs/ColumnRuleConfig"
+          }
+        },
+        "count" : {
+          "type" : "integer"
+        },
+        "name" : {
+          "type" : "string"
+        }
+      }
+    },
+    "ScopedForeignKeyConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "fallbackPolicy" : {
+          "$ref" : "#/$defs/FallbackPolicy"
+        },
+        "fkColumns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "localColumn" : {
+          "type" : "string"
+        },
+        "matchColumn" : {
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        }
+      }
+    },
+    "SeasonalPatternConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "anomalyWindows" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/AnomalyWindow"
+          }
+        },
+        "dayOfWeekWeights" : {
+          "type" : "array",
+          "items" : {
+            "type" : "number"
+          }
+        },
+        "hourOfDayWeights" : {
+          "type" : "array",
+          "items" : {
+            "type" : "number"
+          }
+        },
+        "monthEndBoost" : {
+          "type" : "number"
+        },
+        "monthOfYearWeights" : {
+          "type" : "array",
+          "items" : {
+            "type" : "number"
+          }
+        },
+        "preset" : {
+          "type" : "string"
+        },
+        "trendPerYear" : {
+          "type" : "number"
+        }
+      }
+    },
+    "SelfRefHierarchyConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "maxDepth" : {
+          "type" : "integer"
+        },
+        "rootRate" : {
+          "type" : "number"
+        }
+      }
+    },
+    "ShardConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "mode" : {
+          "$ref" : "#/$defs/ShardMode"
+        },
+        "phase" : {
+          "$ref" : "#/$defs/ShardPhase"
+        },
+        "rootTable" : {
+          "type" : "string"
+        },
+        "shardCount" : {
+          "type" : "integer",
+          "minimum" : 1
+        },
+        "shardIndex" : {
+          "type" : "integer",
+          "minimum" : 0
+        }
+      }
+    },
+    "ShardMode" : {
+      "type" : "string",
+      "enum" : [
+        "COMPONENT",
+        "FACT_RANGE",
+        "ROOT_RANGE"
+      ]
+    },
+    "ShardPhase" : {
+      "type" : "string",
+      "enum" : [
+        "ALL",
+        "REPLICATED",
+        "SHARDED"
+      ]
+    },
+    "SiblingSplitConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "column" : {
+          "type" : "string"
+        },
+        "creditValue" : {
+          "type" : "string"
+        },
+        "debitCreditColumn" : {
+          "type" : "string"
+        },
+        "debitValue" : {
+          "type" : "string"
+        },
+        "minShare" : {
+          "type" : "number"
+        },
+        "mode" : {
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "parentTable" : {
+          "type" : "string"
+        },
+        "scale" : {
+          "type" : "integer"
+        },
+        "targetTotal" : {
+          "type" : "number"
+        },
+        "targetTotalExpression" : {
+          "type" : "string"
+        }
+      }
+    },
+    "StateConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "columnOverrides" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "$ref" : "#/$defs/ColumnRuleConfig"
+          }
+        },
+        "dayGapDistribution" : {
+          "type" : "string"
+        },
+        "dayGapMax" : {
+          "type" : "integer"
+        },
+        "dayGapMedian" : {
+          "type" : "number"
+        },
+        "dayGapMin" : {
+          "type" : "integer"
+        },
+        "dayGapP90" : {
+          "type" : "number"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "terminal" : {
+          "type" : "boolean"
+        },
+        "transitions" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/TransitionConfig"
+          }
+        }
+      }
+    },
+    "StateMachineConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "anchorDateExpression" : {
+          "type" : "string"
+        },
+        "businessDaysOnly" : {
+          "type" : "boolean"
+        },
+        "dateColumn" : {
+          "type" : "string"
+        },
+        "initialState" : {
+          "type" : "string"
+        },
+        "maxTransitions" : {
+          "type" : "integer"
+        },
+        "maxVisitsPerState" : {
+          "type" : "integer"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "parentTable" : {
+          "type" : "string"
+        },
+        "sequenceColumn" : {
+          "type" : "string"
+        },
+        "stateColumn" : {
+          "type" : "string"
+        },
+        "states" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/StateConfig"
+          }
+        }
+      }
+    },
+    "SubsetConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "anchorTable" : {
+          "type" : "string"
+        },
+        "enabled" : {
+          "type" : "boolean"
+        },
+        "excludedTables" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "fullCopyTables" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "includeDownward" : {
+          "type" : "boolean"
+        },
+        "includeSelfRefAncestors" : {
+          "type" : "boolean"
+        },
+        "includeUpward" : {
+          "type" : "boolean"
+        },
+        "maxAnchorRows" : {
+          "type" : "integer"
+        },
+        "maxChildrenPerParent" : {
+          "type" : "integer"
+        },
+        "maxDownwardDepth" : {
+          "type" : "integer"
+        },
+        "maxRowsPerTable" : {
+          "type" : "integer"
+        },
+        "mode" : {
+          "$ref" : "#/$defs/SampleMode"
+        },
+        "percent" : {
+          "type" : "number"
+        },
+        "rowCount" : {
+          "type" : "integer"
+        },
+        "seed" : {
+          "type" : "integer"
+        },
+        "whereClause" : {
+          "type" : "string"
+        }
+      }
+    },
+    "TableConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "cardinalityDispersion" : {
+          "type" : "number"
+        },
+        "cardinalityDistribution" : {
+          "type" : "string"
+        },
+        "cardinalityMean" : {
+          "type" : "number"
+        },
+        "categoricalDependencies" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/CategoricalDependencyConfig"
+          }
+        },
+        "columns" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "$ref" : "#/$defs/ColumnRuleConfig"
+          }
+        },
+        "correlatedGroups" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/CorrelatedGroupConfig"
+          }
+        },
+        "exclusiveGroups" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/ExclusiveGroupConfig"
+          }
+        },
+        "filteredForeignKeys" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/FilteredForeignKeyConfig"
+          }
+        },
+        "fkDistribution" : {
+          "type" : "string"
+        },
+        "lifecycleChain" : {
+          "$ref" : "#/$defs/LifecycleChainConfig"
+        },
+        "linkedColumns" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/LinkedColumnsConfig"
+          }
+        },
+        "logicalUniqueKeys" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/LogicalUniqueKeyConfig"
+          }
+        },
+        "lookupGroups" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/LookupGroupConfig"
+          }
+        },
+        "maxPerParent" : {
+          "type" : "integer"
+        },
+        "minPerParent" : {
+          "type" : "integer"
+        },
+        "mode" : {
+          "$ref" : "#/$defs/TableMode"
+        },
+        "nonOverlappingRanges" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/NonOverlappingRangeConfig"
+          }
+        },
+        "nullGroups" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/NullGroupConfig"
+          }
+        },
+        "parentCardinalityRules" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/ParentCardinalityRuleConfig"
+          }
+        },
+        "parentTable" : {
+          "type" : "string"
+        },
+        "polymorphicForeignKeys" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/PolymorphicForeignKeyConfig"
+          }
+        },
+        "rollups" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/RollupRuleConfig"
+          }
+        },
+        "rowInvariants" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/RowInvariantConfig"
+          }
+        },
+        "rows" : {
+          "type" : "integer",
+          "minimum" : 0
+        },
+        "scd2" : {
+          "$ref" : "#/$defs/Scd2Config"
+        },
+        "scenarios" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/ScenarioConfig"
+          }
+        },
+        "scopedForeignKeys" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/ScopedForeignKeyConfig"
+          }
+        },
+        "seedFile" : {
+          "type" : "string"
+        },
+        "selfRefHierarchy" : {
+          "$ref" : "#/$defs/SelfRefHierarchyConfig"
+        },
+        "siblingSplits" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/SiblingSplitConfig"
+          }
+        },
+        "stateMachine" : {
+          "$ref" : "#/$defs/StateMachineConfig"
+        },
+        "timeSeriesDrifts" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/TimeSeriesDriftConfig"
+          }
+        }
+      }
+    },
+    "TableMode" : {
+      "type" : "string",
+      "enum" : [
+        "GENERATE",
+        "SKIP",
+        "EXISTING_DB",
+        "SEED_FILE"
+      ]
+    },
+    "TimeSeriesDriftConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "autocorrelation" : {
+          "type" : "number"
+        },
+        "column" : {
+          "type" : "string"
+        },
+        "driftPctPerStep" : {
+          "type" : "number"
+        },
+        "driftPerStep" : {
+          "type" : "number"
+        },
+        "initialExpression" : {
+          "type" : "string"
+        },
+        "initialValue" : {
+          "type" : "number"
+        },
+        "max" : {
+          "type" : "number"
+        },
+        "min" : {
+          "type" : "number"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "partitionBy" : {
+          "type" : "string"
+        },
+        "shockStdDev" : {
+          "type" : "number"
+        }
+      }
+    },
+    "TransitionConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "to" : {
+          "type" : "string"
+        },
+        "weight" : {
+          "type" : "integer"
+        },
+        "when" : {
+          "type" : "string"
+        }
+      }
+    },
+    "WeightedValue" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "value" : {
+          "type" : "string"
+        },
+        "weight" : {
+          "type" : "integer"
+        }
+      }
+    },
+    "WeightedVariant" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "label" : {
+          "type" : "string"
+        },
+        "rule" : {
+          "$ref" : "#/$defs/ColumnRuleConfig"
+        },
+        "weight" : {
+          "type" : "integer"
+        }
+      }
+    },
+    "WhatIfOverlay" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "enabled" : {
+          "type" : "boolean"
+        },
+        "outlierMaxMultiplier" : {
+          "type" : "number"
+        },
+        "outlierMinMultiplier" : {
+          "type" : "number"
+        },
+        "outlierRate" : {
+          "type" : "number"
+        },
+        "shiftPct" : {
+          "type" : "number"
+        },
+        "spreadMultiplier" : {
+          "type" : "number"
+        }
+      }
+    }
   }
 }

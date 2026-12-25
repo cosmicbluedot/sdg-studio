@@ -74,11 +74,59 @@ jobs:
             sleep $((attempt * 15))
           done
 
-      - name: Run full Maven verify (Enforcer, SpotBugs Medium + find-sec-bugs, jqwik, NIST FF1, Golden, Tests, JaCoCo, CycloneDX SBOM)
-        run: mvn -B -Daether.connector.basic.threads=2 verify
+      - name: Run full Maven verify & install (Enforcer, SpotBugs Medium + find-sec-bugs, jqwik, NIST FF1, Golden, ProjectJsonSchemaSync, Tests, JaCoCo, CycloneDX SBOM)
+        run: mvn -B -Daether.connector.basic.threads=2 install
 
       - name: Verify executable documentation snippets & example projects
         run: bash scripts/verify-doc-snippets.sh sdg-cli/target/sdg-cli.jar
+
+      - name: Run CLI throughput benchmark smoke check (non-zero rowsPerSec & FPE opsPerSec)
+        run: |
+          java -jar sdg-cli/target/sdg-cli.jar benchmark \
+            --rows 5000 \
+            --formats IN_MEMORY,PARQUET \
+            --warmup 0 \
+            --iterations 1 \
+            --fpe-ops 5000 \
+            --json > /tmp/sdg-bench-smoke.json
+          python3 - <<'PY'
+          import json
+          with open("/tmp/sdg-bench-smoke.json", encoding="utf-8") as f:
+              data = json.load(f)
+          by_sink = {row["sink"]: row for row in data.get("generation", [])}
+          for sink in ("IN_MEMORY", "PARQUET"):
+              assert sink in by_sink, f"Missing {sink} in benchmark output"
+              rps = by_sink[sink].get("medianRowsPerSec", 0)
+              assert rps > 0, f"{sink} medianRowsPerSec must be > 0, got {rps}"
+              print(f"Benchmark smoke OK: {sink} medianRowsPerSec={rps}")
+          fpe = data.get("fpe", [])
+          assert len(fpe) > 0, "Expected FPE benchmark entries"
+          for entry in fpe:
+              ops = entry.get("opsPerSec", 0)
+              assert ops > 0, f"{entry.get('cipher')} opsPerSec must be > 0, got {ops}"
+          print(f"Benchmark smoke OK: {len(fpe)} FPE ciphers verified.")
+          PY
+
+      - name: Stage built Maven reactor artifacts for downstream integration job
+        run: |
+          mkdir -p "${{ runner.temp }}/sdg-m2-reactor"
+          for mod in sdg-parent sdg-core sdg-exporters sdg-exporter-parquet sdg-server; do
+            cp -R "$HOME/.m2/repository/dev/sdg/$mod" "${{ runner.temp }}/sdg-m2-reactor/"
+          done
+
+      - name: Upload built Web UI dist artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sdg-ui-dist
+          path: sdg-ui/dist
+          retention-days: 1
+
+      - name: Upload built Maven reactor artifacts for real-db-integration
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sdg-m2-reactor
+          path: ${{ runner.temp }}/sdg-m2-reactor
+          retention-days: 1
 
       - name: Upload CycloneDX SBOM & JaCoCo reports
         if: always()
@@ -129,11 +177,19 @@ jobs:
           java-version: "25"
           cache: maven
 
-      - name: Run Testcontainers real-DB, multi-replica outbox & Keycloak OIDC ITs
+      - name: Download prebuilt Maven reactor artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sdg-m2-reactor
+          path: ${{ runner.temp }}/sdg-m2-reactor
+
+      - name: Restore prebuilt SDG reactor artifacts into local Maven repo
         run: |
-          mvn -B -pl sdg-core,sdg-exporters,sdg-exporter-parquet,sdg-server -am install \
-            -DskipTests -Dspotbugs.skip=true -Dcyclonedx.skip=true
-          mvn -B -Pit -pl sdg-it verify -DexcludedGroups=enterprise-db
+          mkdir -p "$HOME/.m2/repository/dev/sdg"
+          cp -R "${{ runner.temp }}/sdg-m2-reactor/." "$HOME/.m2/repository/dev/sdg/"
+
+      - name: Run Testcontainers real-DB, multi-replica outbox & Keycloak OIDC ITs
+        run: mvn -B -Pit -pl sdg-it verify -DexcludedGroups=enterprise-db
 
   container-build:
     runs-on: ubuntu-latest
@@ -167,7 +223,9 @@ jobs:
           tags: sdg-server:ci
           build-args: |
             SKIP_CONTAINER_TESTS=true
-          cache-from: type=gha,scope=sdg-ci-server
+          cache-from: |
+            type=gha,scope=sdg-ci-server
+            type=gha,scope=sdg-ci-cli
           cache-to: type=gha,scope=sdg-ci-server,mode=max
 
       - name: Verify secure-by-default startup guard blocks unauthenticated non-loopback container

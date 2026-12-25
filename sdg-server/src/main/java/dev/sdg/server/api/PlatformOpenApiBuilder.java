@@ -128,6 +128,10 @@ public final class PlatformOpenApiBuilder {
                 "post", op("Runs", "Start an asynchronous Copy & Mask migration run", List.of(pathParam("project"), idemParam),
                         jsonBody("CopyMaskStartRequest"), Map.of("202", jsonResp("Accepted", ref("RunStatus"))))
         ));
+        post(paths, "/api/v1/projects/{project}/copy-mask/policy-report", "Runs",
+                "Evaluate live schema PII masking policy gate, exemptions, and FK coherence drift",
+                proj, jsonBody("CopyMaskPolicyReportRequest"),
+                jsonResp("PII policy gate report", ref("PiiPolicyReport")));
         get(paths, "/api/v1/runs", "Runs", "List runs across accessible projects",
                 List.of(cursorParam, limitParam), jsonResp("CursorPage of runs", ref("CursorPage")));
         paths.put("/api/v1/runs/{runId}", Map.of(

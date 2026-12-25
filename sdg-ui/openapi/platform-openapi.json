@@ -342,6 +342,35 @@
         "required" : [ "revisionId", "projectName", "revNo", "contentHash", "createdAt" ],
         "type" : "object"
       },
+      "CopyMaskPolicyReportRequest" : {
+        "properties" : {
+          "exemptions" : {
+            "additionalProperties" : {
+              "additionalProperties" : {
+                "type" : "string"
+              },
+              "type" : "object"
+            },
+            "type" : "object"
+          },
+          "includedTables" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "masksByTable" : {
+            "additionalProperties" : {
+              "additionalProperties" : {
+                "type" : "string"
+              },
+              "type" : "object"
+            },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
       "CopyMaskStartRequest" : {
         "properties" : {
           "fkMode" : {
@@ -618,6 +647,79 @@
           }
         },
         "required" : [ "views", "warnings" ],
+        "type" : "object"
+      },
+      "PiiColumnFinding" : {
+        "properties" : {
+          "column" : {
+            "type" : "string"
+          },
+          "configuredStrategy" : {
+            "type" : [ "string", "null" ]
+          },
+          "detectedStrategy" : {
+            "type" : [ "string", "null" ]
+          },
+          "exempted" : {
+            "type" : "boolean"
+          },
+          "exemptionReason" : {
+            "type" : [ "string", "null" ]
+          },
+          "fkCoherenceDetail" : {
+            "type" : [ "string", "null" ]
+          },
+          "fkCoherenceDrift" : {
+            "type" : "boolean"
+          },
+          "piiCategory" : {
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "MASKED_FPE", "MASKED_HMAC", "MASKED_SYNTHETIC", "EXEMPTED", "UNMASKED_BLOCKER", "FK_DRIFT_WARNING" ],
+            "type" : "string"
+          },
+          "table" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "table", "column", "piiCategory", "exempted", "fkCoherenceDrift", "status" ],
+        "type" : "object"
+      },
+      "PiiPolicyReport" : {
+        "properties" : {
+          "detectedPiiColumns" : {
+            "type" : "integer"
+          },
+          "exemptedColumns" : {
+            "type" : "integer"
+          },
+          "findings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PiiColumnFinding"
+            },
+            "type" : "array"
+          },
+          "fkDriftWarnings" : {
+            "type" : "integer"
+          },
+          "maskedColumns" : {
+            "type" : "integer"
+          },
+          "passed" : {
+            "type" : "boolean"
+          },
+          "passedStrict" : {
+            "type" : "boolean"
+          },
+          "totalTablesEvaluated" : {
+            "type" : "integer"
+          },
+          "unmaskedBlockers" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [ "totalTablesEvaluated", "detectedPiiColumns", "maskedColumns", "exemptedColumns", "unmaskedBlockers", "fkDriftWarnings", "passed", "passedStrict", "findings" ],
         "type" : "object"
       },
       "PreviewRequest" : {
@@ -1320,6 +1422,16 @@
           "loadMode" : {
             "type" : "string"
           },
+          "noManifest" : {
+            "type" : "boolean"
+          },
+          "parquetCompression" : {
+            "enum" : [ "UNCOMPRESSED", "SNAPPY", "GZIP", "ZSTD" ],
+            "type" : "string"
+          },
+          "parquetLogicalTypes" : {
+            "type" : "boolean"
+          },
           "password" : {
             "type" : "string"
           },
@@ -1337,6 +1449,10 @@
           },
           "username" : {
             "type" : "string"
+          },
+          "workers" : {
+            "minimum" : 0,
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -3888,6 +4004,42 @@
           }
         },
         "summary" : "Start an asynchronous Copy & Mask migration run",
+        "tags" : [ "Runs" ]
+      }
+    },
+    "/api/v1/projects/{project}/copy-mask/policy-report" : {
+      "post" : {
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "project",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CopyMaskPolicyReportRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PiiPolicyReport"
+                }
+              }
+            },
+            "description" : "PII policy gate report"
+          }
+        },
+        "summary" : "Evaluate live schema PII masking policy gate, exemptions, and FK coherence drift",
         "tags" : [ "Runs" ]
       }
     },
