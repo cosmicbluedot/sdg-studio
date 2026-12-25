@@ -27,6 +27,7 @@ import {
   buildRollbackRequest,
   buildStartMigrationRequest,
   countScopedPiiColumns,
+  type FetchedArtifactPreview,
   fetchRunArtifactPreview,
   filterScopedPiiTables,
   formatMigrationTerminalNotice,
@@ -88,9 +89,7 @@ export function useCopyMaskWorkflow({
   const [launching, setLaunching] = useState(false);
   const [activeRun, setActiveRun] = useState<RunStatusResponse | null>(null);
   const [rollingBack, setRollingBack] = useState(false);
-  const [inspectArtifact, setInspectArtifact] = useState<{ path: string; content: string; truncated: boolean } | null>(
-    null
-  );
+  const [inspectArtifact, setInspectArtifact] = useState<FetchedArtifactPreview | null>(null);
   const [inspectLoading, setInspectLoading] = useState<string | null>(null);
 
   const { subscribe } = useRunStream(workspace);

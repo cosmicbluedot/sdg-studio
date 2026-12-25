@@ -51,12 +51,7 @@ public class WorkspaceController {
                 "storageEngine", workspaceService.storageEngineLabel(),
                 "authMode", props.auth().mode(),
                 "correlatedGroupTypes", List.of("US_ADDRESS", "PERSON_EMAIL"),
-                "fakerPresets", List.of(
-                        "name.firstName", "name.lastName", "name.fullName",
-                        "internet.emailAddress", "company.name", "address.city",
-                        "address.stateAbbr", "address.zipCode", "phone.phoneNumber",
-                        "lorem.sentence", "lorem.word", "finance.iban"
-                )
+                "fakerPresets", dev.sdg.core.generator.FakerProviderRegistry.allPresetIds()
         );
     }
 

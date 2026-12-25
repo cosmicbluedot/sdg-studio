@@ -2,10 +2,10 @@ import {
   ActionIcon,
   Badge,
   Button,
-  Card,
   Divider,
   Group,
   NumberInput,
+  Paper,
   Select,
   Stack,
   Table,
@@ -13,10 +13,10 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { Layers, Plus, RotateCcw, Save, Trash2, Wand2 } from 'lucide-react';
+import { Layers, Plus, RotateCcw, Save, Sparkles, Trash2, Wand2 } from 'lucide-react';
 import { useState } from 'react';
 import type { ColumnRuleConfig, GeneratorType, ProjectConfig } from '../../types';
-import { EmptyState } from '../ui/EmptyState';
+import { buildFakerSelectData } from '../tables/fakerPresets';
 
 const TEMPLATE_TYPES: { value: GeneratorType; label: string }[] = [
   { value: 'PATTERN', label: 'Pattern Mask (e.g. CUST-#####)' },
@@ -27,22 +27,32 @@ const TEMPLATE_TYPES: { value: GeneratorType; label: string }[] = [
   { value: 'RANGE', label: 'Numeric Range' },
 ];
 
-const ENTERPRISE_FAKER_PRESETS = [
-  'finance.luhnCard',
-  'finance.routingNumber',
-  'finance.validIban',
-  'finance.cusip',
-  'finance.isin',
-  'healthcare.npi',
-  'auto.vin',
-  'id.validSsn',
-  'id.testSsn',
-  'id.testEin',
-  'name.fullName',
-  'company.name',
-  'commerce.productName',
-  'internet.emailAddress',
-  'phone.phoneNumber',
+const QUICK_STARTER_TEMPLATES: Array<{
+  key: string;
+  label: string;
+  rule: ColumnRuleConfig;
+  pattern?: string;
+}> = [
+  {
+    key: 'luhn_card',
+    label: 'Luhn Test Card',
+    rule: { type: 'FAKER', provider: 'finance.luhnCard' },
+    pattern: '*_CARD_NUM',
+  },
+  {
+    key: 'aba_routing',
+    label: 'ABA Routing',
+    rule: { type: 'FAKER', provider: 'finance.routingNumber' },
+    pattern: '*_ROUTING*',
+  },
+  { key: 'valid_iban', label: 'ISO IBAN', rule: { type: 'FAKER', provider: 'finance.validIban' }, pattern: '*_IBAN' },
+  { key: 'test_ssn', label: 'Test SSN (900-xx)', rule: { type: 'FAKER', provider: 'id.testSsn' }, pattern: '*_SSN' },
+  {
+    key: 'account_code',
+    label: 'Account Code',
+    rule: { type: 'PATTERN', mask: 'ACC-####-????' },
+    pattern: '*_ACCOUNT_CODE',
+  },
 ];
 
 function summarizeTemplate(r: ColumnRuleConfig): string {
@@ -102,6 +112,7 @@ export function ColumnTemplatesSection({
 
   const templates = config.templates ?? {};
   const patterns = config.templateColumnPatterns ?? {};
+  const templateCount = Object.keys(templates).length;
 
   function handleAddTemplate() {
     const key = tplName.trim().replace(/[^a-zA-Z0-9_-]+/g, '_');
@@ -129,6 +140,14 @@ export function ColumnTemplatesSection({
     setTplName('');
   }
 
+  function handleApplyStarter(starter: (typeof QUICK_STARTER_TEMPLATES)[number]) {
+    onConfigChange({
+      ...config,
+      templates: { ...templates, [starter.key]: starter.rule },
+      ...(starter.pattern ? { templateColumnPatterns: { ...patterns, [starter.pattern]: starter.key } } : {}),
+    });
+  }
+
   function handleDeleteTemplate(key: string) {
     const nextTpls = { ...templates };
     delete nextTpls[key];
@@ -150,43 +169,60 @@ export function ColumnTemplatesSection({
   }
 
   return (
-    <Card withBorder padding="md">
-      <Stack gap="md">
+    <section aria-label="Reusable Column Templates">
+      <Stack gap="sm">
         <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
-          <div>
+          <div style={{ minWidth: 0 }}>
             <Group gap="xs">
-              <Layers size={17} color="var(--mantine-color-gray-6)" />
-              <Title order={5}>Reusable Column Templates ({Object.keys(templates).length})</Title>
+              <Layers size={15} color="var(--mantine-color-indigo-5)" aria-hidden="true" />
+              <Title order={5}>Reusable Column Templates ({templateCount})</Title>
               {isDirty && (
                 <Badge size="xs" color="orange" variant="light">
                   Unsaved changes
                 </Badge>
               )}
             </Group>
-            <Text size="xs" c="dimmed">
-              Define reusable rules once (e.g., 9-digit member IDs, Luhn-valid test cards, ABA routing numbers) and
-              apply them across tables or auto-match by column name pattern.
+            <Text size="xs" c="dimmed" mt={2}>
+              Define shared column rules once and reuse them across tables or auto-bind by wildcard name pattern.
             </Text>
           </div>
           {canEdit && (
-            <Group gap="xs">
+            <Group gap="xs" wrap="nowrap">
+              {templateCount === 0 && !showTemplateForm && (
+                <Button
+                  size="xs"
+                  variant="light"
+                  color="indigo"
+                  leftSection={<Plus size={13} aria-hidden="true" />}
+                  onClick={() => setShowTemplateForm(true)}
+                >
+                  Add Column Template
+                </Button>
+              )}
               <Button
                 size="xs"
                 variant="default"
-                leftSection={<RotateCcw size={13} />}
+                leftSection={<RotateCcw size={13} aria-hidden="true" />}
                 disabled={!isDirty}
                 onClick={onRevertConfig}
               >
                 Revert
               </Button>
-              <Button size="xs" leftSection={<Save size={13} />} loading={saving} disabled={!isDirty} onClick={onSave}>
+              <Button
+                size="xs"
+                color="indigo"
+                leftSection={<Save size={13} aria-hidden="true" />}
+                loading={saving}
+                disabled={!isDirty}
+                onClick={onSave}
+              >
                 Save Changes
               </Button>
             </Group>
           )}
         </Group>
 
-        {Object.keys(templates).length > 0 && (
+        {templateCount > 0 && (
           <Table striped withTableBorder fz="xs">
             <Table.Thead>
               <Table.Tr>
@@ -228,27 +264,47 @@ export function ColumnTemplatesSection({
           </Table>
         )}
 
-        {Object.keys(templates).length === 0 && !showTemplateForm ? (
-          <EmptyState
-            compact
-            icon={<Layers size={16} />}
-            title="No reusable column templates yet"
-            description="Define shared masks, Luhn card generators, or domain patterns once and apply them across any table."
-            action={
-              canEdit ? (
-                <Button
-                  size="xs"
-                  variant="light"
-                  leftSection={<Plus size={13} />}
-                  onClick={() => setShowTemplateForm(true)}
-                >
-                  Add Column Template
-                </Button>
-              ) : undefined
-            }
-          />
+        {templateCount === 0 && !showTemplateForm ? (
+          <Paper
+            px="sm"
+            py="xs"
+            radius="md"
+            style={{ background: 'var(--sdg-surface-subtle)', border: '1px solid var(--sdg-border)' }}
+          >
+            <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+              <Group gap={6} wrap="nowrap">
+                <Sparkles size={13} color="var(--mantine-color-indigo-5)" aria-hidden="true" />
+                <Text size="xs" c="dimmed">
+                  No reusable column templates yet{canEdit ? ' — quick-add a starter or build a custom rule:' : '.'}
+                </Text>
+              </Group>
+              {canEdit && (
+                <Group gap={6} wrap="wrap">
+                  {QUICK_STARTER_TEMPLATES.map((starter) => (
+                    <Button
+                      key={starter.key}
+                      size="compact-xs"
+                      variant="default"
+                      leftSection={<Plus size={11} aria-hidden="true" />}
+                      onClick={() => handleApplyStarter(starter)}
+                    >
+                      {starter.label}
+                    </Button>
+                  ))}
+                </Group>
+              )}
+            </Group>
+          </Paper>
         ) : (
-          <>
+          <Stack
+            gap="sm"
+            p="sm"
+            style={{
+              borderRadius: 'var(--mantine-radius-md)',
+              background: 'var(--sdg-surface-subtle)',
+              border: '1px solid var(--sdg-border)',
+            }}
+          >
             <Group align="flex-end" gap="xs" wrap="wrap">
               <TextInput
                 size="xs"
@@ -309,9 +365,10 @@ export function ColumnTemplatesSection({
                 <Select
                   size="xs"
                   label="Provider / Domain Preset"
-                  w={210}
+                  w={280}
                   searchable
-                  data={ENTERPRISE_FAKER_PRESETS}
+                  maxDropdownHeight={320}
+                  data={buildFakerSelectData(tplProvider)}
                   value={tplProvider}
                   onChange={(v) => setTplProvider(v ?? 'finance.luhnCard')}
                 />
@@ -337,20 +394,21 @@ export function ColumnTemplatesSection({
               <Button
                 size="xs"
                 variant="light"
-                leftSection={<Plus size={13} />}
+                color="indigo"
+                leftSection={<Plus size={13} aria-hidden="true" />}
                 disabled={!tplName.trim()}
                 onClick={handleAddTemplate}
               >
                 Add Template
               </Button>
-              {Object.keys(templates).length === 0 && (
+              {templateCount === 0 && (
                 <Button size="xs" variant="subtle" color="gray" onClick={() => setShowTemplateForm(false)}>
                   Cancel
                 </Button>
               )}
             </Group>
 
-            {Object.keys(templates).length > 0 && (
+            {templateCount > 0 && (
               <>
                 <Divider label="Auto-Apply by Column Name Wildcard" labelPosition="left" />
 
@@ -406,7 +464,8 @@ export function ColumnTemplatesSection({
                   <Button
                     size="xs"
                     variant="light"
-                    leftSection={<Wand2 size={13} />}
+                    color="indigo"
+                    leftSection={<Wand2 size={13} aria-hidden="true" />}
                     disabled={!colPattern.trim() || !patternTemplate}
                     onClick={handleAddPattern}
                   >
@@ -415,9 +474,9 @@ export function ColumnTemplatesSection({
                 </Group>
               </>
             )}
-          </>
+          </Stack>
         )}
       </Stack>
-    </Card>
+    </section>
   );
 }

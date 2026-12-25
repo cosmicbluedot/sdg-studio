@@ -113,10 +113,16 @@ export function buildAutoMaskPatch(
 const ARTIFACT_PREVIEW_MAX_BYTES = 65_536;
 const ARTIFACT_PREVIEW_MAX_LINES = 250;
 
-export async function fetchRunArtifactPreview(
-  runId: string,
-  relPath: string
-): Promise<{ path: string; content: string; truncated: boolean; totalBytes?: number | null }> {
+export interface FetchedArtifactPreview {
+  path: string;
+  content: string;
+  truncated: boolean;
+  serverTruncated?: boolean;
+  totalBytes?: number | null;
+  shownLines?: number;
+}
+
+export async function fetchRunArtifactPreview(runId: string, relPath: string): Promise<FetchedArtifactPreview> {
   const res = await fetch(
     `/api/v1/runs/${encodeURIComponent(runId)}/files/${relPath}?maxBytes=${ARTIFACT_PREVIEW_MAX_BYTES}`
   );
@@ -133,12 +139,15 @@ export async function fetchRunArtifactPreview(
     lines = lines.slice(0, -1);
   }
   const lineTruncated = lines.length > ARTIFACT_PREVIEW_MAX_LINES;
+  const shown = lineTruncated ? lines.slice(0, ARTIFACT_PREVIEW_MAX_LINES) : lines;
   const truncated = serverTruncated || lineTruncated;
   return {
     path: relPath,
-    content: lineTruncated ? lines.slice(0, ARTIFACT_PREVIEW_MAX_LINES).join('\n') : lines.join('\n'),
+    content: shown.join('\n'),
     truncated,
+    serverTruncated,
     totalBytes,
+    shownLines: shown.length,
   };
 }
 

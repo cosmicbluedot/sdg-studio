@@ -41,7 +41,9 @@ export interface ArtifactPreviewFile {
   path: string;
   content: string;
   truncated: boolean;
+  serverTruncated?: boolean;
   totalBytes?: number | null;
+  shownLines?: number;
 }
 
 export function RunHeaderActionButtons({ run }: { run: RunStatusResponse }) {
@@ -210,9 +212,11 @@ export function ArtifactPreviewModal({ previewFile, onClose }: ArtifactPreviewMo
             </Text>
             {previewFile.truncated && (
               <Badge size="xs" color="gray" variant="light">
-                {previewFile.totalBytes
+                {previewFile.serverTruncated && previewFile.totalBytes
                   ? `Preview · first 64 KB of ${formatBytes(previewFile.totalBytes)}`
-                  : 'First 250 lines'}
+                  : previewFile.totalBytes
+                    ? `First ${previewFile.shownLines ?? 250} lines · ${formatBytes(previewFile.totalBytes)}`
+                    : `First ${previewFile.shownLines ?? 250} lines`}
               </Badge>
             )}
           </Group>
