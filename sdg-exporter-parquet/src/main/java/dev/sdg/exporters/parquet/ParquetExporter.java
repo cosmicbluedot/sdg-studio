@@ -4,69 +4,75 @@ import dev.sdg.core.config.TableMode;
 import dev.sdg.core.generator.GeneratedRow;
 import dev.sdg.core.generator.RowSink;
 import dev.sdg.core.schema.ColumnDef;
-import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.schema.TableDef;
-import org.apache.avro.Schema;
-import org.apache.avro.SchemaBuilder;
-import org.apache.avro.generic.GenericData;
-import org.apache.avro.generic.GenericRecord;
-import org.apache.parquet.avro.AvroParquetWriter;
+import org.apache.hadoop.conf.Configuration;
+import org.apache.parquet.conf.ParquetConfiguration;
 import org.apache.parquet.conf.PlainParquetConfiguration;
 import org.apache.parquet.hadoop.ParquetFileWriter;
 import org.apache.parquet.hadoop.ParquetWriter;
+import org.apache.parquet.hadoop.api.WriteSupport;
 import org.apache.parquet.hadoop.metadata.CompressionCodecName;
 import org.apache.parquet.io.LocalOutputFile;
+import org.apache.parquet.io.OutputFile;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.math.BigDecimal;
-import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 
 /**
- * Streaming Apache Parquet writer using pure Java NIO ({@link LocalOutputFile} +
- * {@link PlainParquetConfiguration}), avoiding Hadoop UGI/SecurityManager calls so it runs
- * cleanly on Java 25.
+ * Zero-Avro streaming Apache Parquet writer using direct {@link GeneratedRowWriteSupport} over
+ * pure Java NIO ({@link LocalOutputFile} + {@link PlainParquetConfiguration}), avoiding both
+ * Hadoop UGI/SecurityManager calls and per-row Avro {@code GenericData.Record} allocations.
  */
 public final class ParquetExporter implements RowSink, AutoCloseable {
 
-    private final Path outputDir;
+    /**
+     * Controls how {@code DECIMAL}, {@code DATE}, {@code TIME}, and {@code TIMESTAMP} columns are
+     * encoded in Parquet metadata.
+     */
+    public enum ParquetTypeMode {
+        /** Preserves legacy Avro-compatible {@code STRING} encoding for decimal/date/time/timestamp columns. */
+        STRING_COMPAT,
+        /** Emits native Parquet logical types ({@code DECIMAL(p,s)}, {@code DATE}, {@code TIME}, {@code TIMESTAMP}) for Snowflake/BigQuery/DuckDB/Spark. */
+        NATIVE_LOGICAL
+    }
 
-    private ParquetWriter<GenericRecord> activeWriter;
-    private Schema currentAvroSchema;
-    private List<ColumnDef> currentCols;
+    private final Path outputDir;
+    private final CompressionCodecName compressionCodec;
+    private final ParquetTypeMode typeMode;
+
+    private ParquetWriter<GeneratedRow> activeWriter;
 
     public ParquetExporter(Path outputDir) throws IOException {
-        this.outputDir = outputDir;
+        this(outputDir, CompressionCodecName.UNCOMPRESSED, ParquetTypeMode.STRING_COMPAT);
+    }
+
+    public ParquetExporter(Path outputDir, CompressionCodecName compressionCodec, ParquetTypeMode typeMode)
+            throws IOException {
+        this.outputDir = Objects.requireNonNull(outputDir, "outputDir must not be null");
+        this.compressionCodec = compressionCodec != null ? compressionCodec : CompressionCodecName.UNCOMPRESSED;
+        this.typeMode = typeMode != null ? typeMode : ParquetTypeMode.STRING_COMPAT;
         Files.createDirectories(outputDir);
     }
 
     @Override
     public void onTableStart(TableDef table, TableMode mode) {
         if (mode == TableMode.SKIP || mode == TableMode.EXISTING_DB) {
-            currentCols = null;
             return;
         }
         try {
             closeActive();
-            currentCols = table.generatableColumns();
-            currentAvroSchema = buildAvroSchema(table, currentCols);
-            Path outFile;
-            if (table.id().dataSource() != null) {
-                Path dsDir = outputDir.resolve(table.id().dataSource().replaceAll("[^A-Za-z0-9._-]", "_"));
-                Files.createDirectories(dsDir);
-                outFile = dsDir.resolve(table.id().sqlName().replaceAll("[^A-Za-z0-9._-]", "_") + ".parquet");
-            } else {
-                outFile = outputDir.resolve(table.id().sqlName().replaceAll("[^A-Za-z0-9._-]", "_") + ".parquet");
-            }
+            List<ColumnDef> cols = table.generatableColumns();
+            Path outFile = resolveOutputFile(table);
+            GeneratedRowWriteSupport writeSupport = new GeneratedRowWriteSupport(table, cols, typeMode);
 
-            activeWriter = AvroParquetWriter.<GenericRecord>builder(new LocalOutputFile(outFile))
-                    .withSchema(currentAvroSchema)
-                    .withDataModel(GenericData.get())
+            activeWriter = new DirectWriterBuilder(new LocalOutputFile(outFile), writeSupport)
                     .withConf(new PlainParquetConfiguration())
-                    .withCompressionCodec(CompressionCodecName.UNCOMPRESSED)
+                    .withCodecFactory(PureJavaCodecFactory.INSTANCE)
+                    .withCompressionCodec(compressionCodec)
                     .withWriteMode(ParquetFileWriter.Mode.OVERWRITE)
                     .build();
         } catch (IOException e) {
@@ -76,14 +82,9 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
 
     @Override
     public void onRow(GeneratedRow row) {
-        if (activeWriter == null || currentCols == null) return;
-        GenericRecord record = new GenericData.Record(currentAvroSchema);
-        for (ColumnDef col : currentCols) {
-            Object val = row.get(col.name());
-            record.put(sanitizeAvroName(col.name()), toAvroValue(val, col.logicalType()));
-        }
+        if (activeWriter == null) return;
         try {
-            activeWriter.write(record);
+            activeWriter.write(row);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -93,8 +94,6 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
     public void onTableEnd(TableDef table, long rowsEmitted) {
         try {
             closeActive();
-            currentCols = null;
-            currentAvroSchema = null;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -105,6 +104,27 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
         closeActive();
     }
 
+    private Path resolveOutputFile(TableDef table) throws IOException {
+        String fileName = sanitizePathSegment(table.id().sqlName()) + ".parquet";
+        if (table.id().dataSource() != null) {
+            Path dsDir = outputDir.resolve(sanitizePathSegment(table.id().dataSource()));
+            Files.createDirectories(dsDir);
+            return dsDir.resolve(fileName);
+        }
+        return outputDir.resolve(fileName);
+    }
+
+    private static String sanitizePathSegment(String raw) {
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            boolean ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                    || c == '.' || c == '_' || c == '-';
+            sb.append(ok ? c : '_');
+        }
+        return sb.toString();
+    }
+
     private void closeActive() throws IOException {
         if (activeWriter != null) {
             activeWriter.close();
@@ -112,46 +132,27 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
         }
     }
 
-    private static Schema buildAvroSchema(TableDef table, List<ColumnDef> cols) {
-        SchemaBuilder.FieldAssembler<Schema> fields = SchemaBuilder
-                .record(sanitizeAvroName(table.id().name()))
-                .namespace("dev.sdg.parquet")
-                .fields();
+    private static final class DirectWriterBuilder extends ParquetWriter.Builder<GeneratedRow, DirectWriterBuilder> {
+        private final GeneratedRowWriteSupport writeSupport;
 
-        for (ColumnDef col : cols) {
-            String fieldName = sanitizeAvroName(col.name());
-            Schema baseType = switch (col.logicalType()) {
-                case INTEGER -> Schema.create(Schema.Type.INT);
-                case BIGINT -> Schema.create(Schema.Type.LONG);
-                case DOUBLE -> Schema.create(Schema.Type.DOUBLE);
-                case BOOLEAN -> Schema.create(Schema.Type.BOOLEAN);
-                case BINARY -> Schema.create(Schema.Type.BYTES);
-                default -> Schema.create(Schema.Type.STRING);
-            };
-            Schema nullableType = Schema.createUnion(List.of(Schema.create(Schema.Type.NULL), baseType));
-            fields.name(fieldName).type(nullableType).withDefault(null);
+        private DirectWriterBuilder(OutputFile file, GeneratedRowWriteSupport writeSupport) {
+            super(file);
+            this.writeSupport = writeSupport;
         }
-        return fields.endRecord();
-    }
 
-    private static Object toAvroValue(Object val, LogicalType type) {
-        if (val == null) return null;
-        return switch (type) {
-            case INTEGER -> val instanceof Number n ? n.intValue() : Integer.parseInt(val.toString());
-            case BIGINT -> val instanceof Number n ? n.longValue() : Long.parseLong(val.toString());
-            case DOUBLE -> val instanceof Number n ? n.doubleValue() : Double.parseDouble(val.toString());
-            case BOOLEAN -> val instanceof Boolean b ? b : Boolean.parseBoolean(val.toString());
-            case BINARY -> val instanceof byte[] bytes ? ByteBuffer.wrap(bytes) : ByteBuffer.wrap(val.toString().getBytes());
-            case DECIMAL -> val instanceof BigDecimal bd ? bd.toPlainString() : val.toString();
-            default -> val.toString();
-        };
-    }
-
-    private static String sanitizeAvroName(String raw) {
-        String cleaned = raw.replaceAll("[^A-Za-z0-9_]", "_");
-        if (cleaned.isEmpty() || Character.isDigit(cleaned.charAt(0))) {
-            return "_" + cleaned;
+        @Override
+        protected DirectWriterBuilder self() {
+            return this;
         }
-        return cleaned;
+
+        @Override
+        protected WriteSupport<GeneratedRow> getWriteSupport(Configuration conf) {
+            return writeSupport;
+        }
+
+        @Override
+        protected WriteSupport<GeneratedRow> getWriteSupport(ParquetConfiguration conf) {
+            return writeSupport;
+        }
     }
 }

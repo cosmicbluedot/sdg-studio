@@ -6,9 +6,9 @@ import dev.sdg.core.generator.RowSink;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.TableDef;
 import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.StreamWriteFeature;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.core.json.JsonFactory;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -20,23 +20,27 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Streaming JSON / NDJSON exporter using Jackson 3 {@link JsonGenerator} for bounded memory on 100k+ rows.
+ * Streaming JSON / NDJSON exporter using a single reused Jackson 3 {@link JsonGenerator} per table
+ * for bounded memory and minimal allocation on multi-million-row runs.
  */
 public final class JsonExporter implements RowSink, AutoCloseable {
 
     private final Path outputDir;
     private final boolean ndjson;
-    private final ObjectMapper mapper = JsonMapper.builder()
-            .disable(StreamWriteFeature.AUTO_CLOSE_TARGET)
-            .build();
+    private final JsonFactory jsonFactory;
 
     private BufferedWriter writer;
     private JsonGenerator generator;
     private List<ColumnDef> currentCols;
+    private long rowsInCurrentTable;
 
     public JsonExporter(Path outputDir, boolean ndjson) throws IOException {
         this.outputDir = outputDir;
         this.ndjson = ndjson;
+        this.jsonFactory = JsonFactory.builder()
+                .disable(StreamWriteFeature.AUTO_CLOSE_TARGET)
+                .rootValueSeparator(ndjson ? "\n" : " ")
+                .build();
         Files.createDirectories(outputDir);
     }
 
@@ -49,11 +53,12 @@ public final class JsonExporter implements RowSink, AutoCloseable {
         try {
             closeActive();
             currentCols = table.generatableColumns();
+            rowsInCurrentTable = 0L;
             String ext = ndjson ? ".ndjson" : ".json";
             Path file = SqlScriptExporter.resolveTableFile(outputDir, table.id(), ext);
             writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8);
+            generator = jsonFactory.createGenerator(ObjectWriteContext.empty(), writer);
             if (!ndjson) {
-                generator = mapper.createGenerator(writer);
                 generator.writeStartArray();
             }
         } catch (IOException e) {
@@ -63,38 +68,29 @@ public final class JsonExporter implements RowSink, AutoCloseable {
 
     @Override
     public void onRow(GeneratedRow row) {
-        if (currentCols == null || writer == null) return;
-        try {
-            if (ndjson) {
-                try (JsonGenerator lineGen = mapper.createGenerator(writer)) {
-                    writeRowObject(lineGen, row);
-                }
-                writer.write('\n');
-            } else {
-                writeRowObject(generator, row);
-            }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        if (currentCols == null || generator == null) return;
+        writeRowObject(generator, row);
+        rowsInCurrentTable++;
     }
 
     private void writeRowObject(JsonGenerator gen, GeneratedRow row) {
         gen.writeStartObject();
-        for (ColumnDef col : currentCols) {
+        for (int i = 0, n = currentCols.size(); i < n; i++) {
+            ColumnDef col = currentCols.get(i);
             Object val = row.get(col.name());
             gen.writeName(col.name());
             if (val == null) {
                 gen.writeNull();
-            } else if (val instanceof Integer i) {
-                gen.writeNumber(i);
-            } else if (val instanceof Long l) {
-                gen.writeNumber(l);
+            } else if (val instanceof Integer iv) {
+                gen.writeNumber(iv);
+            } else if (val instanceof Long lv) {
+                gen.writeNumber(lv);
             } else if (val instanceof BigDecimal bd) {
                 gen.writeNumber(bd);
-            } else if (val instanceof Double d) {
-                gen.writeNumber(d);
-            } else if (val instanceof Boolean b) {
-                gen.writeBoolean(b);
+            } else if (val instanceof Double dv) {
+                gen.writeNumber(dv);
+            } else if (val instanceof Boolean bv) {
+                gen.writeBoolean(bv);
             } else {
                 gen.writeString(val.toString());
             }
@@ -119,14 +115,21 @@ public final class JsonExporter implements RowSink, AutoCloseable {
 
     private void closeActive() throws IOException {
         if (generator != null) {
-            generator.writeEndArray();
+            if (!ndjson) {
+                generator.writeEndArray();
+            }
+            generator.flush();
             generator.close();
             generator = null;
         }
         if (writer != null) {
+            if (ndjson && rowsInCurrentTable > 0L) {
+                writer.write('\n');
+            }
             writer.flush();
             writer.close();
             writer = null;
         }
+        rowsInCurrentTable = 0L;
     }
 }

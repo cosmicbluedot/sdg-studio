@@ -31,6 +31,7 @@ public final class CsvExporter implements RowSink, AutoCloseable {
 
     private CsvWriter activeWriter;
     private List<ColumnDef> currentCols;
+    private String[] rowBuffer;
 
     public CsvExporter(Path outputDir) throws IOException {
         this(outputDir, ',', true);
@@ -68,6 +69,7 @@ public final class CsvExporter implements RowSink, AutoCloseable {
         try {
             closeActive();
             currentCols = table.generatableColumns();
+            rowBuffer = new String[currentCols.size()];
             if (inMemoryBuffers != null) {
                 String key = SqlScriptExporter.resolveRelativeTableKey(table.id(), ".csv");
                 StringWriter sw = new StringWriter(4096);
@@ -94,8 +96,8 @@ public final class CsvExporter implements RowSink, AutoCloseable {
     @Override
     public void onRow(GeneratedRow row) {
         if (activeWriter == null || currentCols == null) return;
-        String[] record = new String[currentCols.size()];
-        for (int i = 0; i < currentCols.size(); i++) {
+        String[] record = rowBuffer;
+        for (int i = 0, n = currentCols.size(); i < n; i++) {
             Object val = row.get(currentCols.get(i).name());
             record[i] = val == null ? "" : val.toString();
         }
@@ -107,6 +109,7 @@ public final class CsvExporter implements RowSink, AutoCloseable {
         try {
             closeActive();
             currentCols = null;
+            rowBuffer = null;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

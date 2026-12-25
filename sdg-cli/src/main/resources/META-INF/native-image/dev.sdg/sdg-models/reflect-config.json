@@ -79,6 +79,8 @@
   { "name": "dev.sdg.exporters.BulkLoadReport", "allDeclaredFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
   { "name": "dev.sdg.exporters.BulkLoadReport$TableLoadStats", "allDeclaredFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
   { "name": "org.postgresql.Driver", "allPublicConstructors": true, "allPublicMethods": true },
+  { "name": "org.postgresql.PGConnection", "allPublicMethods": true },
+  { "name": "org.postgresql.copy.CopyManager", "allPublicMethods": true },
   { "name": "com.mysql.cj.jdbc.Driver", "allPublicConstructors": true, "allPublicMethods": true },
   { "name": "org.apache.parquet.column.values.bitpacking.LemireBitPackingBE", "allDeclaredFields": true, "allPublicFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },
   { "name": "org.apache.parquet.column.values.bitpacking.LemireBitPackingLE", "allDeclaredFields": true, "allPublicFields": true, "allDeclaredConstructors": true, "allDeclaredMethods": true },

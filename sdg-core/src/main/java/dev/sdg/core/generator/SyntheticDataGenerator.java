@@ -154,6 +154,7 @@ public final class SyntheticDataGenerator {
         deferredCyclesByReadyStep.clear();
         deferredRowsByTable.clear();
         rollupTracker.emitDeferredUpdates(sink, reportAccumulators, invariantEvaluator);
+        sink.flush();
 
         long durationMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
         double rps = (totalRows * 1000.0) / durationMs;

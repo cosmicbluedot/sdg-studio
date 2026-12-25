@@ -23,6 +23,12 @@ public interface RowSink {
     default void onTableEnd(TableDef table, long rowsEmitted) {}
 
     /**
+     * Flushes any buffered writes (such as batched deferred cycle or rollup updates) at the end
+     * of a generation run before quality reporting returns.
+     */
+    default void flush() {}
+
+    /**
      * Convenience sink retaining generated rows in memory (ideal for previews and tests).
      */
     final class InMemory implements RowSink {

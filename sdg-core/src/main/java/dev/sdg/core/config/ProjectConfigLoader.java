@@ -5,6 +5,8 @@ import dev.sdg.core.generator.DynamicDateParser;
 import dev.sdg.core.generator.SpelExpressionEvaluator;
 import dev.sdg.core.parser.DatabaseProfiler;
 import dev.sdg.core.schema.*;
+import org.snakeyaml.engine.v2.api.LoadSettings;
+import tools.jackson.dataformat.yaml.YAMLFactory;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.IOException;
@@ -19,31 +21,23 @@ import java.util.*;
 @PublicApi
 public final class ProjectConfigLoader {
 
-    private final YAMLMapper yamlMapper;
+    private static final int MAX_YAML_CODE_POINTS = 64 * 1024 * 1024;
+    private final YAMLMapper yamlMapper = YAMLMapper.builder(YAMLFactory.builder()
+            .loadSettings(LoadSettings.builder().setCodePointLimit(MAX_YAML_CODE_POINTS).build()).build()).build();
 
-    public ProjectConfigLoader() {
-        this.yamlMapper = YAMLMapper.builder().build();
-    }
+    public ProjectConfigLoader() {}
 
-    public ProjectConfig load(Path yamlPath) throws IOException {
-        return yamlMapper.readValue(Files.readString(yamlPath), ProjectConfig.class);
-    }
+    public ProjectConfig load(Path yamlPath) throws IOException { return yamlMapper.readValue(Files.readString(yamlPath), ProjectConfig.class); }
 
-    public ProjectConfig parseYaml(String yamlContent) {
-        return yamlMapper.readValue(yamlContent, ProjectConfig.class);
-    }
+    public ProjectConfig parseYaml(String yamlContent) { return yamlMapper.readValue(yamlContent, ProjectConfig.class); }
 
     public void save(ProjectConfig config, Path yamlPath) throws IOException {
         Path parent = yamlPath.getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
+        if (parent != null) Files.createDirectories(parent);
         Files.writeString(yamlPath, toYaml(config));
     }
 
-    public String toYaml(ProjectConfig config) {
-        return yamlMapper.writeValueAsString(config);
-    }
+    public String toYaml(ProjectConfig config) { return yamlMapper.writeValueAsString(config); }
 
     /**
      * Structured pre-flight validation returning both blocking {@link ValidationIssue.Severity#ERROR}s
