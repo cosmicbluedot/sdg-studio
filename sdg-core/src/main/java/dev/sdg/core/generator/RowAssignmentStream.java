@@ -86,7 +86,8 @@ final class RowAssignmentStream {
             Map<TableId, List<Map<String, Object>>> parentPools,
             LocalDateTime runReferenceTime,
             RandomGenerator rng,
-            StatisticalFidelityMonitor monitor
+            StatisticalFidelityMonitor monitor,
+            long targetRowsOverride
     ) {
         boolean hasScd2 = tc.getScd2() != null;
         boolean hasSplits = !tc.getSiblingSplits().isEmpty();
@@ -94,13 +95,13 @@ final class RowAssignmentStream {
         boolean hasStateMachine = tc.getStateMachine() != null && !tc.getStateMachine().getStates().isEmpty();
         boolean hasCondCard = !tc.getParentCardinalityRules().isEmpty();
         boolean hasMinMax = tc.getMinPerParent() != null && tc.getMaxPerParent() != null;
+        long effectiveTarget = targetRowsOverride >= 0L ? targetRowsOverride : Math.max(0L, tp.targetRows());
 
         // Fast path 1: Independent UNASSIGNED table (O(1) memory, supports > Integer.MAX_VALUE via long)
         if (!hasLifecycle && !hasStateMachine && !hasCondCard && !hasMinMax
                 && (!hasSplits || tp.activeForeignKeys().isEmpty())) {
-            long target = Math.max(0L, tp.targetRows());
             return new RowAssignmentStream(
-                    Kind.UNASSIGNED_FIXED, target, target,
+                    Kind.UNASSIGNED_FIXED, effectiveTarget, effectiveTarget,
                     null, null, 0, 0, null, null, null, null);
         }
 
@@ -109,9 +110,8 @@ final class RowAssignmentStream {
                 && !"ZIPF".equalsIgnoreCase(tc.getFkDistribution())) {
             ForeignKeyDef driverFk = ParentProjectionAnalyzer.resolveDrivingFk(tp, tc);
             if (driverFk == null) {
-                long target = Math.max(0L, tp.targetRows());
                 return new RowAssignmentStream(
-                        Kind.UNASSIGNED_FIXED, target, target,
+                        Kind.UNASSIGNED_FIXED, effectiveTarget, effectiveTarget,
                         null, null, 0, 0, null, null, null, null);
             }
             List<Map<String, Object>> eligible = RowAssignmentPlanner.filterParentPool(

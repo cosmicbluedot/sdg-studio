@@ -1,6 +1,7 @@
 package dev.sdg.core.generator;
 
 import dev.sdg.core.config.*;
+import dev.sdg.core.planner.ShardPlanner;
 import dev.sdg.core.planner.TablePlan;
 import dev.sdg.core.schema.*;
 import dev.sdg.core.stats.ConditionalGaussianCopula;
@@ -46,7 +47,8 @@ final class RowGenerationPipeline {
             StatisticalFidelityMonitor fidelityMonitor,
             RowSink sink,
             QualityReport.Accumulator acc,
-            BooleanSupplier isCancelled
+            BooleanSupplier isCancelled,
+            ShardPlanner.TableShardSlice shardSlice
     ) throws IOException {
         long tableSeed = TableGenerationPlanner.deriveSeed(config.getSeed(), tp.table().id().canonicalKey());
         Locale locale = Locale.forLanguageTag(config.getLocale());
@@ -54,7 +56,7 @@ final class RowGenerationPipeline {
                 tp, tc, config, workspaceDir, runReferenceTime,
                 retainedColumnsByTable, parentPools, marginalsByTable,
                 invariantEvaluator, fidelityMonitor, valueGenerator, resolveMaxRetries(tc),
-                () -> new Faker(locale, new Random(tableSeed)));
+                () -> new Faker(locale, new Random(tableSeed)), shardSlice);
         acc.bindLayout(ctx.layout);
 
         IndexedRow scratchRow = new IndexedRow(ctx.layout);
@@ -66,14 +68,15 @@ final class RowGenerationPipeline {
             if (isCancelled.getAsBoolean()) {
                 throw new RunCancelledException();
             }
-            TableConfig.ScenarioConfig activeScenario = ctx.scenarioSchedule.forRow(r);
+            long globalRowIdx = ctx.shardSlice.toGlobalRowIndex(r);
+            TableConfig.ScenarioConfig activeScenario = ctx.scenarioSchedule.forRow(globalRowIdx);
             RowAssignmentPlanner.RowAssignment assignment = stream.hasNext()
                     ? stream.next()
                     : RowAssignmentPlanner.RowAssignment.UNASSIGNED;
             Scd2PlanManager.Slot scd2Slot = ctx.scd2Manager != null ? ctx.scd2Manager.slotForRow((int) r) : null;
 
             generateSingleRow(
-                    ctx, r, activeScenario, assignment, scd2Slot,
+                    ctx, r, globalRowIdx, activeScenario, assignment, scd2Slot,
                     scratchRow, overflowEdgeCols, parentPools,
                     rollupTracker, invariantEvaluator, fidelityMonitor, sink, acc, isCancelled);
             r++;
@@ -85,12 +88,13 @@ final class RowGenerationPipeline {
             deferredRowsByTable.put(ctx.table.id(), ctx.ownDeferred);
         }
         sink.onTableEnd(ctx.table, r);
-        return r;
+        return ctx.shardSlice.suppressSink() ? 0L : r;
     }
 
     private void generateSingleRow(
             TableExecutionContext ctx,
             long r,
+            long globalRowIdx,
             TableConfig.ScenarioConfig activeScenario,
             RowAssignmentPlanner.RowAssignment assignment,
             Scd2PlanManager.Slot scd2Slot,
@@ -104,7 +108,7 @@ final class RowGenerationPipeline {
             QualityReport.Accumulator acc,
             BooleanSupplier isCancelled
     ) {
-        long rowSeed = TableGenerationPlanner.deriveSeed(ctx.tableSeed, r);
+        long rowSeed = TableGenerationPlanner.deriveSeed(ctx.tableSeed, globalRowIdx);
         RandomGenerator rowRng = new SplittableRandom(rowSeed);
         ParentContext finalParentCtx = ParentContext.EMPTY;
         IntervalSchedulePlanner.PendingSlots finalPendingIntervals = IntervalSchedulePlanner.PendingSlots.EMPTY;
@@ -169,7 +173,7 @@ final class RowGenerationPipeline {
                 }
             }
 
-            long attemptRowIdx = r + (long) attempt * ctx.retryStrideRows;
+            long attemptRowIdx = globalRowIdx + (long) attempt * ctx.retryStrideRows;
             edgeMask = populateForeignKeys(
                     ctx, attemptRowIdx, activeScenario, assignment, scd2Slot,
                     xorSelection, attemptRng, rowValues, parentCtxBuilder, parentPools,
@@ -245,7 +249,7 @@ final class RowGenerationPipeline {
                 break;
             } else if (attempt == ctx.maxRetries) {
                 if (!uniqueOk) {
-                    ctx.uniqueGuard.applyFallback(ctx.table, rowValues, r);
+                    ctx.uniqueGuard.applyFallback(ctx.table, rowValues, globalRowIdx);
                 }
                 ctx.uniqueGuard.record(rowValues);
                 if (ctx.hasRowInvariants) {
@@ -269,10 +273,12 @@ final class RowGenerationPipeline {
 
         FrozenIndexedRow frozen = rowValues.freeze();
         GeneratedRow genRow = new GeneratedRow(
-                ctx.table.id(), r, frozen,
+                ctx.table.id(), globalRowIdx, frozen,
                 activeScenario != null ? activeScenario.getName() : null);
         sink.onRow(genRow);
-        acc.recordFrozenRow(genRow, frozen, edgeMask, overflowEdgeCols);
+        if (!ctx.shardSlice.suppressSink()) {
+            acc.recordFrozenRow(genRow, frozen, edgeMask, overflowEdgeCols);
+        }
 
         if (ctx.ownPool != null) {
             if (ctx.hasSelfRefFks) {

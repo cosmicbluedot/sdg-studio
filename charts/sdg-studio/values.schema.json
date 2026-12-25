@@ -98,6 +98,22 @@
         "otlpEndpoint": { "type": "string" },
         "sampleRate": { "type": "number", "minimum": 0, "maximum": 1 }
       }
+    },
+    "shardedJob": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "shardCount": { "type": "integer", "minimum": 1 },
+        "parallelism": { "type": "integer", "minimum": 1 },
+        "mode": { "type": "string", "enum": ["COMPONENT", "FACT_RANGE", "ROOT_RANGE"] },
+        "rootTable": { "type": "string" },
+        "phase": { "type": "string", "enum": ["ALL", "REPLICATED", "SHARDED"] },
+        "format": { "type": "string", "minLength": 1 },
+        "projectFile": { "type": "string", "minLength": 1 },
+        "outputDir": { "type": "string", "minLength": 1 },
+        "parquetCompression": { "type": "string", "enum": ["UNCOMPRESSED", "SNAPPY", "GZIP", "ZSTD"] },
+        "parquetLogicalTypes": { "type": "boolean" }
+      }
     }
   }
 }

@@ -87,7 +87,9 @@ final class ComponentParallelExecutor {
         }
 
         List<IndexedInvariant> unmatchedInvariants = new ArrayList<>();
-        List<BusinessInvariantConfig> allInvariants = config.getInvariants();
+        List<BusinessInvariantConfig> allInvariants = (config.getSharding() != null && config.getSharding().isActive())
+                ? SyntheticDataGenerator.filterInvariantsForPlan(fullPlan, config.getInvariants())
+                : config.getInvariants();
         for (int i = 0; i < allInvariants.size(); i++) {
             BusinessInvariantConfig inv = allInvariants.get(i);
             Integer c = lookupCompByName(compByNameUpper, inv.getTable());
@@ -265,7 +267,8 @@ final class ComponentParallelExecutor {
                     totalRows += rowPipeline.generateTableRows(
                             tp, tc, config, workspaceDir, runReferenceTime,
                             retainedColumnsByTable, parentPools, marginalsByTable, deferredRowsByTable,
-                            rollupTracker, invariantEvaluator, fidelityMonitor, sink, acc, isCancelled);
+                            rollupTracker, invariantEvaluator, fidelityMonitor, sink, acc, isCancelled,
+                            dev.sdg.core.planner.ShardPlanner.TableShardSlice.IDENTITY);
                 }
 
                 acc.sealColumns();

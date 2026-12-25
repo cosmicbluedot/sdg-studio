@@ -108,6 +108,25 @@ Stress-testing at 3,000 tables × 5.63M rows exposed and led directly to eight a
 | **300 tables · 600 rules** (`-Xmx1g`) | `PARQUET` | 360,951 | 14,638 ms | **24,658 rows/s** | 537 / 1024 MB | **140 / 140** |
 | **150 tables · 300 rules** (Live PG 19) | `LIVE JDBC` (`PG_COPY`) | **180,685** | 34,089 ms | **5,300 rows/s** | 186 / 512 MB | **70 / 70** (150 tables + 150 FKs provisioned, 0 DB errors) |
 
+## 8. Zero-Alloc Engine, Multi-Core Component Parallelism, 10,000-Table & 100M-Row Scale-Up (`-Xmx512m`)
+
+Following JFR profiling on OpenJDK 25, four architectural upgrades (zero new third-party dependencies, 100% SHA-256 golden determinism preserved) delivered **7.7×–9.9× higher enterprise throughput**, **10,000-table** and **100M-row** single-JVM generation inside a strict **`-Xmx512m`** heap, and stateless horizontal sharding:
+
+- **Exporter Fast Paths & Supply-Chain Diet:** Direct zero-Avro Parquet `RecordConsumer` writer with pure-Java `UNCOMPRESSED`/`SNAPPY`/`GZIP`/`ZSTD` compression and `--parquet-logical-types` (`DECIMAL(p,s)`/`DATE`/`TIME`/`TIMESTAMP` in UTC), reused Jackson 3 NDJSON `JsonGenerator`, reused CSV row buffers, and `DeferredUpdateBatcher` batching deferred JDBC updates by canonical SQL shape. Runtime CLI uber-JAR carries **0 Avro**, **0 Jackson 2**, and **0 `commons-compress`** classes.
+- **Core Zero-Alloc & HotSpot C2 Sympathy:** Cached `TableId`, O(1) `IntervalSchedulePlanner` slot arrays, `TableColumnLayout` + `IndexedRow`/`FrozenIndexedRow` zero-copy row snapshots with `UNSET` sentinel, precompiled `CompiledColumnPlan` (`CODE_SET` prefix-sum binary search, cached univariate/seasonal distributions, pre-resolved `AUTO` heuristics), native case-insensitive `ColumnarRowPool.RowView`, direct columnar FK reads, table-scoped ordinal `FastSpelCompiler`, lazy `Faker`, and ordinal `QualityReport.Accumulator`.
+- **Multi-Core Streaming & 10k/100M Scale:** Dynamic-spill O(1)-memory `VirtualSequencePool`, lazy streaming `RowAssignmentStream`, SCD2 entity eviction, complete connectivity graph (FKs + deferred cycles + polymorphic FKs + rollups + cross-table invariants), deterministic per-tracker `StatisticalFidelityMonitor`, and bounded platform-thread `ComponentParallelExecutor` (`--workers`).
+- **Stateless Horizontal Sharding:** `--shard-index` / `--shard-count` / `--shard-mode=COMPONENT|FACT_RANGE|ROOT_RANGE` (Modular-Stride-Interleaved) with fail-fast pre-flight validation, deterministic `ORDER BY` in `JdbcExistingKeyProvider`, shard-namespaced outputs, and opt-in Kubernetes `batch/v1` `Indexed` `Job` Helm chart support.
+
+| Workload & Heap Cap | Sink / Mode | Rows Generated | Duration | Throughput | Peak Heap | Invariants / Notes |
+|---|---|---:|---:|---:|---:|---|
+| **3,000 tables · 3,000 rules** (`-Xmx512m`, 1 core) | `IN_MEMORY` | **5,629,477** | **10,395 ms** | **541,556 rows/s** | 229 / 512 MB | **700 / 700** (**7.7×** vs 80.1 s baseline) |
+| **3,000 tables · 3,000 rules** (`-Xmx512m`, 6 cores) | `IN_MEMORY` | **5,629,477** | **8,070 ms** | **697,581 rows/s** | 292 / 512 MB | **700 / 700** (**9.9×** vs baseline, 1-vs-N SHA-256 bit-exact) |
+| **10,000 tables · 666 cycles · 3,000 rules** (`-Xmx512m`, 6 cores) | `IN_MEMORY` | **10,713,336** | **8,830 ms** | **1,213,288 rows/s** | 356 / 512 MB | **700 / 700** (`build+validate+plan` = 718 ms total) |
+| **100,000,000 relational rows** (`-Xmx512m`, 1 core) | `IN_MEMORY` | **100,000,000** | **72,874 ms** | **1,372,232 rows/s** | ≤ 512 MB | Zero OOM via `VirtualSequencePool` + `RowAssignmentStream` |
+| **300 tables · 300 rules** (`-Xmx512m`) | `NDJSON` | 112,582 | **645 ms** | **174,546 rows/s** | 100 / 512 MB | **7.4×** faster vs 23,607 rows/s baseline |
+| **300 tables · 300 rules** (`-Xmx512m`) | `PARQUET` | 112,582 | **1,860 ms** | **60,528 rows/s** | 186 / 512 MB | **2.45×** faster (zero-Avro direct `RecordConsumer`) |
+| **150 tables · 150 FKs** (Live PG 19) | `PG_COPY` + batched updates | **112,649** | **4,476 ms** | **25,167 rows/s** | ≤ 512 MB | **4.75×** faster vs 5,300 rows/s baseline; 0 FK errors |
+
 ## Reproduce Locally
 
 ```bash

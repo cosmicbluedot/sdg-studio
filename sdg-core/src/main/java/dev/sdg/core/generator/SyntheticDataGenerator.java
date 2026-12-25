@@ -4,6 +4,7 @@ import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.config.*;
 import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
+import dev.sdg.core.planner.ShardPlanner;
 import dev.sdg.core.planner.TablePlan;
 import dev.sdg.core.schema.*;
 import dev.sdg.core.stats.ConditionalGaussianCopula;
@@ -31,6 +32,7 @@ import java.util.random.RandomGenerator;
 public final class SyntheticDataGenerator {
 
     private static final int MAX_PARALLEL_WAVE_ROWS = 50_000;
+    private static final RowSink NO_OP_SINK = row -> {};
 
     private final DependencyPlanner planner = new DependencyPlanner();
     private final ColumnValueGenerator valueGenerator = new ColumnValueGenerator();
@@ -69,14 +71,17 @@ public final class SyntheticDataGenerator {
         long startNanos = System.nanoTime();
         LocalDateTime runReferenceTime = TableGenerationPlanner.resolveReferenceDateTime(config);
 
-        GenerationPlan plan = planner.plan(schema, config);
+        GenerationPlan fullPlan = planner.plan(schema, config);
+        ShardPlanner.ShardPlan shardPlan = ShardPlanner.planForShard(fullPlan, config);
+        GenerationPlan plan = shardPlan.scopedPlan();
+        boolean hasShardedSlices = !shardPlan.slicesByTable().isEmpty();
 
         int configuredWorkers = config.getWorkers() != null ? config.getWorkers() : 0;
         int resolvedWorkers = configuredWorkers > 0
                 ? configuredWorkers
                 : Math.min(Runtime.getRuntime().availableProcessors(), 8);
 
-        if (plan.components().size() >= 2 && resolvedWorkers > 1 && sink.supportsParallelComponents()) {
+        if (plan.components().size() >= 2 && resolvedWorkers > 1 && sink.supportsParallelComponents() && !hasShardedSlices) {
             ComponentParallelExecutor.ParallelRunOutcome outcome = ComponentParallelExecutor.execute(
                     plan, config, sink, workspaceDir, existingKeyProvider,
                     runReferenceTime, rowPipeline, resolvedWorkers, isCancelled);
@@ -109,7 +114,10 @@ public final class SyntheticDataGenerator {
         ParentProjectionAnalyzer.ProjectionPlan projectionPlan = ParentProjectionAnalyzer.analyze(plan, config);
         Map<TableId, Set<String>> retainedColumnsByTable = projectionPlan.retainedColumnsByTable();
         RollupTracker rollupTracker = new RollupTracker(plan, config, retainedColumnsByTable);
-        InvariantEvaluator invariantEvaluator = new InvariantEvaluator(plan, config);
+        List<BusinessInvariantConfig> scopedInvariants = (config.getSharding() != null && config.getSharding().isActive())
+                ? filterInvariantsForPlan(plan, config.getInvariants())
+                : config.getInvariants();
+        InvariantEvaluator invariantEvaluator = new InvariantEvaluator(plan, config, scopedInvariants);
         StatisticalFidelityMonitor fidelityMonitor = new StatisticalFidelityMonitor(config.getSeed());
         Map<TableId, Map<String, ConditionalGaussianCopula.MarginalAdapter>> marginalsByTable = new HashMap<>();
 
@@ -126,7 +134,7 @@ public final class SyntheticDataGenerator {
             if (isCancelled.getAsBoolean()) {
                 throw new RunCancelledException();
             }
-            if (canParallelizeWave(wave, config, rollupTracker)) {
+            if (!hasShardedSlices && canParallelizeWave(wave, config, rollupTracker)) {
                 totalRows += executeParallelWave(
                         wave, config, workspaceDir, runReferenceTime, retainedColumnsByTable,
                         parentPools, marginalsByTable, deferredRowsByTable, rollupTracker,
@@ -139,29 +147,32 @@ public final class SyntheticDataGenerator {
                     TablePlan tp = wave.tables().get(i);
                     TableDef table = tp.table();
                     TableConfig tc = config.findTableConfig(table.id()).orElse(new TableConfig());
+                    ShardPlanner.TableShardSlice shardSlice = shardPlan.sliceFor(table.id());
+                    RowSink tableSink = shardSlice.suppressSink() ? NO_OP_SINK : sink;
                     QualityReport.Accumulator acc = new QualityReport.Accumulator(table.id(), tp.mode());
                     reportAccumulators.put(table.id(), acc);
 
-                    sink.onTableStart(table, tp.mode());
+                    tableSink.onTableStart(table, tp.mode());
 
                     if (tp.mode() == TableMode.SKIP) {
-                        sink.onTableEnd(table, 0);
+                        tableSink.onTableEnd(table, 0);
                     } else if (tp.mode() == TableMode.EXISTING_DB) {
                         Set<String> needed = retainedColumnsByTable.getOrDefault(table.id(), Set.copyOf(table.primaryKeyColumns()));
                         List<Map<String, Object>> existing = existingKeyProvider.loadExistingKeys(table, needed);
                         ColumnarRowPool existingPool = new ColumnarRowPool(table, needed);
                         for (Map<String, Object> row : existing) existingPool.addProjected(row);
                         parentPools.put(table.id(), existingPool);
-                        sink.onTableEnd(table, 0);
+                        tableSink.onTableEnd(table, 0);
                     } else if (tp.mode() == TableMode.SEED_FILE) {
-                        totalRows += streamSeedFileTable(
-                                table, tc, workspaceDir, retainedColumnsByTable, sink, acc, parentPools,
+                        long seededRows = streamSeedFileTable(
+                                table, tc, workspaceDir, retainedColumnsByTable, tableSink, acc, parentPools,
                                 rollupTracker, invariantEvaluator, isCancelled);
+                        if (!shardSlice.suppressSink()) totalRows += seededRows;
                     } else {
                         totalRows += rowPipeline.generateTableRows(
                                 tp, tc, config, workspaceDir, runReferenceTime,
                                 retainedColumnsByTable, parentPools, marginalsByTable, deferredRowsByTable,
-                                rollupTracker, invariantEvaluator, fidelityMonitor, sink, acc, isCancelled);
+                                rollupTracker, invariantEvaluator, fidelityMonitor, tableSink, acc, isCancelled, shardSlice);
                     }
 
                     // Finalize per-table column distinct buffers, flush ready rollups & deferred cycles,
@@ -170,8 +181,8 @@ public final class SyntheticDataGenerator {
                     acc.sealColumns();
                     flushDeferredCyclesAtStep(
                             completedStepIdx, deferredCyclesByReadyStep, remainingDeferredCountBySource,
-                            config, parentPools, deferredRowsByTable, sink, reportAccumulators);
-                    rollupTracker.onTableComplete(table.id(), sink, reportAccumulators, invariantEvaluator);
+                            config, parentPools, deferredRowsByTable, tableSink, reportAccumulators);
+                    rollupTracker.onTableComplete(table.id(), tableSink, reportAccumulators, invariantEvaluator);
                     invariantEvaluator.onStepComplete(completedStepIdx);
 
                     // Free parent pools & copula marginals whose final consumer table has now completed (bounded RAM on 50–3,000+ tables)
@@ -310,7 +321,8 @@ public final class SyntheticDataGenerator {
                     long emitted = rowPipeline.generateTableRows(
                             tp, tc, config, workspaceDir, runReferenceTime,
                             retainedColumnsByTable, localParents, localMarginals, localDeferred,
-                            rollupTracker, invariantEvaluator, localFidelity, buffer, acc, isCancelled);
+                            rollupTracker, invariantEvaluator, localFidelity, buffer, acc, isCancelled,
+                            ShardPlanner.TableShardSlice.IDENTITY);
                     return new ParallelTableResult(
                             tp, emitted, acc, buffer.rowsFor(table.id()),
                             localParents.getOrDefault(table.id(), List.of()),
@@ -478,5 +490,29 @@ public final class SyntheticDataGenerator {
             sink.onDeferredUpdate(defFk.sourceTable(), ref.pkValues(), fkUpdates);
             if (acc != null) acc.incrementDeferredUpdates();
         }
+    }
+
+    static List<BusinessInvariantConfig> filterInvariantsForPlan(
+            GenerationPlan plan, List<BusinessInvariantConfig> invariants
+    ) {
+        if (invariants == null || invariants.isEmpty()) return List.of();
+        Set<String> namesUpper = HashSet.newHashSet(plan.insertOrder().size() * 3);
+        for (TablePlan tp : plan.insertOrder()) {
+            TableId id = tp.table().id();
+            namesUpper.add(id.qualifiedName().toUpperCase(Locale.ROOT));
+            namesUpper.add(id.sqlName().toUpperCase(Locale.ROOT));
+            namesUpper.add(id.name().toUpperCase(Locale.ROOT));
+        }
+        List<BusinessInvariantConfig> filtered = new ArrayList<>();
+        for (BusinessInvariantConfig inv : invariants) {
+            if (inv == null || inv.getTable() == null) continue;
+            String key = inv.getTable().trim().toUpperCase(Locale.ROOT);
+            int dot = key.lastIndexOf('.');
+            String bare = (dot > 0 && dot < key.length() - 1) ? key.substring(dot + 1) : key;
+            if (namesUpper.contains(key) || namesUpper.contains(bare)) {
+                filtered.add(inv);
+            }
+        }
+        return filtered;
     }
 }
