@@ -44,6 +44,7 @@ interface YamlCiCdViewProps {
   yamlText: string;
   isYamlDirty: boolean;
   canEdit?: boolean;
+  hideInlineSaveActions?: boolean;
   currentVersion: number | null;
   storageMode: string;
   storageEngine: string;
@@ -60,6 +61,7 @@ export function YamlCiCdView({
   yamlText,
   isYamlDirty,
   canEdit = true,
+  hideInlineSaveActions = false,
   currentVersion,
   storageMode,
   storageEngine,
@@ -253,7 +255,7 @@ export function YamlCiCdView({
                 >
                   Download
                 </Button>
-                {canEdit && (
+                {canEdit && !hideInlineSaveActions && (
                   <>
                     <Button
                       size="xs"

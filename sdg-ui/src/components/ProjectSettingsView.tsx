@@ -26,6 +26,7 @@ interface ProjectSettingsViewProps {
   config: ProjectConfig;
   isDirty: boolean;
   canEdit: boolean;
+  hideInlineSaveActions?: boolean;
   myRole: string;
   canManage: boolean;
   canCreateProject: boolean;
@@ -45,6 +46,7 @@ export function ProjectSettingsView({
   config,
   isDirty,
   canEdit,
+  hideInlineSaveActions = false,
   myRole,
   canManage,
   canCreateProject,
@@ -233,6 +235,7 @@ export function ProjectSettingsView({
               config={config}
               isDirty={isDirty}
               canEdit={canEdit}
+              hideInlineSaveActions={hideInlineSaveActions}
               canManage={canManage}
               allowProjectDelete={allowProjectDelete}
               onConfigChange={onConfigChange}

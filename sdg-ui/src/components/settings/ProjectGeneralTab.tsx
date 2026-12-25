@@ -33,6 +33,7 @@ interface ProjectGeneralTabProps {
   config: ProjectConfig;
   isDirty: boolean;
   canEdit: boolean;
+  hideInlineSaveActions?: boolean;
   canManage: boolean;
   allowProjectDelete: boolean;
   onConfigChange: (updated: ProjectConfig) => void;
@@ -46,6 +47,7 @@ export function ProjectGeneralTab({
   config,
   isDirty,
   canEdit,
+  hideInlineSaveActions = false,
   canManage,
   allowProjectDelete,
   onConfigChange,
@@ -91,7 +93,7 @@ export function ProjectGeneralTab({
                 across this project.
               </Text>
             </div>
-            {canEdit && (
+            {canEdit && !hideInlineSaveActions && (
               <Group gap="xs">
                 <Button
                   size="xs"

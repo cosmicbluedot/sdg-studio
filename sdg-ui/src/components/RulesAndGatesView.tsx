@@ -14,6 +14,7 @@ interface RulesAndGatesViewProps {
   config: ProjectConfig;
   isDirty: boolean;
   canEdit?: boolean;
+  hideInlineSaveActions?: boolean;
   activeTab: RulesAndGatesTab;
   onTabChange: (tab: RulesAndGatesTab) => void;
   onConfigChange: (updated: ProjectConfig) => void;
@@ -28,6 +29,7 @@ export function RulesAndGatesView({
   config,
   isDirty,
   canEdit = true,
+  hideInlineSaveActions = false,
   activeTab,
   onTabChange,
   onConfigChange,
@@ -76,6 +78,7 @@ export function RulesAndGatesView({
             config={config}
             isDirty={isDirty}
             canEdit={canEdit}
+            hideInlineSaveActions={hideInlineSaveActions}
             onConfigChange={onConfigChange}
             onSaveConfig={onSaveConfig}
             onRevertConfig={onRevertConfig}
@@ -89,6 +92,7 @@ export function RulesAndGatesView({
             config={config}
             isDirty={isDirty}
             canEdit={canEdit}
+            hideInlineSaveActions={hideInlineSaveActions}
             onConfigChange={onConfigChange}
             onSaveConfig={onSaveConfig}
             onRevertConfig={onRevertConfig}

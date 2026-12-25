@@ -9,6 +9,7 @@ interface TemplatesViewProps {
   config: ProjectConfig;
   isDirty: boolean;
   canEdit?: boolean;
+  hideInlineSaveActions?: boolean;
   onConfigChange: (updated: ProjectConfig) => void;
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
   onRevertConfig: () => void;
@@ -20,6 +21,7 @@ export function TemplatesView({
   config,
   isDirty,
   canEdit = true,
+  hideInlineSaveActions = false,
   onConfigChange,
   onSaveConfig,
   onRevertConfig,
@@ -43,6 +45,7 @@ export function TemplatesView({
           config={config}
           isDirty={isDirty}
           canEdit={canEdit}
+          hideInlineSaveActions={hideInlineSaveActions}
           saving={saving}
           onConfigChange={onConfigChange}
           onSave={handleSave}

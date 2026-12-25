@@ -1,7 +1,5 @@
 import {
-  Alert,
   Badge,
-  Box,
   Button,
   Card,
   Checkbox,
@@ -17,9 +15,8 @@ import {
   Switch,
   Text,
   Tooltip,
-  UnstyledButton,
 } from '@mantine/core';
-import { ChevronDown, ChevronUp, Play, SlidersHorizontal, Users } from 'lucide-react';
+import { Play, SlidersHorizontal, Users } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { ParquetCompressionCodec } from '../../api/runsApi';
 import {
@@ -35,6 +32,7 @@ import {
 import { dataSourceColor } from '../DataSourcesView';
 import { RuleExamplePopover } from '../RuleExamplePopover';
 import { ProjectPageTitle } from '../ui/ProjectNamePill';
+import { StudioDisclosureBand } from '../ui/StudioDisclosureBand';
 import { ValidationIssuesBanner } from '../ValidationIssuesBanner';
 import { JdbcTargetCard } from './JdbcTargetCard';
 import { isSecretReference } from './runTargetStorage';
@@ -148,7 +146,6 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
     executionOptions.parquetLogicalTypes && 'Logical Types',
     executionOptions.noManifest && 'No Manifest',
   ].filter(Boolean);
-  const EngineToggleIcon = showEngineOptions ? ChevronUp : ChevronDown;
   const provisionSpec = provisionDs ? targets[provisionDs.id] : undefined;
   const provisionRawPass = provisionSpec?.password ?? '';
   const provisionPassIsRef = isSecretReference(provisionRawPass);
@@ -199,6 +196,20 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
     return { total: result.size, parents, children };
   }, [scopeMode, subsetTables, includeChildTables, tables]);
 
+  const isSaveAndRun = Boolean(props.hasUnsavedChanges && canEdit && props.onSaveDraft);
+
+  async function handleLaunchClick() {
+    if (isSaveAndRun && props.onSaveDraft) {
+      setSavingDraft(true);
+      try {
+        await props.onSaveDraft();
+      } finally {
+        setSavingDraft(false);
+      }
+    }
+    props.onStartRun();
+  }
+
   return (
     <Card withBorder shadow="xs" padding="md">
       <Stack gap="md">
@@ -230,50 +241,24 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
                   ? 'Read-only access (VIEWER) — requires RUNNER role or higher'
                   : hasBlockingErrors
                     ? 'Resolve blocking configuration conflicts below before running'
-                    : 'Launch synthetic data generation'
+                    : isSaveAndRun
+                      ? 'Save unsaved rule edits and launch synthetic data generation'
+                      : 'Launch synthetic data generation'
               }
-              disabled={canRun && !hasBlockingErrors}
+              disabled={canRun && !hasBlockingErrors && !isSaveAndRun}
             >
               <Button
                 size="sm"
                 leftSection={<Play size={15} />}
-                loading={props.launching}
+                loading={props.launching || savingDraft}
                 disabled={!canRun || hasBlockingErrors}
-                onClick={props.onStartRun}
+                onClick={() => void handleLaunchClick()}
               >
-                Run Generator
+                {isSaveAndRun ? 'Save & Run' : 'Run Generator'}
               </Button>
             </Tooltip>
           </Group>
         </Group>
-
-        {props.hasUnsavedChanges && (
-          <Alert color="orange" variant="light" py={8}>
-            <Group justify="space-between" align="center" gap="xs" wrap="wrap">
-              <Text size="xs">
-                You have unsaved rule changes. Save them before running so your latest curves and rules are included.
-              </Text>
-              {canEdit && props.onSaveDraft && (
-                <Button
-                  size="compact-xs"
-                  variant="light"
-                  color="orange"
-                  loading={savingDraft}
-                  onClick={async () => {
-                    setSavingDraft(true);
-                    try {
-                      await props.onSaveDraft?.();
-                    } finally {
-                      setSavingDraft(false);
-                    }
-                  }}
-                >
-                  Save Changes
-                </Button>
-              )}
-            </Group>
-          </Alert>
-        )}
 
         {props.validationIssues.length > 0 && (
           <ValidationIssuesBanner
@@ -375,81 +360,63 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
           </Paper>
         )}
 
-        {/* Calm collapsible Engine & Parquet execution options inset band */}
-        <Box
-          px="sm"
-          py={8}
-          style={{ background: 'var(--sdg-surface-subtle)', borderRadius: 'var(--mantine-radius-md)' }}
+        {/* Calm collapsible Engine & Parquet execution options disclosure band */}
+        <StudioDisclosureBand
+          title="Engine & Parquet Options"
+          icon={<SlidersHorizontal size={14} aria-hidden="true" style={{ color: 'var(--mantine-color-dimmed)' }} />}
+          opened={showEngineOptions}
+          onToggle={setShowEngineOptions}
+          badge={
+            activeEngineSummary.length > 0 ? (
+              <Badge size="xs" variant="light" color="indigo" style={{ textTransform: 'none' }}>
+                {activeEngineSummary.join(' · ')}
+              </Badge>
+            ) : undefined
+          }
         >
-          <UnstyledButton
-            type="button"
-            w="100%"
-            aria-expanded={showEngineOptions}
-            onClick={() => setShowEngineOptions((open) => !open)}
-          >
-            <Group justify="space-between" align="center" gap="xs" wrap="wrap">
-              <Group gap="xs" align="center" wrap="wrap">
-                <SlidersHorizontal size={14} aria-hidden="true" style={{ color: 'var(--mantine-color-dimmed)' }} />
-                <Text size="xs" fw={600}>
-                  Engine &amp; Parquet Options
-                </Text>
-                {activeEngineSummary.length > 0 && (
-                  <Badge size="xs" variant="light" color="indigo" style={{ textTransform: 'none' }}>
-                    {activeEngineSummary.join(' · ')}
-                  </Badge>
-                )}
-              </Group>
-              <EngineToggleIcon size={14} aria-hidden="true" style={{ color: 'var(--mantine-color-dimmed)' }} />
-            </Group>
-          </UnstyledButton>
-
-          {showEngineOptions && (
-            <Stack gap="sm" mt="sm">
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-                <Select
-                  size="xs"
-                  label="Parallel Workers"
-                  description="Worker threads used during table generation"
-                  data={WORKER_OPTIONS}
-                  value={String(executionOptions.workers)}
-                  allowDeselect={false}
-                  onChange={(v) => onExecutionOptionsChange?.({ workers: Number(v ?? '0') })}
-                />
-                <Select
-                  size="xs"
-                  label="Parquet Compression"
-                  description={
-                    hasParquet ? 'Codec applied to Parquet output' : 'Applies when Parquet format is selected'
-                  }
-                  data={PARQUET_COMPRESSION_OPTIONS}
-                  value={executionOptions.parquetCompression}
-                  allowDeselect={false}
-                  onChange={(v) =>
-                    onExecutionOptionsChange?.({
-                      parquetCompression: (v as ParquetCompressionCodec) ?? 'UNCOMPRESSED',
-                    })
-                  }
-                />
-              </SimpleGrid>
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-                <Switch
-                  size="xs"
-                  label="Parquet Native Logical Types"
-                  description="Emit native DECIMAL / DATE / TIMESTAMP for Snowflake, BigQuery, DuckDB, Spark"
-                  checked={executionOptions.parquetLogicalTypes}
-                  onChange={(e) => onExecutionOptionsChange?.({ parquetLogicalTypes: e.currentTarget.checked })}
-                />
-                <Switch
-                  size="xs"
-                  label="Skip Rollback Manifest"
-                  description={`Disable per-row JDBC rollback manifest for high-volume bulk loads${needsJdbc ? '' : ' (JDBC)'}`}
-                  checked={executionOptions.noManifest}
-                  onChange={(e) => onExecutionOptionsChange?.({ noManifest: e.currentTarget.checked })}
-                />
-              </SimpleGrid>
-            </Stack>
-          )}
-        </Box>
+          <Stack gap="sm">
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+              <Select
+                size="xs"
+                label="Parallel Workers"
+                description="Worker threads used during table generation"
+                data={WORKER_OPTIONS}
+                value={String(executionOptions.workers)}
+                allowDeselect={false}
+                onChange={(v) => onExecutionOptionsChange?.({ workers: Number(v ?? '0') })}
+              />
+              <Select
+                size="xs"
+                label="Parquet Compression"
+                description={hasParquet ? 'Codec applied to Parquet output' : 'Applies when Parquet format is selected'}
+                data={PARQUET_COMPRESSION_OPTIONS}
+                value={executionOptions.parquetCompression}
+                allowDeselect={false}
+                onChange={(v) =>
+                  onExecutionOptionsChange?.({
+                    parquetCompression: (v as ParquetCompressionCodec) ?? 'UNCOMPRESSED',
+                  })
+                }
+              />
+            </SimpleGrid>
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+              <Switch
+                size="xs"
+                label="Parquet Native Logical Types"
+                description="Emit native DECIMAL / DATE / TIMESTAMP for Snowflake, BigQuery, DuckDB, Spark"
+                checked={executionOptions.parquetLogicalTypes}
+                onChange={(e) => onExecutionOptionsChange?.({ parquetLogicalTypes: e.currentTarget.checked })}
+              />
+              <Switch
+                size="xs"
+                label="Skip Rollback Manifest"
+                description={`Disable per-row JDBC rollback manifest for high-volume bulk loads${needsJdbc ? '' : ' (JDBC)'}`}
+                checked={executionOptions.noManifest}
+                onChange={(e) => onExecutionOptionsChange?.({ noManifest: e.currentTarget.checked })}
+              />
+            </SimpleGrid>
+          </Stack>
+        </StudioDisclosureBand>
 
         {/* Per-DataSource Direct DB (JDBC) Connection Cards with Test Connection */}
         {needsJdbc && (

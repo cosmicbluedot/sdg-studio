@@ -62,6 +62,7 @@ interface ColumnRulesEditorProps {
   config: ProjectConfig;
   isDirty: boolean;
   canEdit?: boolean;
+  hideInlineSaveActions?: boolean;
   onConfigChange: (updated: ProjectConfig) => void;
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
   onRevertConfig: () => void;
@@ -72,28 +73,26 @@ interface ColumnRulesEditorProps {
   onApplyFix?: (fix: ValidationQuickFix) => Promise<void>;
 }
 
-export function ColumnRulesEditor(props: ColumnRulesEditorProps) {
-  const {
-    workspace,
-    table,
-    allTables,
-    config,
-    isDirty,
-    canEdit = true,
-    onConfigChange,
-    onSaveConfig,
-    onRevertConfig,
-    focusRuleSection,
-    focusColumn,
-    onJumpToTable,
-    validationIssues = [],
-    onApplyFix,
-  } = props;
-
+export function ColumnRulesEditor({
+  workspace,
+  table,
+  allTables,
+  config,
+  isDirty,
+  canEdit = true,
+  hideInlineSaveActions = false,
+  onConfigChange,
+  onSaveConfig,
+  onRevertConfig,
+  focusRuleSection,
+  focusColumn,
+  onJumpToTable,
+  validationIssues = [],
+  onApplyFix,
+}: ColumnRulesEditorProps) {
   const isWideStudio = useMediaQuery('(min-width: 1180px)', true, { getInitialValueInEffect: false });
   const tableKey = formatTableId(table.id);
   const tableCfg = tableHelpers.resolveTableConfig(config, table, tableKey);
-
   const [colSearch, setColSearch] = useState('');
   const [colFilter, setColFilter] = useState<tableHelpers.ColFilter>('all');
   const [editingColName, setEditingColName] = useState<string | null>(() => focusColumn ?? null);
@@ -307,7 +306,7 @@ export function ColumnRulesEditor(props: ColumnRulesEditorProps) {
               >
                 Preview Sample Rows
               </Button>
-              {canEdit && (
+              {canEdit && !hideInlineSaveActions && (
                 <>
                   <Button
                     size="xs"

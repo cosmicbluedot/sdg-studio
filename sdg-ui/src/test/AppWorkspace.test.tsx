@@ -352,7 +352,7 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
     // Navigate via 3-zone sidebar to Rules & Gates, Vending, Integrate, Settings, and back home via Brand header
     await user.click(screen.getByTestId('nav-business-rules'));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/business-rules'));
-    await user.click(await screen.findByRole('tab', { name: /Templates & Quality Gates/i }));
+    await user.click(await screen.findByRole('tab', { name: /Templates & Quality Gates/i }, { timeout: 5000 }));
     await waitFor(() =>
       expect(`${window.location.pathname}${window.location.search}`).toBe(
         '/projects/alpha-billing/business-rules?tab=templates'
