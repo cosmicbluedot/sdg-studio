@@ -367,19 +367,20 @@ describe('CopyMaskPiiMatrix', () => {
 
     render(<Step2Harness canEditPolicy={true} />);
 
-    // Open Step 2
-    fireEvent.click(screen.getByRole('button', { name: /Next: Configure PII Policy/i }));
+    // Open PII Policy underline tab
+    fireEvent.click(screen.getByRole('tab', { name: /PII Policy/i }));
     const matrixTable = await screen.findByRole('table', { name: /Table by PII category coverage/i });
 
-    // Click CORE.PAYMENTS button in the matrix -> selects PAYMENTS table in Step 2 panel below
+    // Click CORE.PAYMENTS button in the matrix -> selects PAYMENTS table in PII Policy panel below
     fireEvent.click(within(matrixTable).getByRole('button', { name: 'CORE.PAYMENTS' }));
     expect(await screen.findByText('pg::CORE.PAYMENTS')).toBeVisible();
     expect(screen.getByText('CARD_NUM')).toBeVisible();
 
-    // Click Auto-Mask Unmasked Columns -> applies detected strategies and clears blockers
+    // Click Auto-Mask Unmasked Columns -> applies detected strategies, clears blockers, and auto-collapses passing matrix
     fireEvent.click(screen.getByRole('button', { name: /Auto-Mask Unmasked Columns/i }));
     await waitFor(() => expect(screen.getByText('Policy Gate Passing')).toBeVisible());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Expand Matrix/i })).toBeVisible();
     expect(reportSpy).toHaveBeenCalledTimes(2);
   });
 });

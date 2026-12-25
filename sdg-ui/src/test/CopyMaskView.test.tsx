@@ -253,7 +253,7 @@ describe('CopyMaskView', () => {
     expect(screen.getByText(/No PII masking columns are configured/i)).toBeVisible();
   });
 
-  it('configures Step 1 connections, FK modes, scope, and WHERE clauses', async () => {
+  it('configures Connections & Scope, sparse table overrides drawer, Engine/Safety disclosure band, and persistent danger banner', async () => {
     const testDbSpy = vi
       .spyOn(api, 'testDb')
       .mockResolvedValueOnce({ connected: true, productName: 'PostgreSQL', productVersion: '16.2' })
@@ -261,18 +261,27 @@ describe('CopyMaskView', () => {
 
     render(<Harness />);
 
-    // Step 1: Connections & Scope
+    // Connections & Scope tab is active by default alongside docked Pre-Flight rail
+    expect(screen.getByRole('tab', { name: /Connections & Scope/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('complementary', { name: /Migration pre-flight and launch rail/i })).toBeVisible();
+
     fireEvent.change(screen.getByLabelText('Target Dev/QA JDBC URL'), {
       target: { value: 'jdbc:mysql://qa:3306/app' },
     });
+
+    // Toggle CSV format chip
+    fireEvent.click(screen.getByText('CSV'));
+
+    // Expand Engine, Crypto & Safety Overrides disclosure band
+    fireEvent.click(screen.getByRole('button', { name: /Engine, Crypto & Safety Overrides/i }));
     expect(screen.getByLabelText(/Allow MySQL LOCAL INFILE/i)).toBeVisible();
     fireEvent.click(screen.getByLabelText(/Allow MySQL LOCAL INFILE/i));
     fireEvent.click(screen.getByLabelText('Allow protected prod host'));
     fireEvent.click(screen.getByLabelText('Allow same Source & Target DB'));
-
-    // Toggle CSV format chip to reveal offline bulk script checkbox
-    fireEvent.click(screen.getByText('CSV'));
     fireEvent.click(screen.getByLabelText(/Include offline native bulk loader scripts/i));
+
+    // Persistent danger banner appears whenever safety overrides are armed
+    expect(screen.getByText(/Destructive Write or Safety Guard Override Armed/i)).toBeVisible();
 
     // Test source (ok) and target (error)
     fireEvent.click(screen.getByRole('button', { name: 'Test Source' }));
@@ -289,13 +298,20 @@ describe('CopyMaskView', () => {
     expect(screen.getByText(/without altering target constraints/i)).toBeVisible();
     fireEvent.click(screen.getByText('FK-Coherent Subset'));
 
-    // Toggle All rows switch and WHERE clause filter
+    // Toggle All rows switch and add a sparse Table Override via narrow StudioDrawer
     fireEvent.click(screen.getByLabelText('All rows'));
-    const whereInput = screen.getByPlaceholderText(/STATUS = 'ACTIVE'/i);
-    fireEvent.change(whereInput, { target: { value: "STATUS = 'OPEN'" } });
+    fireEvent.click(screen.getByRole('button', { name: /Add Table Override/i }));
+    const overrideDrawer = await screen.findByRole('dialog');
+    fireEvent.click(within(overrideDrawer).getByRole('textbox', { name: 'Table' }));
+    fireEvent.click(screen.getByRole('option', { name: 'pg::CORE.ORDERS' }));
+    fireEvent.change(within(overrideDrawer).getByLabelText(/Read-Only SQL WHERE Filter/i), {
+      target: { value: "STATUS = 'OPEN'" },
+    });
+    fireEvent.click(within(overrideDrawer).getByRole('button', { name: /Save Override/i }));
+    expect(await screen.findByText(/WHERE STATUS = 'OPEN'/)).toBeVisible();
   });
 
-  it('configures Step 2 PII policy, auto-detect, FPE options, sandbox tester, save, revert, and clear', async () => {
+  it('configures PII Policy tab, auto-detect, FPE options, sandbox drawer, save, revert, and clear', async () => {
     const detectSpy = vi
       .spyOn(api, 'detectPii')
       .mockResolvedValue([{ table: 'pg::CORE.CUSTOMERS', column: 'CARD_NUM', strategy: 'FPE_CREDIT_CARD' }]);
@@ -304,8 +320,8 @@ describe('CopyMaskView', () => {
 
     render(<Harness onSaveConfig={onSave} onRevertConfig={onRevert} />);
 
-    // Proceed to Step 2: PII Policy
-    fireEvent.click(screen.getByRole('button', { name: /Next: Configure PII Policy/i }));
+    // Switch to PII Policy underline tab
+    fireEvent.click(screen.getByRole('tab', { name: /PII Policy/i }));
     expect(await screen.findByText('Per-Table PII Masking Policy')).toBeVisible();
 
     // Auto-detect PII
@@ -333,7 +349,7 @@ describe('CopyMaskView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear Table Masks' }));
   });
 
-  it('runs Step 3 Dry-Run Preview and Step 4 Execution, SSE completion, artifact inspect, and rollback', async () => {
+  it('runs Dry-Run Preview Drawer, launches migration from docked rail, streams SSE completion, inspects artifact drawer, and confirms rollback', async () => {
     const previewRes: CopyMaskDryRunPreview = {
       zeroPiiLeakVerified: false,
       fkMode: 'DISABLE_TARGET_FKS',
@@ -402,30 +418,29 @@ describe('CopyMaskView', () => {
     const onRunCreated = vi.fn();
     render(<Harness onRunCreated={onRunCreated} />);
 
-    // Enter target URL in Step 1 so Step 4 isn't blocked
+    // Enter target URL so launch isn't blocked
     fireEvent.change(screen.getByLabelText('Target Dev/QA JDBC URL'), {
       target: { value: 'jdbc:postgresql://qa:5432/app' },
     });
 
-    // Jump straight to Step 3 via Stepper
-    fireEvent.click(screen.getByText('3. Dry-Run Preview'));
-    fireEvent.click(screen.getByRole('button', { name: /Run Dry-Run Preview/i }));
+    // Trigger Dry-Run Preview Drawer directly from docked Pre-Flight rail
+    const rail = screen.getByRole('complementary', { name: /Migration pre-flight and launch rail/i });
+    fireEvent.click(within(rail).getByRole('button', { name: /^Dry-Run Preview$/i }));
     await waitFor(() => expect(previewSpy).toHaveBeenCalledTimes(1));
 
-    expect(await screen.findByText('Review Possible PII Echo')).toBeVisible();
-    expect(screen.getByText('Missing on Target DB')).toBeVisible();
-    expect(screen.getByText(/Column length mismatch/)).toBeVisible();
-    expect(screen.getByText('NULL')).toBeVisible();
-    expect(screen.getByText('MASKED')).toBeVisible();
+    const dryRunDialog = await screen.findByRole('dialog');
+    expect(within(dryRunDialog).getByText('Review Possible PII Echo')).toBeVisible();
+    expect(within(dryRunDialog).getByText('Missing on Target DB')).toBeVisible();
+    expect(within(dryRunDialog).getByText(/Column length mismatch/)).toBeVisible();
+    expect(within(dryRunDialog).getByText('NULL')).toBeVisible();
+    expect(within(dryRunDialog).getByText('MASKED')).toBeVisible();
+    fireEvent.click(within(dryRunDialog).getByRole('button', { name: 'Done' }));
 
-    // Proceed to Step 4
-    fireEvent.click(screen.getByRole('button', { name: /Next: Execute & Audit/i }));
-    expect(await screen.findByText('Dry-Run warning (Step 3)')).toBeVisible();
-
-    // Start migration
-    fireEvent.click(screen.getByRole('button', { name: /Start Migration/i }));
+    // Rail shows Warnings badge and always-reachable Start Migration button
+    expect(within(rail).getByText('Warnings')).toBeVisible();
+    fireEvent.click(within(rail).getByRole('button', { name: /Start Migration/i }));
     await waitFor(() => expect(startSpy).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(/Copying & masking CORE\.CUSTOMERS/)).toBeVisible();
+    expect((await screen.findAllByText(/Copying & masking CORE\.CUSTOMERS/)).length).toBeGreaterThanOrEqual(1);
 
     // Emit SSE COMPLETED event
     await act(async () => {
@@ -434,14 +449,18 @@ describe('CopyMaskView', () => {
     expect(await screen.findByText('0 Leaks ✓')).toBeVisible();
     expect(screen.getByText('CORE.CUSTOMERS.EMAIL')).toBeVisible();
 
-    // Inspect exported SQL file (truncated > 250 lines)
+    // Inspect exported SQL file in wide StudioDrawer
     fireEvent.click(screen.getByRole('button', { name: 'Inspect' }));
     const inspectDialog = await screen.findByRole('dialog');
     expect(within(inspectDialog).getByText('First 250 lines')).toBeVisible();
     fireEvent.click(within(inspectDialog).getByRole('button', { name: /Copy Preview/i }));
+    fireEvent.click(within(inspectDialog).getByRole('button', { name: 'Close drawer' }));
 
-    // Rollback Target DB
-    fireEvent.click(screen.getByRole('button', { name: /Rollback Target DB/i }));
+    // Rollback Target DB requires explicit StudioConfirmModal confirmation
+    fireEvent.click(within(rail).getByRole('button', { name: /Rollback Target DB/i }));
+    const confirmDialog = await screen.findByRole('dialog');
+    expect(within(confirmDialog).getByText('Confirm Target DB Rollback')).toBeVisible();
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Rollback Target DB' }));
     await waitFor(() => expect(rollbackSpy).toHaveBeenCalledWith('run-cm-1', expect.any(Object)));
     expect((await screen.findAllByText('Rolled Back')).length).toBeGreaterThanOrEqual(1);
     expect(onRunCreated).toHaveBeenCalled();

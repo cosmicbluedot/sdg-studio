@@ -62,9 +62,10 @@ export function countScopedPiiColumns(
 export function filterScopedPiiTables(
   scopedTables: TableDef[],
   search: string,
-  filter: 'selected' | 'all' | 'pii',
+  filter: 'selected' | 'all' | 'pii' | 'blockers',
   maskingTables: Record<string, Record<string, MaskStrategy>> | undefined,
-  scope: MigrationScopeResolution
+  scope: MigrationScopeResolution,
+  blockerTableKeys?: Set<string>
 ): TableDef[] {
   const q = search.trim().toLowerCase();
   return scopedTables.filter((t) => {
@@ -72,6 +73,7 @@ export function filterScopedPiiTables(
     if (q && !fq.toLowerCase().includes(q)) return false;
     if (filter === 'selected' && !scope.ids.has(fq)) return false;
     if (filter === 'pii') return Object.keys(maskingTables?.[fq] ?? {}).length > 0;
+    if (filter === 'blockers') return Boolean(blockerTableKeys?.has(fq.toUpperCase()));
     return true;
   });
 }

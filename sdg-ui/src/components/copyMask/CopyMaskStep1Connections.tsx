@@ -1,9 +1,7 @@
 import {
-  Alert,
+  Badge,
   Button,
-  Checkbox,
   Chip,
-  Code,
   Group,
   Paper,
   PasswordInput,
@@ -16,7 +14,7 @@ import {
   TextInput,
   ThemeIcon,
 } from '@mantine/core';
-import { ArrowRight, Database, PlugZap } from 'lucide-react';
+import { Database, PlugZap } from 'lucide-react';
 import {
   type DataSourceConfig,
   type ExportFormat,
@@ -26,7 +24,6 @@ import {
   type ProjectConfig,
   type TableDef,
 } from '../../types';
-import { RuleExamplePopover } from '../RuleExamplePopover';
 import { CopyMaskScopeSection } from './CopyMaskScopeSection';
 import { FORMAT_OPTIONS, type SessionCreds } from './copyMaskConstants';
 
@@ -50,7 +47,6 @@ interface CopyMaskStep1ConnectionsProps {
   targetTestMsg: { ok: boolean; msg: string } | null;
   projectScope: { hasScope: boolean; coreIds: Set<string>; fkDepIds: Set<string> };
   tableScopeChoice: 'project' | 'all' | 'custom';
-  effectiveIncludedTables: string[];
   unlimitedRows: boolean;
   onUpdateCreds: (patch: Partial<SessionCreds>) => void;
   onUpdateMasking: (patch: Partial<MaskingConfig>) => void;
@@ -63,7 +59,6 @@ interface CopyMaskStep1ConnectionsProps {
   onGenerateBulkScriptsChange: (val: boolean) => void;
   onTableScopeChoiceChange: (choice: 'project' | 'all' | 'custom') => void;
   onTestConnection: (which: 'source' | 'target') => void;
-  onNext: () => void;
 }
 
 export function CopyMaskStep1Connections({
@@ -86,7 +81,6 @@ export function CopyMaskStep1Connections({
   targetTestMsg,
   projectScope,
   tableScopeChoice,
-  effectiveIncludedTables,
   unlimitedRows,
   onUpdateCreds,
   onUpdateMasking,
@@ -99,27 +93,31 @@ export function CopyMaskStep1Connections({
   onGenerateBulkScriptsChange,
   onTableScopeChoiceChange,
   onTestConnection,
-  onNext,
 }: CopyMaskStep1ConnectionsProps) {
+  const isCleanAndLoad = formats.includes('JDBC') && creds.targetLoadMode === 'CLEAN_AND_LOAD';
+
   return (
     <Stack gap="md">
-      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md" style={{ alignItems: 'start' }}>
-        {/* Source Card */}
-        <Paper withBorder p="md" radius="md">
+      <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="md" style={{ alignItems: 'start' }}>
+        {/* Read-Only Source Card (Teal accent) */}
+        <Paper withBorder p="md" radius="md" style={{ borderLeft: '3px solid var(--mantine-color-teal-6)' }}>
           <Stack gap="xs">
-            <Group justify="space-between">
+            <Group justify="space-between" wrap="wrap" gap="xs">
               <Group gap="xs">
-                <ThemeIcon size="sm" color="indigo" variant="light">
-                  <Database size={14} />
+                <ThemeIcon size="sm" color="teal" variant="light">
+                  <Database size={14} aria-hidden="true" />
                 </ThemeIcon>
                 <Text size="sm" fw={700}>
-                  Source Database (Read-Only)
+                  Source Database
                 </Text>
+                <Badge size="xs" color="teal" variant="light">
+                  READ-ONLY
+                </Badge>
               </Group>
               <Button
                 size="compact-xs"
                 variant="default"
-                leftSection={<PlugZap size={12} />}
+                leftSection={<PlugZap size={12} aria-hidden="true" />}
                 loading={testingSource}
                 onClick={() => onTestConnection('source')}
               >
@@ -178,23 +176,31 @@ export function CopyMaskStep1Connections({
           </Stack>
         </Paper>
 
-        {/* Target Card */}
-        <Paper withBorder p="md" radius="md">
+        {/* Write Target Card (Indigo accent, switches to Red on CLEAN_AND_LOAD) */}
+        <Paper
+          withBorder
+          p="md"
+          radius="md"
+          style={{ borderLeft: `3px solid var(--mantine-color-${isCleanAndLoad ? 'red' : 'indigo'}-6)` }}
+        >
           <Stack gap="xs">
-            <Group justify="space-between">
+            <Group justify="space-between" wrap="wrap" gap="xs">
               <Group gap="xs">
-                <ThemeIcon size="sm" color="indigo" variant="light">
-                  <Database size={14} />
+                <ThemeIcon size="sm" color={isCleanAndLoad ? 'red' : 'indigo'} variant="light">
+                  <Database size={14} aria-hidden="true" />
                 </ThemeIcon>
                 <Text size="sm" fw={700}>
-                  Target Destination &amp; Outputs
+                  Target Destination
                 </Text>
+                <Badge size="xs" color={isCleanAndLoad ? 'red' : 'indigo'} variant="light">
+                  {isCleanAndLoad ? 'DESTRUCTIVE WRITE' : 'WRITE'}
+                </Badge>
               </Group>
               {formats.includes('JDBC') && (
                 <Button
                   size="compact-xs"
                   variant="default"
-                  leftSection={<PlugZap size={12} />}
+                  leftSection={<PlugZap size={12} aria-hidden="true" />}
                   loading={testingTarget}
                   onClick={() => onTestConnection('target')}
                 >
@@ -245,84 +251,36 @@ export function CopyMaskStep1Connections({
                     onChange={(e) => onUpdateCreds({ targetPass: e.currentTarget.value })}
                   />
                 </Group>
-                <SimpleGrid cols={2} spacing="xs">
-                  <Select
-                    size="xs"
-                    label="Target Write Mode"
-                    data={[
-                      { value: 'APPEND', label: 'Append safely (keep existing)' },
-                      { value: 'CLEAN_AND_LOAD', label: 'Clean & reload scoped tables' },
-                    ]}
-                    value={creds.targetLoadMode}
-                    onChange={(v) => onUpdateCreds({ targetLoadMode: (v as 'APPEND' | 'CLEAN_AND_LOAD') ?? 'APPEND' })}
-                  />
-                  <Select
-                    size="xs"
-                    label={
-                      <Group gap={4} display="inline-flex" wrap="nowrap">
-                        <span>Load Engine</span>
-                        <RuleExamplePopover ruleId="bulk-loader" />
-                      </Group>
-                    }
-                    data={[
-                      { value: 'AUTO', label: 'Auto (native if eligible)' },
-                      { value: 'NATIVE_ONLY', label: 'Native Bulk Only (strict)' },
-                      { value: 'JDBC_BATCH', label: 'JDBC Batch (standard)' },
-                    ]}
-                    value={bulkLoadMode}
-                    onChange={(v) => onBulkLoadModeChange((v as 'AUTO' | 'NATIVE_ONLY' | 'JDBC_BATCH') ?? 'AUTO')}
-                  />
-                </SimpleGrid>
-                <Group gap="md" wrap="wrap">
-                  <Checkbox
-                    size="xs"
-                    label="Allow protected prod host"
-                    checked={allowProdOverride}
-                    onChange={(e) => onAllowProdOverrideChange(e.currentTarget.checked)}
-                  />
-                  <Checkbox
-                    size="xs"
-                    label="Allow same Source & Target DB"
-                    checked={allowSameDatabase}
-                    onChange={(e) => onAllowSameDatabaseChange(e.currentTarget.checked)}
-                  />
-                  {creds.targetUrl.toLowerCase().startsWith('jdbc:mysql:') && bulkLoadMode !== 'JDBC_BATCH' && (
-                    <Checkbox
-                      size="xs"
-                      label="Allow MySQL LOCAL INFILE (in-memory)"
-                      checked={allowLocalInfile}
-                      onChange={(e) => onAllowLocalInfileChange(e.currentTarget.checked)}
-                    />
-                  )}
-                </Group>
-              </>
-            )}
-            {formats.includes('CSV') && (
-              <Group gap={6}>
-                <Checkbox
+                <Select
                   size="xs"
-                  label="Include offline native bulk loader scripts"
-                  checked={generateBulkScripts}
-                  onChange={(e) => onGenerateBulkScriptsChange(e.currentTarget.checked)}
+                  label="Target Write Mode"
+                  data={[
+                    { value: 'APPEND', label: 'Append safely (keep existing)' },
+                    { value: 'CLEAN_AND_LOAD', label: 'Clean & reload scoped tables (truncates target)' },
+                  ]}
+                  value={creds.targetLoadMode}
+                  onChange={(v) => onUpdateCreds({ targetLoadMode: (v as 'APPEND' | 'CLEAN_AND_LOAD') ?? 'APPEND' })}
                 />
-                <RuleExamplePopover ruleId="bulk-loader" />
-              </Group>
+              </>
             )}
           </Stack>
         </Paper>
       </SimpleGrid>
 
-      {/* Foreign Key Handling Strategy */}
+      {/* Foreign Key Handling Strategy — Calm inline control + 1-line summary */}
       <Paper withBorder p="md" radius="md">
-        <Stack gap="sm">
-          <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
-            <div style={{ flex: 1, minWidth: 0 }}>
+        <Stack gap="xs">
+          <Group justify="space-between" align="center" wrap="wrap" gap="sm">
+            <div style={{ flex: 1, minWidth: 220 }}>
               <Text size="sm" fw={700}>
                 Foreign Key Handling Strategy
               </Text>
               <Text size="xs" c="dimmed">
-                Choose whether to maintain full relational parent→child consistency or migrate selected tables without
-                worrying about foreign keys.
+                {masking.fkMode === 'DISABLE_TARGET_FKS'
+                  ? 'Copies only selected tables and temporarily disables Target DB FK constraints (restored in a finally block).'
+                  : masking.fkMode === 'IGNORE_FKS'
+                    ? 'Copies only selected tables without pulling parent tables and without altering target constraints.'
+                    : 'Orders tables parent → child, auto-includes required parents, and guarantees 100% FK coherence.'}
               </Text>
             </div>
             <SegmentedControl
@@ -339,44 +297,17 @@ export function CopyMaskStep1Connections({
             />
           </Group>
 
-          {masking.fkMode === 'DISABLE_TARGET_FKS' ? (
-            <Alert color="orange" variant="light" py={8}>
-              <Text size="xs">
-                <b>Suspend Target FKs:</b> Copies <b>only</b> the exact tables you select (no forced parent pull-in).
-                Temporarily disables Target DB FK constraints before loading (MySQL <Code>FOREIGN_KEY_CHECKS=0</Code>,
-                SQL Server <Code>NOCHECK CONSTRAINT ALL</Code>, DB2 <Code>NOT ENFORCED</Code>, Postgres{' '}
-                <Code>session_replication_role=&apos;replica&apos;</Code>, Oracle <Code>DISABLE CONSTRAINT</Code>) and
-                restores them automatically in a <Code>finally</Code> block.
-              </Text>
-            </Alert>
-          ) : masking.fkMode === 'IGNORE_FKS' ? (
-            <Alert color="indigo" variant="light" py={8}>
-              <Text size="xs">
-                <b>Ignore FKs:</b> Copies <b>only</b> the exact tables you select without pulling parent tables and
-                without altering target constraints. Best for tables without enforced FKs or standalone SQL/CSV/Parquet
-                dumps.
-              </Text>
-            </Alert>
-          ) : (
-            <Alert color="indigo" variant="light" py={8}>
-              <Text size="xs">
-                <b>FK-Coherent Subset (Recommended):</b> Orders tables parent → child, automatically includes required
-                parent tables, and filters child rows so 100% of copied FKs match copied parent primary keys.
-              </Text>
-            </Alert>
-          )}
-
           <Group gap="xl" wrap="wrap">
             <Switch
               size="xs"
-              label="Preserve original source PK / Identity IDs (IDENTITY_INSERT / OVERRIDING SYSTEM VALUE)"
+              label="Preserve original source PK / Identity IDs"
               checked={masking.preserveSourceIds ?? true}
               onChange={(e) => onUpdateMasking({ preserveSourceIds: e.currentTarget.checked })}
             />
             {masking.fkMode === 'DISABLE_TARGET_FKS' && (
               <Switch
                 size="xs"
-                label="Re-validate constraints on restore (unchecked = WITH NOCHECK / NOVALIDATE for partial subsets)"
+                label="Re-validate constraints on restore (unchecked = WITH NOCHECK / NOVALIDATE)"
                 checked={Boolean(masking.revalidateConstraints)}
                 onChange={(e) => onUpdateMasking({ revalidateConstraints: e.currentTarget.checked })}
               />
@@ -392,21 +323,25 @@ export function CopyMaskStep1Connections({
         config={config}
         masking={masking}
         creds={creds}
+        formats={formats}
         maskSecret={maskSecret}
+        allowProdOverride={allowProdOverride}
+        allowSameDatabase={allowSameDatabase}
+        bulkLoadMode={bulkLoadMode}
+        allowLocalInfile={allowLocalInfile}
+        generateBulkScripts={generateBulkScripts}
         projectScope={projectScope}
         tableScopeChoice={tableScopeChoice}
-        effectiveIncludedTables={effectiveIncludedTables}
         unlimitedRows={unlimitedRows}
         onUpdateMasking={onUpdateMasking}
         onMaskSecretChange={onMaskSecretChange}
+        onAllowProdOverrideChange={onAllowProdOverrideChange}
+        onAllowSameDatabaseChange={onAllowSameDatabaseChange}
+        onBulkLoadModeChange={onBulkLoadModeChange}
+        onAllowLocalInfileChange={onAllowLocalInfileChange}
+        onGenerateBulkScriptsChange={onGenerateBulkScriptsChange}
         onTableScopeChoiceChange={onTableScopeChoiceChange}
       />
-
-      <Group justify="flex-end">
-        <Button rightSection={<ArrowRight size={14} />} color="indigo" onClick={onNext}>
-          Next: Configure PII Policy
-        </Button>
-      </Group>
     </Stack>
   );
 }

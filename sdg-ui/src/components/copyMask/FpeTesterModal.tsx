@@ -3,7 +3,6 @@ import {
   Badge,
   Button,
   Group,
-  Modal,
   NumberInput,
   ScrollArea,
   Select,
@@ -21,6 +20,7 @@ import { api } from '../../api';
 import type { FpeColumnConfig, FpePreviewResponse, MaskStrategy } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { RuleExamplePopover } from '../RuleExamplePopover';
+import { StudioDrawer } from '../ui';
 import { isFpeStrategy, MASK_STRATEGIES } from './copyMaskConstants';
 
 interface FpeTesterModalProps {
@@ -104,21 +104,39 @@ export function FpeTesterModal({
   const fpe = isFpeStrategy(strategy);
 
   return (
-    <Modal
+    <StudioDrawer
       opened={opened}
       onClose={onClose}
-      size="lg"
+      tier="narrow"
       title={
-        <Group gap="xs">
-          <KeyRound size={16} color="var(--mantine-color-teal-6)" />
+        <Group gap="xs" wrap="nowrap">
           <Text fw={700} size="sm">
             Deterministic FPE &amp; Masking Sandbox
           </Text>
           <RuleExamplePopover ruleId="fpe-masking" size="sm" />
-          <Badge size="xs" color="teal" variant="light">
-            In-Memory Only
-          </Badge>
         </Group>
+      }
+      icon={<KeyRound size={16} color="var(--mantine-color-teal-6)" aria-hidden="true" />}
+      badge={
+        <Badge size="xs" color="teal" variant="light">
+          In-Memory Only
+        </Badge>
+      }
+      footer={
+        <>
+          <Button size="xs" variant="default" onClick={onClose}>
+            Close
+          </Button>
+          <Button
+            size="xs"
+            color="indigo"
+            loading={busy}
+            leftSection={<Play size={13} aria-hidden="true" />}
+            onClick={() => void handleRun()}
+          >
+            Run Preview
+          </Button>
+        </>
       }
     >
       <Stack gap="sm">
@@ -302,22 +320,7 @@ export function FpeTesterModal({
             </ScrollArea.Autosize>
           </Stack>
         )}
-
-        <Group justify="flex-end" gap="xs">
-          <Button size="xs" variant="default" onClick={onClose}>
-            Close
-          </Button>
-          <Button
-            size="xs"
-            color="indigo"
-            loading={busy}
-            leftSection={<Play size={13} />}
-            onClick={() => void handleRun()}
-          >
-            Run Preview
-          </Button>
-        </Group>
       </Stack>
-    </Modal>
+    </StudioDrawer>
   );
 }
