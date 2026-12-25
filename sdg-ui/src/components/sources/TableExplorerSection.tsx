@@ -1,18 +1,43 @@
-import { useMemo } from 'react';
-import { Alert, Button, Group, Paper, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core';
-import { Check, Database, LayoutGrid, List, Plus, Search, X } from 'lucide-react';
 import {
-  formatTableId,
+  Alert,
+  Badge,
+  Button,
+  Group,
+  Menu,
+  Paper,
+  SegmentedControl,
+  Select,
+  Stack,
+  Switch,
+  Text,
+  TextInput,
+  Tooltip,
+} from '@mantine/core';
+import {
+  Check,
+  ChevronDown,
+  Database,
+  Filter,
+  LayoutGrid,
+  List,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { useMemo } from 'react';
+import {
   type DataSourceConfig,
+  formatTableId,
   type ProjectConfig,
   type ResolvedProjectScope,
   type TableDef,
 } from '../../types';
 import type { BusinessRuleSectionId } from '../BusinessRulesPanel';
+import type { TableRoleFilter, TableViewMode } from './sourceHelpers';
 import { TableExplorerCardsGrid } from './TableExplorerCardsGrid';
 import { TableExplorerListTable } from './TableExplorerListTable';
 import { TableExplorerPaginationBar } from './TableExplorerPaginationBar';
-import type { TableRoleFilter, TableViewMode } from './sourceHelpers';
 import type { SchemaBucket } from './tableScopeMatch';
 
 interface TableExplorerViewToggleProps {
@@ -28,15 +53,6 @@ export function TableExplorerViewToggle({ viewMode, onChange }: TableExplorerVie
       onChange={(v) => onChange(v as TableViewMode)}
       data={[
         {
-          value: 'cards',
-          label: (
-            <Group gap={4} wrap="nowrap">
-              <LayoutGrid size={12} aria-hidden="true" />
-              <span>Cards</span>
-            </Group>
-          ),
-        },
-        {
           value: 'list',
           label: (
             <Group gap={4} wrap="nowrap">
@@ -45,10 +61,27 @@ export function TableExplorerViewToggle({ viewMode, onChange }: TableExplorerVie
             </Group>
           ),
         },
+        {
+          value: 'cards',
+          label: (
+            <Group gap={4} wrap="nowrap">
+              <LayoutGrid size={12} aria-hidden="true" />
+              <span>Cards</span>
+            </Group>
+          ),
+        },
       ]}
     />
   );
 }
+
+const ROLE_LABELS: Record<TableRoleFilter, string> = {
+  all: 'All tables',
+  in_scope: 'Pinned in scope',
+  rules: 'With rules',
+  roots: 'Root tables',
+  children: 'Child tables',
+};
 
 interface TableExplorerSectionProps {
   totalTableCount: number;
@@ -57,6 +90,12 @@ interface TableExplorerSectionProps {
   schemas: SchemaBucket[];
   config: ProjectConfig;
   projectScope: ResolvedProjectScope;
+  scopeView?: 'scoped' | 'all';
+  onScopeViewChange?: (mode: 'scoped' | 'all') => void;
+  includeFkParents?: boolean;
+  onIncludeFkParentsChange?: (checked: boolean) => void;
+  onOpenScopeModal?: () => void;
+  onClearScope?: () => void;
   canEdit: boolean;
   tablesWithRulesCount: number;
   tableSearch: string;
@@ -89,6 +128,12 @@ export function TableExplorerSection({
   schemas,
   config,
   projectScope,
+  scopeView = 'all',
+  onScopeViewChange,
+  includeFkParents = true,
+  onIncludeFkParentsChange,
+  onOpenScopeModal,
+  onClearScope,
   canEdit,
   tablesWithRulesCount,
   tableSearch,
@@ -148,27 +193,44 @@ export function TableExplorerSection({
           title="No tables loaded yet"
         >
           <Text size="xs">
-            Upload a SQL DDL file or connect a live database using the Data Source card above to populate your schema
+            Upload a SQL DDL file or connect a live database using the Data Source strip above to populate your schema
             tables.
           </Text>
         </Alert>
       ) : (
         <>
           <Group justify="space-between" wrap="wrap" gap="xs">
-            <Group gap="xs" wrap="wrap" style={{ flex: 1, minWidth: 240 }}>
+            <Group gap="xs" wrap="wrap" style={{ flex: 1, minWidth: 260 }}>
               <TextInput
                 size="xs"
-                w={270}
+                w={260}
                 aria-label="Search tables by name, schema, rule, or wildcard"
                 placeholder="Search tables, wildcards (ORD_*), or rules..."
                 leftSection={<Search size={13} aria-hidden="true" />}
                 value={tableSearch}
                 onChange={(e) => onTableSearchChange(e.currentTarget.value)}
               />
+
+              {projectScope.hasScope && onScopeViewChange ? (
+                <SegmentedControl
+                  size="xs"
+                  aria-label="Table scope view"
+                  value={scopeView}
+                  onChange={(v) => onScopeViewChange(v as 'scoped' | 'all')}
+                  data={[
+                    {
+                      value: 'scoped',
+                      label: `Scoped (${projectScope.coreIds.size}${projectScope.fkDepIds.size > 0 ? ` + ${projectScope.fkDepIds.size} FK` : ''})`,
+                    },
+                    { value: 'all', label: `All (${totalTableCount.toLocaleString()})` },
+                  ]}
+                />
+              ) : null}
+
               {schemas.length > 1 && (
                 <Select
                   size="xs"
-                  w={175}
+                  w={165}
                   aria-label="Filter by schema"
                   value={schemaFilter}
                   onChange={(v) => onSchemaFilterChange(v ?? 'ALL')}
@@ -178,10 +240,11 @@ export function TableExplorerSection({
                   ]}
                 />
               )}
+
               {dataSources.length > 1 && (
                 <Select
                   size="xs"
-                  w={165}
+                  w={150}
                   aria-label="Filter by data source"
                   value={dsFilter}
                   onChange={(v) => onDsFilterChange(v ?? 'ALL')}
@@ -191,22 +254,102 @@ export function TableExplorerSection({
                   ]}
                 />
               )}
+
+              <Menu position="bottom-start" shadow="md" width={200}>
+                <Menu.Target>
+                  <Button
+                    size="xs"
+                    variant={roleFilter === 'all' ? 'default' : 'light'}
+                    color={roleFilter === 'all' ? undefined : 'indigo'}
+                    leftSection={<Filter size={12} aria-hidden="true" />}
+                    rightSection={<ChevronDown size={11} opacity={0.65} aria-hidden="true" />}
+                  >
+                    {roleFilter === 'all' ? 'Filter' : ROLE_LABELS[roleFilter]}
+                  </Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Label>Filter Tables</Menu.Label>
+                  <Menu.Item
+                    rightSection={roleFilter === 'all' ? <Check size={12} /> : null}
+                    onClick={() => onRoleFilterChange('all')}
+                  >
+                    All tables
+                  </Menu.Item>
+                  {projectScope.hasScope && (
+                    <Menu.Item
+                      rightSection={
+                        <Badge size="xs" variant="light" color="indigo">
+                          {projectScope.coreIds.size}
+                        </Badge>
+                      }
+                      onClick={() => onRoleFilterChange('in_scope')}
+                    >
+                      Pinned in scope
+                    </Menu.Item>
+                  )}
+                  <Menu.Item
+                    rightSection={
+                      <Badge size="xs" variant="light" color="teal">
+                        {tablesWithRulesCount}
+                      </Badge>
+                    }
+                    onClick={() => onRoleFilterChange('rules')}
+                  >
+                    With rules
+                  </Menu.Item>
+                  <Menu.Item
+                    rightSection={roleFilter === 'roots' ? <Check size={12} /> : null}
+                    onClick={() => onRoleFilterChange('roots')}
+                  >
+                    Root tables
+                  </Menu.Item>
+                  <Menu.Item
+                    rightSection={roleFilter === 'children' ? <Check size={12} /> : null}
+                    onClick={() => onRoleFilterChange('children')}
+                  >
+                    Child tables
+                  </Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
             </Group>
 
-            <SegmentedControl
-              size="xs"
-              value={roleFilter}
-              onChange={(v) => onRoleFilterChange(v as TableRoleFilter)}
-              data={[
-                { label: 'All', value: 'all' },
-                ...(projectScope.hasScope
-                  ? [{ label: `In Scope (${projectScope.coreIds.size})`, value: 'in_scope' }]
-                  : []),
-                { label: `With Rules (${tablesWithRulesCount})`, value: 'rules' },
-                { label: 'Root Tables', value: 'roots' },
-                { label: 'Child Tables', value: 'children' },
-              ]}
-            />
+            <Group gap="xs" wrap="wrap">
+              {projectScope.hasScope &&
+                scopeView === 'scoped' &&
+                projectScope.fkDepIds.size > 0 &&
+                onIncludeFkParentsChange && (
+                  <Switch
+                    size="xs"
+                    label={`+${projectScope.fkDepIds.size} FK parents`}
+                    checked={includeFkParents}
+                    onChange={(e) => onIncludeFkParentsChange(e.currentTarget.checked)}
+                  />
+                )}
+              {canEdit && onOpenScopeModal && totalTableCount > 1 && (
+                <Tooltip label="Pick tables in bulk with wildcards or paste list">
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    color="indigo"
+                    leftSection={<SlidersHorizontal size={12} aria-hidden="true" />}
+                    onClick={onOpenScopeModal}
+                  >
+                    Bulk Scope
+                  </Button>
+                </Tooltip>
+              )}
+              {canEdit && projectScope.hasScope && onClearScope && (
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  color="gray"
+                  leftSection={<X size={12} aria-hidden="true" />}
+                  onClick={onClearScope}
+                >
+                  Clear Scope
+                </Button>
+              )}
+            </Group>
           </Group>
 
           {canEdit && checkedIds.size > 0 && onBulkAddScope && onBulkRemoveScope && (
@@ -269,9 +412,11 @@ export function TableExplorerSection({
           )}
 
           {filteredTables.length === 0 ? (
-            <Text size="xs" c="dimmed" ta="center" py="lg">
-              No tables match the current filter. Try clearing the search box or switching filters.
-            </Text>
+            <Paper px="sm" py="md" radius="md" className="sdg-ledger-empty">
+              <Text size="xs" c="dimmed" ta="center">
+                No tables match the current filter. Try clearing the search box or switching filters.
+              </Text>
+            </Paper>
           ) : viewMode === 'cards' ? (
             <Stack gap="sm">
               <TableExplorerCardsGrid
@@ -285,7 +430,7 @@ export function TableExplorerSection({
                 onToggleTableScope={onToggleTableScope}
               />
               {filteredTables.length > pageSize && (
-                <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+                <div className="sdg-ledger-frame">
                   <TableExplorerPaginationBar
                     page={clampedPage}
                     pageSize={pageSize}
@@ -293,11 +438,11 @@ export function TableExplorerSection({
                     onPageChange={onPageChange}
                     onPageSizeChange={onPageSizeChange}
                   />
-                </Paper>
+                </div>
               )}
             </Stack>
           ) : (
-            <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+            <div className="sdg-ledger-frame">
               <TableExplorerListTable
                 tables={pageItems}
                 dataSources={dataSources}
@@ -318,7 +463,7 @@ export function TableExplorerSection({
                 onPageChange={onPageChange}
                 onPageSizeChange={onPageSizeChange}
               />
-            </Paper>
+            </div>
           )}
         </>
       )}

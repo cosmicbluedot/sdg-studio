@@ -30,9 +30,16 @@ export function buildWorkspacePaletteActions(h: PaletteActionHandlers): PaletteA
       run: () => h.onNavigate('business-rules', { rulesTab: 'rules' }),
     },
     {
-      label: 'Templates & Quality Gates',
+      label: 'Column Templates',
       group: 'View',
+      keywords: 'templates reusable patterns wildcards',
       run: () => h.onNavigate('business-rules', { rulesTab: 'templates' }),
+    },
+    {
+      label: 'Quality Gates & Assertions',
+      group: 'View',
+      keywords: 'templates quality gates invariants ci assertions',
+      run: () => h.onNavigate('business-rules', { rulesTab: 'gates' }),
     },
     { label: 'Generate (Synthetic Runs & History)', group: 'View', run: () => h.onNavigate('runs') },
     { label: 'Copy & Mask (PII Migration)', group: 'View', run: () => h.onNavigate('copy-mask') },

@@ -270,32 +270,34 @@ describe('BusinessRulesOverview', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders all 12 pattern cards and displays active rule summaries with count badge', () => {
+  it('displays active rule summaries in frameless ledger and exposes all 12 patterns in the 2-pane Composer Drawer', async () => {
+    const user = userEvent.setup();
     renderOverview();
 
-    expect(CATALOG_PATTERN_IDS).toHaveLength(12);
-    for (const id of CATALOG_PATTERN_IDS) {
-      expect(screen.getByText(RULE_GUIDE_META[id].title)).toBeInTheDocument();
-    }
-
     expect(screen.getByText('2 active rules')).toBeInTheDocument();
-    expect(screen.getByText('All Configured Business Rules Across Project (2)')).toBeInTheDocument();
-    expect(screen.getByText('1 Quality-Report verification checks enabled')).toBeInTheDocument();
+    expect(screen.getByText('1 CI checks')).toBeInTheDocument();
 
     expect(screen.getByText('Ordered timeline (2 steps)')).toBeInTheDocument();
     expect(screen.getByText('1× CREATED → 0–1× CLOSED')).toBeInTheDocument();
     expect(screen.getByText('One active external ref per account')).toBeInTheDocument();
     expect(screen.getByText('Unique (ACCOUNT_ID, EXTERNAL_REF) when EVENT_TYPE = CREATED')).toBeInTheDocument();
+
+    // Opening + New Business Rule reveals all 12 patterns inside the 2-pane Drawer
+    await user.click(screen.getByRole('button', { name: 'New Business Rule' }));
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    expect(CATALOG_PATTERN_IDS).toHaveLength(12);
+    for (const id of CATALOG_PATTERN_IDS) {
+      expect(screen.getAllByText(RULE_GUIDE_META[id].title).length).toBeGreaterThanOrEqual(1);
+    }
   });
 
-  it('opens the guided Rule Wizard modal when clicking a wizard pattern card and adds a rule', async () => {
+  it('opens the 2-pane Composer Drawer when clicking New Business Rule and creates a rule', async () => {
     const user = userEvent.setup();
     const { onConfigChange } = renderOverview();
 
-    await user.click(screen.getByText(RULE_GUIDE_META.cardinality.title));
+    await user.click(screen.getByRole('button', { name: 'New Business Rule' }));
 
-    const modalTitle = await screen.findByText(`New Rule: ${RULE_GUIDE_META.cardinality.title}`);
-    expect(modalTitle).toBeVisible();
+    expect(await screen.findByRole('dialog')).toBeVisible();
     expect(screen.getByText('1. Which child table should this rule apply to?')).toBeInTheDocument();
     expect(screen.getByText('CORE.ACCOUNTS')).toBeInTheDocument();
 

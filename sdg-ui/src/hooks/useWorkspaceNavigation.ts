@@ -55,6 +55,7 @@ function resolveInitialSection(): NavSection {
 
 function resolveInitialRulesTab(): RulesAndGatesTab {
   const parsed = parseRoute();
+  if (parsed.tab === 'gates') return 'gates';
   return parsed.tab === 'templates' || parsed.section === 'templates' ? 'templates' : 'rules';
 }
 
@@ -241,7 +242,8 @@ export function useWorkspaceNavigation({
   // Sync active project, section, tab, and selected table to clean History API URLs
   useEffect(() => {
     if (applyingRouteRef.current || (!activeWs && section !== 'admin')) return;
-    const activeTab = section === 'business-rules' && rulesTab === 'templates' ? 'templates' : null;
+    const activeTab =
+      section === 'business-rules' && (rulesTab === 'templates' || rulesTab === 'gates') ? rulesTab : null;
     const targetUrl = buildRoutePath(activeWs, section, selectedTable, activeTab);
     const currentUrl = `${window.location.pathname}${window.location.search}`;
     const hasLegacyHash = window.location.hash.startsWith('#/');
@@ -264,7 +266,7 @@ export function useWorkspaceNavigation({
 
       const applyParsed = () => {
         if (parsed.section === 'business-rules') {
-          setRulesTab(parsed.tab === 'templates' ? 'templates' : 'rules');
+          setRulesTab(parsed.tab === 'gates' ? 'gates' : parsed.tab === 'templates' ? 'templates' : 'rules');
         }
         if (parsed.section === 'yaml' && parsed.tab && VALID_YAML_TABS.has(parsed.tab as YamlViewTab)) {
           setYamlInitialTab(parsed.tab as YamlViewTab);
@@ -304,7 +306,11 @@ export function useWorkspaceNavigation({
       return;
     }
     const label =
-      section === 'business-rules' && rulesTab === 'templates' ? 'Templates & Quality Gates' : SECTION_LABELS[section];
+      section === 'business-rules' && rulesTab === 'templates'
+        ? 'Column Templates'
+        : section === 'business-rules' && rulesTab === 'gates'
+          ? 'Quality Gates'
+          : SECTION_LABELS[section];
     const parts = [label];
     if (activeWs && section !== 'admin') parts.push(activeWs);
     parts.push(appBrandName);

@@ -1,8 +1,8 @@
-import { Badge, Button, Checkbox, Group, Table, Text, Tooltip } from '@mantine/core';
-import { Check, Plus } from 'lucide-react';
+import { ActionIcon, Badge, Button, Checkbox, Group, Table, Text, Tooltip } from '@mantine/core';
+import { Pin, PinOff } from 'lucide-react';
 import {
-  formatTableId,
   type DataSourceConfig,
+  formatTableId,
   type ProjectConfig,
   type ResolvedProjectScope,
   type TableDef,
@@ -42,12 +42,7 @@ export function TableExplorerListTable({
   const somePageChecked = !allPageChecked && tables.some((t) => checkedIds.has(formatTableId(t.id)));
 
   return (
-    <section
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable overflow data region (WCAG 2.1.1)
-      tabIndex={0}
-      aria-label="Schema tables list"
-      className="sdg-table-region"
-    >
+    <section aria-label="Schema tables list" className="sdg-table-region">
       <Table striped highlightOnHover fz="xs" className="sdg-fixed-table">
         <Table.Thead>
           <Table.Tr>
@@ -62,7 +57,7 @@ export function TableExplorerListTable({
                 />
               </Table.Th>
             )}
-            <Table.Th scope="col" w={dataSources.length > 1 ? '22%' : '26%'}>
+            <Table.Th scope="col" w={dataSources.length > 1 ? '25%' : '30%'}>
               Table
             </Table.Th>
             {dataSources.length > 1 && (
@@ -70,19 +65,14 @@ export function TableExplorerListTable({
                 Data Source
               </Table.Th>
             )}
-            {projectScope.hasScope && (
-              <Table.Th scope="col" w={118}>
-                Scope
-              </Table.Th>
-            )}
             <Table.Th scope="col" w={118}>
               Structure
             </Table.Th>
-            <Table.Th scope="col" w={118}>
+            <Table.Th scope="col" w={122}>
               Rows / Mode
             </Table.Th>
             <Table.Th scope="col">Active Business Rules</Table.Th>
-            <Table.Th scope="col" w={showBulkChecks ? 245 : 145} ta="right">
+            <Table.Th scope="col" w={showBulkChecks ? 176 : 140} ta="right">
               Actions
             </Table.Th>
           </Table.Tr>
@@ -113,16 +103,23 @@ export function TableExplorerListTable({
                 )}
                 <Table.Td>
                   <Tooltip label={fq} openDelay={300}>
-                    <div className="sdg-cell-ellipsis">
-                      <Text span size="xs" fw={600}>
-                        {t.id.name}
-                      </Text>
-                      {t.id.schema && (
-                        <Text span size="10px" c="dimmed" ff="monospace" ml={6}>
-                          {t.id.schema}
+                    <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                      <div className="sdg-cell-ellipsis" style={{ minWidth: 0 }}>
+                        <Text span size="xs" fw={600}>
+                          {t.id.name}
                         </Text>
+                        {t.id.schema && (
+                          <Text span size="10px" c="dimmed" ff="monospace" ml={6}>
+                            {t.id.schema}
+                          </Text>
+                        )}
+                      </div>
+                      {isFkRef && (
+                        <Badge size="xs" variant="light" color="teal" style={{ flexShrink: 0 }}>
+                          Auto FK
+                        </Badge>
                       )}
-                    </div>
+                    </Group>
                   </Tooltip>
                 </Table.Td>
                 {dataSources.length > 1 && (
@@ -130,23 +127,6 @@ export function TableExplorerListTable({
                     <Badge size="xs" variant="dot" color={accent}>
                       {t.id.dataSource}
                     </Badge>
-                  </Table.Td>
-                )}
-                {projectScope.hasScope && (
-                  <Table.Td>
-                    {inCoreScope ? (
-                      <Badge size="xs" variant="filled" color="indigo">
-                        In Scope
-                      </Badge>
-                    ) : isFkRef ? (
-                      <Badge size="xs" variant="light" color="teal">
-                        Auto FK
-                      </Badge>
-                    ) : (
-                      <Text size="11px" c="dimmed">
-                        Not in scope
-                      </Text>
-                    )}
                   </Table.Td>
                 )}
                 <Table.Td c="dimmed">
@@ -195,24 +175,22 @@ export function TableExplorerListTable({
                       <Tooltip
                         label={
                           inCoreScope
-                            ? 'Remove from Project Scope'
+                            ? 'Pinned in Project Scope — click to unpin'
                             : projectScope.hasScope
-                              ? 'Add to Project Scope'
+                              ? 'Pin to Project Scope'
                               : 'Start a Project Scope shortlist with this table'
                         }
                       >
-                        <Button
-                          size="compact-xs"
-                          variant={inCoreScope ? 'light' : 'default'}
-                          color={inCoreScope ? 'indigo' : undefined}
-                          aria-label={inCoreScope ? `In Scope — remove ${fq} from project scope` : `Add ${fq} to scope`}
-                          leftSection={
-                            inCoreScope ? <Check size={11} aria-hidden="true" /> : <Plus size={11} aria-hidden="true" />
-                          }
+                        <ActionIcon
+                          size={24}
+                          variant={inCoreScope ? 'light' : 'subtle'}
+                          color={inCoreScope ? 'indigo' : 'gray'}
+                          aria-pressed={inCoreScope}
+                          aria-label={inCoreScope ? `Unpin ${fq} from project scope` : `Pin ${fq} to project scope`}
                           onClick={() => onToggleTableScope(fq)}
                         >
-                          {inCoreScope ? 'In Scope' : 'Scope'}
-                        </Button>
+                          {inCoreScope ? <PinOff size={13} aria-hidden="true" /> : <Pin size={13} aria-hidden="true" />}
+                        </ActionIcon>
                       </Tooltip>
                     )}
                     <Button size="compact-xs" variant="subtle" color="gray" onClick={() => onSelectTable(fq)}>

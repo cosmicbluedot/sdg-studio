@@ -202,7 +202,7 @@ describe('CommandPaletteModal keyboard navigation & fuzzy indexing', () => {
 });
 
 describe('RulesAndGatesView', () => {
-  it('switches between Cross-Table Rules and Templates & Quality Gates underline tabs', () => {
+  it('switches across Cross-Table Rules, Column Templates, and Quality Gates underline tabs', () => {
     function Harness() {
       const [tab, setTab] = useState<RulesAndGatesTab>('rules');
       return (
@@ -227,14 +227,18 @@ describe('RulesAndGatesView', () => {
     render(<Harness />);
 
     expect(screen.getByRole('tab', { name: /Cross-Table Rules/i })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('heading', { name: 'Business Rules & Lifecycles' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Cross-Table Rules & Lifecycles' })).toBeVisible();
 
-    fireEvent.click(screen.getByRole('tab', { name: /Templates & Quality Gates/i }));
-    expect(screen.getByRole('tab', { name: /Templates & Quality Gates/i })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText(/Reusable Column Templates \(1\)/i)).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: /Column Templates/i }));
+    expect(screen.getByRole('tab', { name: /Column Templates/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: 'Reusable Column Templates' })).toBeVisible();
 
-    // Clicking "Manage in Business Rules" inside QualityGatesSection returns to Cross-Table Rules tab
-    fireEvent.click(screen.getByRole('button', { name: /Manage in Business Rules/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Quality Gates/i }));
+    expect(screen.getByRole('tab', { name: /Quality Gates/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: 'Quality-Gate Assertions' })).toBeVisible();
+
+    // Clicking "Manage in Cross-Table Rules" inside QualityGatesSection returns to Cross-Table Rules tab
+    fireEvent.click(screen.getByRole('button', { name: /Manage in Cross-Table Rules/i }));
     expect(screen.getByRole('tab', { name: /Cross-Table Rules/i })).toHaveAttribute('aria-selected', 'true');
   });
 });

@@ -1,23 +1,10 @@
-import {
-  ActionIcon,
-  Badge,
-  Button,
-  Divider,
-  Group,
-  NumberInput,
-  Paper,
-  Select,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-  Title,
-} from '@mantine/core';
-import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { ActionIcon, Badge, Button, Group, NumberInput, Select, Stack, Table, Text, TextInput } from '@mantine/core';
+import { CheckCircle2, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { type AssertionConfig, formatTableId, type ProjectConfig, type SchemaResponse } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { INVARIANT_TYPE_LABELS } from '../RuleExamplePopover';
+import { StudioDisclosureBand, StudioDrawer, StudioLedgerTable, StudioPageHeader } from '../ui';
 import { formatSpelToPlainEnglish } from '../VisualConditionBuilder';
 
 interface QualityGatesSectionProps {
@@ -35,9 +22,9 @@ export function QualityGatesSection({
   onConfigChange,
   onOpenBusinessRules,
 }: QualityGatesSectionProps) {
-  const [showAssertionForm, setShowAssertionForm] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
-  // New quality assertion state
+  // New quality assertion drawer state
   const [asName, setAsName] = useState('');
   const [asTable, setAsTable] = useState<string | null>(null);
   const [asMinRows, setAsMinRows] = useState<number | string>('');
@@ -69,6 +56,7 @@ export function QualityGatesSection({
     setAsCol(null);
     setAsMaxNullPct('');
     setAsMinDistinct('');
+    setDrawerOpen(false);
   }
 
   function handleQuickMinRowsGate(tableFq: string) {
@@ -79,90 +67,37 @@ export function QualityGatesSection({
   }
 
   return (
-    <Stack gap="lg">
+    <Stack gap="md">
       {/* Quality-Gate Assertions for CI/CD */}
       <section aria-label="Quality-Gate Assertions">
         <Stack gap="sm">
-          <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
-            <div style={{ minWidth: 0 }}>
-              <Group gap="xs">
-                <ShieldCheck size={15} color="var(--mantine-color-teal-5)" aria-hidden="true" />
-                <Title order={5}>Quality-Gate Assertions ({assertions.length})</Title>
-              </Group>
-              <Text size="xs" c="dimmed" mt={2}>
-                Row-count, null-rate, and distinct-value thresholds evaluated on every run and enforced by{' '}
-                <code>sdg-cli</code> in CI.
-              </Text>
-            </div>
-            {canEdit && assertions.length === 0 && !showAssertionForm && (
-              <Button
-                size="xs"
-                variant="light"
-                color="teal"
-                leftSection={<Plus size={13} aria-hidden="true" />}
-                onClick={() => setShowAssertionForm(true)}
-              >
-                Add Quality Assertion
-              </Button>
-            )}
-          </Group>
+          <StudioPageHeader
+            title="Quality-Gate Assertions"
+            subtitle="Row-count, null-rate, and distinct-value thresholds evaluated on every run and enforced by sdg-cli in CI."
+            icon={<CheckCircle2 size={16} aria-hidden="true" />}
+            badges={
+              <Badge size="sm" variant="light" color="teal">
+                {assertions.length}
+              </Badge>
+            }
+            actions={
+              canEdit ? (
+                <Button
+                  size="xs"
+                  color="indigo"
+                  leftSection={<Plus size={13} aria-hidden="true" />}
+                  onClick={() => setDrawerOpen(true)}
+                >
+                  Add Assertion
+                </Button>
+              ) : null
+            }
+          />
 
-          {assertions.length > 0 && (
-            <Table striped withTableBorder fz="xs">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Name</Table.Th>
-                  <Table.Th>Table</Table.Th>
-                  <Table.Th>Checks</Table.Th>
-                  <Table.Th w={48} />
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {withStableKeys(assertions, (a) => `${a.name ?? ''}|${a.table}|${a.column ?? ''}`).map(
-                  ({ item: a, key, index: idx }) => (
-                    <Table.Tr key={key}>
-                      <Table.Td fw={600}>{a.name || `Assertion ${idx + 1}`}</Table.Td>
-                      <Table.Td ff="monospace">{a.table}</Table.Td>
-                      <Table.Td ff="monospace" c="dimmed">
-                        {[
-                          a.minRows != null ? `minRows >= ${a.minRows}` : null,
-                          a.maxRows != null ? `maxRows <= ${a.maxRows}` : null,
-                          a.column && a.maxNullRate != null
-                            ? `${a.column} null <= ${Math.round(a.maxNullRate * 100)}%`
-                            : null,
-                          a.column && a.minDistinct != null ? `${a.column} distinct >= ${a.minDistinct}` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </Table.Td>
-                      <Table.Td>
-                        <ActionIcon
-                          className="sdg-danger-hover"
-                          size={24}
-                          variant="subtle"
-                          color="gray"
-                          aria-label={`Delete assertion for ${a.table}`}
-                          onClick={() =>
-                            onConfigChange({ ...config, assertions: assertions.filter((_, i) => i !== idx) })
-                          }
-                        >
-                          <Trash2 size={14} />
-                        </ActionIcon>
-                      </Table.Td>
-                    </Table.Tr>
-                  )
-                )}
-              </Table.Tbody>
-            </Table>
-          )}
-
-          {assertions.length === 0 && !showAssertionForm ? (
-            <Paper
-              px="sm"
-              py="xs"
-              radius="md"
-              style={{ background: 'var(--sdg-surface-subtle)', border: '1px solid var(--sdg-border)' }}
-            >
+          <StudioLedgerTable
+            ariaLabel="Quality-gate assertions table"
+            isEmpty={assertions.length === 0}
+            emptyContent={
               <Group justify="space-between" align="center" wrap="wrap" gap="xs">
                 <Text size="xs" c="dimmed">
                   No quality-gate assertions configured.
@@ -183,120 +118,96 @@ export function QualityGatesSection({
                   </Group>
                 )}
               </Group>
-            </Paper>
-          ) : (
-            <Paper
-              p="sm"
-              radius="md"
-              style={{ background: 'var(--sdg-surface-subtle)', border: '1px solid var(--sdg-border)' }}
-            >
-              <Group align="flex-end" gap="xs" wrap="wrap">
-                <TextInput
-                  size="xs"
-                  label="Assertion Name"
-                  placeholder="At least 50 orders"
-                  w={170}
-                  value={asName}
-                  onChange={(e) => setAsName(e.currentTarget.value)}
-                />
-                <Select
-                  size="xs"
-                  label="Table"
-                  placeholder="Select table"
-                  searchable
-                  w={210}
-                  data={tableOptions}
-                  value={asTable}
-                  onChange={(v) => {
-                    setAsTable(v);
-                    setAsCol(null);
-                  }}
-                />
-                <NumberInput size="xs" label="Min Rows" w={95} min={0} value={asMinRows} onChange={setAsMinRows} />
-                <NumberInput size="xs" label="Max Rows" w={95} min={0} value={asMaxRows} onChange={setAsMaxRows} />
-                <Select
-                  size="xs"
-                  label="Column (opt)"
-                  clearable
-                  w={140}
-                  data={(selectedAsTableDef?.columns ?? []).map((c) => c.name)}
-                  value={asCol}
-                  onChange={setAsCol}
-                  disabled={!selectedAsTableDef}
-                />
-                <NumberInput
-                  size="xs"
-                  label="Max Null %"
-                  w={90}
-                  min={0}
-                  max={100}
-                  value={asMaxNullPct}
-                  onChange={setAsMaxNullPct}
-                  disabled={!asCol}
-                />
-                <NumberInput
-                  size="xs"
-                  label="Min Distinct"
-                  w={100}
-                  min={1}
-                  value={asMinDistinct}
-                  onChange={setAsMinDistinct}
-                  disabled={!asCol}
-                />
-                <Button
-                  size="xs"
-                  variant="light"
-                  color="teal"
-                  leftSection={<Plus size={13} aria-hidden="true" />}
-                  disabled={!asTable}
-                  onClick={handleAddAssertion}
-                >
-                  Add Assertion
-                </Button>
-                {assertions.length === 0 && (
-                  <Button size="xs" variant="subtle" color="gray" onClick={() => setShowAssertionForm(false)}>
-                    Cancel
-                  </Button>
+            }
+          >
+            <Table striped highlightOnHover fz="xs">
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th scope="col">Name</Table.Th>
+                  <Table.Th scope="col">Table</Table.Th>
+                  <Table.Th scope="col">Checks</Table.Th>
+                  <Table.Th scope="col" w={48} />
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {withStableKeys(assertions, (a) => `${a.name ?? ''}|${a.table}|${a.column ?? ''}`).map(
+                  ({ item: a, key, index: idx }) => (
+                    <Table.Tr key={key}>
+                      <Table.Td fw={600}>{a.name || `Assertion ${idx + 1}`}</Table.Td>
+                      <Table.Td ff="monospace">{a.table}</Table.Td>
+                      <Table.Td ff="monospace" c="dimmed">
+                        {[
+                          a.minRows != null ? `minRows >= ${a.minRows}` : null,
+                          a.maxRows != null ? `maxRows <= ${a.maxRows}` : null,
+                          a.column && a.maxNullRate != null
+                            ? `${a.column} null <= ${Math.round(a.maxNullRate * 100)}%`
+                            : null,
+                          a.column && a.minDistinct != null ? `${a.column} distinct >= ${a.minDistinct}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Table.Td>
+                      <Table.Td ta="right">
+                        {canEdit && (
+                          <ActionIcon
+                            className="sdg-danger-hover"
+                            size={24}
+                            variant="subtle"
+                            color="gray"
+                            aria-label={`Delete assertion for ${a.table}`}
+                            onClick={() =>
+                              onConfigChange({ ...config, assertions: assertions.filter((_, i) => i !== idx) })
+                            }
+                          >
+                            <Trash2 size={14} />
+                          </ActionIcon>
+                        )}
+                      </Table.Td>
+                    </Table.Tr>
+                  )
                 )}
-              </Group>
-            </Paper>
-          )}
+              </Table.Tbody>
+            </Table>
+          </StudioLedgerTable>
         </Stack>
       </section>
 
-      <Divider />
-
-      {/* Active Business-Rule Verification Checks */}
-      <section aria-label="Active Business-Rule Verification Checks">
-        <Stack gap="sm">
-          <Group justify="space-between" align="center" wrap="wrap" gap="xs">
-            <div style={{ minWidth: 0 }}>
-              <Group gap="xs">
-                <ShieldCheck size={15} color="var(--mantine-color-indigo-5)" aria-hidden="true" />
-                <Title order={5}>Active Business-Rule Verification Checks ({invariants.length})</Title>
-              </Group>
-              <Text size="xs" c="dimmed" mt={2}>
-                {invariants.length === 0
-                  ? 'No business-rule verification checks attached — enable Auto-Verify on rules in Cross-Table Rules.'
-                  : 'Automatically verified after every generation run in the Quality Report & CI pipeline.'}
-              </Text>
-            </div>
-            {onOpenBusinessRules && (
-              <Button size="xs" variant="default" onClick={onOpenBusinessRules}>
-                Manage in Business Rules →
-              </Button>
-            )}
-          </Group>
-
-          {invariants.length > 0 && (
-            <Table striped withTableBorder fz="xs">
+      {/* Active Business-Rule Verification Checks — Collapsible Disclosure Band */}
+      <StudioDisclosureBand
+        title="Active Business-Rule Verification Checks"
+        icon={<ShieldCheck size={14} color="var(--mantine-color-indigo-5)" aria-hidden="true" />}
+        badge={
+          <Badge size="xs" variant="light" color={invariants.length > 0 ? 'indigo' : 'gray'}>
+            {invariants.length}
+          </Badge>
+        }
+        summary={
+          invariants.length === 0 ? 'Auto-attached from Cross-Table Rules' : `${invariants.length} CI invariant checks`
+        }
+        defaultOpened={invariants.length > 0}
+        rightActions={
+          onOpenBusinessRules ? (
+            <Button size="compact-xs" variant="default" onClick={onOpenBusinessRules}>
+              Manage in Cross-Table Rules →
+            </Button>
+          ) : null
+        }
+      >
+        {invariants.length === 0 ? (
+          <Text size="xs" c="dimmed">
+            No business-rule verification checks attached — enable Auto-Verify on rules in Cross-Table Rules to verify 0
+            violations on every run.
+          </Text>
+        ) : (
+          <section aria-label="Active Business-Rule Verification Checks" className="sdg-table-region">
+            <Table striped highlightOnHover fz="xs">
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>Verification Check</Table.Th>
-                  <Table.Th>Type</Table.Th>
-                  <Table.Th>Target</Table.Th>
-                  <Table.Th>Condition</Table.Th>
-                  <Table.Th w={48} />
+                  <Table.Th scope="col">Verification Check</Table.Th>
+                  <Table.Th scope="col">Type</Table.Th>
+                  <Table.Th scope="col">Target</Table.Th>
+                  <Table.Th scope="col">Condition</Table.Th>
+                  <Table.Th scope="col" w={48} />
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -343,27 +254,109 @@ export function QualityGatesSection({
                         .filter(Boolean)
                         .join(' · ')}
                     </Table.Td>
-                    <Table.Td>
-                      <ActionIcon
-                        className="sdg-danger-hover"
-                        size={24}
-                        variant="subtle"
-                        color="gray"
-                        aria-label={`Delete invariant ${inv.name || inv.type}`}
-                        onClick={() =>
-                          onConfigChange({ ...config, invariants: invariants.filter((_, i) => i !== idx) })
-                        }
-                      >
-                        <Trash2 size={14} />
-                      </ActionIcon>
+                    <Table.Td ta="right">
+                      {canEdit && (
+                        <ActionIcon
+                          className="sdg-danger-hover"
+                          size={24}
+                          variant="subtle"
+                          color="gray"
+                          aria-label={`Delete invariant ${inv.name || inv.type}`}
+                          onClick={() =>
+                            onConfigChange({ ...config, invariants: invariants.filter((_, i) => i !== idx) })
+                          }
+                        >
+                          <Trash2 size={14} />
+                        </ActionIcon>
+                      )}
                     </Table.Td>
                   </Table.Tr>
                 ))}
               </Table.Tbody>
             </Table>
-          )}
+          </section>
+        )}
+      </StudioDisclosureBand>
+
+      <StudioDrawer
+        opened={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        tier="narrow"
+        title="Add Quality-Gate Assertion"
+        subtitle="Enforce row count, null-rate, or distinct-value thresholds in Quality Reports and CI builds."
+        icon={<CheckCircle2 size={16} aria-hidden="true" />}
+        footer={
+          <>
+            <Button size="xs" variant="default" onClick={() => setDrawerOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="xs"
+              color="indigo"
+              leftSection={<Plus size={13} aria-hidden="true" />}
+              disabled={!asTable}
+              onClick={handleAddAssertion}
+            >
+              Add Assertion
+            </Button>
+          </>
+        }
+      >
+        <Stack gap="sm">
+          <TextInput
+            size="xs"
+            label="Assertion Name"
+            placeholder="At least 50 orders"
+            value={asName}
+            onChange={(e) => setAsName(e.currentTarget.value)}
+          />
+          <Select
+            size="xs"
+            label="Table"
+            placeholder="Select table"
+            searchable
+            data={tableOptions}
+            value={asTable}
+            onChange={(v) => {
+              setAsTable(v);
+              setAsCol(null);
+            }}
+          />
+          <Group grow>
+            <NumberInput size="xs" label="Min Rows" min={0} value={asMinRows} onChange={setAsMinRows} />
+            <NumberInput size="xs" label="Max Rows" min={0} value={asMaxRows} onChange={setAsMaxRows} />
+          </Group>
+          <Select
+            size="xs"
+            label="Column (optional)"
+            clearable
+            searchable
+            data={(selectedAsTableDef?.columns ?? []).map((c) => c.name)}
+            value={asCol}
+            onChange={setAsCol}
+            disabled={!selectedAsTableDef}
+          />
+          <Group grow>
+            <NumberInput
+              size="xs"
+              label="Max Null %"
+              min={0}
+              max={100}
+              value={asMaxNullPct}
+              onChange={setAsMaxNullPct}
+              disabled={!asCol}
+            />
+            <NumberInput
+              size="xs"
+              label="Min Distinct"
+              min={1}
+              value={asMinDistinct}
+              onChange={setAsMinDistinct}
+              disabled={!asCol}
+            />
+          </Group>
         </Stack>
-      </section>
+      </StudioDrawer>
     </Stack>
   );
 }

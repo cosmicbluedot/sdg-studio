@@ -141,7 +141,7 @@ describe('DataSourcesView & Sources Sections', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Accelerate' }));
     fireEvent.click(await screen.findByText('From SQL View'));
     fireEvent.click(screen.getByRole('button', { name: 'Accelerate' }));
-    fireEvent.click(await screen.findByText('Bulk Scope'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Bulk Scope/i }));
     expect(onOpenSmart).toHaveBeenCalledTimes(1);
     expect(onOpenZeroPii).toHaveBeenCalledTimes(1);
     expect(onOpenAutoPii).toHaveBeenCalledTimes(1);
@@ -166,21 +166,20 @@ describe('DataSourcesView & Sources Sections', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove data source' })[1]);
     await waitFor(() => expect(removeDsSpy).toHaveBeenCalledWith('finance', 'ora'));
 
-    // Project Scope tab shows core + FK parent toggle
-    expect(screen.getByRole('tab', { name: /Project Scope \(1 \+ 1 FK\)/i })).toBeVisible();
-    const fkSwitch = screen.getByLabelText(/Show \+1 FK Parents/i);
+    // Inline scope control shows Scoped (1 + 1 FK) vs All (2) and FK parents toggle
+    expect(screen.getByRole('tab', { name: /Tables/i })).toBeVisible();
+    const fkSwitch = screen.getByLabelText(/\+1 FK parents/i);
     fireEvent.click(fkSwitch);
     expect(screen.queryByText('ACCOUNTS')).not.toBeInTheDocument();
 
-    // Switch to All Tables tab -> click rule badge, inline pin ACCOUNTS into scope, and switch to List
-    fireEvent.click(screen.getByRole('tab', { name: /All Tables \(2\)/i }));
+    // Switch inline scope view to All (2) -> click rule badge, inline pin ACCOUNTS into scope
+    fireEvent.click(screen.getByText('All (2)'));
     fireEvent.click(screen.getByText('Row Check (1)'));
     expect(onSelectTable).toHaveBeenCalledWith('ora::FIN.LEDGER', 'row-rules');
 
-    fireEvent.click(screen.getByRole('button', { name: /Add pg::CORE\.ACCOUNTS to scope/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Pin pg::CORE\.ACCOUNTS to project scope/i }));
     expect(onUpdateScope).toHaveBeenCalledWith(['ora::FIN.LEDGER', 'pg::CORE.ACCOUNTS']);
 
-    fireEvent.click(screen.getByText('List'));
     fireEvent.click(screen.getAllByRole('button', { name: 'Rules' })[0]);
     expect(onSelectTable).toHaveBeenCalled();
 
@@ -189,13 +188,16 @@ describe('DataSourcesView & Sources Sections', () => {
     fireEvent.click(screen.getByRole('button', { name: /Add Selected to Project Scope/i }));
     expect(onUpdateScope).toHaveBeenLastCalledWith(['ora::FIN.LEDGER', 'pg::CORE.ACCOUNTS']);
 
-    fireEvent.click(screen.getByText('Root Tables'));
-    fireEvent.click(screen.getByText('Child Tables'));
+    // Compact Filter dropdown replaces the 5-segment horizontal pill wall
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    fireEvent.click(await screen.findByText('Root tables'));
+    fireEvent.click(screen.getByRole('button', { name: 'Root tables' }));
+    fireEvent.click(await screen.findByText('Child tables'));
     fireEvent.change(screen.getByPlaceholderText(/Search tables/i), { target: { value: 'NOMATCH' } });
     expect(screen.getByText(/No tables match the current filter/i)).toBeVisible();
 
     // Switch to Mappings tab -> accept suggested mapping, remove existing mapping, open Add Mapping modal
-    fireEvent.click(screen.getByRole('tab', { name: /Logical & Cross-DB Mappings/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Cross-DB & Logical Mappings/i }));
     expect(screen.getByText('Suggested Cross-Database Links')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Link' }));
     await waitFor(() => expect(addMapSpy).toHaveBeenCalledTimes(1));
@@ -247,18 +249,13 @@ describe('DataSourcesView & Sources Sections', () => {
       </MantineProvider>
     );
 
-    // Defaults to All Tables tab & List mode (>24 tables) showing only 25 rows on page 1; Scope column hidden while unscoped
-    expect(screen.getByRole('tab', { name: 'Project Scope (0)' })).toBeVisible();
+    // Defaults to unified Tables tab & List mode showing 25 rows on page 1; no Scope column or duplicate Project Scope tab
+    expect(screen.getByRole('tab', { name: /Tables/i })).toBeVisible();
+    expect(screen.queryByRole('tab', { name: /Project Scope/i })).not.toBeInTheDocument();
     expect(screen.queryByText('All active')).not.toBeInTheDocument();
     expect(screen.getByText(/Showing/i)).toHaveTextContent('Showing 1–25 of 120 tables');
     expect(screen.getByText('TBL_001')).toBeVisible();
     expect(screen.queryByText('TBL_030')).not.toBeInTheDocument();
-
-    // Opening Project Scope (0) when unscoped shows clean empty-state explanation instead of duplicating all 120 tables
-    fireEvent.click(screen.getByRole('tab', { name: 'Project Scope (0)' }));
-    expect(screen.getByText('No Scope Filter Active')).toBeVisible();
-    expect(screen.getByText(/All 120 tables are included by default/i)).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: /Browse All 120 Tables/i }));
 
     // Flip to page 2 -> renders rows 26..50
     fireEvent.click(screen.getByRole('button', { name: '2' }));

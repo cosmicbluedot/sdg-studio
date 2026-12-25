@@ -19,6 +19,12 @@ describe('History API routing with legacy hash fallback & redirect aliases', () 
       tab: 'templates',
       fromLegacyHash: false,
     });
+    expect(parseRoute('/projects/banking-db2/business-rules', '', '?tab=gates')).toEqual({
+      ws: 'banking-db2',
+      section: 'business-rules',
+      tab: 'gates',
+      fromLegacyHash: false,
+    });
   });
 
   it('redirects legacy /templates and /yaml?tab=vending aliases cleanly', () => {
@@ -90,6 +96,7 @@ describe('History API routing with legacy hash fallback & redirect aliases', () 
     expect(buildRoutePath('demo', 'business-rules', null, 'templates')).toBe(
       '/projects/demo/business-rules?tab=templates'
     );
+    expect(buildRoutePath('demo', 'business-rules', null, 'gates')).toBe('/projects/demo/business-rules?tab=gates');
     expect(buildRoutePath('demo', 'templates', null)).toBe('/projects/demo/business-rules?tab=templates');
     expect(buildRoutePath(null, 'admin', null)).toBe('/admin');
     expect(buildRoutePath(null, 'sources', null)).toBe('/');

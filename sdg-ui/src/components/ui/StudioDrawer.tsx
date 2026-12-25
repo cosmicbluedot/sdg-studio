@@ -15,6 +15,7 @@ export interface StudioDrawerProps {
   onClose: () => void;
   title: ReactNode;
   subtitle?: ReactNode;
+  icon?: ReactNode;
   badge?: ReactNode;
   headerActions?: ReactNode;
   tier?: StudioDrawerTier;
@@ -36,6 +37,7 @@ export function StudioDrawer({
   onClose,
   title,
   subtitle,
+  icon,
   badge,
   headerActions,
   tier = 'narrow',
@@ -61,6 +63,7 @@ export function StudioDrawer({
         <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
           <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
             <Group gap="xs" wrap="wrap" align="center">
+              {icon}
               {typeof title === 'string' ? (
                 <Text size="sm" fw={700} style={{ letterSpacing: '-0.01em' }}>
                   {title}
