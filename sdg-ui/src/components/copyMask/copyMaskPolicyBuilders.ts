@@ -110,19 +110,35 @@ export function buildAutoMaskPatch(
   return { tables: nextTables, addedCount };
 }
 
+const ARTIFACT_PREVIEW_MAX_BYTES = 65_536;
+const ARTIFACT_PREVIEW_MAX_LINES = 250;
+
 export async function fetchRunArtifactPreview(
   runId: string,
   relPath: string
-): Promise<{ path: string; content: string; truncated: boolean }> {
-  const res = await fetch(`/api/v1/runs/${encodeURIComponent(runId)}/files/${relPath}`);
+): Promise<{ path: string; content: string; truncated: boolean; totalBytes?: number | null }> {
+  const res = await fetch(
+    `/api/v1/runs/${encodeURIComponent(runId)}/files/${relPath}?maxBytes=${ARTIFACT_PREVIEW_MAX_BYTES}`
+  );
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-  const full = await res.text();
-  const lines = full.split('\n');
-  const truncated = lines.length > 250;
+  const serverTruncated = res.headers?.get?.('X-SDG-Truncated') === 'true';
+  const totalBytesRaw = res.headers?.get?.('X-SDG-Total-Bytes');
+  const parsedTotal = totalBytesRaw ? Number(totalBytesRaw) : Number.NaN;
+  const totalBytes = Number.isFinite(parsedTotal) && parsedTotal >= 0 ? parsedTotal : null;
+
+  const text = await res.text();
+  let lines = text.split('\n');
+  if (serverTruncated && lines.length > 1) {
+    // Drop the trailing partial line sliced at the 64 KB byte boundary
+    lines = lines.slice(0, -1);
+  }
+  const lineTruncated = lines.length > ARTIFACT_PREVIEW_MAX_LINES;
+  const truncated = serverTruncated || lineTruncated;
   return {
     path: relPath,
-    content: truncated ? lines.slice(0, 250).join('\n') : full,
+    content: lineTruncated ? lines.slice(0, ARTIFACT_PREVIEW_MAX_LINES).join('\n') : lines.join('\n'),
     truncated,
+    totalBytes,
   };
 }
 

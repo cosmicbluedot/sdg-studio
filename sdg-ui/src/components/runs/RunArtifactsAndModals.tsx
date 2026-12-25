@@ -41,6 +41,7 @@ export interface ArtifactPreviewFile {
   path: string;
   content: string;
   truncated: boolean;
+  totalBytes?: number | null;
 }
 
 export function RunHeaderActionButtons({ run }: { run: RunStatusResponse }) {
@@ -209,7 +210,9 @@ export function ArtifactPreviewModal({ previewFile, onClose }: ArtifactPreviewMo
             </Text>
             {previewFile.truncated && (
               <Badge size="xs" color="gray" variant="light">
-                First 250 lines
+                {previewFile.totalBytes
+                  ? `Preview · first 64 KB of ${formatBytes(previewFile.totalBytes)}`
+                  : 'First 250 lines'}
               </Badge>
             )}
           </Group>
