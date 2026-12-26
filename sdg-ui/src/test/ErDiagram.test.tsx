@@ -1,7 +1,7 @@
 import { MantineProvider } from '@mantine/core';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { type ReactNode, useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import { AuthzProvider } from '../auth/AuthzContext';
 import type { ProjectConfig, SchemaResponse, TableDef } from '../types';
@@ -215,6 +215,25 @@ const CONFIG: ProjectConfig = {
 };
 
 describe('ErDiagram', () => {
+  const origPath2D = globalThis.Path2D;
+  beforeAll(() => {
+    if (typeof globalThis.Path2D === 'undefined') {
+      vi.stubGlobal(
+        'Path2D',
+        class {
+          moveTo() {}
+          lineTo() {}
+          bezierCurveTo() {}
+          closePath() {}
+        }
+      );
+    }
+  });
+  afterAll(() => {
+    if (origPath2D === undefined) {
+      vi.unstubAllGlobals();
+    }
+  });
   afterEach(() => {
     vi.restoreAllMocks();
     fitViewMock.mockClear();
@@ -272,13 +291,13 @@ describe('ErDiagram', () => {
     expect(setCenterMock).toHaveBeenCalled();
 
     // Expand extra columns on CUSTOMERS card & click EMAIL column directly
-    fireEvent.click(screen.getByRole('button', { name: /\+2 more columns/i }));
-    expect(screen.getByRole('button', { name: 'Show fewer columns' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: /EMAIL/i }));
+    const custNode = screen.getByTestId('node-pg::CORE.CUSTOMERS');
+    fireEvent.click(within(custNode).getByRole('button', { name: /\+2 more columns/i }));
+    expect(within(custNode).getByRole('button', { name: 'Show fewer columns' })).toBeVisible();
+    fireEvent.click(within(custNode).getByRole('button', { name: /EMAIL/i }));
     expect(onSelectTable).toHaveBeenCalledWith('pg::CORE.CUSTOMERS', undefined, 'EMAIL');
 
     // Hover and click node -> opens ErTableInspectorDrawer
-    const custNode = screen.getByTestId('node-pg::CORE.CUSTOMERS');
     fireEvent.mouseEnter(custNode);
     fireEvent.mouseLeave(custNode);
     fireEvent.click(custNode);
@@ -304,5 +323,98 @@ describe('ErDiagram', () => {
     fireEvent.click(within(linkDialog).getByRole('button', { name: 'Save Relationship' }));
     await waitFor(() => expect(addMapSpy).toHaveBeenCalledWith('shop', expect.any(Object)));
     expect(onMappingCreated).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports Graph | Table view toggle, roving-tabindex keyboard nav with aria-live, and auto-collapse >150 tables', async () => {
+    const onSelectTable = vi.fn();
+    const adminRole = 'PROJECT_ADMIN' as const;
+    render(
+      <AuthzProvider
+        role={adminRole}
+        openMode={false}
+        projectPermissions={['PROJECT_READ', 'PROJECT_EDIT', 'SCHEMA_EDIT']}
+        globalPermissions={[]}
+      >
+        <MantineProvider env="test">
+          <ErDiagram
+            workspace="shop"
+            schema={SCHEMA}
+            config={{ ...CONFIG, projectTables: [] }}
+            selectedTable={null}
+            canEdit
+            onSelectTable={onSelectTable}
+            onMappingCreated={vi.fn().mockResolvedValue(undefined)}
+          />
+        </MantineProvider>
+      </AuthzProvider>
+    );
+
+    // Roving-tabindex keyboard navigation on canvas: ArrowDown focuses table, E cycles FK, Enter inspects
+    const canvasRegion = screen.getByRole('region', { name: /Entity-Relationship diagram canvas/i });
+    fireEvent.keyDown(canvasRegion, { key: 'ArrowDown' });
+    expect(screen.getByText(/Focused table CUSTOMERS/i)).toBeInTheDocument();
+
+    fireEvent.keyDown(canvasRegion, { key: 'e' });
+    expect(screen.getByText(/Relationship 1 of 1/i)).toBeInTheDocument();
+
+    fireEvent.keyDown(canvasRegion, { key: 'Enter' });
+    const inspectorDialog = await screen.findByRole('dialog');
+    expect(within(inspectorDialog).getByText('Relationship Inspector')).toBeVisible();
+    fireEvent.click(within(inspectorDialog).getByRole('button', { name: /Close/i }));
+
+    // Toggle Graph -> Table view and test Inspect / Tune triggers
+    fireEvent.click(screen.getByRole('radio', { name: 'Table' }));
+    const relRegion = await screen.findByRole('region', { name: 'Entity-Relationship foreign key relationships' });
+    expect(within(relRegion).getByText('pg::CORE.CUSTOMERS')).toBeVisible();
+    expect(within(relRegion).getByText('pg::CORE.ORDERS')).toBeVisible();
+    fireEvent.click(within(relRegion).getByRole('button', { name: 'Tune' }));
+    expect(onSelectTable).toHaveBeenCalledWith('pg::CORE.ORDERS', 'cardinality');
+
+    // Auto-collapse schema super-nodes when visibleTableCount > 150
+    const largeTables: TableDef[] = Array.from({ length: 156 }, (_, idx) => {
+      const schemaName = idx < 78 ? 'S1' : 'S2';
+      const tblName = `T_${idx}`;
+      return {
+        id: { dataSource: 'pg', schema: schemaName, name: tblName },
+        columns: [makeCol('ID', 'BIGINT'), makeCol('REF_ID', 'BIGINT')],
+        primaryKeyColumns: ['ID'],
+        foreignKeys:
+          idx > 0 && idx % 10 !== 0
+            ? [
+                {
+                  name: `FK_${idx}`,
+                  sourceTable: { dataSource: 'pg', schema: schemaName, name: tblName },
+                  sourceColumns: ['REF_ID'],
+                  targetTable: { dataSource: 'pg', schema: schemaName, name: `T_${idx - 1}` },
+                  targetColumns: ['ID'],
+                  logical: false,
+                },
+              ]
+            : [],
+        checkConstraints: [],
+      };
+    });
+    render(
+      <AuthzProvider role={adminRole} openMode={false} projectPermissions={['PROJECT_READ']} globalPermissions={[]}>
+        <MantineProvider env="test">
+          <ErDiagram
+            workspace="huge-erp"
+            schema={{
+              ...SCHEMA,
+              workspace: 'huge-erp',
+              tables: largeTables,
+              plan: { insertOrder: [], deleteOrder: [], deferredCycleUpdates: [] },
+            }}
+            config={{ ...CONFIG, projectTables: [] }}
+            selectedTable={null}
+            canEdit={false}
+            onSelectTable={vi.fn()}
+            onMappingCreated={vi.fn().mockResolvedValue(undefined)}
+          />
+        </MantineProvider>
+      </AuthzProvider>
+    );
+
+    expect(await screen.findByRole('button', { name: 'Expand Schemas' })).toBeVisible();
   });
 });

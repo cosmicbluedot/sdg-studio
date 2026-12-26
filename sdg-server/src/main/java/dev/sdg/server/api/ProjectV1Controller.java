@@ -284,6 +284,15 @@ public class ProjectV1Controller {
         return ProjectArtifactDownloadHelper.downloadArtifact(jobService, runId, maxBytes, request);
     }
 
+    @GetMapping("/runs/{runId}/parquet-preview")
+    public ApiDtos.ParquetPreviewResponse previewParquetArtifact(
+            @PathVariable String runId,
+            @RequestParam String file,
+            @RequestParam(defaultValue = "50") int limit
+    ) throws IOException {
+        return ProjectArtifactDownloadHelper.previewParquet(jobService, runId, file, limit);
+    }
+
     @GetMapping("/runs/{runId}/attestation")
     public ResponseEntity<?> runAttestation(
             @PathVariable String runId,

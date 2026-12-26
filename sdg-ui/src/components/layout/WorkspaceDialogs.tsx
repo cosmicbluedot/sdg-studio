@@ -1,14 +1,16 @@
 import { notifications } from '@mantine/notifications';
 import { lazy, Suspense } from 'react';
-import type {
-  AuthMeResponse,
-  DialectType,
-  ProjectConfig,
-  RuleSuggestion,
-  SchemaDiff,
-  SchemaResponse,
-  ValidationIssue,
-  WorkspaceSummary,
+import {
+  type AuthMeResponse,
+  type DialectType,
+  formatSqlTableName,
+  formatTableId,
+  type ProjectConfig,
+  type RuleSuggestion,
+  type SchemaDiff,
+  type SchemaResponse,
+  type ValidationIssue,
+  type WorkspaceSummary,
 } from '../../types';
 import type { NavSection } from '../../utils/routing';
 import { buildWorkspacePaletteActions } from '../modals/paletteActions';
@@ -461,6 +463,22 @@ export function WorkspaceDialogs({
             launchContext={livePreviewContext}
             layout={livePreviewLayout}
             onLayoutChange={onLivePreviewLayoutChange}
+            onJumpToRule={(violation) => {
+              const targetUpper = violation.table.trim().toUpperCase();
+              const matched = schema?.tables.find(
+                (t) =>
+                  formatTableId(t.id).toUpperCase() === targetUpper ||
+                  formatSqlTableName(t.id).toUpperCase() === targetUpper ||
+                  t.id.name.toUpperCase() === targetUpper
+              );
+              const tableKey = matched ? formatTableId(matched.id) : violation.table;
+              const matchedCol = violation.column
+                ? (matched?.columns.find((c) => c.name.toUpperCase() === violation.column?.toUpperCase())?.name ??
+                  violation.column)
+                : null;
+              onCloseLivePreview();
+              onNavigate('rules', { table: tableKey, focusColumn: matchedCol, pushHistory: true });
+            }}
             onClose={onCloseLivePreview}
           />
         )}

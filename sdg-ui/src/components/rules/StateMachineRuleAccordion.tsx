@@ -99,6 +99,12 @@ export function StateMachineRuleAccordion({
     onUpdateTableConfig({ stateMachine: { ...base, ...patch } });
   }
 
+  function resetTransitionDraft() {
+    setSmTrTo('');
+    setSmTrWeight(50);
+    setSmTrWhen('');
+  }
+
   function resetSmStateForm() {
     setEditingSmStateIdx(null);
     setSmStateName('');
@@ -107,9 +113,7 @@ export function StateMachineRuleAccordion({
     setSmGapMax(5);
     setSmGapDist('UNIFORM');
     setSmTransitions([]);
-    setSmTrTo('');
-    setSmTrWeight(50);
-    setSmTrWhen('');
+    resetTransitionDraft();
   }
 
   function startEditSmState(idx: number) {
@@ -122,9 +126,7 @@ export function StateMachineRuleAccordion({
     setSmGapMax(st.dayGapMax ?? 5);
     setSmGapDist(st.dayGapDistribution ?? 'UNIFORM');
     setSmTransitions(st.transitions ? [...st.transitions] : []);
-    setSmTrTo('');
-    setSmTrWeight(50);
-    setSmTrWhen('');
+    resetTransitionDraft();
   }
 
   function addDraftTransition() {
@@ -133,9 +135,7 @@ export function StateMachineRuleAccordion({
       ...prev,
       { to: smTrTo.trim(), weight: Math.max(1, Number(smTrWeight) || 1), when: smTrWhen.trim() || undefined },
     ]);
-    setSmTrTo('');
-    setSmTrWeight(50);
-    setSmTrWhen('');
+    resetTransitionDraft();
   }
 
   function saveSmState() {
@@ -198,6 +198,15 @@ export function StateMachineRuleAccordion({
     onShowUndoDelete(`Removed state "${prev.states[idx]?.name}"`, { stateMachine: prev });
   }
 
+  function handleRemoveAllStates() {
+    const prev = stateMachine;
+    setConfirmRemoveStateMachine(false);
+    onUpdateTableConfig({ stateMachine: undefined });
+    resetSmStateForm();
+    onShowUndoDelete(`Removed State Machine (${prev?.states.length ?? 0} states)`, { stateMachine: prev });
+  }
+
+  const smStates = stateMachine?.states ?? [];
   const smAnchorCol = parseAnchorParentCol(stateMachine?.anchorDateExpression);
 
   return (
@@ -207,9 +216,9 @@ export function StateMachineRuleAccordion({
       icon={<GitFork size={16} />}
       ruleId="state-machine"
       badge={
-        (stateMachine?.states?.length ?? 0) > 0 ? (
+        smStates.length > 0 ? (
           <Badge size="xs" color="gray">
-            {stateMachine!.states.length} statuses
+            {smStates.length} statuses
           </Badge>
         ) : undefined
       }
@@ -226,7 +235,7 @@ export function StateMachineRuleAccordion({
               <Text size="xs" fw={600} c="dimmed">
                 1. State Machine Settings
               </Text>
-              {canEdit && (stateMachine?.states?.length ?? 0) > 0 && (
+              {canEdit && smStates.length > 0 && (
                 <Popover
                   opened={confirmRemoveStateMachine}
                   onChange={setConfirmRemoveStateMachine}
@@ -248,25 +257,13 @@ export function StateMachineRuleAccordion({
                   <Popover.Dropdown p="xs">
                     <Stack gap={6}>
                       <Text size="xs" fw={600}>
-                        Remove all {stateMachine!.states.length} states from {tableName}?
+                        Remove all {smStates.length} states from {tableName}?
                       </Text>
                       <Group justify="flex-end" gap={6}>
                         <Button size="compact-xs" variant="default" onClick={() => setConfirmRemoveStateMachine(false)}>
                           Cancel
                         </Button>
-                        <Button
-                          size="compact-xs"
-                          color="red"
-                          onClick={() => {
-                            const prev = stateMachine;
-                            setConfirmRemoveStateMachine(false);
-                            onUpdateTableConfig({ stateMachine: undefined });
-                            resetSmStateForm();
-                            onShowUndoDelete(`Removed State Machine (${prev?.states.length ?? 0} states)`, {
-                              stateMachine: prev,
-                            });
-                          }}
-                        >
+                        <Button size="compact-xs" color="red" onClick={handleRemoveAllStates}>
                           Remove
                         </Button>
                       </Group>
@@ -310,13 +307,11 @@ export function StateMachineRuleAccordion({
                 value={stateMachine?.dateColumn ?? null}
                 onChange={(v) => updateStateMachine({ dateColumn: v || undefined })}
               />
-            </SimpleGrid>
-            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
               <Select
                 size="xs"
                 label="Starting Status"
                 disabled={!canEdit}
-                data={(stateMachine?.states ?? []).map((s) => s.name)}
+                data={smStates.map((s) => s.name)}
                 placeholder="Add statuses below first"
                 value={stateMachine?.initialState || null}
                 onChange={(v) => updateStateMachine({ initialState: v || '' })}
@@ -366,7 +361,7 @@ export function StateMachineRuleAccordion({
           <Text size="xs" fw={600} c="dimmed" mb={6}>
             2. States &amp; Weighted Transitions
           </Text>
-          {(stateMachine?.states?.length ?? 0) === 0 ? (
+          {smStates.length === 0 ? (
             <Text size="xs" c="dimmed" fs="italic">
               No states defined yet. Add your initial state below (e.g. SUBMITTED).
             </Text>
@@ -522,15 +517,16 @@ export function StateMachineRuleAccordion({
                             size="sm"
                             variant="light"
                             color="gray"
+                            styles={{ root: { minHeight: 24, paddingInlineEnd: 2 } }}
                             rightSection={
                               <ActionIcon
-                                size="sm"
+                                size={24}
                                 variant="transparent"
                                 color="red"
                                 aria-label={`Remove transition to ${tr.to}`}
                                 onClick={() => setSmTransitions((prev) => prev.filter((_, i) => i !== ti))}
                               >
-                                <X size={10} />
+                                <X size={11} aria-hidden="true" />
                               </ActionIcon>
                             }
                           >

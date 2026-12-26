@@ -80,7 +80,7 @@ jobs:
           done
 
       - name: Run full Maven verify & install (Enforcer, SpotBugs Medium + find-sec-bugs, jqwik, NIST FF1, Golden, ProjectJsonSchemaSync, Tests, JaCoCo, CycloneDX SBOM)
-        run: mvn -B -Daether.connector.basic.threads=2 install
+        run: mvn -B -T 1C -Daether.connector.basic.threads=2 install
 
       - name: Verify executable documentation snippets & example projects
         run: bash scripts/verify-doc-snippets.sh sdg-cli/target/sdg-cli.jar
@@ -112,18 +112,28 @@ jobs:
           print(f"Benchmark smoke OK: {len(fpe)} FPE ciphers verified.")
           PY
 
-      - name: Stage built Maven reactor artifacts for downstream integration job
+      - name: Stage built Maven reactor artifacts and runtime JARs for downstream jobs
         run: |
           mkdir -p "${{ runner.temp }}/sdg-m2-reactor"
           for mod in sdg-parent sdg-core sdg-exporters sdg-exporter-parquet sdg-server; do
             cp -R "$HOME/.m2/repository/dev/sdg/$mod" "${{ runner.temp }}/sdg-m2-reactor/"
           done
+          mkdir -p "${{ runner.temp }}/sdg-runtime-jars"
+          cp sdg-cli/target/sdg-cli.jar "${{ runner.temp }}/sdg-runtime-jars/sdg-cli.jar"
+          cp "$(find sdg-server/target -maxdepth 1 -name 'sdg-server-*.jar' ! -name '*-plain.jar' | head -n 1)" "${{ runner.temp }}/sdg-runtime-jars/sdg-server-boot.jar"
 
       - name: Upload built Web UI dist artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: sdg-ui-dist
           path: sdg-ui/dist
+          retention-days: 1
+
+      - name: Upload runtime JARs for container assembly
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sdg-runtime-jars
+          path: ${{ runner.temp }}/sdg-runtime-jars/*
           retention-days: 1
 
       - name: Upload built Maven reactor artifacts for real-db-integration
@@ -201,11 +211,41 @@ jobs:
     needs: build-and-test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Determine full Containerfile vs prebuilt JAR assembly mode
+        id: build-mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          full_container="false"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            full_container="true"
+          else
+            while IFS= read -r file; do
+              case "$file" in
+                Containerfile|.dockerignore|.containerignore|pom.xml|*/pom.xml|sdg-ui/package.json|sdg-ui/package-lock.json)
+                  full_container="true"
+                  break
+                  ;;
+              esac
+            done < <(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}")
+          fi
+          echo "full_container=${full_container}" >> "$GITHUB_OUTPUT"
+
+      - name: Download prebuilt runtime JARs for fast container assembly
+        if: steps.build-mode.outputs.full_container != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sdg-runtime-jars
+          path: .ci-jars
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
-      - name: Build CLI container image (with BuildKit GHA cache)
+      - name: Build CLI container image (full Containerfile with BuildKit GHA cache)
+        if: steps.build-mode.outputs.full_container == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
@@ -218,7 +258,20 @@ jobs:
           cache-from: type=gha,scope=sdg-ci-cli
           cache-to: type=gha,scope=sdg-ci-cli,mode=max
 
-      - name: Build server container image (with BuildKit GHA cache)
+      - name: Assemble CLI container image from prebuilt JAR
+        if: steps.build-mode.outputs.full_container != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: Containerfile
+          target: cli-prebuilt
+          load: true
+          tags: sdg-cli:ci
+          build-args: |
+            PREBUILT_CLI_JAR=.ci-jars/sdg-cli.jar
+
+      - name: Build server container image (full Containerfile with BuildKit GHA cache)
+        if: steps.build-mode.outputs.full_container == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
@@ -232,6 +285,18 @@ jobs:
             type=gha,scope=sdg-ci-server
             type=gha,scope=sdg-ci-cli
           cache-to: type=gha,scope=sdg-ci-server,mode=max
+
+      - name: Assemble server container image from prebuilt JAR
+        if: steps.build-mode.outputs.full_container != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: Containerfile
+          target: server-prebuilt
+          load: true
+          tags: sdg-server:ci
+          build-args: |
+            PREBUILT_SERVER_JAR=.ci-jars/sdg-server-boot.jar
 
       - name: Verify secure-by-default startup guard blocks unauthenticated non-loopback container
         run: |
@@ -249,13 +314,20 @@ jobs:
             -e SDG_ALLOW_INSECURE=true \
             -e SDG_STORAGE_MODE=filesystem \
             sdg-server:ci
-          for i in $(seq 1 45); do
+          for i in $(seq 1 120); do
             if curl -fsS http://127.0.0.1:8080/actuator/health/readiness | grep -q '"UP"'; then
               echo "sdg-server is ready"
               break
             fi
-            sleep 2
+            sleep 0.5
           done
+          curl -fsS http://127.0.0.1:8080/actuator/health/readiness | grep -q '"UP"' || { docker logs sdg-e2e-server; exit 1; }
+
+      - name: Cache Playwright E2E node_modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: sdg-e2e/node_modules
+          key: ${{ runner.os }}-e2e-${{ hashFiles('sdg-e2e/package-lock.json') }}
 
       - name: Run Playwright E2E & WCAG 2.2 AA suite
         run: |
@@ -264,7 +336,7 @@ jobs:
             -w /e2e \
             -e SDG_BASE_URL=http://127.0.0.1:8080 \
             mcr.microsoft.com/playwright:v1.66.1-noble \
-            sh -c "npm ci --no-audit --no-fund && npm test"
+            sh -c "if [ ! -d node_modules/.bin ]; then npm ci --no-audit --no-fund; fi && npm test"
 
       - name: Upload Playwright report on failure
         if: failure()

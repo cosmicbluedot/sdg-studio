@@ -36,6 +36,22 @@ public class StudioFeaturesV1Controller {
         return service.preview(project, request);
     }
 
+    @PostMapping("/preview/micro")
+    public InMemoryPreviewRunner.MicroPreviewResult previewMicro(
+            @PathVariable String project,
+            @Valid @RequestBody MicroPreviewRequest request
+    ) throws IOException {
+        return service.microPreview(project, request);
+    }
+
+    @PostMapping("/runs/plan-shards")
+    public ShardPlanResponse planShards(
+            @PathVariable String project,
+            @Valid @RequestBody(required = false) PlanShardsRequest request
+    ) throws IOException {
+        return service.planShards(project, request);
+    }
+
     @PostMapping("/views/analyze")
     public ViewAnalyzeResponse analyzeView(
             @PathVariable String project,

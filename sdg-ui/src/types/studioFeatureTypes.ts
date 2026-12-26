@@ -1,4 +1,4 @@
-import type { ProjectConfig } from './rulesTypes';
+import type { ProjectConfig, TableConfig } from './rulesTypes';
 import type { DialectType } from './schemaTypes';
 
 // --- Live 25-Row In-Memory Preview ---
@@ -39,6 +39,17 @@ export interface AssertionPreviewStatus {
   detail: string | null;
 }
 
+export interface PreviewViolation {
+  table: string;
+  rowIndex: number;
+  column?: string | null;
+  ruleId: string;
+  ruleKind: string;
+  message: string;
+  fkParentTable?: string | null;
+  fkParentRowIndex?: number | null;
+}
+
 export interface LivePreviewResult {
   seed: number;
   durationMs: number;
@@ -48,6 +59,80 @@ export interface LivePreviewResult {
   assertions: AssertionPreviewStatus[];
   totalInvariantsChecked: number;
   totalInvariantViolations: number;
+  violations?: PreviewViolation[];
+}
+
+export interface MicroPreviewRequest {
+  focusTable: string;
+  tableConfigOverride?: TableConfig | null;
+  includeSavedBaseline?: boolean;
+  draftConfig?: ProjectConfig | null;
+  seed?: number | null;
+  rows?: number | null;
+}
+
+export interface MicroPreviewResult {
+  focusTable: string;
+  seed: number;
+  durationMs: number;
+  columns: string[];
+  columnHighlights: ColumnRuleHighlight[];
+  beforeRows: Record<string, unknown>[];
+  afterRows: Record<string, unknown>[];
+  changedColumns: string[];
+  violations: PreviewViolation[];
+  assertions: AssertionPreviewStatus[];
+  warnings: string[];
+}
+
+// --- Dry-Run Shard Plan ---
+
+export type ShardMode = 'COMPONENT' | 'FACT_RANGE' | 'ROOT_RANGE';
+export type ShardPhase = 'ALL' | 'REPLICATED' | 'SHARDED';
+
+export interface PlanShardsRequest {
+  mode?: ShardMode;
+  shardCount?: number;
+  rootTable?: string | null;
+  phase?: ShardPhase;
+  referenceDate?: string | null;
+  draftConfig?: ProjectConfig | null;
+}
+
+export interface ShardAllocation {
+  shardIndex: number;
+  tableCount: number;
+  estimatedRows: number;
+  weightPct: number;
+  assignedTables: string[];
+}
+
+export interface ShardPlanResponse {
+  mode: ShardMode | string;
+  shardCount: number;
+  phase: ShardPhase | string;
+  rootTable?: string | null;
+  totalEstimatedRows: number;
+  skewRatio: number;
+  shards: ShardAllocation[];
+  helmValuesYaml: string;
+  warnings: string[];
+}
+
+export interface ParquetColumnSchema {
+  name: string;
+  type: string;
+  nullable: boolean;
+}
+
+export interface ParquetPreviewResponse {
+  runId: string;
+  file: string;
+  totalRows: number;
+  rowGroupCount: number;
+  codec: string;
+  schema: ParquetColumnSchema[];
+  rows: Record<string, unknown>[];
 }
 
 // --- SQL View-Driven Data Synthesis & Live View Introspection ---

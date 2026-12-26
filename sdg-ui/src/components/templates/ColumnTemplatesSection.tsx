@@ -362,17 +362,18 @@ export function ColumnTemplatesSection({
                               size="xs"
                               variant="light"
                               color="indigo"
+                              styles={{ root: { minHeight: 24, paddingInlineEnd: 2 } }}
                               style={{ textTransform: 'none', fontFamily: 'var(--mantine-font-family-monospace)' }}
                               rightSection={
                                 canEdit ? (
                                   <ActionIcon
-                                    size={16}
+                                    size={24}
                                     variant="transparent"
                                     color="indigo"
                                     aria-label={`Remove wildcard pattern ${pat}`}
                                     onClick={() => handleRemovePattern(pat)}
                                   >
-                                    <X size={10} />
+                                    <X size={11} aria-hidden="true" />
                                   </ActionIcon>
                                 ) : undefined
                               }

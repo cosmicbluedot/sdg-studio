@@ -9,6 +9,7 @@ import {
   RunHeaderActionButtons,
   RunRollbackPanel,
 } from '../components/runs/RunArtifactsAndModals';
+import { RunDetailInspectorCard } from '../components/runs/RunDetailInspectorCard';
 import { RunStatusBadge } from '../components/runs/RunHistoryList';
 import { RunLauncherCard } from '../components/runs/RunLauncherCard';
 import { RunQualityReport } from '../components/runs/RunQualityReport';
@@ -466,8 +467,12 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
       </MantineProvider>
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect' }));
+    const inspectButtons = screen.getAllByRole('button', { name: 'Inspect' });
+    expect(inspectButtons).toHaveLength(2);
+    fireEvent.click(inspectButtons[0]);
     expect(onInspect).toHaveBeenCalledWith('run-art-1', 'orders.sql');
+    fireEvent.click(inspectButtons[1]);
+    expect(onInspect).toHaveBeenCalledWith('run-art-1', 'orders.parquet');
     fireEvent.click(screen.getByRole('button', { name: 'Rollback All Databases' }));
     expect(onRollback).toHaveBeenCalledWith(run);
     fireEvent.click(screen.getByRole('button', { name: 'Reload from DDLs' }));
@@ -532,5 +537,129 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
     expect(screen.getByText('Cancelled')).toBeVisible();
     expect(screen.getByText('Queued')).toBeVisible();
     expect(screen.getByText('Failed')).toBeVisible();
+  });
+
+  it('renders RunDetailInspectorCard determinate progress, 120x24 sparkline canvas, and semantic Copy ID button', () => {
+    const runningRun: RunStatusResponse = {
+      runId: 'run-det-1',
+      workspace: 'shop',
+      status: 'RUNNING',
+      formats: ['SQL'],
+      currentTable: 'CORE.ORDERS',
+      rowsEmitted: 2500,
+      estimatedTargetRows: 10000,
+      completedTables: 2,
+      totalTables: 5,
+      startedAt: '2026-01-01T00:00:00Z',
+      finishedAt: null,
+      exportedFiles: [],
+      hasManifest: false,
+      qualityReport: null,
+      error: null,
+    };
+
+    render(
+      <MantineProvider env="test">
+        <RunDetailInspectorCard
+          selectedRun={runningRun}
+          runNumber={4}
+          canRun
+          previewLoadingPath={null}
+          rollingBack={false}
+          throughputSamples={[1200, 1850, 2400]}
+          onCancelRun={vi.fn()}
+          onInspectArtifact={vi.fn()}
+          onRollback={vi.fn()}
+        />
+      </MantineProvider>
+    );
+
+    expect(screen.getByRole('button', { name: 'run-det-1' })).toBeVisible();
+    expect(screen.getByText('Table 2 of 5')).toBeVisible();
+    expect(screen.getByText('2,500 / 10,000 rows (25%)')).toBeVisible();
+    expect(screen.getByText('2,400 rows/s')).toBeVisible();
+    const sparkline = screen.getByLabelText(/Live throughput sparkline/i);
+    expect(sparkline.tagName).toBe('CANVAS');
+    expect(sparkline).toHaveAttribute('width', '120');
+    expect(sparkline).toHaveAttribute('height', '24');
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25');
+  });
+
+  it('virtualizes RunQualityReport tables and CopyMaskAudit tables when rows exceed 60', () => {
+    const manyTables = Array.from({ length: 85 }, (_, i) => ({
+      table: `CORE.T_${String(i).padStart(3, '0')}`,
+      mode: 'GENERATE' as const,
+      rowsGenerated: 100,
+      deferredUpdates: 0,
+      scenarioCounts: {},
+    }));
+    const manyAuditRows = Object.fromEntries(
+      Array.from({ length: 85 }, (_, i) => [`CORE.M_${String(i).padStart(3, '0')}`, 50])
+    );
+
+    const { rerender } = render(
+      <MantineProvider env="test">
+        <RunQualityReport
+          run={{
+            runId: 'run-virt-1',
+            workspace: 'shop',
+            status: 'COMPLETED',
+            startedAt: '2026-01-01T00:00:00Z',
+            finishedAt: '2026-01-01T00:00:05Z',
+            formats: ['SQL'],
+            currentTable: null,
+            rowsEmitted: 8500,
+            exportedFiles: [],
+            hasManifest: false,
+            error: null,
+            qualityReport: {
+              projectName: 'shop',
+              seed: 1,
+              durationMs: 500,
+              totalRowsGenerated: 8500,
+              rowsPerSecond: 17000,
+              allForeignKeysVerified: true,
+              tables: manyTables,
+            },
+          }}
+        />
+      </MantineProvider>
+    );
+
+    expect(screen.getByText('CORE.T_000')).toBeVisible();
+    expect(screen.queryByText('CORE.T_084')).not.toBeInTheDocument();
+
+    rerender(
+      <MantineProvider env="test">
+        <RunQualityReport
+          run={{
+            runId: 'run-virt-2',
+            workspace: 'shop',
+            status: 'COMPLETED',
+            startedAt: '2026-01-01T00:00:00Z',
+            finishedAt: '2026-01-01T00:00:05Z',
+            formats: ['SQL'],
+            currentTable: null,
+            rowsEmitted: 4250,
+            exportedFiles: [],
+            hasManifest: false,
+            error: null,
+            qualityReport: null,
+            copyMaskAudit: {
+              totalRowsCopied: 4250,
+              totalValuesMasked: 425,
+              piiLeakChecksFailed: 0,
+              fkMode: 'FK_COHERENT',
+              rowsByTable: manyAuditRows,
+              maskedColumns: [],
+              warnings: [],
+            },
+          }}
+        />
+      </MantineProvider>
+    );
+
+    expect(screen.getByText('CORE.M_000')).toBeVisible();
+    expect(screen.queryByText('CORE.M_084')).not.toBeInTheDocument();
   });
 });

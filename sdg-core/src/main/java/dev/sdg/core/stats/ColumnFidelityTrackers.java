@@ -74,12 +74,42 @@ final class ColumnFidelityTrackers {
                 status = maxD <= threshold ? "PASS" : "DRIFT";
             }
             UnivariateDistribution.SummaryStats sum = target.summary();
+            Double binMin = null;
+            Double binMax = null;
+            List<Double> targetBins = null;
+            List<Double> observedBins = null;
+            double lo = target.min();
+            double hi = target.max();
+            if (Double.isFinite(lo) && Double.isFinite(hi) && hi > lo) {
+                List<UnivariateDistribution.CurvePoint> pts = target.previewDensity(32);
+                int nBins = pts.size();
+                if (nBins > 0) {
+                    long[] counts = new long[nBins];
+                    for (int i = 0; i < filled; i++) {
+                        int bin = Math.clamp((int) (((sorted[i] - lo) / (hi - lo)) * nBins), 0, nBins - 1);
+                        counts[bin]++;
+                    }
+                    long maxCount = 0;
+                    for (long c : counts) if (c > maxCount) maxCount = c;
+                    List<Double> tBins = new ArrayList<>(nBins);
+                    List<Double> oBins = new ArrayList<>(nBins);
+                    for (int i = 0; i < nBins; i++) {
+                        tBins.add(pts.get(i).density());
+                        oBins.add(maxCount > 0 ? Math.round((counts[i] * 10_000.0) / maxCount) / 10_000.0 : 0.0);
+                    }
+                    binMin = StatisticalFidelityMonitor.round3(lo);
+                    binMax = StatisticalFidelityMonitor.round3(hi);
+                    targetBins = tBins;
+                    observedBins = oBins;
+                }
+            }
             return new StatisticalFidelityMonitor.ColumnFidelity(
                     table, column, target.name(), seen,
                     StatisticalFidelityMonitor.round3(sum.median()), StatisticalFidelityMonitor.round3(obsMed),
                     StatisticalFidelityMonitor.round3(sum.p10()), StatisticalFidelityMonitor.round3(obsP10),
                     StatisticalFidelityMonitor.round3(sum.p90()), StatisticalFidelityMonitor.round3(obsP90),
-                    StatisticalFidelityMonitor.round3(maxD), StatisticalFidelityMonitor.round1(score), status
+                    StatisticalFidelityMonitor.round3(maxD), StatisticalFidelityMonitor.round1(score), status,
+                    binMin, binMax, targetBins, observedBins
             );
         }
     }
@@ -213,9 +243,45 @@ final class ColumnFidelityTrackers {
                     .orElse("-");
             String status = total < 30 ? "LOW_SAMPLE"
                     : (tvd <= Math.max(0.12, 1.8 / Math.sqrt(total)) ? "PASS" : "DRIFT");
+            List<StatisticalFidelityMonitor.CategoryShare> shares = buildCategoryShares(allKeys);
             return new StatisticalFidelityMonitor.CategoricalFidelity(
                     table, column, total, StatisticalFidelityMonitor.round3(tvd),
-                    StatisticalFidelityMonitor.round1(score), status, topExp, topObs);
+                    StatisticalFidelityMonitor.round1(score), status, topExp, topObs, shares);
+        }
+
+        private List<StatisticalFidelityMonitor.CategoryShare> buildCategoryShares(Set<String> allKeys) {
+            List<String> named = new ArrayList<>(allKeys.size());
+            for (String k : allKeys) {
+                if (!"__OTHER__".equals(k)) named.add(k);
+            }
+            named.sort((a, b) -> {
+                double pa = Math.max(expectedProbs.getOrDefault(a, 0.0), observedCounts.getOrDefault(a, 0L) / (double) total);
+                double pb = Math.max(expectedProbs.getOrDefault(b, 0.0), observedCounts.getOrDefault(b, 0L) / (double) total);
+                int cmp = Double.compare(pb, pa);
+                return cmp != 0 ? cmp : a.compareTo(b);
+            });
+            List<StatisticalFidelityMonitor.CategoryShare> shares = new ArrayList<>(Math.min(13, named.size() + 1));
+            int limit = Math.min(12, named.size());
+            for (int i = 0; i < limit; i++) {
+                String k = named.get(i);
+                double expPct = StatisticalFidelityMonitor.round1(expectedProbs.getOrDefault(k, 0.0) * 100.0);
+                double obsPct = StatisticalFidelityMonitor.round1((observedCounts.getOrDefault(k, 0L) * 100.0) / total);
+                shares.add(new StatisticalFidelityMonitor.CategoryShare(k, expPct, obsPct));
+            }
+            double otherExp = expectedProbs.getOrDefault("__OTHER__", 0.0);
+            double otherObs = observedCounts.getOrDefault("__OTHER__", 0L) / (double) total;
+            for (int i = limit; i < named.size(); i++) {
+                String k = named.get(i);
+                otherExp += expectedProbs.getOrDefault(k, 0.0);
+                otherObs += observedCounts.getOrDefault(k, 0L) / (double) total;
+            }
+            if (otherExp > 0.0 || otherObs > 0.0) {
+                shares.add(new StatisticalFidelityMonitor.CategoryShare(
+                        "__OTHER__",
+                        StatisticalFidelityMonitor.round1(otherExp * 100.0),
+                        StatisticalFidelityMonitor.round1(otherObs * 100.0)));
+            }
+            return shares;
         }
     }
 

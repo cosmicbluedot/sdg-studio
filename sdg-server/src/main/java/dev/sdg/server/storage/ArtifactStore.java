@@ -23,6 +23,8 @@ import java.util.Objects;
  */
 public interface ArtifactStore {
 
+    record ArtifactMetadata(String filename, long totalLength) {}
+
     record ArtifactStream(String filename, long contentLength, long totalLength, InputStream inputStream)
             implements AutoCloseable {
         public ArtifactStream(String filename, long contentLength, InputStream inputStream) {
@@ -56,6 +58,17 @@ public interface ArtifactStore {
      * (no-op for local filesystem backend; uploads to bucket prefix for S3/object storage).
      */
     default void publishRunArtifacts(String safeWorkspace, String runId, Path localRunOutputDir) throws IOException {}
+
+    default ArtifactMetadata statArtifact(
+            String safeWorkspace,
+            String runId,
+            Path runOutputDir,
+            String relativeFile
+    ) throws IOException {
+        try (ArtifactStream s = openArtifact(safeWorkspace, runId, runOutputDir, relativeFile)) {
+            return new ArtifactMetadata(s.filename(), s.totalLength());
+        }
+    }
 
     /**
      * Opens a readable stream for a single run artifact, supporting both local disk and remote object storage.

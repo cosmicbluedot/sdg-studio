@@ -12,7 +12,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { Eye, RotateCcw, Save, ShieldCheck, Upload } from 'lucide-react';
+import { RotateCcw, Save, ShieldCheck, Upload } from 'lucide-react';
 import type { ProjectConfig, TableConfig, TableDef, TableMode } from '../../types';
 import { RuleExamplePopover } from '../RuleExamplePopover';
 import * as tableHelpers from './datePreview';
@@ -25,13 +25,11 @@ interface TableStudioHeaderBandProps {
   canEdit: boolean;
   hideInlineSaveActions: boolean;
   saving: boolean;
-  previewLoading: boolean;
   activeRuleBadges: string[];
   advancedTab: string;
   parentOptions: string[];
   rowStrategy: 'fixed' | 'perParent';
   rowDriver: tableHelpers.RowCountDriverInfo | null;
-  onPreview: () => void;
   onRevert: () => void;
   onSave: () => void;
   onToggleBusinessRulesTab: () => void;
@@ -47,13 +45,11 @@ export function TableStudioHeaderBand({
   canEdit,
   hideInlineSaveActions,
   saving,
-  previewLoading,
   activeRuleBadges,
   advancedTab,
   parentOptions,
   rowStrategy,
   rowDriver,
-  onPreview,
   onRevert,
   onSave,
   onToggleBusinessRulesTab,
@@ -96,15 +92,6 @@ export function TableStudioHeaderBand({
         </Group>
 
         <Group gap="xs" wrap="wrap">
-          <Button
-            size="xs"
-            variant="light"
-            leftSection={<Eye size={14} aria-hidden="true" />}
-            loading={previewLoading}
-            onClick={onPreview}
-          >
-            Preview Sample Rows
-          </Button>
           {canEdit && !hideInlineSaveActions && (
             <>
               <Button

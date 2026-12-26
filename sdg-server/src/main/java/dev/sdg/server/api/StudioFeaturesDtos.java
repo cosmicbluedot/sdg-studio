@@ -166,4 +166,53 @@ public final class StudioFeaturesDtos {
             String confirmTargetToken,
             Boolean applyForeignKeysNow
     ) {}
+
+    /** Request body for {@code POST /api/v1/projects/{project}/preview/micro}. */
+    public record MicroPreviewRequest(
+            @NotBlank(message = "must not be blank")
+            @Size(max = 256, message = "must be at most 256 characters")
+            String focusTable,
+            dev.sdg.core.config.TableConfig tableConfigOverride,
+            Boolean includeSavedBaseline,
+            ProjectConfig draftConfig,
+            Long seed,
+            @Min(value = 1, message = "must be >= 1")
+            @Max(value = 25, message = "must be <= 25")
+            Integer rows
+    ) {}
+
+    /** Request body for {@code POST /api/v1/projects/{project}/runs/plan-shards}. */
+    public record PlanShardsRequest(
+            dev.sdg.core.config.ShardConfig.ShardMode mode,
+            @Min(value = 1, message = "must be >= 1")
+            @Max(value = 256, message = "must be <= 256")
+            Integer shardCount,
+            @Size(max = 256, message = "must be at most 256 characters")
+            String rootTable,
+            dev.sdg.core.config.ShardConfig.ShardPhase phase,
+            String referenceDate,
+            ProjectConfig draftConfig
+    ) {}
+
+    /** Single shard allocation entry in {@link ShardPlanResponse}. */
+    public record ShardAllocation(
+            int shardIndex,
+            int tableCount,
+            long estimatedRows,
+            double weightPct,
+            List<String> assignedTables
+    ) {}
+
+    /** Response payload for {@code POST /api/v1/projects/{project}/runs/plan-shards}. */
+    public record ShardPlanResponse(
+            String mode,
+            int shardCount,
+            String phase,
+            String rootTable,
+            long totalEstimatedRows,
+            double skewRatio,
+            List<ShardAllocation> shards,
+            String helmValuesYaml,
+            List<String> warnings
+    ) {}
 }

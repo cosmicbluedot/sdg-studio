@@ -105,12 +105,17 @@ describe('TableScopePicker', () => {
     expect(screen.getByText('All tables (unfiltered)')).toBeVisible();
   });
 
-  it('paginates >100 discovered tables and accepts raw pasted tables when catalog is empty', () => {
+  it('virtualizes >40 discovered tables without pagination button, toggles via keyboard checkbox, and accepts raw pasted tables', () => {
     const many = Array.from({ length: 125 }, (_, i) => `CORE.TBL_${String(i).padStart(3, '0')}`);
     const { rerender } = render(<Harness discoveredTables={many} />);
-    expect(screen.getByRole('button', { name: /Show 25 more/i })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: /Show 25 more/i }));
-    expect(screen.queryByRole('button', { name: /Show 25 more/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show .* more/i })).not.toBeInTheDocument();
+    // Bounded virtualization renders only initial viewport + overscan rows instead of all 125
+    expect(screen.getByRole('checkbox', { name: 'CORE.TBL_000' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'CORE.TBL_120' })).not.toBeInTheDocument();
+
+    // Keyboard-accessible checkbox role toggles selection
+    fireEvent.click(screen.getByRole('checkbox', { name: 'CORE.TBL_000' }));
+    expect(screen.getByText('1 selected')).toBeVisible();
 
     // Empty catalog accepts raw pasted names on merge
     rerender(

@@ -1,9 +1,11 @@
-import { Badge, Button, Collapse, Group, Paper, Stack, Table, Text } from '@mantine/core';
+import { Badge, Button, Collapse, Group, Paper, Stack, Table, Text, UnstyledButton } from '@mantine/core';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import type { RunStatusResponse } from '../../types';
+import { Fragment, useEffect, useState } from 'react';
+import type { AssertionResult, RunStatusResponse } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { RuleExamplePopover } from '../RuleExamplePopover';
+import { FidelityHistogramPanel } from './FidelityHistogramPanel';
+import { TrustSummaryStrip } from './TrustSummaryStrip';
 
 const RULE_TYPE_META: Record<string, { label: string; color: string }> = {
   NULL_GROUP: { label: 'Blank Together', color: 'gray' },
@@ -23,29 +25,98 @@ type StatisticalFidelity = NonNullable<NonNullable<RunStatusResponse['qualityRep
 interface RunQualityFidelitySectionProps {
   runId: string;
   fidelity: StatisticalFidelity;
+  allForeignKeysVerified?: boolean;
+  assertions?: AssertionResult[];
+  onOpenColumnInspector?: (table: string, column: string) => void;
 }
 
-export function RunQualityFidelitySection({ runId, fidelity: sf }: RunQualityFidelitySectionProps) {
+function MatchTh() {
+  return (
+    <Table.Th miw={74} style={{ whiteSpace: 'nowrap' }}>
+      Match
+    </Table.Th>
+  );
+}
+
+function ExpandableColumnTrigger({
+  label,
+  expanded,
+  onToggle,
+}: {
+  label: string;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <UnstyledButton
+      type="button"
+      aria-expanded={expanded}
+      onClick={onToggle}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, font: 'inherit' }}
+    >
+      {expanded ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
+      <span>{label}</span>
+    </UnstyledButton>
+  );
+}
+
+function MatchCell({ status, scorePct, count }: { status: string; scorePct?: number | null; count: number }) {
+  const color = status === 'PASS' ? 'teal' : status === 'DRIFT' ? 'orange' : status === 'INFO' ? 'indigo' : 'gray';
+  const label = status === 'INFO' ? 'Info' : status === 'LOW_SAMPLE' ? `n=${count}` : `${(scorePct ?? 0).toFixed(1)}%`;
+  return (
+    <Table.Td style={{ whiteSpace: 'nowrap' }}>
+      <Badge size="xs" variant="light" color={color} styles={{ label: { overflow: 'visible' } }}>
+        {label}
+      </Badge>
+    </Table.Td>
+  );
+}
+
+export function RunQualityFidelitySection({
+  runId,
+  fidelity: sf,
+  allForeignKeysVerified,
+  assertions,
+  onOpenColumnInspector,
+}: RunQualityFidelitySectionProps) {
   const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
   useEffect(() => {
-    if (runId) setShowDiagnostics(false);
+    if (runId) {
+      setShowDiagnostics(false);
+      setExpandedKey(null);
+    }
   }, [runId]);
 
   const cats = sf.categoricals ?? [];
   const seas = sf.seasonals ?? [];
   const rules = sf.rules ?? [];
-  const hasLowSample =
-    sf.columnCurves.some((c) => c.status === 'LOW_SAMPLE') ||
-    sf.correlations.some((c) => c.status === 'LOW_SAMPLE') ||
-    cats.some((c) => c.status === 'LOW_SAMPLE') ||
-    seas.some((c) => c.status === 'LOW_SAMPLE') ||
-    rules.some((r) => r.status === 'LOW_SAMPLE');
+  const hasLowSample = [sf.columnCurves, sf.correlations, cats, seas, rules].some((arr) =>
+    arr.some((x) => x.status === 'LOW_SAMPLE')
+  );
   const totalMetrics = sf.columnCurves.length + sf.correlations.length + cats.length + seas.length + rules.length;
 
-  if (totalMetrics === 0 && sf.diagnostics.length === 0) {
-    return null;
-  }
+  if (totalMetrics === 0 && sf.diagnostics.length === 0) return null;
+
+  const summaryColor =
+    sf.overallScorePct == null
+      ? hasLowSample
+        ? 'gray'
+        : rules.length > 0
+          ? 'indigo'
+          : 'orange'
+      : sf.overallScorePct >= 90
+        ? 'teal'
+        : 'orange';
+  const summaryLabel =
+    sf.overallScorePct != null
+      ? `${sf.overallScorePct.toFixed(1)}% Match`
+      : hasLowSample
+        ? 'Low Sample'
+        : rules.length > 0
+          ? 'Rule Summary'
+          : 'Diagnostics';
 
   return (
     <Stack gap={6}>
@@ -56,36 +127,21 @@ export function RunQualityFidelitySection({ runId, fidelity: sf }: RunQualityFid
           </Text>
           <RuleExamplePopover ruleId="statistical-fidelity" />
         </Group>
-        <Badge
-          size="xs"
-          variant="filled"
-          color={
-            sf.overallScorePct == null
-              ? hasLowSample
-                ? 'gray'
-                : rules.length > 0
-                  ? 'indigo'
-                  : 'orange'
-              : sf.overallScorePct >= 90
-                ? 'teal'
-                : sf.overallScorePct >= 75
-                  ? 'orange'
-                  : 'orange'
-          }
-        >
-          {sf.overallScorePct != null
-            ? `${sf.overallScorePct.toFixed(1)}% Match`
-            : hasLowSample
-              ? 'Low Sample'
-              : rules.length > 0
-                ? 'Rule Summary'
-                : 'Diagnostics'}
+        <Badge size="xs" variant="filled" color={summaryColor}>
+          {summaryLabel}
         </Badge>
       </Group>
       <Text size="11px" c="dimmed">
         Measures how closely generated rows match curves, linked correlations, and business rules. Strict 0-violation
         invariant checks appear under Quality-Gate Assertions above.
       </Text>
+
+      <TrustSummaryStrip
+        runId={runId}
+        overallScorePct={sf.overallScorePct}
+        allForeignKeysVerified={allForeignKeysVerified}
+        assertions={assertions}
+      />
 
       {rules.length > 0 && (
         <Table striped withTableBorder fz="xs">
@@ -97,9 +153,7 @@ export function RunQualityFidelitySection({ runId, fidelity: sf }: RunQualityFid
               </Table.Th>
               <Table.Th>Target</Table.Th>
               <Table.Th>Actual</Table.Th>
-              <Table.Th miw={74} style={{ whiteSpace: 'nowrap' }}>
-                Match
-              </Table.Th>
+              <MatchTh />
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -122,28 +176,7 @@ export function RunQualityFidelitySection({ runId, fidelity: sf }: RunQualityFid
                   </Table.Td>
                   <Table.Td>{rf.targetSummary}</Table.Td>
                   <Table.Td fw={500}>{rf.observedSummary}</Table.Td>
-                  <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                    <Badge
-                      size="xs"
-                      variant="light"
-                      styles={{ label: { overflow: 'visible' } }}
-                      color={
-                        rf.status === 'PASS'
-                          ? 'teal'
-                          : rf.status === 'DRIFT'
-                            ? 'orange'
-                            : rf.status === 'INFO'
-                              ? 'indigo'
-                              : 'gray'
-                      }
-                    >
-                      {rf.status === 'INFO'
-                        ? 'Info'
-                        : rf.status === 'LOW_SAMPLE'
-                          ? `n=${rf.sampleCount}`
-                          : `${(rf.fidelityScorePct ?? 0).toFixed(1)}%`}
-                    </Badge>
-                  </Table.Td>
+                  <MatchCell status={rf.status} scorePct={rf.fidelityScorePct} count={rf.sampleCount} />
                 </Table.Tr>
               );
             })}
@@ -159,40 +192,46 @@ export function RunQualityFidelitySection({ runId, fidelity: sf }: RunQualityFid
               <Table.Th>Curve</Table.Th>
               <Table.Th>Median (Target / Actual)</Table.Th>
               <Table.Th>P10–P90 (Actual)</Table.Th>
-              <Table.Th miw={74} style={{ whiteSpace: 'nowrap' }}>
-                Match
-              </Table.Th>
+              <MatchTh />
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {withStableKeys(sf.columnCurves, (cf) => `${cf.table}.${cf.column}|${cf.distribution}`).map(
-              ({ item: cf, key }) => (
-                <Table.Tr key={key}>
-                  <Table.Td ff="monospace">
-                    {cf.table}.{cf.column}
-                  </Table.Td>
-                  <Table.Td>{cf.distribution}</Table.Td>
-                  <Table.Td>
-                    {cf.targetMedian} /{' '}
-                    <Text span fw={600}>
-                      {cf.observedMedian}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td>
-                    {cf.observedP10} – {cf.observedP90}
-                  </Table.Td>
-                  <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                    <Badge
-                      size="xs"
-                      variant="light"
-                      styles={{ label: { overflow: 'visible' } }}
-                      color={cf.status === 'PASS' ? 'teal' : cf.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
-                    >
-                      {cf.status === 'LOW_SAMPLE' ? `n=${cf.sampleCount}` : `${cf.fidelityScorePct.toFixed(1)}%`}
-                    </Badge>
-                  </Table.Td>
-                </Table.Tr>
-              )
+              ({ item: cf, key }) => {
+                const rowId = `curve:${key}`;
+                const isExpanded = expandedKey === rowId;
+                return (
+                  <Fragment key={key}>
+                    <Table.Tr>
+                      <Table.Td ff="monospace">
+                        <ExpandableColumnTrigger
+                          label={`${cf.table}.${cf.column}`}
+                          expanded={isExpanded}
+                          onToggle={() => setExpandedKey(isExpanded ? null : rowId)}
+                        />
+                      </Table.Td>
+                      <Table.Td>{cf.distribution}</Table.Td>
+                      <Table.Td>
+                        {cf.targetMedian} /{' '}
+                        <Text span fw={600}>
+                          {cf.observedMedian}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        {cf.observedP10} – {cf.observedP90}
+                      </Table.Td>
+                      <MatchCell status={cf.status} scorePct={cf.fidelityScorePct} count={cf.sampleCount} />
+                    </Table.Tr>
+                    {isExpanded && (
+                      <Table.Tr>
+                        <Table.Td colSpan={5}>
+                          <FidelityHistogramPanel curve={cf} onOpenColumnInspector={onOpenColumnInspector} />
+                        </Table.Td>
+                      </Table.Tr>
+                    )}
+                  </Fragment>
+                );
+              }
             )}
           </Table.Tbody>
         </Table>
@@ -205,9 +244,7 @@ export function RunQualityFidelitySection({ runId, fidelity: sf }: RunQualityFid
               <Table.Th>Linked Pair</Table.Th>
               <Table.Th>Target r</Table.Th>
               <Table.Th>Actual r</Table.Th>
-              <Table.Th miw={74} style={{ whiteSpace: 'nowrap' }}>
-                Match
-              </Table.Th>
+              <MatchTh />
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -233,16 +270,7 @@ export function RunQualityFidelitySection({ runId, fidelity: sf }: RunQualityFid
                   </Table.Td>
                   <Table.Td>{cr.targetR.toFixed(2)}</Table.Td>
                   <Table.Td fw={600}>{cr.observedR.toFixed(2)}</Table.Td>
-                  <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                    <Badge
-                      size="xs"
-                      variant="light"
-                      styles={{ label: { overflow: 'visible' } }}
-                      color={cr.status === 'PASS' ? 'teal' : cr.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
-                    >
-                      {cr.status === 'LOW_SAMPLE' ? `n=${cr.pairCount}` : `${cr.fidelityScorePct.toFixed(1)}%`}
-                    </Badge>
-                  </Table.Td>
+                  <MatchCell status={cr.status} scorePct={cr.fidelityScorePct} count={cr.pairCount} />
                 </Table.Tr>
               )
             )}
@@ -258,32 +286,38 @@ export function RunQualityFidelitySection({ runId, fidelity: sf }: RunQualityFid
               <Table.Th>Top Expected</Table.Th>
               <Table.Th>Top Actual</Table.Th>
               <Table.Th style={{ whiteSpace: 'nowrap' }}>TVD</Table.Th>
-              <Table.Th miw={74} style={{ whiteSpace: 'nowrap' }}>
-                Match
-              </Table.Th>
+              <MatchTh />
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {withStableKeys(cats, (ct) => `${ct.table}.${ct.column}`).map(({ item: ct, key }) => (
-              <Table.Tr key={key}>
-                <Table.Td ff="monospace">
-                  {ct.table}.{ct.column}
-                </Table.Td>
-                <Table.Td>{ct.topExpected}</Table.Td>
-                <Table.Td fw={600}>{ct.topObserved}</Table.Td>
-                <Table.Td>{ct.totalVariationDistance.toFixed(3)}</Table.Td>
-                <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                  <Badge
-                    size="xs"
-                    variant="light"
-                    styles={{ label: { overflow: 'visible' } }}
-                    color={ct.status === 'PASS' ? 'teal' : ct.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
-                  >
-                    {ct.status === 'LOW_SAMPLE' ? `n=${ct.sampleCount}` : `${ct.fidelityScorePct.toFixed(1)}%`}
-                  </Badge>
-                </Table.Td>
-              </Table.Tr>
-            ))}
+            {withStableKeys(cats, (ct) => `${ct.table}.${ct.column}`).map(({ item: ct, key }) => {
+              const rowId = `cat:${key}`;
+              const isExpanded = expandedKey === rowId;
+              return (
+                <Fragment key={key}>
+                  <Table.Tr>
+                    <Table.Td ff="monospace">
+                      <ExpandableColumnTrigger
+                        label={`${ct.table}.${ct.column}`}
+                        expanded={isExpanded}
+                        onToggle={() => setExpandedKey(isExpanded ? null : rowId)}
+                      />
+                    </Table.Td>
+                    <Table.Td>{ct.topExpected}</Table.Td>
+                    <Table.Td fw={600}>{ct.topObserved}</Table.Td>
+                    <Table.Td>{ct.totalVariationDistance.toFixed(3)}</Table.Td>
+                    <MatchCell status={ct.status} scorePct={ct.fidelityScorePct} count={ct.sampleCount} />
+                  </Table.Tr>
+                  {isExpanded && (
+                    <Table.Tr>
+                      <Table.Td colSpan={5}>
+                        <FidelityHistogramPanel categorical={ct} onOpenColumnInspector={onOpenColumnInspector} />
+                      </Table.Td>
+                    </Table.Tr>
+                  )}
+                </Fragment>
+              );
+            })}
           </Table.Tbody>
         </Table>
       )}
@@ -295,9 +329,7 @@ export function RunQualityFidelitySection({ runId, fidelity: sf }: RunQualityFid
               <Table.Th>Seasonal Date Column</Table.Th>
               <Table.Th>Pattern</Table.Th>
               <Table.Th style={{ whiteSpace: 'nowrap' }}>TVD</Table.Th>
-              <Table.Th miw={74} style={{ whiteSpace: 'nowrap' }}>
-                Match
-              </Table.Th>
+              <MatchTh />
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -308,16 +340,7 @@ export function RunQualityFidelitySection({ runId, fidelity: sf }: RunQualityFid
                 </Table.Td>
                 <Table.Td>{sc.distribution}</Table.Td>
                 <Table.Td>{sc.totalVariationDistance.toFixed(3)}</Table.Td>
-                <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                  <Badge
-                    size="xs"
-                    variant="light"
-                    styles={{ label: { overflow: 'visible' } }}
-                    color={sc.status === 'PASS' ? 'teal' : sc.status === 'LOW_SAMPLE' ? 'gray' : 'orange'}
-                  >
-                    {sc.status === 'LOW_SAMPLE' ? `n=${sc.sampleCount}` : `${sc.fidelityScorePct.toFixed(1)}%`}
-                  </Badge>
-                </Table.Td>
+                <MatchCell status={sc.status} scorePct={sc.fidelityScorePct} count={sc.sampleCount} />
               </Table.Tr>
             ))}
           </Table.Tbody>

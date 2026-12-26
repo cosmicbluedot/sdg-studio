@@ -11,6 +11,7 @@ import {
   Text,
   TextInput,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { ChevronRight, Plus, Search, Trash2 } from 'lucide-react';
@@ -261,22 +262,17 @@ export function AdminTeamsTab({
                     </Table.Tr>
                   ) : (
                     (teamPage?.items ?? []).map((t) => (
-                      <Table.Tr
-                        key={t.teamName}
-                        tabIndex={0}
-                        style={{ cursor: 'pointer' }}
-                        onClick={() => openTeamDrawer(t.teamName)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            openTeamDrawer(t.teamName);
-                          }
-                        }}
-                      >
+                      <Table.Tr key={t.teamName}>
                         <Table.Td fw={700} ff="monospace">
-                          <Tooltip label={t.teamName} openDelay={250}>
-                            <span className="sdg-cell-ellipsis">{t.teamName}</span>
-                          </Tooltip>
+                          <UnstyledButton
+                            type="button"
+                            onClick={() => openTeamDrawer(t.teamName)}
+                            style={{ width: '100%', textAlign: 'left', font: 'inherit' }}
+                          >
+                            <Tooltip label={t.teamName} openDelay={250}>
+                              <span className="sdg-cell-ellipsis">{t.teamName}</span>
+                            </Tooltip>
+                          </UnstyledButton>
                         </Table.Td>
                         <Table.Td c="dimmed">
                           <Tooltip
@@ -299,7 +295,7 @@ export function AdminTeamsTab({
                             {t.projectCount.toLocaleString()} {t.projectCount === 1 ? 'project' : 'projects'}
                           </Badge>
                         </Table.Td>
-                        <Table.Td ta="right" onClick={(e) => e.stopPropagation()}>
+                        <Table.Td ta="right">
                           <Group gap={6} justify="flex-end" wrap="nowrap">
                             <Button
                               size="compact-xs"

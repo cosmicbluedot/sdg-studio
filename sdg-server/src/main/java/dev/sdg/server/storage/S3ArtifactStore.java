@@ -193,6 +193,35 @@ public class S3ArtifactStore implements ArtifactStore {
     }
 
     @Override
+    public ArtifactMetadata statArtifact(
+            String safeWorkspace,
+            String runId,
+            Path runOutputDir,
+            String relativeFile
+    ) throws IOException {
+        String safeRel = sanitizeRelativePath(relativeFile);
+        if (runOutputDir != null && Files.isDirectory(runOutputDir)) {
+            Path normRoot = runOutputDir.toAbsolutePath().normalize();
+            Path local = normRoot.resolve(safeRel).normalize();
+            if (local.startsWith(normRoot) && Files.isRegularFile(local)) {
+                return new ArtifactMetadata(Objects.requireNonNull(local.getFileName()).toString(), Files.size(local));
+            }
+        }
+        String key = objectKey(safeWorkspace, runId, safeRel);
+        HttpResponse<Void> resp = sendSigned("HEAD", buildObjectUri(key), new byte[0], Map.of(),
+                HttpResponse.BodyHandlers.discarding());
+        if (resp.statusCode() == 404) {
+            throw new NoSuchElementException("Artifact not found in S3: " + safeRel);
+        }
+        if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+            throw new IOException("S3 HEAD failed for key '" + key + "' (HTTP " + resp.statusCode() + ")");
+        }
+        long len = resp.headers().firstValueAsLong("content-length").orElse(-1L);
+        String filename = safeRel.contains("/") ? safeRel.substring(safeRel.lastIndexOf('/') + 1) : safeRel;
+        return new ArtifactMetadata(filename, len);
+    }
+
+    @Override
     public ArtifactStream openArtifactRange(
             String safeWorkspace,
             String runId,

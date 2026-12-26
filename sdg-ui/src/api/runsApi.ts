@@ -15,6 +15,8 @@ import type {
   GraphPreviewResponse,
   JdbcTargetSpec,
   MaskStrategy,
+  ParquetColumnSchema,
+  ParquetPreviewResponse,
   PiiFinding,
   PreviewResponse,
   PrivacySettings,
@@ -33,6 +35,7 @@ export type ParquetCompressionCodec = NonNullable<ApiSchemas['StartRunRequest'][
 export type ColumnPolicyStatus = ApiSchemas['PiiColumnFinding']['status'];
 export type PiiColumnFinding = ApiSchemas['PiiColumnFinding'];
 export type PiiPolicyReport = ApiSchemas['PiiPolicyReport'];
+export type { ParquetColumnSchema, ParquetPreviewResponse };
 
 export interface CopyMaskPolicyReportRequest {
   includedTables?: string[];
@@ -180,6 +183,11 @@ export const runsApi = {
   cancelRun: (runId: string) =>
     request<RunStatusResponse>(`/api/v1/runs/${encodeURIComponent(runId)}/cancel`, {
       method: 'POST',
+    }),
+
+  previewParquetArtifact: (runId: string, file: string, limit = 100, signal?: AbortSignal) =>
+    request<ParquetPreviewResponse>(buildApiPath('/api/v1/runs/{runId}/parquet-preview', { runId }, { file, limit }), {
+      signal,
     }),
 
   rollbackRun: (

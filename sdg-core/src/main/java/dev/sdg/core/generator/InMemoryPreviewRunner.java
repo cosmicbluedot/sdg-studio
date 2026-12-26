@@ -18,11 +18,11 @@ import java.util.function.BooleanSupplier;
 /**
  * Bounded, deterministic, zero-JDBC in-memory preview engine for instant UI feedback.
  * <p>
- * Deep-clones {@link ProjectConfig} via Jackson 3 YAML round-trip so the caller's config is never
- * mutated, scopes generation to a focus table and its mandatory FK ancestor chain when requested,
+ * Shallow-clones {@link ProjectConfig} via {@link PreviewConfigCloner} without YAML round-trips,
+ * scopes generation to a focus table and its mandatory FK ancestor chain when requested,
  * clamps row counts and cardinalities, proportionally scales QA scenarios, converts
- * {@link TableMode#EXISTING_DB} tables to in-memory synthesis with warnings, and enforces a
- * cooperative deadline timeout returning partial collected rows cleanly.
+ * {@link TableMode#EXISTING_DB} tables to in-memory synthesis with warnings, enforces a
+ * cooperative deadline timeout, and inspects captured raw rows via {@link PreviewViolationInspector}.
  */
 @PublicApi
 public final class InMemoryPreviewRunner {
@@ -30,14 +30,13 @@ public final class InMemoryPreviewRunner {
     private static final int DEFAULT_MAX_ROWS = 25;
     private static final int MIN_MAX_ROWS = 1;
     private static final int MAX_MAX_ROWS = 50;
+    private static final int DEFAULT_MICRO_ROWS = 5;
+    private static final int MAX_MICRO_ROWS = 25;
     private static final long DEFAULT_TIMEOUT_MILLIS = 5_000L;
     private static final long MIN_TIMEOUT_MILLIS = 500L;
     private static final long MAX_TIMEOUT_MILLIS = 15_000L;
-    private static final int MAX_PREVIEW_CHILDREN = 3;
-    private static final int MAX_PREVIEW_TRANSITIONS = 6;
 
     private final SyntheticDataGenerator generator = new SyntheticDataGenerator();
-    private final ProjectConfigLoader configLoader = new ProjectConfigLoader();
     private final DependencyPlanner planner = new DependencyPlanner();
 
     /** Execution controls for an in-memory preview run. */
@@ -68,6 +67,23 @@ public final class InMemoryPreviewRunner {
         }
     }
 
+    /** Execution controls for a sub-50 ms single-table micro-diff preview. */
+    public record MicroPreviewOptions(
+            String focusTable,
+            TableConfig tableConfigOverride,
+            boolean includeSavedBaseline,
+            Long seedOverride,
+            int rows,
+            long timeoutMillis
+    ) {
+        public MicroPreviewOptions {
+            focusTable = (focusTable == null || focusTable.isBlank()) ? null : focusTable.trim();
+            rows = rows <= 0 ? DEFAULT_MICRO_ROWS : Math.clamp(rows, MIN_MAX_ROWS, MAX_MICRO_ROWS);
+            timeoutMillis = timeoutMillis <= 0L
+                    ? DEFAULT_TIMEOUT_MILLIS : Math.clamp(timeoutMillis, MIN_TIMEOUT_MILLIS, MAX_TIMEOUT_MILLIS);
+        }
+    }
+
     /** Rule and constraint metadata badges for a single preview column. */
     public record ColumnRuleHighlight(
             String column, String generatorType, boolean foreignKey,
@@ -89,16 +105,65 @@ public final class InMemoryPreviewRunner {
     /** Status entry for one quality assertion or business invariant evaluated during preview. */
     public record AssertionPreviewStatus(String name, String table, String column, boolean passed, String detail) {}
 
+    /** Exact row/column violation coordinate with optional matched FK parent row lineage. */
+    public record PreviewViolation(
+            String table,
+            int rowIndex,
+            String column,
+            String ruleId,
+            String ruleKind,
+            String message,
+            String fkParentTable,
+            Integer fkParentRowIndex
+    ) {}
+
     /** Complete result payload returned by {@link #preview(SchemaModel, ProjectConfig, PreviewOptions)}. */
     public record PreviewResult(
             long seed, long durationMs, boolean timedOut, List<String> warnings,
             List<TablePreviewData> tables, List<AssertionPreviewStatus> assertions,
-            int totalInvariantsChecked, long totalInvariantViolations
+            int totalInvariantsChecked, long totalInvariantViolations,
+            List<PreviewViolation> violations
     ) {
         public PreviewResult {
             warnings = warnings == null ? List.of() : List.copyOf(warnings);
             tables = tables == null ? List.of() : List.copyOf(tables);
             assertions = assertions == null ? List.of() : List.copyOf(assertions);
+            violations = violations == null ? List.of() : List.copyOf(violations);
+        }
+
+        public PreviewResult(
+                long seed, long durationMs, boolean timedOut, List<String> warnings,
+                List<TablePreviewData> tables, List<AssertionPreviewStatus> assertions,
+                int totalInvariantsChecked, long totalInvariantViolations
+        ) {
+            this(seed, durationMs, timedOut, warnings, tables, assertions,
+                    totalInvariantsChecked, totalInvariantViolations, List.of());
+        }
+    }
+
+    /** Compact Before -> After diff payload returned by {@link #microPreview}. */
+    public record MicroPreviewResult(
+            String focusTable,
+            long seed,
+            long durationMs,
+            List<String> columns,
+            List<ColumnRuleHighlight> columnHighlights,
+            List<Map<String, Object>> beforeRows,
+            List<Map<String, Object>> afterRows,
+            List<String> changedColumns,
+            List<PreviewViolation> violations,
+            List<AssertionPreviewStatus> assertions,
+            List<String> warnings
+    ) {
+        public MicroPreviewResult {
+            columns = columns == null ? List.of() : List.copyOf(columns);
+            columnHighlights = columnHighlights == null ? List.of() : List.copyOf(columnHighlights);
+            beforeRows = beforeRows == null ? List.of() : List.copyOf(beforeRows);
+            afterRows = afterRows == null ? List.of() : List.copyOf(afterRows);
+            changedColumns = changedColumns == null ? List.of() : List.copyOf(changedColumns);
+            violations = violations == null ? List.of() : List.copyOf(violations);
+            assertions = assertions == null ? List.of() : List.copyOf(assertions);
+            warnings = warnings == null ? List.of() : List.copyOf(warnings);
         }
     }
 
@@ -114,42 +179,131 @@ public final class InMemoryPreviewRunner {
         return previewInternal(schema, baseConfig, options, workspaceDir, null);
     }
 
+    /** Executes a sub-50 ms single-table Before -> After micro-diff preview on a shallow subgraph copy. */
+    public MicroPreviewResult microPreview(
+            SchemaModel schema, ProjectConfig savedConfig, MicroPreviewOptions options, Path workspaceDir
+    ) {
+        Objects.requireNonNull(schema, "schema must not be null");
+        if (options == null || options.focusTable() == null) {
+            throw new IllegalArgumentException("focusTable is required for micro-preview");
+        }
+        long startNanos = System.nanoTime();
+        TableDef focusDef = resolveFocusTable(schema, options.focusTable());
+        long seed = options.seedOverride() != null
+                ? options.seedOverride() : (savedConfig != null ? savedConfig.getSeed() : 42L);
+
+        Set<TableId> subgraphIds = PreviewConfigCloner.extractSubgraphTableIds(
+                schema, savedConfig, Set.of(focusDef.id()), false);
+        if (options.tableConfigOverride() != null && options.tableConfigOverride().getPolymorphicForeignKeys() != null) {
+            for (TableConfig.PolymorphicForeignKeyConfig pfk : options.tableConfigOverride().getPolymorphicForeignKeys()) {
+                if (pfk == null || pfk.getTargets() == null) continue;
+                for (TableConfig.PolymorphicTarget pt : pfk.getTargets().values()) {
+                    if (pt == null || pt.getTable() == null) continue;
+                    schema.findTable(pt.getTable()).ifPresent(p -> subgraphIds.addAll(
+                            PreviewConfigCloner.extractSubgraphTableIds(schema, savedConfig, Set.of(p.id()), false)));
+                }
+            }
+        }
+
+        List<Map<String, Object>> beforeRows = List.of();
+        LinkedHashSet<String> mergedWarnings = new LinkedHashSet<>();
+        if (options.includeSavedBaseline()) {
+            ProjectConfig baseCfg = PreviewConfigCloner.shallowCloneForSubgraph(schema, savedConfig, subgraphIds);
+            baseCfg.setSeed(seed);
+            baseCfg.setSubsetTables(List.of(focusDef.id().qualifiedName()));
+            baseCfg.setIncludeChildTables(false);
+            PreviewResult baseline = executePrepared(
+                    schema, baseCfg, focusDef, options.rows(), options.timeoutMillis(), workspaceDir, null);
+            mergedWarnings.addAll(baseline.warnings());
+            TablePreviewData beforeTbl = findTableResult(baseline.tables(), focusDef.id().qualifiedName());
+            if (beforeTbl != null) beforeRows = beforeTbl.rows();
+        }
+
+        ProjectConfig candidateCfg = PreviewConfigCloner.shallowCloneForSubgraph(schema, savedConfig, subgraphIds);
+        candidateCfg.setSeed(seed);
+        candidateCfg.setSubsetTables(List.of(focusDef.id().qualifiedName()));
+        candidateCfg.setIncludeChildTables(false);
+        if (options.tableConfigOverride() != null) {
+            candidateCfg.getTables().put(
+                    focusDef.id().qualifiedName(),
+                    PreviewConfigCloner.cloneTableConfig(options.tableConfigOverride()));
+        }
+
+        PreviewResult candidate = executePrepared(
+                schema, candidateCfg, focusDef, options.rows(), options.timeoutMillis(), workspaceDir, null);
+        mergedWarnings.addAll(candidate.warnings());
+
+        TablePreviewData afterTbl = findTableResult(candidate.tables(), focusDef.id().qualifiedName());
+        List<String> columns = afterTbl != null ? afterTbl.columns()
+                : focusDef.generatableColumns().stream().map(ColumnDef::name).toList();
+        List<ColumnRuleHighlight> highlights = afterTbl != null ? afterTbl.columnHighlights() : List.of();
+        List<Map<String, Object>> afterRows = afterTbl != null ? afterTbl.rows() : List.of();
+        List<String> changedColumns = options.includeSavedBaseline()
+                ? computeChangedColumns(columns, beforeRows, afterRows) : List.of();
+        long durationMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
+
+        return new MicroPreviewResult(
+                focusDef.id().qualifiedName(), seed, durationMs, columns, highlights,
+                beforeRows, afterRows, changedColumns, candidate.violations(),
+                candidate.assertions(), List.copyOf(mergedWarnings));
+    }
+
     PreviewResult previewInternal(
             SchemaModel schema, ProjectConfig baseConfig, PreviewOptions options,
             Path workspaceDir, BooleanSupplier extraCancel
     ) {
         Objects.requireNonNull(schema, "schema must not be null");
         PreviewOptions opts = options == null ? PreviewOptions.defaults() : options;
-        long startNanos = System.nanoTime();
-
-        ProjectConfig previewConfig = cloneConfig(schema, baseConfig);
-        if (opts.seedOverride() != null) previewConfig.setSeed(opts.seedOverride());
-
         TableDef focusDef = resolveFocusTable(schema, opts.focusTable());
         boolean hasExplicitSlice = focusDef == null && !opts.subsetTables().isEmpty();
+
+        Set<TableId> subgraphIds = null;
+        List<String> resolvedSubset = null;
         if (focusDef != null) {
-            previewConfig.setSubsetTables(List.of(focusDef.id().qualifiedName()));
-            previewConfig.setIncludeChildTables(false);
+            subgraphIds = PreviewConfigCloner.extractSubgraphTableIds(schema, baseConfig, Set.of(focusDef.id()), false);
+            resolvedSubset = List.of(focusDef.id().qualifiedName());
         } else if (hasExplicitSlice) {
-            previewConfig.setSubsetTables(resolveSubsetTables(schema, opts.subsetTables()));
-            previewConfig.setIncludeChildTables(opts.includeChildTables());
+            resolvedSubset = resolveSubsetTables(schema, opts.subsetTables());
+            Set<TableId> seeds = new LinkedHashSet<>(resolvedSubset.size());
+            for (String name : resolvedSubset) schema.findTable(name).ifPresent(t -> seeds.add(t.id()));
+            subgraphIds = PreviewConfigCloner.extractSubgraphTableIds(schema, baseConfig, seeds, opts.includeChildTables());
         }
 
+        ProjectConfig previewConfig = PreviewConfigCloner.shallowCloneForSubgraph(schema, baseConfig, subgraphIds);
+        if (opts.seedOverride() != null) previewConfig.setSeed(opts.seedOverride());
+        if (focusDef != null) {
+            previewConfig.setSubsetTables(resolvedSubset);
+            previewConfig.setIncludeChildTables(false);
+        } else if (hasExplicitSlice) {
+            previewConfig.setSubsetTables(resolvedSubset);
+            previewConfig.setIncludeChildTables(opts.includeChildTables());
+        }
+        return executePrepared(
+                schema, previewConfig, focusDef, opts.maxRowsPerTable(), opts.timeoutMillis(), workspaceDir, extraCancel);
+    }
+
+    private PreviewResult executePrepared(
+            SchemaModel schema, ProjectConfig previewConfig, TableDef focusDef,
+            int maxRowsPerTable, long timeoutMillis, Path workspaceDir, BooleanSupplier extraCancel
+    ) {
+        long startNanos = System.nanoTime();
         SchemaModel enrichedSchema = DependencyPlanner.enrichWithLogicalForeignKeys(schema, previewConfig);
         GenerationPlan plan = planner.plan(enrichedSchema, previewConfig);
-        Set<TableId> plannedIds = new HashSet<>(plan.insertOrder().size());
+        Set<TableId> plannedIds = HashSet.newHashSet(plan.insertOrder().size());
         plan.insertOrder().forEach(tp -> plannedIds.add(tp.table().id()));
 
         List<String> warnings = new ArrayList<>();
-        clampAndPrepareConfig(previewConfig, plan, opts.maxRowsPerTable(), warnings);
-        if (focusDef != null || hasExplicitSlice) filterChecksToPlannedTables(enrichedSchema, previewConfig, plannedIds);
+        PreviewConfigCloner.clampAndPrepareConfig(previewConfig, plan, maxRowsPerTable, warnings);
+        if ((previewConfig.getSubsetTables() != null && !previewConfig.getSubsetTables().isEmpty())) {
+            PreviewConfigCloner.filterChecksToPlannedTables(enrichedSchema, previewConfig, plannedIds);
+        }
 
-        long timeoutNanos = TimeUnit.MILLISECONDS.toNanos(opts.timeoutMillis());
+        long timeoutNanos = TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
         BooleanSupplier deadlineExceeded = extraCancel == null
                 ? () -> (System.nanoTime() - startNanos) > timeoutNanos
                 : () -> (System.nanoTime() - startNanos) > timeoutNanos || extraCancel.getAsBoolean();
 
-        BoundedPreviewSink sink = new BoundedPreviewSink(opts.maxRowsPerTable());
+        BoundedPreviewSink sink = new BoundedPreviewSink(maxRowsPerTable);
         boolean timedOut = false;
         QualityReport report = null;
         try {
@@ -157,30 +311,48 @@ public final class InMemoryPreviewRunner {
                     schema, previewConfig, sink, workspaceDir, ExistingKeyProvider.EMPTY, deadlineExceeded);
         } catch (RunCancelledException ex) {
             timedOut = true;
-            warnings.add("Preview timed out after " + opts.timeoutMillis()
+            warnings.add("Preview timed out after " + timeoutMillis
                     + " ms; returning partial rows collected before deadline.");
         } catch (IOException ex) {
             throw new UncheckedIOException("In-memory preview failed while reading workspace data", ex);
         }
 
         List<TablePlan> orderedPlans = orderPlansForPreview(plan.insertOrder(), focusDef);
-        List<TablePreviewData> previewTables = buildTablePreviews(orderedPlans, previewConfig, sink);
+        List<TablePreviewData> previewTables = BoundedPreviewSink.buildTablePreviews(orderedPlans, previewConfig, sink);
         AssertionSummary summary = buildAssertionSummary(previewConfig, report);
+        List<PreviewViolation> violations = timedOut
+                ? List.of() : PreviewViolationInspector.inspect(enrichedSchema, previewConfig, orderedPlans, sink);
         long durationMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
 
         return new PreviewResult(
                 previewConfig.getSeed(), durationMs, timedOut, warnings, previewTables,
-                summary.statuses(), summary.invariantsChecked(), summary.invariantViolations()
+                summary.statuses(), summary.invariantsChecked(), summary.invariantViolations(), violations
         );
     }
 
-    private ProjectConfig cloneConfig(SchemaModel schema, ProjectConfig baseConfig) {
-        if (baseConfig == null) {
-            ProjectConfig fresh = new ProjectConfig();
-            fresh.setDialect(schema.dialect());
-            return fresh;
+    private static List<String> computeChangedColumns(
+            List<String> columns, List<Map<String, Object>> beforeRows, List<Map<String, Object>> afterRows
+    ) {
+        int maxRows = Math.max(beforeRows.size(), afterRows.size());
+        List<String> changed = new ArrayList<>();
+        for (String col : columns) {
+            for (int r = 0; r < maxRows; r++) {
+                Object bv = r < beforeRows.size() ? beforeRows.get(r).get(col) : null;
+                Object av = r < afterRows.size() ? afterRows.get(r).get(col) : null;
+                if (!Objects.equals(bv, av)) {
+                    changed.add(col);
+                    break;
+                }
+            }
         }
-        return configLoader.parseYaml(configLoader.toYaml(baseConfig));
+        return changed;
+    }
+
+    private static TablePreviewData findTableResult(List<TablePreviewData> tables, String qualifiedName) {
+        for (TablePreviewData t : tables) {
+            if (t.table().equalsIgnoreCase(qualifiedName)) return t;
+        }
+        return null;
     }
 
     private static TableDef resolveFocusTable(SchemaModel schema, String focusTable) {
@@ -200,204 +372,12 @@ public final class InMemoryPreviewRunner {
         return resolved;
     }
 
-    private static void clampAndPrepareConfig(
-            ProjectConfig config, GenerationPlan plan, int maxRows, List<String> warnings
-    ) {
-        int rawDefault = config.getDefaultRows();
-        int origDefault = rawDefault > 0 ? rawDefault : maxRows;
-        config.setDefaultRows(Math.min(origDefault, maxRows));
-
-        for (TableConfig tc : config.getTables().values()) {
-            if (tc != null) clampTableConfig(tc, origDefault, config.getDefaultRows(), maxRows);
-        }
-        for (TablePlan tp : plan.insertOrder()) {
-            TableId id = tp.table().id();
-            TableConfig tc = config.findTableConfig(id).orElse(null);
-            if (tc != null && tc.getMode() == TableMode.EXISTING_DB) {
-                tc.setMode(TableMode.GENERATE);
-                if (tc.getRows() != null && tc.getRows() <= 0) tc.setRows(config.getDefaultRows());
-                warnings.add("Table " + id.qualifiedName()
-                        + " uses EXISTING_DB mode; synthesized placeholder parent keys in memory"
-                        + " without connecting to an external database.");
-            }
-        }
-    }
-
-    private static void clampTableConfig(TableConfig tc, int origDefault, int clampedDefault, int maxRows) {
-        int originalRows = (tc.getRows() != null && tc.getRows() > 0) ? tc.getRows() : origDefault;
-        if (tc.getRows() != null && tc.getRows() > maxRows) tc.setRows(maxRows);
-        int previewRows = (tc.getRows() != null && tc.getRows() > 0) ? tc.getRows() : clampedDefault;
-
-        if (tc.getMinPerParent() != null) tc.setMinPerParent(clampMinChild(tc.getMinPerParent()));
-        if (tc.getMaxPerParent() != null) {
-            int floor = tc.getMinPerParent() != null ? tc.getMinPerParent() : 0;
-            tc.setMaxPerParent(clampMaxChild(floor, tc.getMaxPerParent()));
-        }
-        for (ParentCardinalityRuleConfig pcr : tc.getParentCardinalityRules()) {
-            int lo = clampMinChild(pcr.getMinPerParent());
-            pcr.setMinPerParent(lo);
-            pcr.setMaxPerParent(clampMaxChild(lo, pcr.getMaxPerParent()));
-        }
-        if (tc.getLifecycleChain() != null) {
-            for (LifecycleChainConfig.LifecycleStepConfig step : tc.getLifecycleChain().getSteps()) {
-                int lo = clampMinChild(step.getMinCount());
-                step.setMinCount(lo);
-                step.setMaxCount(clampMaxChild(lo, step.getMaxCount()));
-            }
-        }
-        if (tc.getStateMachine() != null) {
-            tc.getStateMachine().setMaxTransitions(
-                    Math.min(tc.getStateMachine().getMaxTransitions(), MAX_PREVIEW_TRANSITIONS));
-        }
-        scaleScenarios(tc.getScenarios(), originalRows, previewRows);
-    }
-
-    private static int clampMinChild(int origMin) {
-        return origMin >= 1 ? Math.clamp(origMin, 1, MAX_PREVIEW_CHILDREN) : 0;
-    }
-
-    private static int clampMaxChild(int floor, int origMax) {
-        return Math.max(floor, Math.min(origMax, MAX_PREVIEW_CHILDREN));
-    }
-
-    private static void scaleScenarios(
-            List<TableConfig.ScenarioConfig> scenarios, int originalRows, int previewRows
-    ) {
-        if (scenarios == null || scenarios.isEmpty()) return;
-        int totalOrigScenarioRows = 0;
-        int positiveCount = 0;
-        for (TableConfig.ScenarioConfig sc : scenarios) {
-            int count = Math.max(0, sc.getCount());
-            totalOrigScenarioRows += count;
-            if (count > 0) positiveCount++;
-        }
-        int denom = Math.max(originalRows, totalOrigScenarioRows);
-        if (denom <= previewRows || positiveCount == 0) return;
-
-        int remainingBudget = Math.max(1, previewRows);
-        int remainingPositive = positiveCount;
-        for (TableConfig.ScenarioConfig sc : scenarios) {
-            int orig = sc.getCount();
-            if (orig <= 0) continue;
-            if (remainingBudget <= 0) {
-                sc.setCount(0);
-            } else {
-                int proportional = (int) Math.round(((double) orig / denom) * previewRows);
-                int maxForThis = Math.max(1, remainingBudget - (remainingPositive - 1));
-                int assigned = Math.min(remainingBudget, Math.clamp(proportional, 1, maxForThis));
-                sc.setCount(assigned);
-                remainingBudget -= assigned;
-            }
-            remainingPositive--;
-        }
-    }
-
-    private static void filterChecksToPlannedTables(
-            SchemaModel schema, ProjectConfig config, Set<TableId> plannedIds
-    ) {
-        if (!config.getAssertions().isEmpty()) {
-            config.setAssertions(config.getAssertions().stream().filter(a -> {
-                TableDef tbl = SubsetGraphPlanner.findTable(schema.allTables(), a.getTable());
-                return tbl != null && plannedIds.contains(tbl.id());
-            }).toList());
-        }
-        if (!config.getInvariants().isEmpty()) {
-            config.setInvariants(config.getInvariants().stream().filter(inv -> {
-                TableDef primary = SubsetGraphPlanner.findTable(schema.allTables(), inv.getTable());
-                if (primary == null || !plannedIds.contains(primary.id())) return false;
-                if (inv.getChildTable() != null && !inv.getChildTable().isBlank()) {
-                    TableDef child = SubsetGraphPlanner.findTable(schema.allTables(), inv.getChildTable());
-                    return child != null && plannedIds.contains(child.id());
-                }
-                return true;
-            }).toList());
-        }
-    }
-
     private static List<TablePlan> orderPlansForPreview(List<TablePlan> insertOrder, TableDef focusDef) {
         if (focusDef == null) return insertOrder;
         List<TablePlan> ordered = new ArrayList<>(insertOrder.size());
         insertOrder.stream().filter(tp -> tp.table().id().equals(focusDef.id())).findFirst().ifPresent(ordered::add);
         insertOrder.stream().filter(tp -> !tp.table().id().equals(focusDef.id())).forEach(ordered::add);
         return ordered;
-    }
-
-    private static List<TablePreviewData> buildTablePreviews(
-            List<TablePlan> orderedPlans, ProjectConfig config, BoundedPreviewSink sink
-    ) {
-        List<TablePreviewData> tables = new ArrayList<>(orderedPlans.size());
-        for (TablePlan tp : orderedPlans) {
-            TableDef table = tp.table();
-            TableBucket bucket = sink.bucketFor(table.id());
-            if (bucket == null) continue;
-            List<ColumnDef> genCols = table.generatableColumns();
-            List<String> colNames = genCols.stream().map(ColumnDef::name).toList();
-            List<ColumnRuleHighlight> highlights = buildHighlights(table, genCols, config);
-            List<Map<String, Object>> immutableRows = bucket.rows.stream()
-                    .map(r -> Collections.unmodifiableMap(new LinkedHashMap<>(r))).toList();
-            tables.add(new TablePreviewData(
-                    table.id().qualifiedName(), bucket.mode.name(), colNames, highlights,
-                    immutableRows, bucket.totalGenerated, bucket.totalGenerated > bucket.rows.size()
-            ));
-        }
-        return tables;
-    }
-
-    private static List<ColumnRuleHighlight> buildHighlights(
-            TableDef table, List<ColumnDef> columns, ProjectConfig config
-    ) {
-        Set<String> fkColsUpper = new HashSet<>();
-        table.foreignKeys().forEach(fk -> fk.sourceColumns().forEach(c -> fkColsUpper.add(c.toUpperCase(Locale.ROOT))));
-        config.findTableConfig(table.id()).ifPresent(tc -> {
-            for (TableConfig.PolymorphicForeignKeyConfig pfk : tc.getPolymorphicForeignKeys()) {
-                if (pfk.getDiscriminatorColumn() != null) fkColsUpper.add(pfk.getDiscriminatorColumn().toUpperCase(Locale.ROOT));
-                if (pfk.getTargetColumn() != null) fkColsUpper.add(pfk.getTargetColumn().toUpperCase(Locale.ROOT));
-            }
-        });
-
-        List<ColumnRuleHighlight> highlights = new ArrayList<>(columns.size());
-        for (ColumnDef col : columns) {
-            String genType = config.resolveColumnRule(table.id(), col.name())
-                    .map(ColumnRuleConfig::getType).map(Enum::name).orElse(GeneratorType.AUTO.name());
-            highlights.add(new ColumnRuleHighlight(
-                    col.name(), genType,
-                    fkColsUpper.contains(col.name().toUpperCase(Locale.ROOT)),
-                    table.isPrimaryKeyColumn(col.name()),
-                    hasMaskingPolicy(config.getMasking(), table.id(), col.name()),
-                    hasCheckConstraint(table, col.name())
-            ));
-        }
-        return highlights;
-    }
-
-    private static boolean hasCheckConstraint(TableDef table, String columnName) {
-        return !table.checkConstraintsForColumn(columnName).isEmpty()
-                || table.checkConstraints().stream()
-                .anyMatch(ck -> ck.comparedColumn() != null && ck.comparedColumn().equalsIgnoreCase(columnName));
-    }
-
-    private static boolean hasMaskingPolicy(MaskingConfig masking, TableId tableId, String columnName) {
-        return masking != null
-                && (matchesTableColumnMap(masking.getTables(), tableId, columnName)
-                || matchesTableColumnMap(masking.getFpeOptions(), tableId, columnName));
-    }
-
-    private static <V> boolean matchesTableColumnMap(
-            Map<String, Map<String, V>> tableMap, TableId tableId, String columnName
-    ) {
-        if (tableMap == null || tableMap.isEmpty()) return false;
-        for (Map.Entry<String, Map<String, V>> te : tableMap.entrySet()) {
-            String key = te.getKey();
-            Map<String, V> colMap = te.getValue();
-            if (colMap == null || (!key.equalsIgnoreCase(tableId.qualifiedName())
-                    && !key.equalsIgnoreCase(tableId.sqlName()) && !key.equalsIgnoreCase(tableId.name()))) {
-                continue;
-            }
-            for (Map.Entry<String, V> ce : colMap.entrySet()) {
-                if (ce.getKey().equalsIgnoreCase(columnName) && ce.getValue() != null) return true;
-            }
-        }
-        return false;
     }
 
     private record AssertionSummary(List<AssertionPreviewStatus> statuses, int invariantsChecked, long invariantViolations) {}
@@ -450,80 +430,6 @@ public final class InMemoryPreviewRunner {
             return Math.max(1L, Long.parseLong(trimmed.substring(0, end)));
         } catch (NumberFormatException ex) {
             return 1L;
-        }
-    }
-
-    private static Object toJsonSafe(Object value) {
-        if (value == null || value instanceof String || value instanceof Boolean) return value;
-        if (value instanceof Double d) return Double.isFinite(d) ? d : d.toString();
-        if (value instanceof Float f) return Float.isFinite(f) ? f : f.toString();
-        if (value instanceof Number) return value;
-        if (value instanceof byte[] bytes) return Base64.getEncoder().encodeToString(bytes);
-        if (value instanceof Enum<?> e) return e.name();
-        return value.toString();
-    }
-
-    private static final class TableBucket {
-        final TableMode mode;
-        final List<Map<String, Object>> rows = new ArrayList<>();
-        long totalGenerated;
-
-        TableBucket(TableMode mode) { this.mode = mode; }
-    }
-
-    private static final class BoundedPreviewSink implements RowSink {
-        private final int maxRows;
-        private final Map<TableId, TableBucket> buckets = new LinkedHashMap<>();
-
-        BoundedPreviewSink(int maxRows) { this.maxRows = maxRows; }
-
-        @Override
-        public void onTableStart(TableDef table, TableMode mode) {
-            buckets.put(table.id(), new TableBucket(mode));
-        }
-
-        @Override
-        public void onRow(GeneratedRow row) {
-            TableBucket bucket = buckets.computeIfAbsent(row.tableId(), _ -> new TableBucket(TableMode.GENERATE));
-            bucket.totalGenerated++;
-            if (bucket.rows.size() < maxRows) {
-                Map<String, Object> safeRow = new LinkedHashMap<>(row.values().size());
-                row.values().forEach((k, v) -> safeRow.put(k, toJsonSafe(v)));
-                bucket.rows.add(safeRow);
-            }
-        }
-
-        @Override
-        public void onDeferredUpdate(TableId tableId, Map<String, Object> pkValues, Map<String, Object> fkUpdates) {
-            TableBucket bucket = buckets.get(tableId);
-            if (bucket == null || pkValues.isEmpty() || fkUpdates.isEmpty()) return;
-            for (Map<String, Object> row : bucket.rows) {
-                if (matchesPrimaryKey(row, pkValues)) {
-                    for (Map.Entry<String, Object> upd : fkUpdates.entrySet()) {
-                        String key = findKeyIgnoreCase(row, upd.getKey());
-                        row.put(key != null ? key : upd.getKey(), toJsonSafe(upd.getValue()));
-                    }
-                    break;
-                }
-            }
-        }
-
-        TableBucket bucketFor(TableId tableId) { return buckets.get(tableId); }
-
-        private static boolean matchesPrimaryKey(Map<String, Object> row, Map<String, Object> pkValues) {
-            for (Map.Entry<String, Object> pk : pkValues.entrySet()) {
-                String key = findKeyIgnoreCase(row, pk.getKey());
-                if (key == null || !Objects.equals(row.get(key), toJsonSafe(pk.getValue()))) return false;
-            }
-            return true;
-        }
-
-        private static String findKeyIgnoreCase(Map<String, Object> row, String target) {
-            if (row.containsKey(target)) return target;
-            for (String key : row.keySet()) {
-                if (key.equalsIgnoreCase(target)) return key;
-            }
-            return null;
         }
     }
 }

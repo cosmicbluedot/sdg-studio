@@ -29,6 +29,20 @@ final class PlatformOpenApiStudioPaths {
                 Map.of("200", jsonResp("Bounded multi-table in-memory preview", ref("PreviewResult")),
                         "400", mergeProblem(problemRef, "Invalid focus table or preview request"))
         )));
+        paths.put(base + "/preview/micro", Map.of("post", operation(
+                "Execute a sub-50 ms single-table Before -> After micro-diff preview",
+                proj, jsonBody("MicroPreviewRequest", true),
+                Map.of("200", jsonResp("Single-table micro-diff preview", ref("MicroPreviewResult")),
+                        "400", mergeProblem(problemRef, "Invalid focus table or micro-preview request"),
+                        "422", mergeProblem(problemRef, "Validation error"))
+        )));
+        paths.put(base + "/runs/plan-shards", Map.of("post", operation(
+                "Compute dry-run horizontal shard allocations and Helm shardedJob values",
+                proj, jsonBody("PlanShardsRequest", false),
+                Map.of("200", jsonResp("Horizontal shard allocation plan", ref("ShardPlanResponse")),
+                        "400", mergeProblem(problemRef, "Invalid shard planning configuration"),
+                        "422", mergeProblem(problemRef, "Validation error"))
+        )));
         paths.put(base + "/views/analyze", Map.of("post", operation(
                 "Analyze a read-only SQL view or SELECT query, compile synthesis rules, and simulate projected view rows",
                 proj, jsonBody("ViewAnalyzeRequest", true),
@@ -83,7 +97,55 @@ final class PlatformOpenApiStudioPaths {
                         prop("assertions", arrayOf(obj(Map.of(
                                 "name", str(), "table", nullableStr(), "column", nullableStr(),
                                 "passed", bool(), "detail", nullableStr())))),
-                        prop("totalInvariantsChecked", integer()), prop("totalInvariantViolations", integer())
+                        prop("totalInvariantsChecked", integer()), prop("totalInvariantViolations", integer()),
+                        prop("violations", arrayOf(ref("PreviewViolation")))
+                )
+        ));
+        s.put("PreviewViolation", obj(
+                List.of("table", "rowIndex", "ruleId", "ruleKind", "message"),
+                Map.of(
+                        "table", str(), "rowIndex", integer(), "column", nullableStr(),
+                        "ruleId", str(), "ruleKind", str(), "message", str(),
+                        "fkParentTable", nullableStr(), "fkParentRowIndex", nullableInt()
+                )
+        ));
+        s.put("MicroPreviewRequest", obj(List.of("focusTable"), Map.of(
+                "focusTable", str(), "tableConfigOverride", objSchema(),
+                "includeSavedBaseline", bool(), "draftConfig", ref("ProjectConfigDocument"),
+                "seed", nullableInt(), "rows", nullableInt()
+        )));
+        s.put("MicroPreviewResult", obj(
+                List.of("focusTable", "seed", "durationMs", "columns", "columnHighlights",
+                        "beforeRows", "afterRows", "changedColumns", "violations", "assertions", "warnings"),
+                Map.ofEntries(
+                        prop("focusTable", str()), prop("seed", integer()), prop("durationMs", integer()),
+                        prop("columns", arrayOf(str())), prop("columnHighlights", arrayOf(objSchema())),
+                        prop("beforeRows", arrayOf(objSchema())), prop("afterRows", arrayOf(objSchema())),
+                        prop("changedColumns", arrayOf(str())), prop("violations", arrayOf(ref("PreviewViolation"))),
+                        prop("assertions", arrayOf(objSchema())), prop("warnings", arrayOf(str()))
+                )
+        ));
+        s.put("PlanShardsRequest", obj(Map.of(
+                "mode", enumStr("COMPONENT", "FACT_RANGE", "ROOT_RANGE"),
+                "shardCount", Map.of("type", "integer", "minimum", 1, "maximum", 256), "rootTable", nullableStr(),
+                "phase", enumStr("ALL", "REPLICATED", "SHARDED"),
+                "referenceDate", nullableStr(), "draftConfig", ref("ProjectConfigDocument")
+        )));
+        s.put("ShardAllocation", obj(
+                List.of("shardIndex", "tableCount", "estimatedRows", "weightPct", "assignedTables"),
+                Map.of(
+                        "shardIndex", integer(), "tableCount", integer(), "estimatedRows", integer(),
+                        "weightPct", obj(Map.of("type", "number")), "assignedTables", arrayOf(str())
+                )
+        ));
+        s.put("ShardPlanResponse", obj(
+                List.of("mode", "shardCount", "phase", "totalEstimatedRows", "skewRatio", "shards", "helmValuesYaml", "warnings"),
+                Map.ofEntries(
+                        prop("mode", str()), prop("shardCount", integer()), prop("phase", str()),
+                        prop("rootTable", nullableStr()), prop("totalEstimatedRows", integer()),
+                        prop("skewRatio", obj(Map.of("type", "number"))),
+                        prop("shards", arrayOf(ref("ShardAllocation"))),
+                        prop("helmValuesYaml", str()), prop("warnings", arrayOf(str()))
                 )
         ));
         s.put("ViewAnalyzeRequest", obj(List.of("viewSql"), Map.of(

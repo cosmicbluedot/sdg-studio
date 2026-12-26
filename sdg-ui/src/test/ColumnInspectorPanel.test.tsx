@@ -122,7 +122,7 @@ describe('ColumnInspectorPanel', () => {
     expect(within(header as HTMLElement).getByText('STATUS_CODE')).toBeInTheDocument();
     expect(within(header as HTMLElement).getByText('VARCHAR(16)')).toBeInTheDocument();
 
-    expect(screen.getByText('Live Sample Values')).toBeInTheDocument();
+    expect(screen.getByText('Before → After')).toBeInTheDocument();
     expect(screen.getByText('OPEN')).toBeInTheDocument();
     expect(screen.getByText('APPROVED')).toBeInTheDocument();
     expect(screen.getByText('CLOSED')).toBeInTheDocument();
@@ -168,5 +168,39 @@ describe('ColumnInspectorPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Remove check' }));
     expect(onUpdateTableConfig).toHaveBeenCalledTimes(1);
     expect(onUpdateTableConfig).toHaveBeenCalledWith({ rowInvariants: [] });
+  });
+
+  it('renders Before -> After micro-diff values, latency badge, and column violations', () => {
+    renderInspector({
+      preview: null,
+      microPreview: {
+        focusTable: 'CORE.ORDERS',
+        seed: 42,
+        durationMs: 18,
+        columns: ['ORDER_ID', 'STATUS_CODE'],
+        columnHighlights: [],
+        beforeRows: [{ ORDER_ID: 1, STATUS_CODE: 'OPEN' }],
+        afterRows: [{ ORDER_ID: 1, STATUS_CODE: 'SETTLED' }],
+        changedColumns: ['STATUS_CODE'],
+        violations: [
+          {
+            table: 'CORE.ORDERS',
+            rowIndex: 0,
+            column: 'STATUS_CODE',
+            ruleId: 'Disallow invalid status',
+            ruleKind: 'ROW_INVARIANT',
+            message: 'Status must be active',
+          },
+        ],
+        assertions: [],
+        warnings: [],
+      },
+    });
+
+    expect(screen.getByText('Before → After')).toBeInTheDocument();
+    expect(screen.getByText('18 ms')).toBeInTheDocument();
+    expect(screen.getByText('OPEN')).toBeInTheDocument();
+    expect(screen.getByText('SETTLED')).toBeInTheDocument();
+    expect(screen.getByText(/Row #1 \(ROW_INVARIANT\): Status must be active/i)).toBeInTheDocument();
   });
 });

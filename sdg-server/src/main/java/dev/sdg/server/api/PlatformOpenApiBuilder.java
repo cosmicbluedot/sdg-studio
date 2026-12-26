@@ -21,7 +21,7 @@ public final class PlatformOpenApiBuilder {
         spec.put("openapi", "3.1.0");
         spec.put("info", Map.of(
                 "title", "SDG Studio Platform API",
-                "version", "0.6.0",
+                "version", "0.7.0",
                 "summary", "Constraint-aware synthetic data generation, copy-and-mask migration, zero-PII profiling, TTL-leased data vending, signed webhooks, and server-side secrets.",
                 "license", Map.of("name", "Apache-2.0")
         ));
@@ -146,6 +146,10 @@ public final class PlatformOpenApiBuilder {
                 run, Map.of("description", "text/event-stream"));
         get(paths, "/api/v1/runs/{runId}/download-zip", "Runs", "Stream all generated artifacts for a run as a ZIP archive",
                 run, Map.of("description", "application/zip"));
+        get(paths, "/api/v1/runs/{runId}/parquet-preview", "Runs",
+                "Read schema, row-group metadata, and bounded sample rows from a Parquet run artifact via byte-range streaming",
+                List.of(pathParam("runId"), queryParam("file", str()), queryParam("limit", integer())),
+                jsonResp("Bounded Parquet artifact preview", ref("ParquetPreviewResponse")));
         get(paths, "/api/v1/runs/{runId}/attestation", "Runs", "Download integrity-hashed PII compliance attestation (format=json|markdown|html)",
                 run, jsonResp("Attestation certificate", ref("ComplianceAttestation")));
         post(paths, "/api/v1/projects/{project}/profile/attestation", "Projects",

@@ -1,4 +1,4 @@
-import { Badge, Button, Group, MultiSelect, PasswordInput, Stack, Text, TextInput, Tooltip } from '@mantine/core';
+import { Button, Group, MultiSelect, PasswordInput, Stack, Text, TextInput, Tooltip } from '@mantine/core';
 import { Database, KeyRound, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSecretProvidersQuery } from '../../hooks/useProjectQueries';
@@ -145,19 +145,15 @@ export function LiveDbConnectModal({
             </Group>
             {(secretProviders.examples ?? []).map((ex) => (
               <Tooltip key={ex} label="Click to use as server-side secret reference (resolved on backend)" withArrow>
-                <Badge
-                  size="xs"
+                <Button
+                  size="compact-xs"
                   variant="light"
                   color="indigo"
-                  style={{
-                    cursor: 'pointer',
-                    textTransform: 'none',
-                    fontFamily: 'var(--mantine-font-family-monospace)',
-                  }}
+                  style={{ fontFamily: 'var(--mantine-font-family-monospace)' }}
                   onClick={() => onPassChange(ex)}
                 >
                   {ex}
-                </Badge>
+                </Button>
               </Tooltip>
             ))}
           </Group>

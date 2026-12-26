@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
+### Added & Changed
+- **Fast CI & Build-Once Container Assembly (`Containerfile`, `.github/workflows/*.yml`):**
+  - Extracted shared hardened `cli-base` and `server-base` runtime stages in `Containerfile` and added `cli-prebuilt` and `server-prebuilt` targets so PR container checks and `release.yml` multi-arch builds assemble directly from verified JARs without recompiling Java or Node under BuildKit or QEMU.
+  - Enabled parallel Maven reactor builds (`-T 1C`), uploaded `sdg-runtime-jars` once per CI run, path-filtered PR full-Containerfile builds and `trivy-container` scans via exact PR `base...head` diffs, cached `sdg-e2e/node_modules` strictly by lockfile hash, and tightened server readiness polling to `0.5s` intervals.
+- **Sub-50 ms Micro-Diff & Clickable Violation / FK-Lineage Debugger (`sdg-core`, `sdg-server`, `sdg-ui`):**
+  - Added `POST /api/v1/projects/{project}/preview/micro` (`MicroPreviewRequest` / `MicroPreviewResult`) backed by `PreviewConfigCloner` (shallow subgraph copy of `focusTable` and its transitive FK ancestors with zero full-config YAML round-trips) and post-sink `PreviewViolationInspector` (evaluating `rowInvariants`, project `invariants`, and `assertions` over bounded raw typed rows in `BoundedPreviewSink` with zero branches added to `RowGenerationPipeline.generateSingleRow`).
+  - Added `useMicroPreview` (250 ms debounce, `AbortController`) and `ColumnMicroDiffStrip` rendering a 5-row `Before → After` diff with changed-column highlighting and latency badges inside `ColumnInspectorPanel`.
+  - Added `PreviewViolationBar` inside `LivePreviewDrawer` with interactive violation triggers that focus the offending table, mark failing cells (`aria-invalid="true"`), highlight matching Parent ↔ Child FK rows in `Parent → Child Flow`, and jump directly to the rule editor.
+- **Server-Side Bounded Parquet Preview (`sdg-exporter-parquet`, `sdg-server`, `sdg-ui`):**
+  - Added pure-JDK `ByteRangeSource` and `ParquetPreviewReader` in `sdg-exporter-parquet` plus `ArtifactStore.statArtifact` (including SigV4 `HEAD` in `S3ArtifactStore`), `RunArtifactAccessHelper`, and `GET /api/v1/runs/{runId}/parquet-preview?file=...&limit=100` (clamped `1..200`, validating `PAR1` header/footer magic bytes).
+  - Enabled the `Inspect` action for `.parquet` artifacts in `RunDownloadsPanel` to display row count, row group count, compression codec, logical schema, and virtualized sample rows in `ArtifactPreviewModal`.
+- **Zero-Dependency Virtualization & Calm Table Studio (`sdg-ui`):**
+  - Added `useVirtualRows` (~75 LOC, zero external dependencies) and wired it into `TableScopePicker`, `RunQualityReport`, `RunQualityCopyMaskSection`, `ColumnLedgerTable`, `CopyMaskStep2PiiPolicy`, `ErRelationshipsTable`, and `PreviewDataTable` (preserving native `<table>` semantics, adding `aria-rowcount`/`aria-colcount`, 2D arrow-key roving cell focus, `Cmd/Ctrl+C` active-cell copy, and click-time CSV/JSON serialization).
+  - Replaced always-visible empty table capability tabs in `TableAdvancedTabs` with a `+ Capability ▾` menu, retired `SamplePreviewCard.tsx`, deleted dead `RulePatternCatalog.tsx` and the dead `RuleWizardModal` `<Modal>` wrapper, and added a 1-click `Raw SpEL` toggle in `VisualConditionBuilder`.
+- **Accessible ER `Graph | Table` View, Keyboard Navigation & Shard Plan Preview (`sdg-server`, `sdg-ui`):**
+  - Added a `Graph | Table` view switcher in `ErToolbar` backed by `ErRelationshipsTable`, roving-tabindex keyboard navigation (`Arrows`, `E` to cycle incident FKs with `aria-live="polite"` announcements, `Enter` to inspect) in `useErCanvasState` / `ErDiagram`, and automatic schema super-node collapse when more than 150 tables are visible.
+  - Added `POST /api/v1/projects/{project}/runs/plan-shards` (`ShardPlanHelper`) and `ShardPlanControlsBand` / lazy-loaded `ShardPlanPreviewModal` inside `RunLauncherCard` with a pure-SVG squarified Shard Balance Treemap, per-shard row/skew breakdown, and copyable Helm `shardedJob` YAML.
+- **Coalesced SSE Progress, 32-Bin Histograms & JWKS Trust Summary (`sdg-core`, `sdg-server`, `sdg-ui`):**
+  - Added `estimatedTargetRows`, `completedTables`, and `totalTables` to `RunRecord`, `RunStatusResponse`, and `RunEventBroadcaster`, paired with leading/trailing-edge `<= 4 Hz` throttling in `useRunStream` and a `120×24px` `rows/s` `<canvas>` sparkline in `RunDetailInspectorCard`.
+  - Extended `ColumnFidelity` with 32-bin target/observed histogram density (`ColumnFidelityTrackers`) and `CategoricalFidelity` with top-12 category shares, rendered as pure-SVG charts (`FidelityHistogramPanel`) with data-table toggles alongside `TrustSummaryStrip` (exact raw-JSON key-sorted canonicalization in `canonicalJson.ts` and 1-click JWKS signature verification).
+- **WCAG 2.2 AA Fixes & Code Hygiene Ratchet (`19 → 13`):**
+  - Replaced remaining mouse-only `<Badge onClick>` and `<Table.Tr onClick>` interactions across studio, runs, rules, ER inspector, and admin portal components with semantic `<Button>` and `<UnstyledButton>` controls, and added an accessible P10/Median/P90 summary strip to `CurvePreviewChart`.
+  - Graduated `CurvePreviewChart.tsx`, `StatisticalRangeEditor.tsx`, `RuleWizardModal.tsx`, `ColumnRulesEditor.tsx`, `ColumnGeneratorControls.tsx`, and `AdvancedStatsRulesEditors.tsx` out of `scripts/code-hygiene-baseline.json` (`19 → 13` entries), leaving zero ratcheted UI files outside the three `rules/*` accordions scheduled for `v0.8.0`.
+
 ## [0.6.0] - 2026-12-26
 
 ### Security
@@ -179,7 +205,8 @@ Initial open-source SemVer baseline of **SDG Studio** (Apache License 2.0) — a
 - **Sandboxed SpEL, SQL & Vault Guards:** Bounded 1,024-entry SpEL compilation cache inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; `SqlSafetyGuard` blocks `\'`, `$$`, `#`, and `SELECT` subqueries; `SecretReferenceResolver` confines `file:` via `toRealPath()`, allowlists `env:` prefixes, and rejects encoded traversal/query tokens in Vault paths.
 - **Static Analysis, Coverage & Supply-Chain Gates:** `maven-enforcer-plugin`, `spotbugs-maven-plugin`, script-only Maven Wrapper (`./mvnw`), ArchUnit bytecode boundary rules, per-module & per-package JaCoCo Line+Branch gates, optional PITest mutation profile (`-Pmutation`), strict Biome & TypeScript checks, full-UI Vitest coverage, least-privilege SHA-pinned GitHub Actions, Trivy `CRITICAL` image gates, CodeQL SAST, CycloneDX SBOMs, and keyless Sigstore provenance & SBOM attestations.
 
-[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.3.0...v0.4.0

@@ -3,8 +3,11 @@ package dev.sdg.core.generator;
 import dev.sdg.core.config.*;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.InMemoryPreviewRunner.ColumnRuleHighlight;
+import dev.sdg.core.generator.InMemoryPreviewRunner.MicroPreviewOptions;
+import dev.sdg.core.generator.InMemoryPreviewRunner.MicroPreviewResult;
 import dev.sdg.core.generator.InMemoryPreviewRunner.PreviewOptions;
 import dev.sdg.core.generator.InMemoryPreviewRunner.PreviewResult;
+import dev.sdg.core.generator.InMemoryPreviewRunner.PreviewViolation;
 import dev.sdg.core.generator.InMemoryPreviewRunner.TablePreviewData;
 import dev.sdg.core.parser.DdlSchemaParser;
 import dev.sdg.core.schema.SchemaModel;
@@ -524,6 +527,508 @@ class InMemoryPreviewRunnerTest {
                 schema, cfg, new PreviewOptions(null, 42L, 5, 5_000L, List.of("no_such_table"), false)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Subset table not found");
+    }
+
+    @Test
+    void microPreviewComputesChangedColumnsAndBeforeAfterCellsWithoutMutatingConfig() {
+        SchemaModel schema = parser.parse("""
+                CREATE TABLE customers (id INT PRIMARY KEY, tier VARCHAR(20) NOT NULL);
+                CREATE TABLE orders (
+                    id INT PRIMARY KEY,
+                    customer_id INT NOT NULL REFERENCES customers(id),
+                    amount DECIMAL(10, 2) NOT NULL,
+                    note VARCHAR(40) NOT NULL
+                );
+                CREATE TABLE unrelated (id INT PRIMARY KEY, code VARCHAR(10) NOT NULL);
+                """, DialectType.POSTGRESQL);
+
+        ProjectConfig cfg = new ProjectConfig();
+        cfg.setDialect(DialectType.POSTGRESQL);
+        cfg.setDefaultRows(500);
+
+        TableConfig ordersCfg = new TableConfig();
+        ColumnRuleConfig amtRule = new ColumnRuleConfig();
+        amtRule.setType(GeneratorType.RANGE);
+        amtRule.setMin(BigDecimal.valueOf(10));
+        amtRule.setMax(BigDecimal.valueOf(50));
+        ordersCfg.getColumns().put("amount", amtRule);
+        cfg.getTables().put("orders", ordersCfg);
+
+        TableConfig overrideTable = new TableConfig();
+        overrideTable.getColumns().put("amount", amtRule);
+        ColumnRuleConfig override = new ColumnRuleConfig();
+        override.setType(GeneratorType.CONSTANT);
+        override.setConstantValue("OVERRIDE_VAL");
+        overrideTable.getColumns().put("note", override);
+        MicroPreviewOptions opts = new MicroPreviewOptions(
+                "orders", overrideTable, true, 12345L, 5, 2_000L);
+
+        MicroPreviewResult micro = runner.microPreview(schema, cfg, opts, null);
+
+        assertThat(micro.focusTable()).isEqualTo("public.orders");
+        assertThat(micro.beforeRows()).isNotEmpty().hasSizeLessThanOrEqualTo(5);
+        assertThat(micro.afterRows()).isNotEmpty().hasSizeLessThanOrEqualTo(5);
+        assertThat(micro.changedColumns()).containsExactly("note");
+        assertThat(micro.durationMs()).isLessThan(2_000L);
+        assertThat(micro.afterRows().getFirst().get("note")).isEqualTo("OVERRIDE_VAL");
+        assertThat(cfg.getDefaultRows()).isEqualTo(500);
+        assertThat(ordersCfg.getColumns()).doesNotContainKey("note");
+    }
+
+    @Test
+    void inspectsViolationsAcrossChecksRowInvariantsInvariantsWithFkParentAndAssertions() {
+        SchemaModel schema = parser.parse("""
+                CREATE TABLE parents (
+                    id INT PRIMARY KEY,
+                    tier VARCHAR(16) NOT NULL
+                );
+                CREATE TABLE children (
+                    id INT PRIMARY KEY,
+                    parent_id INT NOT NULL REFERENCES parents(id),
+                    amount INT NOT NULL CHECK (amount >= 10),
+                    code VARCHAR(16),
+                    alt_code VARCHAR(16),
+                    start_dt DATE,
+                    end_dt DATE,
+                    seq INT,
+                    state VARCHAR(16)
+                );
+                """, DialectType.POSTGRESQL);
+
+        ProjectConfig cfg = new ProjectConfig();
+        cfg.setDialect(DialectType.POSTGRESQL);
+        cfg.setDefaultRows(6);
+
+        TableConfig parentCfg = new TableConfig();
+        ColumnRuleConfig pTier = new ColumnRuleConfig();
+        pTier.setType(GeneratorType.CONSTANT);
+        pTier.setConstantValue("BRONZE");
+        parentCfg.getColumns().put("tier", pTier);
+        cfg.getTables().put("parents", parentCfg);
+
+        TableConfig childCfg = new TableConfig();
+        ColumnRuleConfig amtRule = new ColumnRuleConfig();
+        amtRule.setType(GeneratorType.CONSTANT);
+        amtRule.setConstantValue("5");
+        childCfg.getColumns().put("amount", amtRule);
+
+        RowInvariantConfig rowInv = new RowInvariantConfig();
+        rowInv.setName("high_amount");
+        rowInv.setExpression("#row['amount'] > 20");
+        childCfg.getRowInvariants().add(rowInv);
+        cfg.getTables().put("children", childCfg);
+
+        BusinessInvariantConfig predInv = new BusinessInvariantConfig();
+        predInv.setName("gold_only");
+        predInv.setTable("children");
+        predInv.setType(BusinessInvariantConfig.InvariantType.ROW_PREDICATE);
+        predInv.setExpression("#parent['tier'] == 'GOLD'");
+        cfg.getInvariants().add(predInv);
+
+        BusinessInvariantConfig uniqInv = new BusinessInvariantConfig();
+        uniqInv.setName("uniq_amt");
+        uniqInv.setTable("children");
+        uniqInv.setType(BusinessInvariantConfig.InvariantType.LOGICAL_UNIQUE);
+        uniqInv.setColumns(List.of("amount"));
+        cfg.getInvariants().add(uniqInv);
+
+        BusinessInvariantConfig xorInv = new BusinessInvariantConfig();
+        xorInv.setName("xor_codes");
+        xorInv.setTable("children");
+        xorInv.setType(BusinessInvariantConfig.InvariantType.EXCLUSIVE_GROUP);
+        xorInv.setColumns(List.of("code", "alt_code"));
+        cfg.getInvariants().add(xorInv);
+
+        BusinessInvariantConfig scopedInv = new BusinessInvariantConfig();
+        scopedInv.setName("scoped_tier");
+        scopedInv.setTable("children");
+        scopedInv.setType(BusinessInvariantConfig.InvariantType.SCOPED_FK);
+        scopedInv.setFkColumns(List.of("parent_id"));
+        scopedInv.setLocalColumn("state");
+        scopedInv.setMatchColumn("tier");
+        cfg.getInvariants().add(scopedInv);
+
+        ProjectConfig.AssertionConfig minRowsAssert = new ProjectConfig.AssertionConfig();
+        minRowsAssert.setName("need_100_parents");
+        minRowsAssert.setTable("parents");
+        minRowsAssert.setMinRows(100L);
+        cfg.getAssertions().add(minRowsAssert);
+
+        ProjectConfig.AssertionConfig minDistinctAssert = new ProjectConfig.AssertionConfig();
+        minDistinctAssert.setName("distinct_amounts");
+        minDistinctAssert.setTable("children");
+        minDistinctAssert.setColumn("amount");
+        minDistinctAssert.setMinDistinct(3L);
+        cfg.getAssertions().add(minDistinctAssert);
+
+        PreviewResult res = runner.preview(schema, cfg, new PreviewOptions(null, 42L, 6, 5_000L));
+        List<PreviewViolation> violations = res.violations();
+
+        assertThat(violations).extracting(PreviewViolation::ruleKind)
+                .contains("CHECK_CONSTRAINT", "ROW_INVARIANT", "INVARIANT", "ASSERTION");
+        assertThat(violations).anySatisfy(v -> {
+            assertThat(v.table()).isEqualTo("public.children");
+            assertThat(v.ruleKind()).isEqualTo("INVARIANT");
+            assertThat(v.ruleId()).isEqualTo("gold_only");
+            assertThat(v.fkParentTable()).isEqualTo("public.parents");
+            assertThat(v.fkParentRowIndex()).isNotNull();
+        });
+    }
+
+    @Test
+    void inspectsCardinalitySiblingSumLifecycleStateMachineAndNonOverlappingViolations() {
+        SchemaModel schema = parser.parse("""
+                CREATE TABLE accounts (id INT PRIMARY KEY, budget INT NOT NULL);
+                CREATE TABLE entries (
+                    id INT PRIMARY KEY,
+                    account_id INT NOT NULL REFERENCES accounts(id),
+                    amount INT NOT NULL,
+                    seq INT NOT NULL,
+                    status VARCHAR(16) NOT NULL,
+                    ev_date DATE NOT NULL,
+                    start_dt DATE NOT NULL,
+                    end_dt DATE NOT NULL
+                );
+                """, DialectType.POSTGRESQL);
+
+        ProjectConfig cfg = new ProjectConfig();
+        cfg.setDialect(DialectType.POSTGRESQL);
+        cfg.setDefaultRows(6);
+        MaskingConfig masking = new MaskingConfig();
+        masking.getIncludedTables().add("entries");
+        cfg.setMasking(masking);
+
+        TableConfig acctCfg = new TableConfig();
+        acctCfg.setParentTable(null);
+        acctCfg.setParentCardinalityRules(List.of(new ParentCardinalityRuleConfig()));
+        ColumnRuleConfig bRule = new ColumnRuleConfig();
+        bRule.setType(GeneratorType.CONSTANT);
+        bRule.setConstantValue("100");
+        acctCfg.getColumns().put("budget", bRule);
+        cfg.getTables().put("accounts", acctCfg);
+
+        TableConfig entCfg = new TableConfig();
+        entCfg.setParentTable("accounts");
+        LifecycleChainConfig lc = new LifecycleChainConfig();
+        lc.setParentTable("accounts");
+        lc.setSequenceColumn("seq");
+        lc.setDateColumn("ev_date");
+        LifecycleChainConfig.LifecycleStepConfig step = new LifecycleChainConfig.LifecycleStepConfig();
+        step.setName("INIT");
+        step.setMinCount(1);
+        step.setMaxCount(1);
+        lc.setSteps(List.of(step));
+        entCfg.setLifecycleChain(lc);
+
+        ColumnRuleConfig stRule = new ColumnRuleConfig();
+        stRule.setType(GeneratorType.CONSTANT);
+        stRule.setConstantValue("OPEN");
+        entCfg.getColumns().put("status", stRule);
+        ColumnRuleConfig seqRule = new ColumnRuleConfig();
+        seqRule.setType(GeneratorType.SEQUENCE);
+        entCfg.getColumns().put("seq", seqRule);
+        ColumnRuleConfig startRule = new ColumnRuleConfig();
+        startRule.setType(GeneratorType.CONSTANT);
+        startRule.setConstantValue("2026-05-10");
+        entCfg.getColumns().put("start_dt", startRule);
+        ColumnRuleConfig endRule = new ColumnRuleConfig();
+        endRule.setType(GeneratorType.CONSTANT);
+        endRule.setConstantValue("2026-05-01"); // end < start!
+        entCfg.getColumns().put("end_dt", endRule);
+        ColumnRuleConfig evRule = new ColumnRuleConfig();
+        evRule.setType(GeneratorType.CONSTANT);
+        evRule.setConstantValue("2026-05-01");
+        entCfg.getColumns().put("ev_date", evRule);
+        ColumnRuleConfig amtRule = new ColumnRuleConfig();
+        amtRule.setType(GeneratorType.CONSTANT);
+        amtRule.setConstantValue("10");
+        entCfg.getColumns().put("amount", amtRule);
+        cfg.getTables().put("entries", entCfg);
+
+        BusinessInvariantConfig cardInv = new BusinessInvariantConfig();
+        cardInv.setName("max_zero_children");
+        cardInv.setTable("accounts");
+        cardInv.setType(BusinessInvariantConfig.InvariantType.PARENT_CHILD_CARDINALITY);
+        cardInv.setChildTable("entries");
+        cardInv.setMinCount(99);
+        cardInv.setMaxCount(0);
+        cfg.getInvariants().add(cardInv);
+
+        BusinessInvariantConfig sumInv = new BusinessInvariantConfig();
+        sumInv.setName("sum_budget");
+        sumInv.setTable("entries");
+        sumInv.setType(BusinessInvariantConfig.InvariantType.SIBLING_SUM);
+        sumInv.setFkColumns(List.of("account_id"));
+        sumInv.setSumColumn("amount");
+        sumInv.setExpectedTotalExpression("#row['budget']");
+        cfg.getInvariants().add(sumInv);
+
+        BusinessInvariantConfig lcInv = new BusinessInvariantConfig();
+        lcInv.setName("lc_check");
+        lcInv.setTable("entries");
+        lcInv.setType(BusinessInvariantConfig.InvariantType.LIFECYCLE_ORDER);
+        lcInv.setFkColumns(List.of("account_id"));
+        lcInv.setOrderByColumn("seq");
+        lcInv.setFirstMatchExpression("#row['seq'] == -1");
+        lcInv.setLastMatchExpression("#row['seq'] == -2");
+        lcInv.setMonotonicDateColumn("ev_date");
+        cfg.getInvariants().add(lcInv);
+
+        BusinessInvariantConfig smInv = new BusinessInvariantConfig();
+        smInv.setName("sm_check");
+        smInv.setTable("entries");
+        smInv.setType(BusinessInvariantConfig.InvariantType.STATE_MACHINE);
+        smInv.setFkColumns(List.of("account_id"));
+        smInv.setStateColumn("status");
+        smInv.setInitialState("CLOSED");
+        smInv.setTerminalStates(List.of("DONE"));
+        smInv.setAllowedTransitions(Map.of("OPEN", List.of("DONE")));
+        cfg.getInvariants().add(smInv);
+
+        BusinessInvariantConfig overlapInv = new BusinessInvariantConfig();
+        overlapInv.setName("no_overlap");
+        overlapInv.setTable("entries");
+        overlapInv.setType(BusinessInvariantConfig.InvariantType.NON_OVERLAPPING_RANGE);
+        overlapInv.setColumns(List.of("account_id"));
+        overlapInv.setStartColumn("start_dt");
+        overlapInv.setEndColumn("end_dt");
+        overlapInv.setMaxConcurrent(1);
+        cfg.getInvariants().add(overlapInv);
+
+        ProjectConfig.AssertionConfig maxRowsAssert = new ProjectConfig.AssertionConfig();
+        maxRowsAssert.setName("max_one_entry");
+        maxRowsAssert.setTable("entries");
+        maxRowsAssert.setMaxRows(1L);
+        cfg.getAssertions().add(maxRowsAssert);
+
+        ProjectConfig.AssertionConfig nullRateAssert = new ProjectConfig.AssertionConfig();
+        nullRateAssert.setName("strict_null");
+        nullRateAssert.setTable("entries");
+        nullRateAssert.setColumn("status");
+        nullRateAssert.setMaxNullRate(0.0);
+        cfg.getAssertions().add(nullRateAssert);
+
+        PreviewResult res = runner.preview(schema, cfg, new PreviewOptions("entries", 99L, 6, 5_000L));
+        assertThat(res.violations()).extracting(PreviewViolation::ruleId)
+                .contains("max_zero_children", "sum_budget", "lc_check", "no_overlap", "max_one_entry");
+
+        // Second pass for STATE_MACHINE + PreviewConfigCloner stateMachine clone branch
+        entCfg.setLifecycleChain(null);
+        StateMachineConfig sm = new StateMachineConfig();
+        sm.setParentTable("accounts");
+        sm.setStateColumn("status");
+        sm.setSequenceColumn("seq");
+        sm.setDateColumn("ev_date");
+        sm.setInitialState("CLOSED");
+        StateMachineConfig.StateConfig sClosed = new StateMachineConfig.StateConfig();
+        sClosed.setName("CLOSED");
+        StateMachineConfig.StateConfig sOpen = new StateMachineConfig.StateConfig();
+        sOpen.setName("OPEN");
+        StateMachineConfig.TransitionConfig tr = new StateMachineConfig.TransitionConfig();
+        tr.setTo("CLOSED");
+        sOpen.getTransitions().add(tr);
+        sm.setStates(List.of(sClosed, sOpen));
+        entCfg.setStateMachine(sm);
+        cfg.getInvariants().remove(lcInv);
+        PreviewResult smRes = runner.preview(schema, cfg, new PreviewOptions("entries", 99L, 6, 5_000L));
+        assertThat(smRes.violations()).extracting(PreviewViolation::ruleId).contains("sm_check");
+    }
+
+    @Test
+    void exercisesCheckOperatorsValidOverlapsDeferredUpdatesAndConfigClonerBranches() {
+        SchemaModel schema = parser.parse("""
+                CREATE TABLE hubs (id INT PRIMARY KEY, tag VARCHAR(16));
+                CREATE TABLE events (
+                    id INT PRIMARY KEY,
+                    hub_id INT NOT NULL REFERENCES hubs(id),
+                    a INT NOT NULL CHECK (a <= 5),
+                    b INT NOT NULL CHECK (b > 10),
+                    c INT NOT NULL CHECK (c < 3),
+                    d INT NOT NULL CHECK (d = 7),
+                    s VARCHAR(16) NOT NULL CHECK (s IN ('X', 'Y')),
+                    start_dt DATE NOT NULL,
+                    end_dt DATE NOT NULL
+                );
+                CREATE TABLE isolated (id INT PRIMARY KEY, note VARCHAR(16));
+                """, DialectType.POSTGRESQL);
+
+        ProjectConfig cfg = new ProjectConfig();
+        cfg.setDialect(DialectType.POSTGRESQL);
+        cfg.setDefaultRows(5);
+        cfg.setDataSources(List.of(new DataSourceConfig()));
+        TableConfig isoCfg = new TableConfig();
+        isoCfg.setMode(TableMode.EXISTING_DB);
+        cfg.getTables().put("isolated", isoCfg);
+
+        TableConfig evCfg = new TableConfig();
+        ColumnRuleConfig rTen = new ColumnRuleConfig();
+        rTen.setType(GeneratorType.CONSTANT);
+        rTen.setConstantValue("10");
+        evCfg.getColumns().put("a", rTen);
+        evCfg.getColumns().put("b", rTen);
+        evCfg.getColumns().put("c", rTen);
+        evCfg.getColumns().put("d", rTen);
+        ColumnRuleConfig rBadS = new ColumnRuleConfig();
+        rBadS.setType(GeneratorType.CONSTANT);
+        rBadS.setConstantValue("Z");
+        evCfg.getColumns().put("s", rBadS);
+        ColumnRuleConfig rStart = new ColumnRuleConfig();
+        rStart.setType(GeneratorType.CONSTANT);
+        rStart.setConstantValue("2026-01-01");
+        evCfg.getColumns().put("start_dt", rStart);
+        ColumnRuleConfig rEnd = new ColumnRuleConfig();
+        rEnd.setType(GeneratorType.CONSTANT);
+        rEnd.setConstantValue("2026-01-10");
+        evCfg.getColumns().put("end_dt", rEnd);
+        RowInvariantConfig dotExpr = new RowInvariantConfig();
+        dotExpr.setName("dot_check");
+        dotExpr.setExpression("#row['a'] < 5");
+        evCfg.getRowInvariants().add(dotExpr);
+        cfg.getTables().put("events", evCfg);
+
+        BusinessInvariantConfig overlap = new BusinessInvariantConfig();
+        overlap.setName("overlap_pq");
+        overlap.setTable("events");
+        overlap.setType(BusinessInvariantConfig.InvariantType.NON_OVERLAPPING_RANGE);
+        overlap.setColumns(List.of());
+        overlap.setStartColumn("start_dt");
+        overlap.setEndColumn("end_dt");
+        overlap.setWhen("#row['a'] > 0");
+        overlap.setMaxConcurrent(1);
+        cfg.getInvariants().add(overlap);
+
+        PreviewResult res = runner.preview(schema, cfg, new PreviewOptions(null, 55L, 5, 5_000L));
+        assertThat(res.violations()).extracting(PreviewViolation::ruleId).contains("dot_check", "overlap_pq");
+
+        // Micro-preview without saved baseline & null override
+        MicroPreviewResult noBase = runner.microPreview(schema, cfg,
+                new MicroPreviewOptions("events", null, false, 55L, 3, 5_000L), null);
+        assertThat(noBase.beforeRows()).isEmpty();
+        assertThat(noBase.afterRows()).hasSize(3);
+
+        // Explicit null polymorphicForeignKeys / null targets from JSON override must not throw NPE
+        TableConfig nullPfkOverride = new TableConfig();
+        nullPfkOverride.setPolymorphicForeignKeys(null);
+        var pfkWithNullTargets = new TableConfig.PolymorphicForeignKeyConfig();
+        pfkWithNullTargets.setTargets(null);
+        assertThat(runner.microPreview(schema, cfg,
+                new MicroPreviewOptions("events", nullPfkOverride, false, 55L, 2, 5_000L), null).afterRows()).hasSize(2);
+        nullPfkOverride.setPolymorphicForeignKeys(List.of(pfkWithNullTargets));
+        assertThat(runner.microPreview(schema, cfg,
+                new MicroPreviewOptions("events", nullPfkOverride, false, 55L, 2, 5_000L), null).afterRows()).hasSize(2);
+
+        // Verify BoundedPreviewSink onDeferredUpdate mutates raw & display rows
+        BoundedPreviewSink sink = new BoundedPreviewSink(5);
+        dev.sdg.core.schema.TableDef eventsTbl = schema.findTable("events").orElseThrow();
+        sink.onTableStart(eventsTbl, TableMode.GENERATE);
+        sink.onRow(new GeneratedRow(eventsTbl.id(), 0, new LinkedHashMap<>(Map.of("id", 1, "a", 1)), null));
+        sink.onDeferredUpdate(eventsTbl.id(), Map.of("id", 1), new LinkedHashMap<>(Map.of("a", 99)));
+        assertThat(sink.bucketFor(eventsTbl.id()).rawRows.getFirst().get("a")).isEqualTo(99);
+
+        // Cover FOREIGN_KEY missing-parent check, comparison ops, empty/null inputs & MicroPreviewResult null guards
+        dev.sdg.core.schema.TableDef pTbl = schema.findTable("hubs").orElseThrow();
+        sink.onTableStart(pTbl, TableMode.GENERATE);
+        sink.onRow(new GeneratedRow(pTbl.id(), 0, new LinkedHashMap<>(Map.of("id", 1)), null));
+        sink.onRow(new GeneratedRow(eventsTbl.id(), 1, new LinkedHashMap<>(Map.of("id", 2, "hub_id", 999)), null));
+        var plan = new dev.sdg.core.planner.DependencyPlanner().plan(schema, cfg);
+        var fkViolations = PreviewViolationInspector.inspect(schema, cfg, plan.insertOrder(), sink);
+        assertThat(fkViolations).extracting(PreviewViolation::ruleKind).contains("FOREIGN_KEY");
+        assertThat(PreviewViolationInspector.inspect(schema, null, List.of(), sink)).isEmpty();
+
+        var microDefaults = new MicroPreviewOptions("  events ", null, true, null, -1, -1);
+        assertThat(microDefaults.rows()).isEqualTo(5);
+        var microNulls = new MicroPreviewResult("events", 1L, 0L, null, null, null, null, null, null, null, null);
+        assertThat(microNulls.columns()).isEmpty();
+        assertThat(microNulls.warnings()).isEmpty();
+
+        // CheckConstraintDef null / != / == / unknown op direct coverage
+        ProjectConfig ckCfg = new ProjectConfig();
+        var ckTable = new dev.sdg.core.schema.TableDef(
+                dev.sdg.core.schema.TableId.of("ck_t"),
+                List.of(dev.sdg.core.schema.ColumnDef.builder("x", dev.sdg.core.schema.LogicalType.INTEGER).build(),
+                        dev.sdg.core.schema.ColumnDef.builder("y", dev.sdg.core.schema.LogicalType.INTEGER).build()),
+                List.of("x"), List.of(), List.of(),
+                List.of(
+                        new dev.sdg.core.schema.CheckConstraintDef("ck_null", "x > 0", null, List.of(), null, null),
+                        new dev.sdg.core.schema.CheckConstraintDef("ck_ne", "x != y", "x", List.of(), null, null, "y", "!="),
+                        new dev.sdg.core.schema.CheckConstraintDef("ck_eq", "x = y", "x", List.of(), null, null, "y", "="),
+                        new dev.sdg.core.schema.CheckConstraintDef("ck_unk", "x ~ y", "x", List.of(), null, null, "y", "~")
+                ));
+        BoundedPreviewSink ckSink = new BoundedPreviewSink(5);
+        ckSink.onTableStart(ckTable, TableMode.GENERATE);
+        ckSink.onRow(new GeneratedRow(ckTable.id(), 0, new LinkedHashMap<>(Map.of("x", 5, "y", 5)), null));
+        ckSink.onRow(new GeneratedRow(ckTable.id(), 1, new LinkedHashMap<>(), null));
+        SchemaModel ckSchema = new SchemaModel(DialectType.POSTGRESQL, List.of(ckTable));
+        var ckPlan = new dev.sdg.core.planner.DependencyPlanner().plan(ckSchema, ckCfg);
+        assertThat(PreviewViolationInspector.inspect(ckSchema, ckCfg, ckPlan.insertOrder(), ckSink))
+                .extracting(PreviewViolation::ruleId).contains("ck_ne");
+
+        // Cover additional CheckConstraintDef operators & PreviewConfigCloner scoped invariant/assertion filters
+        var extraChecks = List.of(
+                new dev.sdg.core.schema.CheckConstraintDef("ck_ge", "x >= y", "x", List.of(), null, null, "y", ">="),
+                new dev.sdg.core.schema.CheckConstraintDef("ck_le", "x <= y", "x", List.of(), null, null, "y", "<="),
+                new dev.sdg.core.schema.CheckConstraintDef("ck_gt", "x > y", "x", List.of(), null, null, "y", ">"),
+                new dev.sdg.core.schema.CheckConstraintDef("ck_lt", "x < y", "x", List.of(), null, null, "y", "<"),
+                new dev.sdg.core.schema.CheckConstraintDef("ck_neq", "x <> y", "x", List.of(), null, null, "y", "<>")
+        );
+        var ckTable2 = new dev.sdg.core.schema.TableDef(
+                dev.sdg.core.schema.TableId.of("ck_t"),
+                List.of(dev.sdg.core.schema.ColumnDef.builder("x", dev.sdg.core.schema.LogicalType.INTEGER).build(),
+                        dev.sdg.core.schema.ColumnDef.builder("y", dev.sdg.core.schema.LogicalType.INTEGER).build()),
+                List.of("x"), List.of(), List.of(), extraChecks);
+        BoundedPreviewSink ckSink2 = new BoundedPreviewSink(5);
+        ckSink2.onTableStart(ckTable2, TableMode.GENERATE);
+        ckSink2.onRow(new GeneratedRow(ckTable2.id(), 0, new LinkedHashMap<>(Map.of("x", 5, "y", 5)), null));
+        ckSink2.onRow(new GeneratedRow(ckTable2.id(), 1, new LinkedHashMap<>(Map.of("x", 2, "y", 9)), null));
+        assertThat(PreviewViolationInspector.inspect(new SchemaModel(DialectType.POSTGRESQL, List.of(ckTable2)),
+                ckCfg, List.of(new dev.sdg.core.planner.TablePlan(ckTable2, TableMode.GENERATE, 2, List.of(), List.of(), List.of())), ckSink2))
+                .extracting(PreviewViolation::ruleId).contains("ck_ge", "ck_gt", "ck_lt");
+
+        ProjectConfig cloneSrc = new ProjectConfig();
+        cloneSrc.setDialect(DialectType.POSTGRESQL);
+        TableConfig tSub = new TableConfig();
+        tSub.setScenarios(List.of(scenario("s1", 2, "A")));
+        cloneSrc.getTables().put("events", tSub);
+        var aKeep = new ProjectConfig.AssertionConfig();
+        aKeep.setTable("events");
+        var aDrop = new ProjectConfig.AssertionConfig();
+        aDrop.setTable("other_tbl");
+        cloneSrc.setAssertions(List.of(aKeep, aDrop));
+        var iDrop = new BusinessInvariantConfig();
+        iDrop.setTable("other_tbl");
+        var iKeepDropChild = new BusinessInvariantConfig();
+        iKeepDropChild.setTable("hubs");
+        iKeepDropChild.setChildTable("other_tbl");
+        cloneSrc.setInvariants(List.of(iDrop, iKeepDropChild));
+        ProjectConfig cloned = PreviewConfigCloner.shallowCloneForSubgraph(
+                schema, cloneSrc, Set.of(pTbl.id(), eventsTbl.id()));
+        assertThat(cloned.getAssertions()).hasSize(1);
+        assertThat(cloned.getInvariants()).isEmpty();
+
+        assertThat(PreviewConfigCloner.extractSubgraphTableIds(schema, cloneSrc, null, false)).isEmpty();
+        assertThat(PreviewConfigCloner.extractSubgraphTableIds(schema, cloneSrc, Set.of(pTbl.id()), true))
+                .contains(pTbl.id(), eventsTbl.id());
+        TableConfig sfkTable = new TableConfig();
+        ScopedForeignKeyConfig sfk = ScopedForeignKeyConfig.of("sfk", List.of("hub_id"), "id", "hub_id");
+        sfkTable.setScopedForeignKeys(List.of(sfk));
+        TableConfig.PolymorphicForeignKeyConfig pfk = new TableConfig.PolymorphicForeignKeyConfig();
+        TableConfig.PolymorphicTarget pt = new TableConfig.PolymorphicTarget();
+        pt.setTable("hubs");
+        pfk.setTargets(Map.of("HUB", pt));
+        sfkTable.setPolymorphicForeignKeys(List.of(pfk));
+        sfkTable.setSelfRefHierarchy(new SelfRefHierarchyConfig());
+        sfkTable.setSiblingSplits(List.of(new SiblingSplitConfig()));
+        sfkTable.setLogicalUniqueKeys(List.of(new LogicalUniqueKeyConfig()));
+        sfkTable.setNullGroups(List.of(new NullGroupConfig()));
+        sfkTable.setTimeSeriesDrifts(List.of(new TimeSeriesDriftConfig()));
+        sfkTable.setCategoricalDependencies(List.of(new CategoricalDependencyConfig()));
+        sfkTable.setParentCardinalityRules(List.of(new ParentCardinalityRuleConfig()));
+        cloneSrc.getTables().put("events", sfkTable);
+        cloneSrc.setMasking(new MaskingConfig());
+        assertThat(PreviewConfigCloner.extractSubgraphTableIds(schema, cloneSrc, Set.of(eventsTbl.id()), false))
+                .contains(pTbl.id(), eventsTbl.id());
+        ProjectConfig clonedRich = PreviewConfigCloner.shallowCloneForSubgraph(schema, cloneSrc, Set.of());
+        assertThat(clonedRich.getMasking()).isNotNull();
     }
 
     private static TableConfig.ScenarioConfig scenario(String name, int count, String tagValue) {

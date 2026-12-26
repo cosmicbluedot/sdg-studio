@@ -178,6 +178,12 @@ public class FilesystemRunStore implements RunStore {
     }
 
     @Override
+    public ArtifactStore.ArtifactMetadata statArtifact(String runId, String relativeFile) throws IOException {
+        Path file = resolveArtifact(runId, relativeFile);
+        return new ArtifactStore.ArtifactMetadata(Objects.requireNonNull(file.getFileName()).toString(), Files.size(file));
+    }
+
+    @Override
     public ArtifactStore.ArtifactStream openArtifact(String runId, String relativeFile) throws IOException {
         RunRecord record = runs.get(runId);
         if (record == null) throw new NoSuchElementException("Run not found: " + runId);

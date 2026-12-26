@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Button, Checkbox, Group, Table, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Button, Checkbox, Group, Table, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { Pin, PinOff } from 'lucide-react';
 import {
   type DataSourceConfig,
@@ -92,9 +92,9 @@ export function TableExplorerListTable({
             const isChecked = checkedIds.has(fq);
 
             return (
-              <Table.Tr key={fq} style={{ cursor: 'pointer' }} onClick={() => onSelectTable(fq)}>
+              <Table.Tr key={fq}>
                 {showBulkChecks && (
-                  <Table.Td px="xs" onClick={(e) => e.stopPropagation()}>
+                  <Table.Td px="xs">
                     <Checkbox
                       size="xs"
                       aria-label={`Select ${fq}`}
@@ -105,23 +105,29 @@ export function TableExplorerListTable({
                 )}
                 <Table.Td>
                   <Tooltip label={fq} openDelay={300}>
-                    <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-                      <div className="sdg-cell-ellipsis" style={{ minWidth: 0 }}>
-                        <Text span size="xs" fw={600}>
-                          {t.id.name}
-                        </Text>
-                        {t.id.schema && (
-                          <Text span size="10px" c="dimmed" ff="monospace" ml={6}>
-                            {t.id.schema}
+                    <UnstyledButton
+                      type="button"
+                      onClick={() => onSelectTable(fq)}
+                      style={{ width: '100%', textAlign: 'left' }}
+                    >
+                      <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                        <div className="sdg-cell-ellipsis" style={{ minWidth: 0 }}>
+                          <Text span size="xs" fw={600}>
+                            {t.id.name}
                           </Text>
+                          {t.id.schema && (
+                            <Text span size="10px" c="dimmed" ff="monospace" ml={6}>
+                              {t.id.schema}
+                            </Text>
+                          )}
+                        </div>
+                        {isFkRef && (
+                          <Badge size="xs" variant="light" color="teal" style={{ flexShrink: 0 }}>
+                            Auto FK
+                          </Badge>
                         )}
-                      </div>
-                      {isFkRef && (
-                        <Badge size="xs" variant="light" color="teal" style={{ flexShrink: 0 }}>
-                          Auto FK
-                        </Badge>
-                      )}
-                    </Group>
+                      </Group>
+                    </UnstyledButton>
                   </Tooltip>
                 </Table.Td>
                 {dataSources.length > 1 && (
@@ -151,8 +157,7 @@ export function TableExplorerListTable({
                           variant="light"
                           color={b.color}
                           style={{ flexShrink: 0, minHeight: 24 }}
-                          onClick={(e) => {
-                            e.stopPropagation();
+                          onClick={() => {
                             if (onOpenTableRules) onOpenTableRules(fq, b.section);
                             else onSelectTable(fq, b.section);
                           }}
@@ -172,7 +177,7 @@ export function TableExplorerListTable({
                     </Text>
                   )}
                 </Table.Td>
-                <Table.Td ta="right" onClick={(e) => e.stopPropagation()}>
+                <Table.Td ta="right">
                   <Group gap={4} justify="flex-end" wrap="nowrap">
                     {canEdit && onToggleTableScope && (
                       <Tooltip

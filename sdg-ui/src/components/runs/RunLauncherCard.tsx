@@ -33,6 +33,7 @@ import { RuleExamplePopover } from '../RuleExamplePopover';
 import { StudioDisclosureBand } from '../ui/StudioDisclosureBand';
 import { JdbcTargetCard } from './JdbcTargetCard';
 import { isSecretReference } from './runTargetStorage';
+import { ShardPlanControlsBand } from './ShardPlanControlsBand';
 
 const TargetSchemaProvisionModal = lazy(() =>
   import('../modals/TargetSchemaProvisionModal').then((m) => ({ default: m.TargetSchemaProvisionModal }))
@@ -408,6 +409,8 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
             </SimpleGrid>
           </Stack>
         </StudioDisclosureBand>
+
+        <ShardPlanControlsBand workspace={workspace} tables={tables} />
 
         {/* Per-DataSource Direct DB (JDBC) Connection Cards with Test Connection */}
         {needsJdbc && (

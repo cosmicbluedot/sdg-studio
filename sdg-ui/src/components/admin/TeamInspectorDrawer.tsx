@@ -1,4 +1,16 @@
-import { Autocomplete, Badge, Button, Group, Loader, Stack, Table, Tabs, Text, TextInput } from '@mantine/core';
+import {
+  Autocomplete,
+  Badge,
+  Button,
+  Group,
+  Loader,
+  Stack,
+  Table,
+  Tabs,
+  Text,
+  TextInput,
+  UnstyledButton,
+} from '@mantine/core';
 import { Search, UserPlus } from 'lucide-react';
 import type { TeamDetailPageResponse } from '../../types';
 import { roleBadgeColor } from '../../utils/projectHelpers';
@@ -168,16 +180,18 @@ export function TeamInspectorDrawer({
                     </Table.Tr>
                   ) : (
                     detail.assignedProjects.map((ap) => (
-                      <Table.Tr
-                        key={ap.projectName}
-                        style={{ cursor: 'pointer' }}
-                        onClick={() => {
-                          onClose();
-                          onInspectProject(ap.projectName);
-                        }}
-                      >
+                      <Table.Tr key={ap.projectName}>
                         <Table.Td ff="monospace" fw={600}>
-                          {ap.projectName}
+                          <UnstyledButton
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onInspectProject(ap.projectName);
+                            }}
+                            style={{ width: '100%', textAlign: 'left', font: 'inherit' }}
+                          >
+                            {ap.projectName}
+                          </UnstyledButton>
                         </Table.Td>
                         <Table.Td>
                           <Badge size="xs" variant="light" color={roleBadgeColor(ap.role)}>

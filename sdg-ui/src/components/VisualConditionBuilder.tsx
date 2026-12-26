@@ -1,4 +1,4 @@
-import { Group, SegmentedControl, Select, Switch, Text, TextInput } from '@mantine/core';
+import { Button, Group, SegmentedControl, Select, Switch, Text, TextInput } from '@mantine/core';
 import { useMemo, useState } from 'react';
 
 export interface ParentColumnSource {
@@ -52,7 +52,7 @@ interface ParsedCond {
 const RHS_ROW_COL_RE = /^#row\s*\[\s*['"]([^'"]+)['"]\s*\]$/;
 
 export function parseSimpleCondition(expr: string, variable: 'parent' | 'row'): ParsedCond | null {
-  if (!expr || !expr.trim()) return { colKey: '', op: '==', val: '', rhsIsColumn: false };
+  if (!expr?.trim()) return { colKey: '', op: '==', val: '', rhsIsColumn: false };
   const trimmed = expr.trim();
 
   if (variable === 'parent') {
@@ -116,7 +116,7 @@ export function buildCondition(colKey: string, op: string, val: string, rhsIsCol
 }
 
 export function formatSpelToPlainEnglish(expr?: string): string {
-  if (!expr || !expr.trim()) return 'Always (every record)';
+  if (!expr?.trim()) return 'Always (every record)';
   const p = parseSimpleCondition(expr, 'parent');
   if (p?.colKey) {
     const opStr = p.op === '==' ? '=' : p.op;
@@ -220,6 +220,17 @@ export function VisualConditionBuilder({
               ]}
             />
           )}
+          <Button
+            size="compact-xs"
+            mih={24}
+            variant={advanced ? 'light' : 'default'}
+            color={advanced ? 'indigo' : 'gray'}
+            disabled={disabled}
+            aria-pressed={advanced}
+            onClick={() => setAdvanced((prev) => !prev)}
+          >
+            Raw SpEL
+          </Button>
           <Switch
             size="xs"
             label="Custom expression"

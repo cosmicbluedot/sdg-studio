@@ -70,5 +70,13 @@ describe('VisualConditionBuilder & SpEL condition helpers', () => {
     await user.click(screen.getByRole('switch', { name: 'Custom expression' }));
     const rawInput = screen.getByDisplayValue("#row['STATUS'] == 'OPEN'");
     expect(rawInput).toBeVisible();
+
+    // Compact 1-click Raw SpEL toggle switches back to visual and back to raw SpEL
+    const rawBtn = screen.getByRole('button', { name: 'Raw SpEL' });
+    await user.click(rawBtn);
+    expect(rawBtn).toHaveAttribute('aria-pressed', 'false');
+    await user.click(rawBtn);
+    expect(rawBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByDisplayValue("#row['STATUS'] == 'OPEN'")).toBeVisible();
   });
 });

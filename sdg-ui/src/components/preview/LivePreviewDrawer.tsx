@@ -15,14 +15,15 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core';
-import { AlertTriangle, Clock, Dices, Eye, GitBranch, LayoutList, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Clock, Dices, Eye, GitBranch, LayoutList, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
-import type { LivePreviewResult, ProjectConfig, TablePreviewData } from '../../types';
+import type { LivePreviewResult, PreviewViolation, ProjectConfig, TablePreviewData } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { nextRandomSeed } from '../../utils/previewTableHelpers';
 import { StudioDrawer } from '../ui';
 import { PreviewDataTable } from './PreviewDataTable';
+import { PreviewViolationBar } from './PreviewViolationBar';
 
 export interface LivePreviewLaunchContext {
   subsetTables?: string[];
@@ -41,6 +42,7 @@ export interface LivePreviewDrawerProps {
   launchContext?: LivePreviewLaunchContext | null;
   layout?: 'tabs' | 'flow';
   onLayoutChange?: (layout: 'tabs' | 'flow') => void;
+  onJumpToRule?: (violation: PreviewViolation) => void;
   onClose: () => void;
 }
 
@@ -62,6 +64,7 @@ export function LivePreviewDrawer({
   launchContext = null,
   layout: controlledLayout,
   onLayoutChange,
+  onJumpToRule,
   onClose,
 }: LivePreviewDrawerProps) {
   const hasRunSlice = (launchContext?.subsetTables?.length ?? 0) > 0;
@@ -84,6 +87,7 @@ export function LivePreviewDrawer({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<LivePreviewResult | null>(null);
   const [activeTable, setActiveTable] = useState<string | null>(null);
+  const [selectedViolation, setSelectedViolation] = useState<PreviewViolation | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const configRef = useRef(config);
@@ -101,18 +105,15 @@ export function LivePreviewDrawer({
     setResult(null);
     setError(null);
     setActiveTable(null);
+    setSelectedViolation(null);
   }, [workspace]);
 
   useEffect(() => {
     if (!opened) return;
     const sliceActive = (launchContext?.subsetTables?.length ?? 0) > 0;
     setScopeMode(sliceActive ? 'slice' : focusTable ? 'focus' : 'all');
-    if (launchContext?.layout) {
-      handleLayoutChange(launchContext.layout);
-    }
-    if (launchContext?.seed != null) {
-      setSeed(launchContext.seed);
-    }
+    if (launchContext?.layout) handleLayoutChange(launchContext.layout);
+    if (launchContext?.seed != null) setSeed(launchContext.seed);
   }, [opened, focusTable, launchContext, handleLayoutChange]);
 
   const runPreview = useCallback(
@@ -139,14 +140,13 @@ export function LivePreviewDrawer({
           ctrl.signal
         );
         setResult(res);
+        setSelectedViolation(null);
       } catch (e) {
         if ((e as Error)?.name !== 'AbortError') {
           setError(e instanceof Error ? e.message : String(e));
         }
       } finally {
-        if (abortRef.current === ctrl) {
-          setLoading(false);
-        }
+        if (abortRef.current === ctrl) setLoading(false);
       }
     },
     [workspace, focusTable, launchContext, scopeMode, seed, rows]
@@ -198,6 +198,50 @@ export function LivePreviewDrawer({
       prev && orderedTabTables.some((t) => t.table === prev) ? prev : orderedTabTables[0].table
     );
   }, [orderedTabTables]);
+
+  const focusPreviewTable = useCallback(
+    (tableName: string) => {
+      const match = orderedTabTables.find((t) => normalizeTableMatch(t.table, tableName));
+      if (match) setActiveTable(match.table);
+    },
+    [orderedTabTables]
+  );
+
+  const handleSelectViolation = useCallback(
+    (v: PreviewViolation | null) => {
+      setSelectedViolation(v);
+      if (v) focusPreviewTable(v.table);
+    },
+    [focusPreviewTable]
+  );
+
+  const violationsByTable = useMemo(() => {
+    const map = new Map<string, PreviewViolation[]>();
+    for (const t of topologicalTables) {
+      const list = (result?.violations ?? []).filter((v) => normalizeTableMatch(v.table, t.table));
+      if (list.length > 0) map.set(t.table, list);
+    }
+    return map;
+  }, [topologicalTables, result?.violations]);
+
+  const highlightedRowsForTable = useCallback(
+    (tableName: string): Set<number> | undefined => {
+      if (!selectedViolation) return undefined;
+      const set = new Set<number>();
+      if (normalizeTableMatch(selectedViolation.table, tableName)) {
+        set.add(selectedViolation.rowIndex);
+      }
+      if (
+        selectedViolation.fkParentTable &&
+        selectedViolation.fkParentRowIndex != null &&
+        normalizeTableMatch(selectedViolation.fkParentTable, tableName)
+      ) {
+        set.add(selectedViolation.fkParentRowIndex);
+      }
+      return set.size > 0 ? set : undefined;
+    },
+    [selectedViolation]
+  );
 
   const currentTable = orderedTabTables.find((t) => t.table === activeTable) ?? orderedTabTables[0] ?? null;
 
@@ -374,29 +418,21 @@ export function LivePreviewDrawer({
             </Alert>
           )}
           {result && !error && (
-            <Group gap="xs" wrap="wrap">
-              <Badge
-                size="xs"
-                color={result.totalInvariantViolations === 0 ? 'teal' : 'red'}
-                variant="light"
-                leftSection={<ShieldCheck size={11} aria-hidden="true" />}
-              >
-                {result.totalInvariantsChecked} invariant{result.totalInvariantsChecked === 1 ? '' : 's'} ·{' '}
-                {result.totalInvariantViolations} violation{result.totalInvariantViolations === 1 ? '' : 's'}
-              </Badge>
-              {layout === 'flow' && topologicalTables.length > 1 && (
-                <Badge size="xs" color="gray" variant="light">
-                  Topological Parent → Child insert order ({topologicalTables.length} tables)
-                </Badge>
-              )}
-              {result.assertions.map((a) => (
-                <Tooltip key={`${a.table ?? ''}.${a.name}`} label={a.detail || a.name} multiline maw={260}>
-                  <Badge size="xs" color={a.passed ? 'teal' : 'red'} variant="outline">
-                    {a.passed ? '✓' : '✗'} {a.name}
-                  </Badge>
-                </Tooltip>
-              ))}
-            </Group>
+            <PreviewViolationBar
+              workspace={workspace}
+              seed={result.seed}
+              rowsPerTable={Number(rows) || 25}
+              layout={layout}
+              tableNames={topologicalTables.map((t) => t.table)}
+              totalInvariantsChecked={result.totalInvariantsChecked}
+              totalInvariantViolations={result.totalInvariantViolations}
+              assertions={result.assertions}
+              violations={result.violations ?? []}
+              selectedViolation={selectedViolation}
+              onSelectViolation={handleSelectViolation}
+              onFocusTable={focusPreviewTable}
+              onJumpToRule={onJumpToRule}
+            />
           )}
         </div>
 
@@ -435,6 +471,9 @@ export function LivePreviewDrawer({
                       columns={t.columns}
                       rows={t.rows}
                       highlights={t.columnHighlights}
+                      violations={violationsByTable.get(t.table)}
+                      highlightedRows={highlightedRowsForTable(t.table)}
+                      onViolationClick={handleSelectViolation}
                       emptyMessage={`No rows generated for ${t.table} (mode: ${t.mode}).`}
                       maxHeight={200}
                       showCopyActions
@@ -468,6 +507,9 @@ export function LivePreviewDrawer({
                         columns={t.columns}
                         rows={t.rows}
                         highlights={t.columnHighlights}
+                        violations={violationsByTable.get(t.table)}
+                        highlightedRows={highlightedRowsForTable(t.table)}
+                        onViolationClick={handleSelectViolation}
                         emptyMessage={`No rows generated for ${t.table} (mode: ${t.mode}).`}
                         maxHeight="64vh"
                         showCopyActions

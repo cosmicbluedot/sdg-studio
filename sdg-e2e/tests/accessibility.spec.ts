@@ -185,6 +185,14 @@ test.describe('WCAG 2.2 AA Accessibility Audit & Keyboard Navigation', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
 
+    // ER Graph | Table toggle renders accessible relationships table with zero WCAG violations
+    const erViewToggle = page.locator('[aria-label="ER view mode"]');
+    await expect(erViewToggle).toBeVisible();
+    await erViewToggle.getByText('Table', { exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Entity-Relationship foreign key relationships' })).toBeVisible();
+    expect(await collectBlockingWcag22Violations(page, 'ER Relationships Table')).toEqual([]);
+    await erViewToggle.getByText('Graph', { exact: true }).click();
+
     // 5. Table Studio keyboard column navigation (ArrowDown / Enter opens labeled inspector, Escape closes)
     await navigateSection(page, 'Schema');
     await page.getByText('MEMBER', { exact: true }).first().click();

@@ -1,5 +1,6 @@
 import { Alert, Badge, Code, Group, Paper, Progress, SimpleGrid, Stack, Table, Text, ThemeIcon } from '@mantine/core';
 import { CheckCircle2, Clock, Gauge, Layers, ShieldCheck, XCircle } from 'lucide-react';
+import { useVirtualRows } from '../../hooks/useVirtualRows';
 import { formatDurationSeconds, type RunStatusResponse } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { BulkLoadReportCard } from '../BulkLoadReportCard';
@@ -8,12 +9,26 @@ import { RunQualityFidelitySection } from './RunQualityFidelitySection';
 
 export interface RunQualityReportProps {
   run: RunStatusResponse;
+  onOpenColumnInspector?: (table: string, column: string) => void;
 }
 
-export function RunQualityReport({ run }: RunQualityReportProps) {
+export function RunQualityReport({ run, onOpenColumnInspector }: RunQualityReportProps) {
+  const tables = run.qualityReport?.tables ?? [];
+  const { containerRef, virtualItems, topSpacerHeight, bottomSpacerHeight, isVirtualized, onScroll } = useVirtualRows<
+    NonNullable<RunStatusResponse['qualityReport']>['tables'][number],
+    HTMLElement
+  >({
+    items: tables,
+    itemHeight: 36,
+    containerHeight: 420,
+    overscan: 6,
+    threshold: 60,
+  });
+
   if (run.qualityReport) {
     const qr = run.qualityReport;
     const hasLiveCounts = Boolean(run.postLoadCounts && Object.keys(run.postLoadCounts).length > 0);
+    const colSpan = hasLiveCounts ? 6 : 5;
 
     return (
       <Stack gap="md">
@@ -127,7 +142,15 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
           </Stack>
         )}
 
-        {qr.statisticalFidelity && <RunQualityFidelitySection runId={run.runId} fidelity={qr.statisticalFidelity} />}
+        {qr.statisticalFidelity && (
+          <RunQualityFidelitySection
+            runId={run.runId}
+            fidelity={qr.statisticalFidelity}
+            allForeignKeysVerified={qr.allForeignKeysVerified}
+            assertions={qr.assertions}
+            onOpenColumnInspector={onOpenColumnInspector}
+          />
+        )}
 
         <BulkLoadReportCard report={run.bulkLoadReport} />
 
@@ -142,13 +165,16 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
         )}
 
         <section
+          ref={containerRef}
+          onScroll={onScroll}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable overflow data region (WCAG 2.1.1)
           tabIndex={0}
           aria-label="Generated rows by table"
           className="sdg-table-region"
+          style={{ maxHeight: 420, overflow: 'auto' }}
         >
           <Table striped withTableBorder fz="xs">
-            <Table.Thead>
+            <Table.Thead style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--sdg-surface-bg)' }}>
               <Table.Tr>
                 <Table.Th>Table</Table.Th>
                 <Table.Th>Status</Table.Th>
@@ -159,7 +185,15 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {qr.tables.map((t) => {
+              {isVirtualized && topSpacerHeight > 0 && (
+                <Table.Tr aria-hidden="true" role="presentation">
+                  <Table.Td
+                    colSpan={colSpan}
+                    style={{ height: topSpacerHeight, padding: 0, border: 0, lineHeight: 0 }}
+                  />
+                </Table.Tr>
+              )}
+              {virtualItems.map(({ item: t }) => {
                 const total = Math.max(1, qr.totalRowsGenerated);
                 const pct = Math.round((t.rowsGenerated / total) * 100);
                 const liveCount = run.postLoadCounts?.[t.table];
@@ -221,6 +255,14 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
                   </Table.Tr>
                 );
               })}
+              {isVirtualized && bottomSpacerHeight > 0 && (
+                <Table.Tr aria-hidden="true" role="presentation">
+                  <Table.Td
+                    colSpan={colSpan}
+                    style={{ height: bottomSpacerHeight, padding: 0, border: 0, lineHeight: 0 }}
+                  />
+                </Table.Tr>
+              )}
             </Table.Tbody>
           </Table>
         </section>

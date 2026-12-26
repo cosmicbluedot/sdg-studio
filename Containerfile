@@ -52,18 +52,24 @@ COPY --from=ui-builder /ui/dist ./sdg-server/src/main/resources/static
 RUN mvn -B -o -DskipTests -Dspotbugs.skip=true -Dcyclonedx.skip=true -pl sdg-server package \
     && cp "$(find sdg-server/target -maxdepth 1 -name 'sdg-server-*.jar' ! -name '*-plain.jar' | head -n 1)" sdg-server/target/sdg-server-boot.jar
 
-# Stage 3: Standalone CLI Runtime Image (Local & CI/CD)
-FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS cli
+# Stage 3: Standalone CLI Runtime Base & Targets (Local & CI/CD)
+FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS cli-base
 WORKDIR /app
 RUN apk upgrade --no-cache \
     && addgroup -S -g 10001 sdg \
     && adduser -S -u 10001 -G sdg sdg \
     && mkdir -p /app/workspaces /app/drivers /app/output /app/runs \
     && chown -R sdg:sdg /app
-COPY --from=java-builder --chown=sdg:sdg /workspace/sdg-cli/target/sdg-cli.jar /app/sdg-cli.jar
 COPY --chown=sdg:sdg examples /app/examples
 USER 10001
 ENTRYPOINT ["java", "-XX:+UseCompactObjectHeaders", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/sdg-cli.jar"]
+
+FROM cli-base AS cli
+COPY --from=java-builder --chown=sdg:sdg /workspace/sdg-cli/target/sdg-cli.jar /app/sdg-cli.jar
+
+FROM cli-base AS cli-prebuilt
+ARG PREBUILT_CLI_JAR=.ci-jars/sdg-cli.jar
+COPY --chown=sdg:sdg ${PREBUILT_CLI_JAR} /app/sdg-cli.jar
 
 # Stage 3b (Optional): GraalVM 25 Native Image CLI Binary (build via: podman build --target cli-native -t sdg-cli-native -f Containerfile .)
 FROM ghcr.io/graalvm/native-image-community:25@sha256:0d936f32bb8acb5bc60c41b33e05f064d7a6aaf36b726538296c54949bd4a3c0 AS cli-native-builder
@@ -91,15 +97,14 @@ COPY --chown=sdg:sdg examples /app/examples
 USER 10001
 ENTRYPOINT ["/usr/local/bin/sdg"]
 
-# Stage 4: Full Web UI + Spring Boot 4 REST Server Runtime Image (Default target)
-FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS server
+# Stage 4: Full Web UI + Spring Boot 4 REST Server Runtime Base & Targets
+FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS server-base
 WORKDIR /app
 RUN apk upgrade --no-cache \
     && addgroup -S -g 10001 sdg \
     && adduser -S -u 10001 -G sdg sdg \
     && mkdir -p /app/workspaces /app/drivers /app/ext-drivers /app/output /app/runs \
     && chown -R sdg:sdg /app
-COPY --from=java-builder --chown=sdg:sdg /workspace/sdg-server/target/sdg-server-boot.jar /app/sdg-server.jar
 COPY --chown=sdg:sdg examples /app/examples
 ENV SERVER_ADDRESS=0.0.0.0 \
     SDG_WORKSPACES_DIR=/app/workspaces \
@@ -112,3 +117,11 @@ USER 10001
 HEALTHCHECK --interval=15s --timeout=3s --start-period=25s --retries=3 \
     CMD wget -qO- http://127.0.0.1:8080/actuator/health/readiness > /dev/null || exit 1
 ENTRYPOINT ["java", "-XX:+UseCompactObjectHeaders", "-XX:MaxRAMPercentage=75.0", "-Dloader.path=/app/ext-drivers", "-jar", "/app/sdg-server.jar"]
+
+FROM server-base AS server-prebuilt
+ARG PREBUILT_SERVER_JAR=.ci-jars/sdg-server-boot.jar
+COPY --chown=sdg:sdg ${PREBUILT_SERVER_JAR} /app/sdg-server.jar
+
+# Default target
+FROM server-base AS server
+COPY --from=java-builder --chown=sdg:sdg /workspace/sdg-server/target/sdg-server-boot.jar /app/sdg-server.jar

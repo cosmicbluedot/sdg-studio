@@ -4,6 +4,7 @@ import {
   attachErrorCollectors,
   authenticateIfNeeded,
   cloneProjectViaApi,
+  collectBlockingWcag22Violations,
   deleteProjectIfExists,
   navigateSection,
   selectProject,
@@ -204,6 +205,18 @@ test.describe('Business Rules, YAML/Diff, Multi-Format Generation & Scope Picker
 
     await expect(page.getByText(/total table.* will run/i)).toBeVisible();
     await expect(page.getByText(/auto-included parent/i)).toBeVisible();
+
+    // Preview Horizontal Sharding Plan treemap + Helm values inside RunLauncherCard
+    await page.getByRole('button', { name: /Horizontal Sharding Plan/i }).click();
+    await page.getByRole('button', { name: /Preview Shard Plan/i }).click();
+    const shardDrawer = page.getByRole('dialog');
+    await expect(shardDrawer).toBeVisible({ timeout: 15_000 });
+    await expect(shardDrawer.getByText('Horizontal Shard Plan Preview')).toBeVisible();
+    await expect(shardDrawer.locator('svg[role="img"]')).toBeVisible();
+    await expect(shardDrawer.getByText(/shardedJob:/i)).toBeVisible();
+    expect(await collectBlockingWcag22Violations(page, 'Shard Plan Preview Drawer')).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(shardDrawer).toBeHidden();
 
     // Single top-bar Live Preview button (no duplicate button in Runs card) automatically picks up Run Custom Slice
     await expect(page.getByRole('main').getByRole('button', { name: /Live Preview|Preview Graph/i })).toHaveCount(0);

@@ -253,4 +253,59 @@ describe('RunPanel with React Query and SSE run streaming', () => {
     });
     expect(renderCount).toBeLessThan(10);
   });
+
+  it('forwards onOpenColumnInspector from FidelityHistogramPanel through RunPanel', async () => {
+    const user = userEvent.setup();
+    const onOpenColumnInspector = vi.fn();
+    vi.spyOn(api, 'listWorkspaceRuns').mockResolvedValue([
+      {
+        ...COMPLETED_RUN,
+        qualityReport: {
+          ...COMPLETED_RUN.qualityReport!,
+          statisticalFidelity: {
+            overallScorePct: 95.0,
+            columnCurves: [
+              {
+                table: 'CORE.ORDERS',
+                column: 'AMOUNT',
+                distribution: 'LOG_NORMAL',
+                sampleCount: 250,
+                targetMedian: 50,
+                observedMedian: 51,
+                targetP10: 15,
+                observedP10: 16,
+                targetP90: 175,
+                observedP90: 178,
+                ksDistance: 0.03,
+                fidelityScorePct: 95.0,
+                status: 'PASS',
+              },
+            ],
+            correlations: [],
+            diagnostics: [],
+          },
+        },
+      },
+    ]);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MantineProvider env="test">
+          <RunPanel
+            workspace="orders-demo"
+            defaultSeed={42}
+            dataSources={[]}
+            tables={[SAMPLE_TABLE]}
+            onOpenColumnInspector={onOpenColumnInspector}
+          />
+        </MantineProvider>
+      </QueryClientProvider>
+    );
+
+    const colTrigger = await screen.findByRole('button', { name: 'CORE.ORDERS.AMOUNT' });
+    await user.click(colTrigger);
+    await user.click(screen.getByRole('button', { name: /Open Column Inspector/i }));
+    expect(onOpenColumnInspector).toHaveBeenCalledWith('CORE.ORDERS', 'AMOUNT');
+  });
 });

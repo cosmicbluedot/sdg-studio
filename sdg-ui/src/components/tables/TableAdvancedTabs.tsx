@@ -1,5 +1,6 @@
-import { Tabs } from '@mantine/core';
-import { Calculator, FileSpreadsheet, FlaskConical, History, Users } from 'lucide-react';
+import { Button, Menu, Tabs } from '@mantine/core';
+import { Calculator, ChevronDown, FileSpreadsheet, FlaskConical, History, Plus, Users } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
 import type { TableConfig, TableDef } from '../../types';
 import { LookupsTab } from './TableLookupsPanel';
 import { PresetsTab } from './TablePresetsPanel';
@@ -10,24 +11,120 @@ import type { BaseTabProps } from './tableAdvancedShared';
 
 export { LookupsTab, PresetsTab, RollupsTab, Scd2Tab, ScenariosTab };
 
-export function TableAdvancedTabTriggers({ tableCfg }: { tableCfg: TableConfig }) {
+export type TableCapabilityKey = 'groups' | 'lookups' | 'scd2' | 'rollups' | 'scenarios';
+
+interface CapabilityMeta {
+  key: TableCapabilityKey;
+  menuLabel: string;
+  icon: ReactNode;
+  isConfigured: (cfg: TableConfig) => boolean;
+  tabLabel: (cfg: TableConfig) => string;
+}
+
+const CAPABILITIES: readonly CapabilityMeta[] = [
+  {
+    key: 'groups',
+    menuLabel: 'Presets',
+    icon: <Users size={14} aria-hidden="true" />,
+    isConfigured: (cfg) => (cfg.correlatedGroups ?? []).length > 0,
+    tabLabel: (cfg) => `Presets (${(cfg.correlatedGroups ?? []).length})`,
+  },
+  {
+    key: 'lookups',
+    menuLabel: 'Lookups',
+    icon: <FileSpreadsheet size={14} aria-hidden="true" />,
+    isConfigured: (cfg) => (cfg.lookupGroups ?? []).length > 0,
+    tabLabel: (cfg) => `Lookups (${(cfg.lookupGroups ?? []).length})`,
+  },
+  {
+    key: 'scd2',
+    menuLabel: 'SCD Type 2',
+    icon: <History size={14} aria-hidden="true" />,
+    isConfigured: (cfg) => cfg.scd2 != null,
+    tabLabel: (cfg) => `SCD Type 2${cfg.scd2 ? ' · On' : ''}`,
+  },
+  {
+    key: 'rollups',
+    menuLabel: 'Rollups',
+    icon: <Calculator size={14} aria-hidden="true" />,
+    isConfigured: (cfg) => (cfg.rollups ?? []).length > 0,
+    tabLabel: (cfg) => `Rollups (${(cfg.rollups ?? []).length})`,
+  },
+  {
+    key: 'scenarios',
+    menuLabel: 'Scenarios',
+    icon: <FlaskConical size={14} aria-hidden="true" />,
+    isConfigured: (cfg) => (cfg.scenarios ?? []).length > 0,
+    tabLabel: (cfg) => `Scenarios (${(cfg.scenarios ?? []).length})`,
+  },
+];
+
+export interface TableAdvancedTabTriggersProps {
+  tableCfg: TableConfig;
+  activeTab?: string;
+  revealedTabs?: ReadonlySet<TableCapabilityKey>;
+  onRevealAndSelectTab?: (tab: TableCapabilityKey) => void;
+}
+
+export function TableAdvancedTabTriggers({
+  tableCfg,
+  activeTab,
+  revealedTabs,
+  onRevealAndSelectTab,
+}: TableAdvancedTabTriggersProps) {
+  const [internalRevealed, setInternalRevealed] = useState<Set<TableCapabilityKey>>(() => new Set());
+
+  const isVisible = (cap: CapabilityMeta) =>
+    cap.isConfigured(tableCfg) ||
+    activeTab === cap.key ||
+    Boolean(revealedTabs?.has(cap.key)) ||
+    internalRevealed.has(cap.key);
+
+  const visibleCaps = CAPABILITIES.filter(isVisible);
+  const hiddenCaps = CAPABILITIES.filter((cap) => !isVisible(cap));
+
+  const handleReveal = (key: TableCapabilityKey) => {
+    setInternalRevealed((prev) => {
+      if (prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+    onRevealAndSelectTab?.(key);
+  };
+
   return (
     <>
-      <Tabs.Tab value="groups" leftSection={<Users size={14} />}>
-        Presets ({(tableCfg.correlatedGroups ?? []).length})
-      </Tabs.Tab>
-      <Tabs.Tab value="lookups" leftSection={<FileSpreadsheet size={14} />}>
-        Lookups ({(tableCfg.lookupGroups ?? []).length})
-      </Tabs.Tab>
-      <Tabs.Tab value="scd2" leftSection={<History size={14} />}>
-        SCD Type 2{tableCfg.scd2 ? ' · On' : ''}
-      </Tabs.Tab>
-      <Tabs.Tab value="rollups" leftSection={<Calculator size={14} />}>
-        Rollups ({(tableCfg.rollups ?? []).length})
-      </Tabs.Tab>
-      <Tabs.Tab value="scenarios" leftSection={<FlaskConical size={14} />}>
-        Scenarios ({(tableCfg.scenarios ?? []).length})
-      </Tabs.Tab>
+      {visibleCaps.map((cap) => (
+        <Tabs.Tab key={cap.key} value={cap.key} leftSection={cap.icon}>
+          {cap.tabLabel(tableCfg)}
+        </Tabs.Tab>
+      ))}
+      {hiddenCaps.length > 0 && (
+        <Menu position="bottom-start">
+          <Menu.Target>
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              color="gray"
+              mih={28}
+              leftSection={<Plus size={12} aria-hidden="true" />}
+              rightSection={<ChevronDown size={12} aria-hidden="true" />}
+              style={{ flexShrink: 0, alignSelf: 'center', marginInlineStart: 4 }}
+            >
+              Capability
+            </Button>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Label>Add table capability</Menu.Label>
+            {hiddenCaps.map((cap) => (
+              <Menu.Item key={cap.key} leftSection={cap.icon} onClick={() => handleReveal(cap.key)}>
+                {cap.menuLabel}
+              </Menu.Item>
+            ))}
+          </Menu.Dropdown>
+        </Menu>
+      )}
     </>
   );
 }

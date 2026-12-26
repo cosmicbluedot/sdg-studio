@@ -3,8 +3,8 @@
 // Do not edit by hand — run `npm run gen:api-types` after changing PlatformOpenApiBuilder.java.
 
 export const OPENAPI_SPEC_VERSION = '3.1.0' as const;
-export const OPENAPI_API_VERSION = '0.6.0' as const;
-export const OPENAPI_SCHEMA_COUNT = 50 as const;
+export const OPENAPI_API_VERSION = '0.7.0' as const;
+export const OPENAPI_SCHEMA_COUNT = 58 as const;
 
 export interface CursorPage<T = Record<string, unknown>> {
   data: T[];
@@ -235,6 +235,41 @@ export interface ApiSchemas {
     })[];
     warnings: string[];
   };
+  MicroPreviewRequest: {
+    draftConfig?: ApiSchemas['ProjectConfigDocument'];
+    focusTable: string;
+    includeSavedBaseline?: boolean;
+    rows?: number | null;
+    seed?: number | null;
+    tableConfigOverride?: Record<string, unknown>;
+  };
+  MicroPreviewResult: {
+    afterRows: Record<string, unknown>[];
+    assertions: Record<string, unknown>[];
+    beforeRows: Record<string, unknown>[];
+    changedColumns: string[];
+    columnHighlights: Record<string, unknown>[];
+    columns: string[];
+    durationMs: number;
+    focusTable: string;
+    seed: number;
+    violations: ApiSchemas['PreviewViolation'][];
+    warnings: string[];
+  };
+  ParquetColumnSchema: {
+    name: string;
+    nullable: boolean;
+    type: string;
+  };
+  ParquetPreviewResponse: {
+    codec: string;
+    file: string;
+    rowGroupCount: number;
+    rows: Record<string, unknown>[];
+    runId: string;
+    schema: ApiSchemas['ParquetColumnSchema'][];
+    totalRows: number;
+  };
   PiiColumnFinding: {
     column: string;
     configuredStrategy?: string | null;
@@ -257,6 +292,14 @@ export interface ApiSchemas {
     passedStrict: boolean;
     totalTablesEvaluated: number;
     unmaskedBlockers: number;
+  };
+  PlanShardsRequest: {
+    draftConfig?: ApiSchemas['ProjectConfigDocument'];
+    mode?: "COMPONENT" | "FACT_RANGE" | "ROOT_RANGE";
+    phase?: "ALL" | "REPLICATED" | "SHARDED";
+    referenceDate?: string | null;
+    rootTable?: string | null;
+    shardCount?: number;
   };
   PreviewRequest: {
     draftConfig?: ApiSchemas['ProjectConfigDocument'];
@@ -295,7 +338,18 @@ export interface ApiSchemas {
     timedOut: boolean;
     totalInvariantViolations: number;
     totalInvariantsChecked: number;
+    violations?: ApiSchemas['PreviewViolation'][];
     warnings: string[];
+  };
+  PreviewViolation: {
+    column?: string | null;
+    fkParentRowIndex?: number | null;
+    fkParentTable?: string | null;
+    message: string;
+    rowIndex: number;
+    ruleId: string;
+    ruleKind: string;
+    table: string;
   };
   ProblemDetail: ProblemDetail;
   ProjectConfigDocument: {
@@ -412,18 +466,43 @@ export interface ApiSchemas {
     totalDeleted: number;
   };
   RunStatus: {
+    completedTables?: number;
     currentTable?: string | null;
     error?: string | null;
+    estimatedTargetRows?: number;
     finishedAt?: string | null;
     formats?: string[];
     rowsEmitted: number;
     runId: string;
     startedAt: string;
     status: string;
+    totalTables?: number;
     triggeredBy?: string;
     workspace: string;
   };
   SecretProvidersResponse: SecretProvidersResponse;
+  ShardAllocation: {
+    assignedTables: string[];
+    estimatedRows: number;
+    shardIndex: number;
+    tableCount: number;
+    weightPct: {
+      type?: unknown;
+    };
+  };
+  ShardPlanResponse: {
+    helmValuesYaml: string;
+    mode: string;
+    phase: string;
+    rootTable?: string | null;
+    shardCount: number;
+    shards: ApiSchemas['ShardAllocation'][];
+    skewRatio: {
+      type?: unknown;
+    };
+    totalEstimatedRows: number;
+    warnings: string[];
+  };
   StartRunRequest: {
     allowProdOverride?: boolean;
     bulkLoadMode?: string;
@@ -1293,6 +1372,17 @@ export interface ApiPaths {
       };
     };
   };
+  '/api/v1/projects/{project}/preview/micro': {
+    post: {
+      pathParams: { project: string };
+      requestBody: ApiSchemas['MicroPreviewRequest'];
+      responses: {
+        200: ApiSchemas['MicroPreviewResult'];
+        400: ApiSchemas['ProblemDetail'];
+        422: ApiSchemas['ProblemDetail'];
+      };
+    };
+  };
   '/api/v1/projects/{project}/profile': {
     post: {
       pathParams: { project: string };
@@ -1353,6 +1443,17 @@ export interface ApiPaths {
         202: ApiSchemas['RunStatus'];
         409: ApiSchemas['ProblemDetail'];
         429: ApiSchemas['ProblemDetail'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/runs/plan-shards': {
+    post: {
+      pathParams: { project: string };
+      requestBody: ApiSchemas['PlanShardsRequest'];
+      responses: {
+        200: ApiSchemas['ShardPlanResponse'];
+        400: ApiSchemas['ProblemDetail'];
+        422: ApiSchemas['ProblemDetail'];
       };
     };
   };
@@ -1566,6 +1667,15 @@ export interface ApiPaths {
       pathParams: { runId: string };
       responses: {
         200: unknown;
+      };
+    };
+  };
+  '/api/v1/runs/{runId}/parquet-preview': {
+    get: {
+      pathParams: { runId: string };
+      queryParams?: { file?: string; limit?: number };
+      responses: {
+        200: ApiSchemas['ParquetPreviewResponse'];
       };
     };
   };

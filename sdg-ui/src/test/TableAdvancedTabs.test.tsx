@@ -4,7 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
-import { TableAdvancedTabPanels, TableAdvancedTabTriggers } from '../components/tables/TableAdvancedTabs';
+import {
+  TableAdvancedTabPanels,
+  TableAdvancedTabTriggers,
+  type TableCapabilityKey,
+} from '../components/tables/TableAdvancedTabs';
 import type { TableConfig, TableDef } from '../types';
 
 const ORDERS_TABLE: TableDef = {
@@ -157,12 +161,23 @@ function Harness({
 }) {
   const [tab, setTab] = useState<string>('groups');
   const [cfg, setCfg] = useState<TableConfig>(initialCfg);
+  const [revealed, setRevealed] = useState<Set<TableCapabilityKey>>(() => new Set(['groups']));
+
+  const revealAndSelect = (next: TableCapabilityKey) => {
+    setRevealed((prev) => new Set(prev).add(next));
+    setTab(next);
+  };
 
   return (
     <MantineProvider env="test">
       <Tabs value={tab} onChange={(v) => setTab(v ?? 'groups')}>
         <Tabs.List>
-          <TableAdvancedTabTriggers tableCfg={cfg} />
+          <TableAdvancedTabTriggers
+            tableCfg={cfg}
+            activeTab={tab}
+            revealedTabs={revealed}
+            onRevealAndSelectTab={revealAndSelect}
+          />
         </Tabs.List>
         <TableAdvancedTabPanels
           workspace="shop"
@@ -176,11 +191,21 @@ function Harness({
             onPatchSpy?.(patch);
             setCfg((prev) => ({ ...prev, ...patch }));
           }}
-          onSwitchToLookups={() => setTab('lookups')}
+          onSwitchToLookups={() => revealAndSelect('lookups')}
         />
       </Tabs>
     </MantineProvider>
   );
+}
+
+async function openCapabilityTab(user: ReturnType<typeof userEvent.setup>, menuLabel: string) {
+  const existing = screen.queryByRole('tab', { name: new RegExp(menuLabel, 'i') });
+  if (existing) {
+    await user.click(existing);
+    return;
+  }
+  await user.click(screen.getByRole('button', { name: /Capability/i }));
+  await user.click(await screen.findByRole('menuitem', { name: menuLabel }));
 }
 
 async function pickSelectOption(user: ReturnType<typeof userEvent.setup>, label: string, optionName: string) {
@@ -226,7 +251,7 @@ describe('TableAdvancedTabs', () => {
     });
     render(<Harness />);
 
-    await user.click(screen.getByRole('tab', { name: /Lookups/i }));
+    await openCapabilityTab(user, 'Lookups');
     await user.type(screen.getByLabelText('Lookup CSV File'), 'stores.csv');
 
     await pickSelectOption(user, 'DB Table Column', 'TIER');
@@ -247,7 +272,7 @@ describe('TableAdvancedTabs', () => {
     const onPatch = vi.fn();
     render(<Harness onPatchSpy={onPatch} />);
 
-    await user.click(screen.getByRole('tab', { name: /SCD Type 2/i }));
+    await openCapabilityTab(user, 'SCD Type 2');
     const toggle = screen.getByLabelText('Enable SCD Type 2');
     await user.click(toggle);
 
@@ -276,7 +301,7 @@ describe('TableAdvancedTabs', () => {
     render(<Harness />);
 
     // Rollups tab
-    await user.click(screen.getByRole('tab', { name: /Rollups/i }));
+    await openCapabilityTab(user, 'Rollups');
     await user.click(screen.getByRole('button', { name: 'Add Parent Rollup' }));
 
     await pickSelectOption(user, 'Parent Column', 'TOTAL_AMOUNT');
@@ -292,7 +317,7 @@ describe('TableAdvancedTabs', () => {
     ).toBeVisible();
 
     // Scenarios tab
-    await user.click(screen.getByRole('tab', { name: /Scenarios/i }));
+    await openCapabilityTab(user, 'Scenarios');
     await user.click(screen.getByRole('button', { name: 'Add QA Scenario' }));
 
     await user.type(screen.getByLabelText('Scenario Name'), 'vip_orders');
@@ -309,11 +334,33 @@ describe('TableAdvancedTabs', () => {
     render(<Harness canEdit={false} childTables={[]} />);
 
     expect(screen.getByText(/No built-in presets configured/i)).toBeVisible();
-    await user.click(screen.getByRole('tab', { name: /Lookups/i }));
+    await openCapabilityTab(user, 'Lookups');
     expect(screen.getByText(/No custom lookup CSVs configured/i)).toBeVisible();
-    await user.click(screen.getByRole('tab', { name: /Rollups/i }));
+    await openCapabilityTab(user, 'Rollups');
     expect(screen.getByText(/No parent rollups configured/i)).toBeVisible();
-    await user.click(screen.getByRole('tab', { name: /Scenarios/i }));
+    await openCapabilityTab(user, 'Scenarios');
     expect(screen.getByText(/No QA scenarios configured/i)).toBeVisible();
+  });
+
+  it('hides empty capability tabs behind + Capability menu and surfaces populated tabs automatically', () => {
+    render(
+      <MantineProvider env="test">
+        <Tabs value="groups">
+          <Tabs.List>
+            <TableAdvancedTabTriggers
+              tableCfg={{
+                mode: 'GENERATE',
+                columns: {},
+                lookupGroups: [{ csvFile: 'tiers.csv', columnMapping: { TIER: 'tier' } }],
+              }}
+            />
+          </Tabs.List>
+        </Tabs>
+      </MantineProvider>
+    );
+
+    expect(screen.getByRole('tab', { name: 'Lookups (1)' })).toBeVisible();
+    expect(screen.queryByRole('tab', { name: /Rollups/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Capability/i })).toBeVisible();
   });
 });

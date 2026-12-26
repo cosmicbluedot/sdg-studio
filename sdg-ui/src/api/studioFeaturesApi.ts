@@ -3,8 +3,16 @@ import type {
   LivePreviewResult,
   LiveViewsIntrospectRequest,
   LiveViewsIntrospectResponse,
+  MicroPreviewRequest,
+  MicroPreviewResult,
+  PlanShardsRequest,
+  PreviewViolation,
   ProvisionPlan,
   ProvisionResult,
+  ShardAllocation,
+  ShardMode,
+  ShardPhase,
+  ShardPlanResponse,
   TargetSchemaApplyRequest,
   TargetSchemaPlanRequest,
   ViewAnalyzeRequest,
@@ -12,11 +20,38 @@ import type {
 } from '../types/studioFeatureTypes';
 import { buildApiPath, request } from './http';
 
+export type {
+  MicroPreviewRequest,
+  MicroPreviewResult,
+  PlanShardsRequest,
+  PreviewViolation,
+  ShardAllocation,
+  ShardMode,
+  ShardPhase,
+  ShardPlanResponse,
+};
+
 const JSON_HEADERS = { 'Content-Type': 'application/json' } as const;
 
 export const studioFeaturesApi = {
   livePreview: (project: string, req: LivePreviewRequest = {}, signal?: AbortSignal): Promise<LivePreviewResult> =>
     request<LivePreviewResult>(buildApiPath('/api/v1/projects/{project}/preview/live', { project }), {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(req),
+      signal,
+    }),
+
+  microPreview: (project: string, req: MicroPreviewRequest, signal?: AbortSignal): Promise<MicroPreviewResult> =>
+    request<MicroPreviewResult>(buildApiPath('/api/v1/projects/{project}/preview/micro', { project }), {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(req),
+      signal,
+    }),
+
+  planShards: (project: string, req: PlanShardsRequest = {}, signal?: AbortSignal): Promise<ShardPlanResponse> =>
+    request<ShardPlanResponse>(buildApiPath('/api/v1/projects/{project}/runs/plan-shards', { project }), {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(req),

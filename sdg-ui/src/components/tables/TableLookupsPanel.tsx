@@ -188,9 +188,10 @@ export function LookupsTab({ workspace, tableCfg, allColNames, canEdit, onUpdate
                       size="xs"
                       color="gray"
                       variant="light"
+                      styles={{ root: { minHeight: 24, paddingInlineEnd: 2 } }}
                       rightSection={
                         <ActionIcon
-                          size={12}
+                          size={24}
                           variant="transparent"
                           color="gray"
                           aria-label={`Remove ${k} mapping`}
@@ -202,7 +203,7 @@ export function LookupsTab({ workspace, tableCfg, allColNames, canEdit, onUpdate
                             })
                           }
                         >
-                          <X size={10} />
+                          <X size={11} aria-hidden="true" />
                         </ActionIcon>
                       }
                     >

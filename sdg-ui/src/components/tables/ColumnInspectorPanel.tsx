@@ -1,25 +1,12 @@
-import {
-  ActionIcon,
-  Badge,
-  Button,
-  Card,
-  Divider,
-  Group,
-  Loader,
-  Select,
-  Slider,
-  Stack,
-  Text,
-  TextInput,
-  Tooltip,
-} from '@mantine/core';
-import { Plus, RefreshCw, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
+import { ActionIcon, Badge, Button, Card, Divider, Group, Select, Slider, Stack, Text, TextInput } from '@mantine/core';
+import { Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import {
   type ColumnDef,
   type ColumnRuleConfig,
   formatSqlTableName,
   type GeneratorType,
+  type MicroPreviewResult,
   type PreviewResponse,
   type TableConfig,
   type TableDef,
@@ -32,6 +19,7 @@ import { StudioDrawer } from '../ui';
 import { ValidationIssuesBanner } from '../ValidationIssuesBanner';
 import { formatSpelToPlainEnglish, VisualConditionBuilder } from '../VisualConditionBuilder';
 import { ColumnGeneratorControls, defaultWeightedMixVariants } from './ColumnGeneratorControls';
+import { ColumnMicroDiffStrip } from './ColumnMicroDiffStrip';
 import { GENERATOR_OPTIONS } from './datePreview';
 
 export interface ColumnInspectorPanelProps {
@@ -44,7 +32,9 @@ export interface ColumnInspectorPanelProps {
   tableCfg: TableConfig;
   canEdit: boolean;
   templateNames: string[];
-  preview: PreviewResponse | null;
+  microPreview?: MicroPreviewResult | null;
+  microPreviewError?: string | null;
+  preview?: PreviewResponse | null;
   previewLoading: boolean;
   validationIssues: ValidationIssue[];
   onApplyFix?: (fix: ValidationQuickFix) => Promise<void>;
@@ -67,7 +57,9 @@ export function ColumnInspectorPanel({
   tableCfg,
   canEdit,
   templateNames,
-  preview,
+  microPreview = null,
+  microPreviewError = null,
+  preview = null,
   previewLoading,
   validationIssues,
   onApplyFix,
@@ -127,62 +119,14 @@ export function ColumnInspectorPanel({
 
     return (
       <Stack gap="md">
-        {/* Live Column Sample Values strip — updates automatically as rules change */}
-        <Stack
-          gap={6}
-          p="xs"
-          style={{
-            background: 'var(--sdg-surface-subtle)',
-            border: '1px solid var(--sdg-border)',
-            borderRadius: 8,
-          }}
-        >
-          <Group justify="space-between" gap="xs">
-            <Group gap={6}>
-              <Sparkles size={13} color="var(--mantine-color-indigo-6)" />
-              <Text size="11px" fw={600} tt="uppercase" c="dimmed" style={{ letterSpacing: '0.03em' }}>
-                Live Sample Values
-              </Text>
-              {previewLoading && <Loader size={11} />}
-            </Group>
-            <Tooltip label="Regenerate sample preview" withArrow>
-              <ActionIcon
-                size="sm"
-                variant="subtle"
-                color="gray"
-                aria-label="Refresh sample values"
-                onClick={onRefreshPreview}
-              >
-                <RefreshCw size={12} />
-              </ActionIcon>
-            </Tooltip>
-          </Group>
-          <Group gap={6} wrap="wrap">
-            {withStableKeys((preview?.rows ?? []).slice(0, 5), (r) => String(r[col.name] ?? 'NULL')).map(
-              ({ item: r, key }) => {
-                const val = r[col.name];
-                return (
-                  <Badge
-                    key={key}
-                    size="xs"
-                    variant="default"
-                    color="gray"
-                    ff="monospace"
-                    maw={180}
-                    style={{ fontWeight: 500, textTransform: 'none' }}
-                  >
-                    {val == null ? 'NULL' : String(val)}
-                  </Badge>
-                );
-              }
-            )}
-            {!preview && !previewLoading && (
-              <Text size="11px" c="dimmed">
-                Generating live preview...
-              </Text>
-            )}
-          </Group>
-        </Stack>
+        <ColumnMicroDiffStrip
+          colName={col.name}
+          microPreview={microPreview}
+          preview={preview}
+          loading={previewLoading}
+          error={microPreviewError}
+          onRefresh={onRefreshPreview}
+        />
 
         <ValidationIssuesBanner
           compact

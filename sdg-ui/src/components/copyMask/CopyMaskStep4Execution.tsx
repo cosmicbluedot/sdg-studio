@@ -72,20 +72,18 @@ export function CopyMaskStep4Execution({
                 ) : null}
                 <CopyButton value={activeRun.runId}>
                   {({ copied, copy }) => (
-                    <Badge
-                      size="xs"
+                    <Button
+                      size="compact-xs"
                       variant="outline"
                       color={copied ? 'teal' : 'gray'}
-                      style={{
-                        cursor: 'pointer',
-                        textTransform: 'none',
-                        fontFamily: 'var(--mantine-font-family-monospace)',
-                      }}
-                      rightSection={copied ? <Check size={10} /> : <Copy size={10} />}
+                      style={{ fontFamily: 'var(--mantine-font-family-monospace)' }}
+                      rightSection={
+                        copied ? <Check size={10} aria-hidden="true" /> : <Copy size={10} aria-hidden="true" />
+                      }
                       onClick={copy}
                     >
                       {copied ? 'Copied ID' : activeRun.runId}
-                    </Badge>
+                    </Button>
                   )}
                 </CopyButton>
               </Group>

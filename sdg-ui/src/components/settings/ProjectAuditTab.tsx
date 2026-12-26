@@ -1,4 +1,17 @@
-import { Badge, Button, Code, Group, Paper, Select, Stack, Table, Text, TextInput, Tooltip } from '@mantine/core';
+import {
+  Badge,
+  Button,
+  Code,
+  Group,
+  Paper,
+  Select,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+  Tooltip,
+  UnstyledButton,
+} from '@mantine/core';
 import { Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AuditEvent } from '../../types';
@@ -134,20 +147,16 @@ export function ProjectAuditTab({ workspace, auditEvents }: ProjectAuditTabProps
                         const actorText = ev.actorEmail || ev.actorId || 'system';
                         const detailsText = formatAuditDetailsSummary(ev);
                         return (
-                          <Table.Tr
-                            key={ev.eventId}
-                            tabIndex={0}
-                            style={{ cursor: 'pointer' }}
-                            onClick={() => setSelectedEvent(ev)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setSelectedEvent(ev);
-                              }
-                            }}
-                          >
+                          <Table.Tr key={ev.eventId}>
                             <Table.Td c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-                              {new Date(ev.occurredAt).toLocaleString()}
+                              <UnstyledButton
+                                type="button"
+                                onClick={() => setSelectedEvent(ev)}
+                                aria-label={`Inspect audit event ${ev.action} at ${new Date(ev.occurredAt).toLocaleString()}`}
+                                style={{ font: 'inherit', color: 'inherit', textAlign: 'left', width: '100%' }}
+                              >
+                                {new Date(ev.occurredAt).toLocaleString()}
+                              </UnstyledButton>
                             </Table.Td>
                             <Table.Td>
                               <Badge size="xs" variant="light" color={auditEventBadgeColor(ev.action, 'indigo')}>
@@ -167,7 +176,14 @@ export function ProjectAuditTab({ workspace, auditEvents }: ProjectAuditTabProps
                                 openDelay={250}
                                 disabled={detailsText === '—'}
                               >
-                                <span className="sdg-cell-ellipsis">{detailsText}</span>
+                                <UnstyledButton
+                                  type="button"
+                                  tabIndex={-1}
+                                  onClick={() => setSelectedEvent(ev)}
+                                  style={{ font: 'inherit', color: 'inherit', textAlign: 'left', width: '100%' }}
+                                >
+                                  <span className="sdg-cell-ellipsis">{detailsText}</span>
+                                </UnstyledButton>
                               </Tooltip>
                             </Table.Td>
                           </Table.Tr>

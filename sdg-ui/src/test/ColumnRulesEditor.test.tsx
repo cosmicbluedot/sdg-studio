@@ -152,12 +152,20 @@ describe('ColumnRulesEditor (Table Studio)', () => {
     expect(within(table).queryByText('ORDER_TOTAL')).not.toBeInTheDocument();
   });
 
-  it('opens column inspector on click, resets a custom column rule, and handles Save/Revert when dirty', async () => {
+  it('opens column inspector on click, triggers microPreview, resets a custom column rule, and handles Save/Revert when dirty', async () => {
     const user = userEvent.setup();
-    vi.spyOn(api, 'previewTable').mockResolvedValue({
-      table: 'CORE.ORDERS',
+    vi.spyOn(api, 'microPreview').mockResolvedValue({
+      focusTable: 'CORE.ORDERS',
+      seed: 42,
+      durationMs: 14,
       columns: ['ORDER_ID', 'ORDER_TOTAL'],
-      rows: [{ ORDER_ID: 1, ORDER_TOTAL: 42.5 }],
+      columnHighlights: [],
+      beforeRows: [{ ORDER_ID: 1, ORDER_TOTAL: 42.5 }],
+      afterRows: [{ ORDER_ID: 1, ORDER_TOTAL: 99.5 }],
+      changedColumns: ['ORDER_TOTAL'],
+      violations: [],
+      assertions: [],
+      warnings: [],
     });
 
     const { onConfigChange, onSaveConfig, onRevertConfig } = renderEditor({ isDirty: true });
@@ -167,6 +175,7 @@ describe('ColumnRulesEditor (Table Studio)', () => {
     await user.click(within(table).getByText('ORDER_TOTAL'));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toBeVisible();
+    expect(within(dialog).getByText('Before → After')).toBeVisible();
 
     // Reset to Auto emits config with ORDER_TOTAL removed from columns
     await user.click(within(dialog).getByRole('button', { name: 'Reset to Auto' }));
@@ -195,24 +204,17 @@ describe('ColumnRulesEditor (Table Studio)', () => {
     expect(screen.queryByRole('button', { name: /^Save/i })).not.toBeInTheDocument();
   });
 
-  it('switches table mode, row count strategy, and renders inline SamplePreviewCard', async () => {
+  it('omits retired SamplePreviewCard/Preview button, reveals progressive capability tabs, and switches table mode', async () => {
     const user = userEvent.setup();
-    vi.spyOn(api, 'previewTable').mockResolvedValue({
-      table: 'CORE.ORDERS',
-      columns: ['ORDER_ID', 'CUSTOMER_EMAIL', 'ORDER_TOTAL'],
-      rows: [
-        { ORDER_ID: 1, CUSTOMER_EMAIL: 'a@example.test', ORDER_TOTAL: 42.5 },
-        { ORDER_ID: 2, CUSTOMER_EMAIL: null, ORDER_TOTAL: 99.0 },
-      ],
-    });
-
     const { onConfigChange } = renderEditor();
 
-    await user.click(screen.getByRole('button', { name: /Preview Sample Rows/i }));
-    expect(await screen.findByText(/Sample Preview — CORE\.ORDERS/i)).toBeVisible();
-    expect(screen.getAllByText('NULL').length).toBeGreaterThanOrEqual(1);
-    await user.click(screen.getByRole('button', { name: /Hide Preview/i }));
-    expect(screen.queryByText(/Sample Preview — CORE\.ORDERS/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Preview Sample Rows/i })).not.toBeInTheDocument();
+
+    // Progressive + Capability menu reveals Lookups tab
+    expect(screen.queryByRole('tab', { name: /Lookups/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Capability/i }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Lookups' }));
+    expect(screen.getByRole('tab', { name: /Lookups/i })).toBeVisible();
 
     const perParent = screen.queryByText(/Per parent/i);
     if (perParent) {

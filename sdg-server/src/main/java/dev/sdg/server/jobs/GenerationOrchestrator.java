@@ -10,6 +10,7 @@ import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.schema.TableDef;
+import dev.sdg.core.schema.TableId;
 import dev.sdg.core.security.JdbcSecurityValidator;
 import dev.sdg.exporters.*;
 import dev.sdg.exporters.parquet.ParquetExporter;
@@ -136,6 +137,17 @@ public class GenerationOrchestrator {
             Path wsDir = workspaceService.resolveWorkspaceDir(record.workspace());
             SchemaModel schema = resolveExecutionSchema(record.workspace(), cfg, req);
             GenerationPlan plan = new DependencyPlanner().plan(schema, cfg);
+            long estimatedRows = 0L;
+            int scheduledTables = 0;
+            for (var tp : plan.insertOrder()) {
+                if (tp.mode() != TableMode.SKIP && tp.mode() != TableMode.EXISTING_DB) {
+                    estimatedRows += Math.max(0L, tp.targetRows());
+                    scheduledTables++;
+                }
+            }
+            record.setEstimatedTargetRows(estimatedRows);
+            record.setTotalTables(scheduledTables);
+            broadcaster.broadcast(record);
 
             List<RowSink> sinks = new ArrayList<>();
             Map<String, ExistingKeyProvider> existingProvidersByDs = new HashMap<>();
@@ -459,10 +471,14 @@ public class GenerationOrchestrator {
     }
 
     private RowSink progressSink(RunRecord record) {
+        Set<TableId> activeTables = java.util.concurrent.ConcurrentHashMap.newKeySet();
         return new RowSink() {
             @Override
             public void onTableStart(TableDef table, TableMode mode) {
                 if (record.isCancelRequested()) throw new RunCancelledException();
+                if (mode != TableMode.SKIP && mode != TableMode.EXISTING_DB) {
+                    activeTables.add(table.id());
+                }
                 record.setCurrentTable(table.id().qualifiedName());
                 broadcaster.broadcast(record);
             }
@@ -472,6 +488,15 @@ public class GenerationOrchestrator {
                 if (record.isCancelRequested()) throw new RunCancelledException();
                 long count = record.rowsEmitted().incrementAndGet();
                 if (count % 500 == 0) {
+                    broadcaster.broadcast(record);
+                }
+            }
+
+            @Override
+            public void onTableEnd(TableDef table, long rowsEmitted) {
+                if (record.isCancelRequested()) throw new RunCancelledException();
+                if (activeTables.remove(table.id())) {
+                    record.incrementCompletedTables();
                     broadcaster.broadcast(record);
                 }
             }

@@ -207,11 +207,24 @@ final class PlatformOpenApiSchemas {
                 "targetJdbcUrl", str(), "targetUsername", str(), "targetPassword", str(),
                 "formats", arrayOf(str()), "fkMode", str(), "seed", integer()
         )));
-        s.put("RunStatus", obj(List.of("runId", "workspace", "status", "startedAt", "rowsEmitted"), Map.of(
-                "runId", str(), "workspace", str(), "triggeredBy", str(), "status", str(),
-                "startedAt", str(), "finishedAt", nullableStr(), "formats", arrayOf(str()),
-                "currentTable", nullableStr(), "rowsEmitted", integer(), "error", nullableStr()
+        s.put("RunStatus", obj(List.of("runId", "workspace", "status", "startedAt", "rowsEmitted"), Map.ofEntries(
+                prop("runId", str()), prop("workspace", str()), prop("triggeredBy", str()), prop("status", str()),
+                prop("startedAt", str()), prop("finishedAt", nullableStr()), prop("formats", arrayOf(str())),
+                prop("currentTable", nullableStr()), prop("rowsEmitted", integer()), prop("error", nullableStr()),
+                prop("estimatedTargetRows", integer()), prop("completedTables", integer()), prop("totalTables", integer())
         )));
+        s.put("ParquetColumnSchema", obj(List.of("name", "type", "nullable"), Map.of(
+                "name", str(), "type", str(), "nullable", bool()
+        )));
+        s.put("ParquetPreviewResponse", obj(
+                List.of("runId", "file", "totalRows", "rowGroupCount", "codec", "schema", "rows"),
+                Map.of(
+                        "runId", str(), "file", str(), "totalRows", integer(),
+                        "rowGroupCount", integer(), "codec", str(),
+                        "schema", arrayOf(ref("ParquetColumnSchema")),
+                        "rows", arrayOf(objSchema())
+                )
+        ));
         s.put("RollbackRequest", obj(Map.of(
                 "jdbcUrl", str(), "username", str(), "password", str(), "chunkSize", integer()
         )));
