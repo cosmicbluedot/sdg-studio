@@ -69,6 +69,16 @@ test.describe('SDG Studio End-to-End Smoke Suite', () => {
     await expect(page.getByText(/env:SDG_/)).toBeVisible();
     await page.keyboard.press('Escape');
 
+    // 2b. In-place Rules drawer on Schema (stays on /sources, supports table stepping, Escape closes)
+    await page.getByText('List', { exact: true }).click();
+    await page.getByRole('button', { name: /^Rules$/i }).first().click();
+    const schemaRulesDrawer = page.getByRole('dialog');
+    await expect(schemaRulesDrawer.getByText(/Table Business Rules/i)).toBeVisible({ timeout: 10_000 });
+    await expect(page).toHaveURL(/\/sources/);
+    await schemaRulesDrawer.getByRole('button', { name: 'Next table' }).click();
+    await page.keyboard.press('Escape');
+    await expect(schemaRulesDrawer).toBeHidden();
+
     // 3. Table Studio & viewport-docked Column Inspector (1440x900)
     await page.getByText('MEMBER', { exact: true }).first().click();
     await page.getByText('STATUS_CODE', { exact: true }).first().waitFor({ state: 'visible' });

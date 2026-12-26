@@ -1,7 +1,8 @@
-import { Alert, Badge, Button, Code, Group, ScrollArea, Stack, Table, Text, Tooltip } from '@mantine/core';
+import { Alert, Badge, Button, Code, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { AlertTriangle, Database, Eye, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { CopyMaskDryRunPreview } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
+import { PreviewDataTable } from '../preview/PreviewDataTable';
 import { StudioDisclosureBand, StudioDrawer } from '../ui';
 
 interface CopyMaskDryRunDrawerProps {
@@ -201,60 +202,23 @@ export function CopyMaskDryRunDrawer({
                           ))}
                         </Alert>
                       )}
-                      <ScrollArea type="auto">
-                        <Table striped withTableBorder fz="xs" style={{ whiteSpace: 'nowrap' }}>
-                          <Table.Thead>
-                            <Table.Tr>
-                              {tbl.columns.map((c) => {
-                                const isMasked = maskedSet.has(c.toUpperCase());
-                                return (
-                                  <Table.Th key={c} ff="monospace">
-                                    <Group gap={4} wrap="nowrap">
-                                      <span>{c}</span>
-                                      {isMasked && (
-                                        <Badge size="xs" color="teal" variant="filled">
-                                          MASKED
-                                        </Badge>
-                                      )}
-                                    </Group>
-                                  </Table.Th>
-                                );
-                              })}
-                            </Table.Tr>
-                          </Table.Thead>
-                          <Table.Tbody>
-                            {withStableKeys(tbl.maskedRows, (row) =>
-                              tbl.columns.map((c) => String(row[c] ?? '')).join('\x1f')
-                            ).map(({ item: row, key }) => (
-                              <Table.Tr key={key}>
-                                {tbl.columns.map((c) => {
-                                  const isMasked = maskedSet.has(c.toUpperCase());
-                                  const val = row[c];
-                                  return (
-                                    <Table.Td
-                                      key={c}
-                                      ff="monospace"
-                                      style={
-                                        isMasked
-                                          ? { background: 'var(--mantine-color-teal-light)', fontWeight: 600 }
-                                          : undefined
-                                      }
-                                    >
-                                      {val === null || val === undefined ? (
-                                        <Text span c="dimmed" fs="italic" fz="xs">
-                                          NULL
-                                        </Text>
-                                      ) : (
-                                        String(val)
-                                      )}
-                                    </Table.Td>
-                                  );
-                                })}
-                              </Table.Tr>
-                            ))}
-                          </Table.Tbody>
-                        </Table>
-                      </ScrollArea>
+                      <PreviewDataTable
+                        ariaLabel={`Masked dry-run preview rows for ${tbl.table}`}
+                        columns={tbl.columns}
+                        rows={tbl.maskedRows}
+                        highlights={tbl.columns
+                          .filter((c) => maskedSet.has(c.toUpperCase()))
+                          .map((column) => ({
+                            column,
+                            generatorType: '',
+                            primaryKey: false,
+                            foreignKey: false,
+                            hasMask: true,
+                            hasCheckConstraint: false,
+                          }))}
+                        emptyMessage={`No sample rows previewed for ${tbl.table}.`}
+                        maxHeight={260}
+                      />
                     </Stack>
                   </StudioDisclosureBand>
                 );

@@ -1,4 +1,11 @@
-import type { DataSourceConfig, ExportFormat, MaskingConfig, MaskStrategy, ProjectConfig } from '../../types';
+import type {
+  DataSourceConfig,
+  DialectType,
+  ExportFormat,
+  MaskingConfig,
+  MaskStrategy,
+  ProjectConfig,
+} from '../../types';
 import { isSecretReference } from '../runs/runTargetStorage';
 
 export const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
@@ -183,6 +190,22 @@ export function guessDefaultMaskStrategy(col: { name: string; logicalType: strin
   return 'HASH_PRESERVE_FORMAT';
 }
 
+export function jdbcUrlPlaceholderForDialect(dialect?: DialectType, role: 'source' | 'target' = 'source'): string {
+  switch (dialect) {
+    case 'DB2_ZOS':
+    case 'DB2_LUW':
+      return 'jdbc:db2://host:50000/DBNAME';
+    case 'ORACLE':
+      return 'jdbc:oracle:thin:@//host:1521/FREEPDB1';
+    case 'SQL_SERVER':
+      return 'jdbc:sqlserver://host:1433;databaseName=app';
+    case 'MYSQL':
+      return 'jdbc:mysql://host:3306/app';
+    default:
+      return role === 'target' ? 'jdbc:postgresql://qa-host:5432/appdb' : 'jdbc:postgresql://host:5432/app';
+  }
+}
+
 export function buildCopyMaskCliSnippet(params: {
   workspace: string;
   multiDataSource: boolean;
@@ -191,17 +214,25 @@ export function buildCopyMaskCliSnippet(params: {
   effectiveIncludedTables: string[];
   masking: MaskingConfig;
   config: ProjectConfig;
+  sourceDialect?: DialectType;
 }): string {
-  const { workspace, multiDataSource, creds, formats, effectiveIncludedTables, masking, config } = params;
+  const { workspace, multiDataSource, creds, formats, effectiveIncludedTables, masking, config, sourceDialect } =
+    params;
+  const srcPlaceholder = sourceDialect
+    ? jdbcUrlPlaceholderForDialect(sourceDialect, 'source')
+    : 'jdbc:postgresql://staging-host:5432/appdb';
+  const tgtPlaceholder = sourceDialect
+    ? jdbcUrlPlaceholderForDialect(sourceDialect, 'target')
+    : 'jdbc:postgresql://qa-host:5432/appdb';
   return [
     'java -jar sdg-cli.jar copy-mask \\',
     `  -p workspaces/${workspace}/sdg-project.yaml \\`,
     ...(multiDataSource ? [`  --source-ds "${creds.sourceDsId}" \\`] : []),
-    `  --source-url "${creds.sourceUrl || 'jdbc:postgresql://staging-host:5432/appdb'}" \\`,
+    `  --source-url "${creds.sourceUrl || srcPlaceholder}" \\`,
     '  --source-user "$SDG_SRC_USER" --source-password "$SDG_SRC_PASS" \\',
     ...(formats.includes('JDBC')
       ? [
-          `  --target-url "${creds.targetUrl || 'jdbc:postgresql://qa-host:5432/appdb'}" \\`,
+          `  --target-url "${creds.targetUrl || tgtPlaceholder}" \\`,
           '  --target-user "$SDG_TGT_USER" --target-password "$SDG_TGT_PASS" \\',
           `  --load-mode ${creds.targetLoadMode} \\`,
         ]

@@ -1,19 +1,6 @@
-import {
-  Alert,
-  Badge,
-  Button,
-  Code,
-  CopyButton,
-  Group,
-  Loader,
-  Paper,
-  Progress,
-  SimpleGrid,
-  Stack,
-  Table,
-  Text,
-} from '@mantine/core';
+import { Alert, Badge, Button, Code, CopyButton, Group, Paper, SimpleGrid, Stack, Table, Text } from '@mantine/core';
 import { AlertTriangle, Check, CheckCircle2, Copy, Download, Eye, FileArchive, RotateCcw, XCircle } from 'lucide-react';
+import { useRef } from 'react';
 import { formatBytes, formatDurationBoth, type RunStatusResponse } from '../../types';
 import { BulkLoadReportCard } from '../BulkLoadReportCard';
 import { StudioDrawer } from '../ui';
@@ -38,11 +25,19 @@ export function CopyMaskStep4Execution({
   onInspectFile,
   onCloseInspect,
 }: CopyMaskRunAuditPanelProps) {
-  if (!activeRun && !inspectArtifact) return null;
+  const lastArtifactRef = useRef<FetchedArtifactPreview | null>(null);
+  if (inspectArtifact) lastArtifactRef.current = inspectArtifact;
+  const shownArtifact = inspectArtifact ?? lastArtifactRef.current;
+
+  // Keep live running/queued progress strictly in the docked Pre-Flight rail to avoid duplicate execution cards.
+  const hasDetailedAudit = Boolean(
+    activeRun && (activeRun.error || activeRun.copyMaskAudit || activeRun.exportedFiles.length > 0)
+  );
+  if (!hasDetailedAudit && !inspectArtifact) return null;
 
   return (
     <>
-      {activeRun && (
+      {activeRun && hasDetailedAudit && (
         <Paper withBorder p="md" radius="md">
           <Stack gap="md">
             <Group justify="space-between" wrap="wrap">
@@ -62,11 +57,19 @@ export function CopyMaskStep4Execution({
                   <Badge color="orange" variant="light" leftSection={<RotateCcw size={12} />}>
                     Rolled Back
                   </Badge>
-                ) : (
-                  <Badge color="indigo" variant="light" leftSection={<Loader size={10} />}>
-                    Migrating...
+                ) : activeRun.status === 'CANCELLED' ? (
+                  <Badge color="gray" variant="light" leftSection={<XCircle size={12} />}>
+                    Cancelled
                   </Badge>
-                )}
+                ) : activeRun.status === 'CANCELLING' ? (
+                  <Badge color="orange" variant="light">
+                    Cancelling…
+                  </Badge>
+                ) : activeRun.status === 'PENDING' || activeRun.status === 'QUEUED' ? (
+                  <Badge color="blue" variant="light">
+                    Queued
+                  </Badge>
+                ) : null}
                 <CopyButton value={activeRun.runId}>
                   {({ copied, copy }) => (
                     <Badge
@@ -114,22 +117,6 @@ export function CopyMaskStep4Execution({
                 )}
               </Group>
             </Group>
-
-            {activeRun.status === 'RUNNING' && (
-              <Stack gap={4}>
-                <Group justify="space-between">
-                  <Text size="xs" fw={600} c="indigo">
-                    {activeRun.currentTable
-                      ? `Copying & masking ${activeRun.currentTable}...`
-                      : 'Initializing migration...'}
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    {activeRun.rowsEmitted.toLocaleString()} rows copied
-                  </Text>
-                </Group>
-                <Progress value={100} animated striped size="sm" color="indigo" />
-              </Stack>
-            )}
 
             {activeRun.error && (
               <Alert color="red" title="Migration Failed">
@@ -300,27 +287,28 @@ export function CopyMaskStep4Execution({
         opened={inspectArtifact != null}
         onClose={onCloseInspect}
         tier="wide"
+        fillHeight
         title={
-          inspectArtifact ? (
+          shownArtifact ? (
             <Text fw={700} ff="monospace" size="sm">
-              {inspectArtifact.path}
+              {shownArtifact.path}
             </Text>
           ) : (
             'Artifact Preview'
           )
         }
         badge={
-          inspectArtifact?.truncated ? (
+          shownArtifact?.truncated ? (
             <Badge size="xs" color="gray" variant="light">
-              {inspectArtifact.serverTruncated && inspectArtifact.totalBytes
-                ? `Preview · first 64 KB of ${formatBytes(inspectArtifact.totalBytes)}`
-                : `First ${inspectArtifact.shownLines ?? 250} lines`}
+              {shownArtifact.serverTruncated && shownArtifact.totalBytes
+                ? `Preview · first 64 KB of ${formatBytes(shownArtifact.totalBytes)}`
+                : `First ${shownArtifact.shownLines ?? 250} lines`}
             </Badge>
           ) : null
         }
         headerActions={
-          inspectArtifact ? (
-            <CopyButton value={inspectArtifact.content}>
+          shownArtifact ? (
+            <CopyButton value={shownArtifact.content}>
               {({ copied, copy }) => (
                 <Button
                   size="compact-xs"
@@ -336,7 +324,11 @@ export function CopyMaskStep4Execution({
           ) : null
         }
       >
-        {inspectArtifact && <Code block>{inspectArtifact.content}</Code>}
+        {shownArtifact && (
+          <Code block style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+            {shownArtifact.content}
+          </Code>
+        )}
       </StudioDrawer>
     </>
   );

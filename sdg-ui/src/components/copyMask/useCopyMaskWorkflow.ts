@@ -231,7 +231,7 @@ export function useCopyMaskWorkflow({
 
   function invalidateTransientRunState() {
     setPreviewData(null);
-    if (activeRun?.status === 'COMPLETED' || activeRun?.status === 'FAILED') {
+    if (activeRun?.status === 'COMPLETED' || activeRun?.status === 'FAILED' || activeRun?.status === 'CANCELLED') {
       setActiveRun(null);
     }
   }
@@ -379,7 +379,7 @@ export function useCopyMaskWorkflow({
   }
 
   async function handleStartMigration() {
-    const validationErr = validateMigrationLaunch(creds, formats);
+    const validationErr = validateMigrationLaunch(creds, formats, policyReport);
     if (validationErr) {
       notifications.show({ ...validationErr, color: 'orange' });
       return;
@@ -420,6 +420,16 @@ export function useCopyMaskWorkflow({
     }
   }
 
+  async function handleCancelMigration() {
+    if (!activeRun) return;
+    try {
+      setActiveRun(await api.cancelRun(activeRun.runId));
+      notifications.show({ title: 'Cancellation requested', message: `Stopping ${activeRun.runId}.`, color: 'orange' });
+    } catch (e) {
+      notifications.show({ title: 'Cancel failed', message: String(e), color: 'red' });
+    }
+  }
+
   async function handleRollbackMigration() {
     if (!activeRun) return;
     setRollingBack(true);
@@ -447,6 +457,7 @@ export function useCopyMaskWorkflow({
     effectiveIncludedTables,
     masking,
     config,
+    sourceDialect: effectiveSources.find((d) => d.id === creds.sourceDsId)?.dialect ?? config.dialect,
   });
 
   return {
@@ -521,6 +532,7 @@ export function useCopyMaskWorkflow({
     handleSavePolicy,
     handleDryRunPreview,
     handleStartMigration,
+    handleCancelMigration,
     handleRollbackMigration,
   };
 }
