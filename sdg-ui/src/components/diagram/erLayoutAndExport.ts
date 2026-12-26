@@ -1,6 +1,6 @@
 import { type Edge, MarkerType, type Node } from '@xyflow/react';
 import { formatTableId, type TableDef } from '../../types';
-import { dataSourceColor } from '../DataSourcesView';
+import { dataSourceColor } from '../sources/sourceHelpers';
 import {
   type ComputeHierarchicalLayoutParams,
   collectRuleChips,
@@ -21,6 +21,7 @@ export {
   computeHierarchyLevels,
   computeTableGraphMaps,
   DEFAULT_VISIBLE_COLS,
+  ER_CARD_WIDTH,
   type EdgeHighlightParams,
   type EdgeMeta,
   estimateCardHeight,
