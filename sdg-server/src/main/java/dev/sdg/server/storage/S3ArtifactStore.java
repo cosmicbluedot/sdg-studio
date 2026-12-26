@@ -6,6 +6,7 @@ import dev.sdg.server.SdgProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -189,6 +190,71 @@ public class S3ArtifactStore implements ArtifactStore {
         long len = resp.headers().firstValueAsLong("content-length").orElse(-1L);
         String filename = safeRel.contains("/") ? safeRel.substring(safeRel.lastIndexOf('/') + 1) : safeRel;
         return new ArtifactStream(filename, len, resp.body());
+    }
+
+    @Override
+    public ArtifactStream openArtifactRange(
+            String safeWorkspace,
+            String runId,
+            Path runOutputDir,
+            String relativeFile,
+            long startInclusive,
+            long endInclusive
+    ) throws IOException {
+        ArtifactStore.validateByteRange(startInclusive, endInclusive);
+        String safeRel = sanitizeRelativePath(relativeFile);
+        if (runOutputDir != null && Files.isDirectory(runOutputDir)) {
+            Path normRoot = runOutputDir.toAbsolutePath().normalize();
+            Path local = normRoot.resolve(safeRel).normalize();
+            if (local.startsWith(normRoot) && Files.isRegularFile(local)) {
+                return ArtifactStore.openLocalArtifactRange(local, startInclusive, endInclusive);
+            }
+        }
+        String key = objectKey(safeWorkspace, runId, safeRel);
+        URI uri = buildObjectUri(key);
+        Map<String, String> rangeHeaders = Map.of("Range", "bytes=" + startInclusive + "-" + endInclusive);
+        HttpResponse<InputStream> resp = sendSigned("GET", uri, new byte[0], rangeHeaders, HttpResponse.BodyHandlers.ofInputStream());
+        int status = resp.statusCode();
+        String filename = safeRel.contains("/") ? safeRel.substring(safeRel.lastIndexOf('/') + 1) : safeRel;
+        long requestedLen = ArtifactStore.requestedRangeLength(startInclusive, endInclusive);
+
+        if (status == 404) {
+            closeQuietly(resp.body());
+            throw new NoSuchElementException("Artifact not found in S3: " + safeRel);
+        }
+        if (status == 416) {
+            closeQuietly(resp.body());
+            long total = parseContentRangeTotal(resp.headers().firstValue("content-range").orElse(null));
+            if ((total == 0L && startInclusive == 0L) || (total >= 0L && startInclusive >= total)) {
+                return new ArtifactStream(filename, 0L, total, InputStream.nullInputStream());
+            }
+            throw new IOException("S3 Range GET unsatisfied for key '" + key + "' (HTTP 416)");
+        }
+        if (status == 206) {
+            long total = parseContentRangeTotal(resp.headers().firstValue("content-range").orElse(null));
+            long contentLen = resp.headers().firstValueAsLong("content-length").orElse(-1L);
+            long sliceLen = contentLen >= 0L ? Math.min(contentLen, requestedLen) : -1L;
+            return new ArtifactStream(filename, sliceLen, total, ArtifactStore.boundedStream(resp.body(), requestedLen, null));
+        }
+        if (status >= 200 && status < 300) {
+            long contentLen = resp.headers().firstValueAsLong("content-length").orElse(-1L);
+            InputStream body = resp.body();
+            try {
+                if (startInclusive > 0L) {
+                    body.skipNBytes(startInclusive);
+                }
+            } catch (EOFException eof) {
+                closeQuietly(body);
+                return new ArtifactStream(filename, 0L, contentLen, InputStream.nullInputStream());
+            } catch (IOException | RuntimeException e) {
+                closeQuietly(body);
+                throw e;
+            }
+            long sliceLen = contentLen >= 0L ? Math.max(0L, Math.min(contentLen - startInclusive, requestedLen)) : -1L;
+            return new ArtifactStream(filename, sliceLen, contentLen, ArtifactStore.boundedStream(body, requestedLen, null));
+        }
+        closeQuietly(resp.body());
+        throw new IOException("S3 Range GET failed for key '" + key + "' (HTTP " + status + ")");
     }
 
     @Override
@@ -400,6 +466,20 @@ public class S3ArtifactStore implements ArtifactStore {
         if (lower.endsWith(".csv")) return "text/csv";
         if (lower.endsWith(".sql") || lower.endsWith(".sh") || lower.endsWith(".ctl")) return "text/plain; charset=utf-8";
         return "application/octet-stream";
+    }
+
+    private static long parseContentRangeTotal(String contentRange) {
+        if (contentRange == null || contentRange.isBlank()) return -1L;
+        int slash = contentRange.lastIndexOf('/');
+        if (slash < 0 || slash == contentRange.length() - 1) return -1L;
+        String totalPart = contentRange.substring(slash + 1).trim();
+        if ("*".equals(totalPart)) return -1L;
+        try {
+            long total = Long.parseLong(totalPart);
+            return total >= 0L ? total : -1L;
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
     }
 
     private static void closeQuietly(InputStream in) {

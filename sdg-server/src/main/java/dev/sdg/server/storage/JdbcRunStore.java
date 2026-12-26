@@ -33,27 +33,40 @@ import java.util.concurrent.ConcurrentHashMap;
 public class JdbcRunStore implements RunStore {
 
     private static final Logger log = LoggerFactory.getLogger(JdbcRunStore.class);
+    private static final int DEFAULT_FIND_ALL_LIMIT = 500;
+    private static final String SELECT_COLS = """
+            run_id, project_name, run_kind, run_status, triggered_by, started_at, finished_at, formats_json,
+            rows_emitted, output_dir, manifests_json, quality_report_json, post_load_json,
+            copy_mask_audit_json, bulk_load_report_json, exported_files_json, error_message
+            """;
     private static final TypeReference<List<ExportFormat>> FORMATS_TYPE = new TypeReference<>() {};
     private static final TypeReference<Map<String, String>> STRING_MAP_TYPE = new TypeReference<>() {};
     private static final TypeReference<Map<String, Long>> LONG_MAP_TYPE = new TypeReference<>() {};
+    private static final TypeReference<List<ApiDtos.ExportedFileInfo>> FILE_DETAILS_TYPE = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
     private final ArtifactStore artifactStore;
     private final String instanceId;
     private final int staleTimeoutSeconds;
+    private final boolean useAnsiFetch;
     private final Map<String, RunRecord> activeRuns = new ConcurrentHashMap<>();
     private final JsonMapper mapper = JsonMapper.builder()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .build();
 
     public JdbcRunStore(JdbcClient jdbc, ArtifactStore artifactStore) {
-        this(jdbc, artifactStore, 120);
+        this(jdbc, artifactStore, 120, false);
     }
 
     public JdbcRunStore(JdbcClient jdbc, ArtifactStore artifactStore, int staleTimeoutSeconds) {
+        this(jdbc, artifactStore, staleTimeoutSeconds, false);
+    }
+
+    public JdbcRunStore(JdbcClient jdbc, ArtifactStore artifactStore, int staleTimeoutSeconds, boolean useAnsiFetch) {
         this.jdbc = jdbc;
         this.artifactStore = artifactStore;
         this.staleTimeoutSeconds = Math.max(15, staleTimeoutSeconds);
+        this.useAnsiFetch = useAnsiFetch;
         this.instanceId = resolveInstanceId();
         markInterruptedRunsOnStartup();
     }
@@ -78,42 +91,38 @@ public class JdbcRunStore implements RunStore {
     public Optional<RunRecord> findById(String runId) {
         RunRecord active = activeRuns.get(runId);
         if (active != null) return Optional.of(active);
-        return jdbc.sql("""
-                SELECT run_id, project_name, run_kind, run_status, triggered_by, started_at, finished_at, formats_json,
-                       rows_emitted, output_dir, manifests_json, quality_report_json, post_load_json,
-                       copy_mask_audit_json, bulk_load_report_json, error_message
-                FROM sdg_runs
-                WHERE run_id = :runId
-                """)
+        return jdbc.sql("SELECT " + SELECT_COLS + " FROM sdg_runs WHERE run_id = :runId")
                 .param("runId", runId)
-                .query((rs, _) -> mapRow(rs))
+                .query((rs, _) -> mapRow(rs, true))
                 .optional();
     }
 
     @Override
     public List<RunRecord> findAll(String workspaceFilter) {
+        return findPage(workspaceFilter, 0, DEFAULT_FIND_ALL_LIMIT);
+    }
+
+    @Override
+    public List<RunRecord> findPage(String workspaceFilter, int offset, int limit) {
+        if (limit <= 0) return List.of();
+        int safeOffset = Math.max(0, offset);
+        String pagination = PageResponse.sqlLimitOffsetClause(useAnsiFetch);
         List<RunRecord> rows;
         if (workspaceFilter != null && !workspaceFilter.isBlank()) {
-            rows = jdbc.sql("""
-                    SELECT run_id, project_name, run_kind, run_status, triggered_by, started_at, finished_at, formats_json,
-                           rows_emitted, output_dir, manifests_json, quality_report_json, post_load_json,
-                           copy_mask_audit_json, bulk_load_report_json, error_message
-                    FROM sdg_runs
-                    WHERE project_name = :project
-                    ORDER BY started_at DESC
-                    """)
+            rows = jdbc.sql("SELECT " + SELECT_COLS
+                            + " FROM sdg_runs WHERE project_name = :project ORDER BY started_at DESC, run_id DESC"
+                            + pagination)
                     .param("project", workspaceFilter)
-                    .query((rs, _) -> mapRow(rs))
+                    .param("limit", limit)
+                    .param("offset", safeOffset)
+                    .query((rs, _) -> mapRow(rs, false))
                     .list();
         } else {
-            rows = jdbc.sql("""
-                    SELECT run_id, project_name, run_kind, run_status, triggered_by, started_at, finished_at, formats_json,
-                           rows_emitted, output_dir, manifests_json, quality_report_json, post_load_json,
-                           copy_mask_audit_json, bulk_load_report_json, error_message
-                    FROM sdg_runs
-                    ORDER BY started_at DESC
-                    """)
-                    .query((rs, _) -> mapRow(rs))
+            rows = jdbc.sql("SELECT " + SELECT_COLS
+                            + " FROM sdg_runs ORDER BY started_at DESC, run_id DESC" + pagination)
+                    .param("limit", limit)
+                    .param("offset", safeOffset)
+                    .query((rs, _) -> mapRow(rs, false))
                     .list();
         }
 
@@ -124,6 +133,32 @@ public class JdbcRunStore implements RunStore {
             merged.add(live != null ? live : r);
         }
         return merged;
+    }
+
+    @Override
+    public int countRuns(String workspaceFilter) {
+        long cnt;
+        if (workspaceFilter != null && !workspaceFilter.isBlank()) {
+            cnt = jdbc.sql("SELECT COUNT(*) FROM sdg_runs WHERE project_name = :project")
+                    .param("project", workspaceFilter)
+                    .query(Long.class)
+                    .single();
+        } else {
+            cnt = jdbc.sql("SELECT COUNT(*) FROM sdg_runs").query(Long.class).single();
+        }
+        return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, cnt));
+    }
+
+    @Override
+    public Map<String, Integer> countRunsByWorkspace() {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        jdbc.sql("SELECT project_name, COUNT(*) AS cnt FROM sdg_runs GROUP BY project_name")
+                .query(rs -> {
+                    String proj = rs.getString("project_name");
+                    int cnt = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, rs.getLong("cnt")));
+                    if (proj != null) counts.put(proj, cnt);
+                });
+        return counts;
     }
 
     @Override
@@ -162,6 +197,23 @@ public class JdbcRunStore implements RunStore {
                 record.runId(),
                 record.outputDir(),
                 relativeFile
+        );
+    }
+
+    @Override
+    public ArtifactStore.ArtifactStream openArtifactRange(
+            String runId, String relativeFile, long startInclusive, long endInclusive
+    ) throws IOException {
+        ArtifactStore.validateByteRange(startInclusive, endInclusive);
+        RunRecord record = findById(runId)
+                .orElseThrow(() -> new NoSuchElementException("Run not found: " + runId));
+        return artifactStore.openArtifactRange(
+                WorkspaceService.sanitizeWorkspaceName(record.workspace()),
+                record.runId(),
+                record.outputDir(),
+                relativeFile,
+                startInclusive,
+                endInclusive
         );
     }
 
@@ -308,6 +360,15 @@ public class JdbcRunStore implements RunStore {
                     ? null : mapper.writeValueAsString(record.postLoadCounts());
             String copyMaskJson = record.copyMaskAudit() == null ? null : mapper.writeValueAsString(record.copyMaskAudit());
             String bulkLoadJson = record.bulkLoadReport() == null ? null : mapper.writeValueAsString(record.bulkLoadReport());
+            List<ApiDtos.ExportedFileInfo> fileDetails = record.fileDetails();
+            String exportedFilesJson;
+            if (fileDetails != null && !fileDetails.isEmpty()) {
+                exportedFilesJson = mapper.writeValueAsString(fileDetails);
+            } else if (record.isTerminal()) {
+                exportedFilesJson = "[]";
+            } else {
+                exportedFilesJson = null;
+            }
             String outDir = record.outputDir() != null ? record.outputDir().toAbsolutePath().toString() : null;
 
             int updated = jdbc.sql("""
@@ -325,6 +386,7 @@ public class JdbcRunStore implements RunStore {
                         post_load_json = :postLoadJson,
                         copy_mask_audit_json = :copyMaskJson,
                         bulk_load_report_json = :bulkLoadJson,
+                        exported_files_json = :exportedFilesJson,
                         error_message = :errorMessage
                     WHERE run_id = :runId
                     """)
@@ -341,6 +403,7 @@ public class JdbcRunStore implements RunStore {
                     .param("postLoadJson", postLoadJson)
                     .param("copyMaskJson", copyMaskJson)
                     .param("bulkLoadJson", bulkLoadJson)
+                    .param("exportedFilesJson", exportedFilesJson)
                     .param("errorMessage", record.error())
                     .param("runId", record.runId())
                     .update();
@@ -350,11 +413,13 @@ public class JdbcRunStore implements RunStore {
                         INSERT INTO sdg_runs
                           (run_id, project_name, run_kind, run_status, started_at, finished_at, heartbeat_at,
                            claimed_by, triggered_by, formats_json, rows_emitted, output_dir, manifests_json,
-                           quality_report_json, post_load_json, copy_mask_audit_json, bulk_load_report_json, error_message)
+                           quality_report_json, post_load_json, copy_mask_audit_json, bulk_load_report_json,
+                           exported_files_json, error_message)
                         VALUES
                           (:runId, :projectName, :kind, :status, :startedAt, :finishedAt, :heartbeatAt,
                            :claimedBy, :triggeredBy, :formatsJson, :rowsEmitted, :outputDir, :manifestsJson,
-                           :qualityJson, :postLoadJson, :copyMaskJson, :bulkLoadJson, :errorMessage)
+                           :qualityJson, :postLoadJson, :copyMaskJson, :bulkLoadJson,
+                           :exportedFilesJson, :errorMessage)
                         """)
                         .param("runId", record.runId())
                         .param("projectName", record.workspace())
@@ -373,6 +438,7 @@ public class JdbcRunStore implements RunStore {
                         .param("postLoadJson", postLoadJson)
                         .param("copyMaskJson", copyMaskJson)
                         .param("bulkLoadJson", bulkLoadJson)
+                        .param("exportedFilesJson", exportedFilesJson)
                         .param("errorMessage", record.error())
                         .update();
             }
@@ -381,7 +447,7 @@ public class JdbcRunStore implements RunStore {
         }
     }
 
-    private RunRecord mapRow(ResultSet rs) throws SQLException {
+    private RunRecord mapRow(ResultSet rs, boolean backfillIfMissing) throws SQLException {
         String runId = rs.getString("run_id");
         String projectName = rs.getString("project_name");
         String status = rs.getString("run_status");
@@ -391,71 +457,75 @@ public class JdbcRunStore implements RunStore {
         String formatsStr = rs.getString("formats_json");
         long rowsEmitted = rs.getLong("rows_emitted");
         String outDirStr = rs.getString("output_dir");
-        Path outDir = (outDirStr != null && !outDirStr.isBlank()) ? Path.of(outDirStr) : Path.of(".");
+        Path outDir = (outDirStr != null && !outDirStr.isBlank()) ? Path.of(outDirStr) : null;
 
-        List<ExportFormat> formats = List.of(ExportFormat.SQL);
-        if (formatsStr != null && !formatsStr.isBlank()) {
-            try {
-                formats = mapper.readValue(formatsStr, FORMATS_TYPE);
-            } catch (Exception ignored) {}
-        }
-
-        RunRecord rec = new RunRecord(runId, projectName, formats, outDir, startedAt);
+        List<ExportFormat> formats = readJson(formatsStr, FORMATS_TYPE);
+        RunRecord rec = new RunRecord(runId, projectName, formats != null ? formats : List.of(ExportFormat.SQL), outDir, startedAt);
         rec.setTriggeredBy(rs.getString("triggered_by"));
         rec.setStatus(status);
         rec.setFinishedAt(finishedAt);
         rec.rowsEmitted().set(rowsEmitted);
         rec.setError(rs.getString("error_message"));
 
-        String manifestsStr = rs.getString("manifests_json");
-        if (manifestsStr != null && !manifestsStr.isBlank()) {
-            try {
-                Map<String, String> raw = mapper.readValue(manifestsStr, STRING_MAP_TYPE);
-                Map<String, Path> resolved = new LinkedHashMap<>();
-                raw.forEach((dsId, pStr) -> {
-                    Path mp = Path.of(pStr);
-                    if (Files.isRegularFile(mp)) resolved.put(dsId, mp);
-                });
-                rec.setManifestsByDataSource(resolved);
-            } catch (Exception ignored) {}
+        Map<String, String> rawManifests = readJson(rs.getString("manifests_json"), STRING_MAP_TYPE);
+        if (rawManifests != null) {
+            Map<String, Path> resolved = new LinkedHashMap<>();
+            rawManifests.forEach((dsId, pStr) -> {
+                Path mp = Path.of(pStr);
+                if (Files.isRegularFile(mp)) resolved.put(dsId, mp);
+            });
+            rec.setManifestsByDataSource(resolved);
         }
 
-        String qrStr = rs.getString("quality_report_json");
-        if (qrStr != null && !qrStr.isBlank()) {
+        QualityReport qr = readJson(rs.getString("quality_report_json"), QualityReport.class);
+        if (qr != null) rec.setQualityReport(qr);
+        Map<String, Long> pl = readJson(rs.getString("post_load_json"), LONG_MAP_TYPE);
+        if (pl != null) rec.setPostLoadCounts(pl);
+        ApiDtos.CopyMaskAudit cm = readJson(rs.getString("copy_mask_audit_json"), ApiDtos.CopyMaskAudit.class);
+        if (cm != null) rec.setCopyMaskAudit(cm);
+        BulkLoadReport bl = readJson(rs.getString("bulk_load_report_json"), BulkLoadReport.class);
+        if (bl != null) rec.setBulkLoadReport(bl);
+
+        String exportedStr = rs.getString("exported_files_json");
+        if (exportedStr != null && !exportedStr.isBlank()) {
+            List<ApiDtos.ExportedFileInfo> details = readJson(exportedStr, FILE_DETAILS_TYPE);
+            if (details != null) {
+                rec.setFileDetails(details);
+                rec.setExportedFiles(details.stream().map(ApiDtos.ExportedFileInfo::path).toList());
+            }
+        } else if (!backfillIfMissing) {
+            if (outDir != null && Files.isDirectory(outDir)) {
+                try {
+                    List<ApiDtos.ExportedFileInfo> local = artifactStore.collectFileDetails(outDir);
+                    rec.setFileDetails(local);
+                    rec.setExportedFiles(local.stream().map(ApiDtos.ExportedFileInfo::path).toList());
+                } catch (IOException ignored) {}
+            }
+        } else if (rec.isTerminal()) {
             try {
-                rec.setQualityReport(mapper.readValue(qrStr, QualityReport.class));
+                List<ApiDtos.ExportedFileInfo> details = artifactStore.listRunArtifacts(
+                        WorkspaceService.sanitizeWorkspaceName(projectName), runId, outDir);
+                List<ApiDtos.ExportedFileInfo> safeDetails = details != null ? details : List.of();
+                rec.setFileDetails(safeDetails);
+                rec.setExportedFiles(safeDetails.stream().map(ApiDtos.ExportedFileInfo::path).toList());
+                jdbc.sql("UPDATE sdg_runs SET exported_files_json = :json WHERE run_id = :runId AND exported_files_json IS NULL")
+                        .param("json", mapper.writeValueAsString(safeDetails))
+                        .param("runId", runId)
+                        .update();
             } catch (Exception ignored) {}
         }
-
-        String plStr = rs.getString("post_load_json");
-        if (plStr != null && !plStr.isBlank()) {
-            try {
-                rec.setPostLoadCounts(mapper.readValue(plStr, LONG_MAP_TYPE));
-            } catch (Exception ignored) {}
-        }
-
-        String cmStr = rs.getString("copy_mask_audit_json");
-        if (cmStr != null && !cmStr.isBlank()) {
-            try {
-                rec.setCopyMaskAudit(mapper.readValue(cmStr, ApiDtos.CopyMaskAudit.class));
-            } catch (Exception ignored) {}
-        }
-
-        String blStr = rs.getString("bulk_load_report_json");
-        if (blStr != null && !blStr.isBlank()) {
-            try {
-                rec.setBulkLoadReport(mapper.readValue(blStr, BulkLoadReport.class));
-            } catch (Exception ignored) {}
-        }
-
-        try {
-            List<ApiDtos.ExportedFileInfo> details = artifactStore.listRunArtifacts(
-                    WorkspaceService.sanitizeWorkspaceName(projectName), runId, outDir);
-            rec.setFileDetails(details);
-            rec.setExportedFiles(details.stream().map(ApiDtos.ExportedFileInfo::path).toList());
-        } catch (IOException ignored) {}
 
         return rec;
+    }
+
+    private <T> T readJson(String raw, TypeReference<T> type) {
+        if (raw == null || raw.isBlank()) return null;
+        try { return mapper.readValue(raw, type); } catch (Exception ignored) { return null; }
+    }
+
+    private <T> T readJson(String raw, Class<T> type) {
+        if (raw == null || raw.isBlank()) return null;
+        try { return mapper.readValue(raw, type); } catch (Exception ignored) { return null; }
     }
 
     private static String resolveInstanceId() {

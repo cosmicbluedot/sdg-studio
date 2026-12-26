@@ -26,7 +26,6 @@
   },
   "ratchetBaseline": {
     "sdg-core/src/main/java/dev/sdg/core/generator/RowAssignmentPlanner.java": 704,
-    "sdg-core/src/main/java/dev/sdg/core/generator/TableCopulaRuntime.java": 556,
     "sdg-core/src/main/java/dev/sdg/core/parser/JdbcSchemaIntrospector.java": 703,
     "sdg-core/src/main/java/dev/sdg/core/profiler/ProfileApplier.java": 642,
     "sdg-core/src/main/java/dev/sdg/core/schema/SchemaDriftAnalyzer.java": 602,
@@ -44,7 +43,6 @@
     "sdg-ui/src/components/rules/RuleWizardModal.tsx": 657,
     "sdg-ui/src/components/rules/SplitsAndIntervalsAccordions.tsx": 811,
     "sdg-ui/src/components/rules/StateMachineRuleAccordion.tsx": 593,
-    "sdg-ui/src/components/rules/ruleOverviewSummaries.ts": 553,
     "sdg-ui/src/components/tables/ColumnGeneratorControls.tsx": 863
   },
   "allowedGlobalSpotBugsPatterns": [

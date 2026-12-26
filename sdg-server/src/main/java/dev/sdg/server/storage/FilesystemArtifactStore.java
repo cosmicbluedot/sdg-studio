@@ -65,6 +65,9 @@ public class FilesystemArtifactStore implements ArtifactStore {
 
     @Override
     public Path resolveArtifact(Path runOutputDir, String relativeFile) {
+        if (runOutputDir == null || relativeFile == null || relativeFile.isBlank()) {
+            throw new NoSuchElementException("Artifact not found: " + relativeFile);
+        }
         Path normRoot = runOutputDir.toAbsolutePath().normalize();
         Path target = normRoot.resolve(relativeFile).normalize();
         if (!target.startsWith(normRoot) || !Files.isRegularFile(target)) {
@@ -74,8 +77,22 @@ public class FilesystemArtifactStore implements ArtifactStore {
     }
 
     @Override
+    public ArtifactStream openArtifactRange(
+            String safeWorkspace,
+            String runId,
+            Path runOutputDir,
+            String relativeFile,
+            long startInclusive,
+            long endInclusive
+    ) throws IOException {
+        ArtifactStore.validateByteRange(startInclusive, endInclusive);
+        Path file = resolveArtifact(runOutputDir, relativeFile);
+        return ArtifactStore.openLocalArtifactRange(file, startInclusive, endInclusive);
+    }
+
+    @Override
     public void streamDirectoryZip(Path runOutputDir, OutputStream out) throws IOException {
-        if (!Files.isDirectory(runOutputDir)) {
+        if (runOutputDir == null || !Files.isDirectory(runOutputDir)) {
             throw new NoSuchElementException("Run output directory not found");
         }
         try (ZipOutputStream zos = new ZipOutputStream(out);

@@ -165,6 +165,11 @@ config:
   sessionTimeout: "8h"
   # Mark JSESSIONID cookie Secure (SERVER_SERVLET_SESSION_COOKIE_SECURE). Keep true behind HTTPS.
   sessionCookieSecure: true
+  # Optional Ed25519 PEM bundle path (SDG_SECURITY_ATTESTATION_KEY_PATH). In storage.mode=database
+  # (the default), multi-replica pods share sdg_crypto_keys automatically via JdbcKeyProvider; if
+  # set, the PEM seeds the DB ring on first boot. In storage.mode=filesystem with persistence.enabled,
+  # configmap defaults this to /app/runs/.keys/attestation-ed25519.pem.
+  attestationKeyPath: ""
 
 # ==============================================================================
 # Authentication & Enterprise OIDC SSO
@@ -242,7 +247,8 @@ artifacts:
 # ==============================================================================
 secrets:
   # Existing Kubernetes Secret providing optional SDG_MASK_SECRET and SDG_ENCRYPTION_KEY.
-  # Both keys are mounted as optional SecretKeyRefs so you may supply either or both.
+  # SDG_ENCRYPTION_KEY encrypts both webhook signing secrets and sdg_crypto_keys private signing
+  # keys at rest using AES-256-GCM. Both keys are mounted as optional SecretKeyRefs.
   existingSecret: ""
   maskSecretKey: "mask-secret"
   encryptionKeyKey: "encryption-key"

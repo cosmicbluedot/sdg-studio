@@ -36,7 +36,7 @@ public class PlatformDocsController {
     @SuppressWarnings("unchecked")
     private static String renderHtml(Map<String, Object> spec) {
         Map<String, Object> info = (Map<String, Object>) spec.getOrDefault("info", Map.of());
-        String apiVersion = HtmlUtils.htmlEscape(String.valueOf(info.getOrDefault("version", "0.5.0")));
+        String apiVersion = HtmlUtils.htmlEscape(String.valueOf(info.getOrDefault("version", "0.6.0")));
         Map<String, List<String>> byTag = new LinkedHashMap<>();
         Map<String, Object> paths = (Map<String, Object>) spec.getOrDefault("paths", Map.of());
         for (Map.Entry<String, Object> pathEntry : paths.entrySet()) {

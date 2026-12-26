@@ -35,8 +35,8 @@ SDG Studio ({{ .Chart.AppVersion }}) has been deployed to namespace {{ .Release.
 {{- if and (ne .Values.storage.mode "filesystem") (eq .Values.storage.metaDb.migrationMode "validate") }}
 
 4. DBA-Governed Metadata Schema (migrationMode=validate):
-  - Zero DDL is executed at runtime. Ensure all 15 sdg_* tables have been provisioned
-    using `java -jar sdg-server.jar --export-meta-ddl <dialect> --schema <schema>`
+  - Zero DDL is executed at runtime. Ensure all 17 sdg_* tables (including sdg_crypto_keys)
+    have been provisioned using `java -jar sdg-server.jar --export-meta-ddl <dialect> --schema <schema>`
     and the runtime DB user has SELECT/INSERT/UPDATE/DELETE grants.
 {{- end }}
 {{- if and (eq .Values.artifacts.backend "s3") (not .Values.artifacts.s3.bucket) }}

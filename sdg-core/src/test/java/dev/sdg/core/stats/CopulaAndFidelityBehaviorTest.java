@@ -567,7 +567,7 @@ class CopulaAndFidelityBehaviorTest {
     }
 
     // ---------------------------------------------------------------------
-    // NormalMath, GammaMath & DifferentialPrivacy
+    // NormalMath, GammaMath & JointExpQuantiles / DiscreteGaussianSampler
     // ---------------------------------------------------------------------
 
     @Test
@@ -594,28 +594,36 @@ class CopulaAndFidelityBehaviorTest {
     }
 
     @Test
-    void differentialPrivacyValidatesInputsAndPrivatizesHistogramsAndQuantiles() {
+    void jointExpQuantilesAndDiscreteGaussianValidateInputsAndPreserveMonotonicity() {
         SplittableRandom rng = new SplittableRandom(7L);
+        DiscreteGaussianSampler.EntropySource entropy = DiscreteGaussianSampler.EntropySource.fromRandomGenerator(rng);
 
-        assertThatThrownBy(() -> DifferentialPrivacy.laplaceNoise(-1.0, 1.0, rng)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> DifferentialPrivacy.laplaceNoise(Double.NaN, 1.0, rng)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> DifferentialPrivacy.laplaceNoise(1.0, 0.0, rng)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> DifferentialPrivacy.laplaceNoise(1.0, Double.NaN, rng)).isInstanceOf(IllegalArgumentException.class);
-        assertThat(DifferentialPrivacy.laplaceNoise(0.0, 1.0, rng)).isEqualTo(0.0);
+        assertThatThrownBy(() -> DiscreteGaussianSampler.sample(-1.0, rng)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> DiscreteGaussianSampler.sample(Double.NaN, rng)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> DiscreteGaussianSampler.sampleForRho(-1.0, 1.0, entropy)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> DiscreteGaussianSampler.sampleForRho(1.0, 0.0, entropy)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> DiscreteGaussianSampler.sampleForRho(1.0, Double.NaN, entropy)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(DiscreteGaussianSampler.sample(0.0, rng)).isZero();
+        assertThat(DiscreteGaussianSampler.sampleForRho(0.0, 1.0, entropy)).isZero();
 
-        Map<String, Long> hist = new LinkedHashMap<>();
-        hist.put("COMMON", 50L);
-        hist.put("RARE1", 2L);
-        hist.put("RARE2", 3L);
-        hist.put("NULL_VAL", null);
-        assertThat(DifferentialPrivacy.privatizeHistogram(hist, 2.0, 5, "OTHER", rng)).containsKey("COMMON");
-        assertThat(DifferentialPrivacy.privatizeHistogram(hist, 2.0, 5, "  ", rng)).doesNotContainKey("  ");
-        assertThat(DifferentialPrivacy.privatizeHistogram(hist, 2.0, 5, null, rng)).doesNotContainKey("OTHER");
+        assertThatThrownBy(() -> JointExpQuantiles.isotonicNonDecreasing(null)).isInstanceOf(NullPointerException.class);
+        assertThat(JointExpQuantiles.isotonicNonDecreasing(new double[0])).isEmpty();
+        double[] pava = JointExpQuantiles.isotonicNonDecreasing(new double[]{10.0, 4.0, 7.0, 7.0, 3.0});
+        for (int i = 1; i < pava.length; i++) {
+            assertThat(pava[i]).isGreaterThanOrEqualTo(pava[i - 1]);
+        }
 
-        assertThat(DifferentialPrivacy.privatizeQuantiles(new double[0], 1.0, 1.0, 0, 10, rng)).isEmpty();
-        assertThatThrownBy(() -> DifferentialPrivacy.privatizeQuantiles(new double[]{1, 2}, 1.0, 0.0, 0, 10, rng))
+        double[] sorted = {1.0, 2.0, 3.0, 4.0, 5.0};
+        assertThat(JointExpQuantiles.estimate(sorted, new double[0], 0.0, 10.0, 0.5, rng)).isEmpty();
+        assertThatThrownBy(() -> JointExpQuantiles.estimate(sorted, new double[]{0.5}, Double.NaN, 10.0, 0.5, rng))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> DifferentialPrivacy.privatizeQuantiles(new double[]{1, 2}, 1.0, Double.NaN, 0, 10, rng))
+        assertThatThrownBy(() -> JointExpQuantiles.estimate(sorted, new double[]{0.5}, 0.0, 10.0, 0.0, rng))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> JointExpQuantiles.estimate(sorted, new double[]{0.5}, 0.0, 10.0, Double.NaN, rng))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> JointExpQuantiles.estimateWithDpBounds(sorted, new double[]{0.5}, true, 5, 0.0, entropy))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> JointExpQuantiles.estimateBoundsDp(sorted, true, 5, -0.1, entropy))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

@@ -3,6 +3,7 @@ package dev.sdg.server.security;
 import dev.sdg.core.security.KeyProvider;
 import dev.sdg.core.security.LocalEd25519KeyProvider;
 import dev.sdg.server.SdgProperties;
+import dev.sdg.server.storage.StorageConfiguration;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
@@ -14,6 +15,9 @@ import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -66,8 +70,27 @@ public class SecurityConfig {
 
     @Bean
     public KeyProvider keyProvider(
+            StorageConfiguration.StorageBackend storageBackend,
+            ServerSecretService secrets,
             @Value("${sdg.security.attestation-key-path:}") String attestationKeyPath
     ) {
+        if (storageBackend.managedDataSource() != null) {
+            if (!secrets.secretCipher().isEnabled()) {
+                log.warn("SDG_ENCRYPTION_KEY is not configured; sdg_crypto_keys.private_key_enc will NOT be "
+                        + "encrypted at rest. Set SDG_ENCRYPTION_KEY for AES-256-GCM protection.");
+            }
+            TransactionTemplate txTemplate = storageBackend.transactionTemplate() != null
+                    ? storageBackend.transactionTemplate()
+                    : new TransactionTemplate(new DataSourceTransactionManager(storageBackend.managedDataSource()));
+            log.info("Initializing DB-backed multi-replica JdbcKeyProvider (engine={})", storageBackend.engineLabel());
+            return new JdbcKeyProvider(
+                    JdbcClient.create(storageBackend.managedDataSource()),
+                    txTemplate,
+                    storageBackend.distributedLockStore(),
+                    secrets.secretCipher(),
+                    attestationKeyPath
+            );
+        }
         if (attestationKeyPath != null && !attestationKeyPath.isBlank()) {
             Path keyPath = Path.of(attestationKeyPath.trim());
             log.info("Initializing persistent local Ed25519 KeyProvider at {}", keyPath);

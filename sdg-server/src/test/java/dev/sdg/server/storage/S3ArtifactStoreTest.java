@@ -33,17 +33,23 @@ class S3ArtifactStoreTest {
     private HttpServer mockS3;
     private Map<String, byte[]> objects;
     private List<String> authHeadersSeen;
+    private List<String> rangeHeadersSeen;
+    private volatile boolean ignoreRangeHeader;
     private S3ArtifactStore store;
 
     @BeforeEach
     void setUp() throws IOException {
         objects = new ConcurrentHashMap<>();
         authHeadersSeen = Collections.synchronizedList(new ArrayList<>());
+        rangeHeadersSeen = Collections.synchronizedList(new ArrayList<>());
+        ignoreRangeHeader = false;
 
         mockS3 = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         mockS3.createContext("/sdg-test-bucket", exchange -> {
             String auth = exchange.getRequestHeaders().getFirst("Authorization");
             if (auth != null) authHeadersSeen.add(auth);
+            String rangeHdr = exchange.getRequestHeaders().getFirst("Range");
+            if (rangeHdr != null) rangeHeadersSeen.add(rangeHdr);
 
             String method = exchange.getRequestMethod();
             String rawPath = exchange.getRequestURI().getRawPath();
@@ -98,6 +104,21 @@ class S3ArtifactStoreTest {
                 byte[] data = objects.get(key);
                 if (data == null) {
                     exchange.sendResponseHeaders(404, -1);
+                } else if (rangeHdr != null && !ignoreRangeHeader && rangeHdr.startsWith("bytes=")) {
+                    String[] parts = rangeHdr.substring(6).split("-", 2);
+                    long start = Long.parseLong(parts[0]);
+                    long end = Long.parseLong(parts[1]);
+                    if (data.length == 0 || start >= data.length) {
+                        exchange.getResponseHeaders().set("Content-Range", "bytes */" + data.length);
+                        exchange.sendResponseHeaders(416, -1);
+                    } else {
+                        int actualEnd = (int) Math.min(data.length - 1L, end);
+                        int len = actualEnd - (int) start + 1;
+                        exchange.getResponseHeaders().set("Content-Range",
+                                "bytes " + start + "-" + actualEnd + "/" + data.length);
+                        exchange.sendResponseHeaders(206, len);
+                        exchange.getResponseBody().write(data, (int) start, len);
+                    }
                 } else {
                     exchange.sendResponseHeaders(200, data.length);
                     exchange.getResponseBody().write(data);
@@ -243,5 +264,71 @@ class S3ArtifactStoreTest {
         authHeadersSeen.clear();
         assertThat(resolvedStore.isHealthy()).isTrue();
         assertThat(authHeadersSeen).anyMatch(h -> h.startsWith("AWS4-HMAC-SHA256 Credential=FILE_ACCESS_KEY/"));
+    }
+
+    @Test
+    void openArtifactRangeUsesHttpRangeAndHandles206_416_404_200AndLocalStaging() throws IOException {
+        byte[] payload = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ".getBytes(StandardCharsets.UTF_8);
+        objects.put("artifacts/acme/run-rng/big.sql", payload);
+        objects.put("artifacts/acme/run-rng/empty.sql", new byte[0]);
+        Path missingDir = tempDir.resolve("nonexistent-run-dir");
+
+        // 1. Remote 206 Partial Content slice
+        rangeHeadersSeen.clear();
+        try (ArtifactStore.ArtifactStream slice = store.openArtifactRange("acme", "run-rng", missingDir, "big.sql", 5L, 14L)) {
+            assertThat(slice.filename()).isEqualTo("big.sql");
+            assertThat(slice.contentLength()).isEqualTo(10L);
+            assertThat(slice.totalLength()).isEqualTo(payload.length);
+            assertThat(new String(slice.inputStream().readAllBytes(), StandardCharsets.UTF_8)).isEqualTo("56789ABCDE");
+        }
+        assertThat(rangeHeadersSeen).containsExactly("bytes=5-14");
+
+        // 2. Remote 416 on empty object (start=0) returns 0-byte stream with totalLength=0
+        try (ArtifactStore.ArtifactStream empty = store.openArtifactRange("acme", "run-rng", missingDir, "empty.sql", 0L, 128L)) {
+            assertThat(empty.contentLength()).isZero();
+            assertThat(empty.totalLength()).isZero();
+            assertThat(empty.inputStream().readAllBytes()).isEmpty();
+        }
+
+        // 3. Remote 416 when start >= total returns 0-byte stream with totalLength=payload.length
+        try (ArtifactStore.ArtifactStream pastEof = store.openArtifactRange("acme", "run-rng", missingDir, "big.sql", 999L, 1100L)) {
+            assertThat(pastEof.contentLength()).isZero();
+            assertThat(pastEof.totalLength()).isEqualTo(payload.length);
+            assertThat(pastEof.inputStream().readAllBytes()).isEmpty();
+        }
+
+        // 4. Remote 404 throws NoSuchElementException
+        assertThatThrownBy(() -> store.openArtifactRange("acme", "run-rng", missingDir, "missing.sql", 0L, 10L))
+                .isInstanceOf(NoSuchElementException.class);
+
+        // 5. Gateway ignoring Range (200 OK) skips startInclusive and caps at requested byte range
+        ignoreRangeHeader = true;
+        try (ArtifactStore.ArtifactStream fallback = store.openArtifactRange("acme", "run-rng", missingDir, "big.sql", 10L, 15L)) {
+            assertThat(fallback.contentLength()).isEqualTo(6L);
+            assertThat(fallback.totalLength()).isEqualTo(payload.length);
+            assertThat(new String(fallback.inputStream().readAllBytes(), StandardCharsets.UTF_8)).isEqualTo("ABCDEF");
+        }
+        try (ArtifactStore.ArtifactStream fallbackPast = store.openArtifactRange("acme", "run-rng", missingDir, "big.sql", 500L, 510L)) {
+            assertThat(fallbackPast.contentLength()).isZero();
+            assertThat(fallbackPast.inputStream().readAllBytes()).isEmpty();
+        }
+        ignoreRangeHeader = false;
+
+        // 6. Local staging short-circuits S3 HTTP call
+        Path localDir = store.allocateOutputDir("acme", "run-local-rng");
+        Files.writeString(localDir.resolve("local.sql"), "ABCDEFGHIJ", StandardCharsets.UTF_8);
+        rangeHeadersSeen.clear();
+        try (ArtifactStore.ArtifactStream localSlice = store.openArtifactRange("acme", "run-local-rng", localDir, "local.sql", 2L, 5L)) {
+            assertThat(localSlice.contentLength()).isEqualTo(4L);
+            assertThat(localSlice.totalLength()).isEqualTo(10L);
+            assertThat(new String(localSlice.inputStream().readAllBytes(), StandardCharsets.UTF_8)).isEqualTo("CDEF");
+        }
+        assertThat(rangeHeadersSeen).isEmpty();
+
+        // 7. Invalid range rejected
+        assertThatThrownBy(() -> store.openArtifactRange("acme", "run-rng", missingDir, "big.sql", -1L, 5L))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> store.openArtifactRange("acme", "run-rng", missingDir, "big.sql", 10L, 5L))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

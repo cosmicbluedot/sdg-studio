@@ -65,7 +65,7 @@ Open **http://localhost:8080**. Six sample projects (`enterprise-invariants`, `l
 
 ### Run the CLI (Container or Native Binary)
 
-Download Cosign-signed `sdg-linux-amd64`, `sdg-cli.jar`, or `sdg-server.jar` from [GitHub Releases](https://github.com/cosmicbluedot/sdg-studio/releases) (latest: **`v0.5.0`**), or build locally:
+Download Cosign-signed `sdg-linux-amd64`, `sdg-cli.jar`, or `sdg-server.jar` from [GitHub Releases](https://github.com/cosmicbluedot/sdg-studio/releases) (latest: **`v0.6.0`**), or build locally:
 
 ```bash
 podman build --target cli -t sdg-cli -f Containerfile .
@@ -93,7 +93,7 @@ podman run --rm -v ./examples:/app/examples -v ./output:/app/output sdg-cli \
 **What it isn't:**
 - **Not a deep-learning / LLM generative model:** It uses explicit rules, parametric/empirical distributions, Gaussian/Student-*t* copulas, and deterministic PRNGs—not GANs, diffusion models, or foundation models.
 - **Not a FIPS 140-3 validated hardware cryptographic module:** Built-in Format-Preserving Encryption (`FPE_*`) defaults to standard **NIST SP 800-38G AES-FF1** via BouncyCastle (`bcprov-jdk18on`, verified against all 9 official NIST CAVP test vectors), retains `LEGACY_FEISTEL` for backward compatibility, and falls back to keyed Feistel cycle walking on small domains (`< 1,000,000`) per NIST SP 800-38G Rev. 1 (see [ADR-0001](docs/adr/0001-format-preserving-cipher.md)).
-- **Early release maturity (`v0.5`):** SDG Studio is an active open-source project still accumulating real-world production mileage. Test carefully against staging schemas before pointing it at sensitive environments, keep `SDG_AUTH_MODE=oidc` enabled on any networked deployment, and keep the production-host guard enabled.
+- **Early release maturity (`v0.6`):** SDG Studio is an active open-source project still accumulating real-world production mileage. Test carefully against staging schemas before pointing it at sensitive environments, keep `SDG_AUTH_MODE=oidc` enabled on any networked deployment, and keep the production-host guard enabled.
 - **SDKs & Spring starter are source-distributed today:** `@sdg-studio/sdk`, `sdg-studio-client`, and `sdg-spring-boot-starter` are built, hardened, and tested in this repository but are not yet published to npm, PyPI, or Maven Central.
 
 ---
@@ -116,7 +116,7 @@ podman run --rm -v ./examples:/app/examples -v ./output:/app/output sdg-cli \
 
 ```bash
 helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
-  --version 0.5.0 \
+  --version 0.6.0 \
   --namespace sdg-studio --create-namespace \
   -f values-prod.yaml
 ```
@@ -125,7 +125,7 @@ helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio 
 
 ```yaml
 - name: SDG Schema Drift & Quality Gate
-  uses: cosmicbluedot/sdg-studio@v0.5.0
+  uses: cosmicbluedot/sdg-studio@v0.6.0
   with:
     project: examples/enterprise-invariants/sdg-project.yaml
     command: validate-and-generate
@@ -141,7 +141,7 @@ Every `v*` release publishes keyless Cosign signatures (`.sigstore.json` + OCI i
 
 ```bash
 # Verify multi-arch container image signature
-cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.5.0 \
+cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.6.0 \
   --certificate-identity-regexp "^https://github\.com/cosmicbluedot/sdg-studio/" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 

@@ -9,6 +9,7 @@ import dev.sdg.core.generator.DataMasker;
 import dev.sdg.core.generator.QualityReport;
 import dev.sdg.core.profiler.StatisticalProfile;
 import dev.sdg.core.security.LocalEd25519KeyProvider;
+import dev.sdg.core.stats.ZcdpBudgetLedger;
 import dev.sdg.exporters.ExportFormat;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.DriverManagementService;
@@ -80,16 +81,11 @@ class ComplianceAttestationServiceTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        props = new SdgProperties(
-                "SDG Studio",
-                tempDir.resolve("workspaces").toString(),
-                tempDir.resolve("drivers").toString(),
-                tempDir.resolve("output").toString(),
-                tempDir.resolve("runs").toString(),
-                tempDir.resolve("examples").toString(),
+        props = new SdgProperties("SDG Studio", tempDir.resolve("workspaces").toString(),
+                tempDir.resolve("drivers").toString(), tempDir.resolve("output").toString(),
+                tempDir.resolve("runs").toString(), tempDir.resolve("examples").toString(),
                 true, true, false, true, List.of(), 4, 120, "filesystem",
-                null, new SdgProperties.AuthProperties("none", null), null
-        );
+                null, new SdgProperties.AuthProperties("none", null), null);
         wsStore = new FilesystemWorkspaceStore(props);
         artifactStore = new FilesystemArtifactStore(props);
         runStore = new FilesystemRunStore(artifactStore);
@@ -262,23 +258,21 @@ class ComplianceAttestationServiceTest {
     @Test
     @SuppressWarnings("unchecked")
     void buildsAndRendersZeroPiiStatisticalProfileAttestation() throws Exception {
-        StatisticalProfile.PrivacySettings privacy = new StatisticalProfile.PrivacySettings(
-                true, 1.25, 12, 20, 4000, true, 99L);
+        StatisticalProfile.PrivacySettings privacy = new StatisticalProfile.PrivacySettings(true, 1.25, 12, 20, 4000, true, 99L);
         StatisticalProfile.ColumnStatProfile suppressedEmail = new StatisticalProfile.ColumnStatProfile(
-                "email", "STRING", 1000L, 0.01, 995L, null,
-                null, null, null, null, null, null, null,
+                "email", "STRING", 1000L, 0.01, 995L, null, null, null, null, null, null, null, null,
                 Map.of("alice@example.com", 10L), null, null, null, null, null, "EMAIL", true);
         assertThat(suppressedEmail.categoryCounts()).isNull();
 
         StatisticalProfile.TableStatProfile usersTable = new StatisticalProfile.TableStatProfile(
-                "users", 1000L, 1000L, List.of(suppressedEmail),
-                List.of(), List.of(), List.of(), List.of(), List.of());
+                "users", 1000L, 1000L, List.of(suppressedEmail), List.of(), List.of(), List.of(), List.of(), List.of());
         StatisticalProfile.PiiFinding finding = new StatisticalProfile.PiiFinding(
                 "users", "email", DataMasker.MaskStrategy.EMAIL, "CONTACT", "HIGH",
                 0.98, "NAME_AND_REGEX", "Matches RFC-5322 email pattern", "faker", "internet.emailAddress");
         StatisticalProfile profile = new StatisticalProfile(
-                1, Instant.now().toString(), "JDBC", "POSTGRESQL",
-                privacy, List.of(usersTable), List.of(finding), List.of("Zero raw values"));
+                1, Instant.now().toString(), "JDBC", "POSTGRESQL", privacy, List.of(usersTable),
+                List.of(finding), List.of("Zero raw values"),
+                StatisticalProfile.PrivacyProfileEnvelope.serverEnforcedZcdp(ZcdpBudgetLedger.fromEpsilon(1.25).receipt()));
 
         Map<String, Object> cert = attestationService.buildProfileAttestation("compliance-proj", profile);
         assertThat(cert.get("schemaVersion")).isEqualTo(2);
@@ -292,12 +286,10 @@ class ComplianceAttestationServiceTest {
         assertThat(cert.get("rawRowsRetained")).isEqualTo(0);
 
         assertThat((Map<String, Object>) cert.get("privacy"))
-                .containsEntry("differentialPrivacyEnabled", true)
-                .containsEntry("epsilon", 1.25)
-                .containsEntry("kAnonymityThreshold", 12)
-                .containsEntry("maxSampleRowsPerTable", 4000)
-                .containsEntry("suppressPiiHistograms", true)
-                .containsEntry("seed", 99L);
+                .containsEntry("differentialPrivacyEnabled", true).containsEntry("epsilon", 1.25)
+                .containsEntry("kAnonymityThreshold", 12).containsEntry("maxSampleRowsPerTable", 4000)
+                .containsEntry("suppressPiiHistograms", true).containsEntry("seed", 99L)
+                .containsEntry("trustTier", "SERVER_ENFORCED_ZCDP");
         List<Map<String, Object>> findings = (List<Map<String, Object>>) cert.get("piiFindings");
         assertThat(findings).hasSize(1);
         assertThat(findings.get(0))
@@ -328,12 +320,51 @@ class ComplianceAttestationServiceTest {
                 .isEqualTo(ComplianceAttestationService.CLASSIFICATION_UNVERIFIED_CLIENT_IMPORT);
         assertThat((List<?>) cert.get("piiFindings")).isEmpty();
         assertThat(((Map<String, Object>) cert.get("privacy")).get("epsilon")).isNull();
-        verifyCanonicalIntegrityAndSignature(cert);
+        assertUnsignedIntegrity(cert);
 
         assertThat(attestationService.toMarkdown(cert))
-                .contains("Differential Privacy Enabled:** `false`").doesNotContain("Epsilon (ε)");
+                .contains("Differential Privacy Enabled:** `false`", "Status:** `Not server-signed`",
+                        "- **Notice:** Unverified client import; not co-signed by server key.")
+                .doesNotContain("Epsilon (ε)", "## Integrity Verification\n\n- **Algorithm:");
         assertThat(attestationService.toHtml(cert))
-                .contains("Differential Privacy").doesNotContain("Epsilon");
+                .contains("Differential Privacy", "Integrity (Not server-signed)", "Notice: Unverified client import")
+                .doesNotContain("Epsilon");
+    }
+
+    @Test
+    void classifiesClientSelfAttestedAndLegacyProfilesWithoutServerCoSigning() throws Exception {
+        StatisticalProfile.PrivacySettings validDp = new StatisticalProfile.PrivacySettings(
+                true, 1.5, 10, 25, 5000, true, 42L);
+        ZcdpBudgetLedger.ZcdpReceipt receipt = ZcdpBudgetLedger.fromEpsilon(1.5).receipt();
+        StatisticalProfile.PrivacyProfileEnvelope selfEnv = new StatisticalProfile.PrivacyProfileEnvelope(
+                StatisticalProfile.PrivacyTrustTier.CLIENT_SELF_ATTESTED_ZCDP, receipt, null);
+
+        // Legacy null envelope & WASM-spoofed server envelope -> UNVERIFIED_CLIENT_IMPORT (unsigned)
+        for (StatisticalProfile p : List.of(
+                new StatisticalProfile(1, Instant.now().toString(), "JDBC", "POSTGRESQL", validDp, List.of(), List.of(), List.of(), null),
+                new StatisticalProfile(1, Instant.now().toString(), "BROWSER_WASM", "POSTGRESQL", validDp, List.of(), List.of(), List.of(),
+                        StatisticalProfile.PrivacyProfileEnvelope.serverEnforcedZcdp(receipt)),
+                new StatisticalProfile(1, Instant.now().toString(), "BROWSER_WASM", "DUCKDB",
+                        new StatisticalProfile.PrivacySettings(true, 1.5, 1, 25, 5000, true, 42L),
+                        List.of(), List.of(), List.of(), selfEnv))) {
+            Map<String, Object> cert = attestationService.buildProfileAttestation("compliance-proj", p);
+            assertThat(cert.get("protectionClassification"))
+                    .isEqualTo(ComplianceAttestationService.CLASSIFICATION_UNVERIFIED_CLIENT_IMPORT);
+            assertUnsignedIntegrity(cert);
+        }
+
+        // Valid CLIENT_SELF_ATTESTED_ZCDP -> CLIENT_SELF_ATTESTED_ZCDP (unsigned)
+        StatisticalProfile selfAttested = new StatisticalProfile(
+                1, Instant.now().toString(), "BROWSER_WASM", "DUCKDB",
+                validDp, List.of(), List.of(), List.of(), selfEnv);
+        Map<String, Object> selfCert = attestationService.buildProfileAttestation("compliance-proj", selfAttested);
+        assertThat(selfCert.get("protectionClassification"))
+                .isEqualTo(ComplianceAttestationService.CLASSIFICATION_CLIENT_SELF_ATTESTED_ZCDP);
+        assertThat(String.valueOf(selfCert.get("protectionPostureNotice")))
+                .contains("outside the server trust boundary", "not co-signed by the server");
+        assertUnsignedIntegrity(selfCert);
+        assertThat(attestationService.toMarkdown(selfCert)).contains("Status:** `Not server-signed`");
+        assertThat(attestationService.toHtml(selfCert)).contains("Integrity (Not server-signed)");
     }
 
     @Test
@@ -498,5 +529,20 @@ class ComplianceAttestationServiceTest {
         bodyWithoutIntegrity.remove("integrity");
         assertThat(recordedSha).isEqualTo(ContentHashing.sha256Hex(canonicalMapper.writeValueAsString(bodyWithoutIntegrity)));
         assertThat(attestationService.verifyAttestation(sealedCert)).isTrue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void assertUnsignedIntegrity(Map<String, Object> cert) {
+        Map<String, Object> integrity = (Map<String, Object>) cert.get("integrity");
+        assertThat(integrity).isNotNull()
+                .containsEntry("signed", false)
+                .containsEntry("notice", "Unverified client import; not co-signed by server key.")
+                .doesNotContainKeys("algorithm", "kid", "signature");
+        String recordedSha = (String) integrity.get("canonicalSha256");
+        assertThat(recordedSha).hasSize(64).matches("[0-9a-f]{64}");
+        Map<String, Object> bodyWithoutIntegrity = new LinkedHashMap<>(cert);
+        bodyWithoutIntegrity.remove("integrity");
+        assertThat(recordedSha).isEqualTo(ContentHashing.sha256Hex(canonicalMapper.writeValueAsString(bodyWithoutIntegrity)));
+        assertThat(attestationService.verifyAttestation(cert)).isFalse();
     }
 }

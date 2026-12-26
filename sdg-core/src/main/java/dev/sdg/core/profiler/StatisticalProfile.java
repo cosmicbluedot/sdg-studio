@@ -128,12 +128,13 @@ public record StatisticalProfile(
     ) {
         public PrivacySettings {
             if (differentialPrivacyEnabled) {
-                double eps = (epsilon == null || !Double.isFinite(epsilon) || epsilon <= 0.0) ? 2.0 : epsilon;
-                epsilon = Math.clamp(eps, 0.1, 100.0);
+                if (epsilon != null && Double.isFinite(epsilon) && epsilon > 0.0) {
+                    epsilon = Math.clamp(epsilon, 0.1, 100.0);
+                }
             } else if (epsilon != null && (!Double.isFinite(epsilon) || epsilon <= 0.0)) {
                 epsilon = null;
             }
-            kAnonymityThreshold = Math.clamp(kAnonymityThreshold <= 0 ? 5 : kAnonymityThreshold, 1, 10_000);
+            kAnonymityThreshold = Math.clamp(kAnonymityThreshold, 0, 10_000);
             maxEnumCardinality = Math.clamp(maxEnumCardinality <= 0 ? 25 : maxEnumCardinality, 2, 100);
             maxSampleRowsPerTable = Math.clamp(maxSampleRowsPerTable <= 0 ? 5_000 : maxSampleRowsPerTable, 50, 25_000);
         }
@@ -371,5 +372,62 @@ public record StatisticalProfile(
             throw new IllegalArgumentException("Profile JSON must not be blank");
         }
         return JSON_MAPPER.readValue(json, StatisticalProfile.class);
+    }
+
+    /**
+     * Clamps an untrusted client-supplied {@link StatisticalProfile} so it can never retain or
+     * claim {@link PrivacyTrustTier#SERVER_ENFORCED_ZCDP}. Preserves any {@code zcdpReceipt} and
+     * {@code algorithmVersion} for audit visibility while downgrading trust tier appropriately.
+     */
+    public static StatisticalProfile clampUntrustedImport(StatisticalProfile profile) {
+        if (profile == null) {
+            return null;
+        }
+        PrivacySettings p = profile.privacy();
+        PrivacyProfileEnvelope env = profile.privacyEnvelope();
+        boolean validDpSettings = p != null
+                && p.differentialPrivacyEnabled()
+                && p.epsilon() != null
+                && Double.isFinite(p.epsilon())
+                && p.epsilon() > 0.0
+                && p.suppressPiiHistograms()
+                && p.kAnonymityThreshold() >= 2;
+
+        PrivacyTrustTier clampedTier;
+        if (env == null) {
+            clampedTier = (p == null || !p.differentialPrivacyEnabled())
+                    ? PrivacyTrustTier.NON_DP_SUMMARY
+                    : PrivacyTrustTier.UNVERIFIED_CLIENT_IMPORT;
+        } else if (env.trustTier() == PrivacyTrustTier.SERVER_ENFORCED_ZCDP) {
+            clampedTier = PrivacyTrustTier.UNVERIFIED_CLIENT_IMPORT;
+        } else if (env.trustTier() == PrivacyTrustTier.CLIENT_SELF_ATTESTED_ZCDP) {
+            clampedTier = validDpSettings
+                    ? PrivacyTrustTier.CLIENT_SELF_ATTESTED_ZCDP
+                    : PrivacyTrustTier.UNVERIFIED_CLIENT_IMPORT;
+        } else {
+            clampedTier = env.trustTier();
+        }
+
+        PrivacyProfileEnvelope clampedEnv = new PrivacyProfileEnvelope(
+                clampedTier,
+                env != null ? env.zcdpReceipt() : null,
+                env != null ? env.algorithmVersion() : null
+        );
+        return new StatisticalProfile(
+                profile.schemaVersion(),
+                profile.generatedAt(),
+                profile.sourceKind(),
+                profile.dialect(),
+                profile.privacy(),
+                profile.tables(),
+                profile.piiFindings(),
+                profile.notes(),
+                clampedEnv
+        );
+    }
+
+    /** Returns a copy of this profile clamped as an untrusted client import. */
+    public StatisticalProfile asUntrustedClientImport() {
+        return clampUntrustedImport(this);
     }
 }

@@ -1,5 +1,6 @@
 package dev.sdg.core.profiler;
 
+import dev.sdg.core.config.ColumnRuleConfig;
 import dev.sdg.core.profiler.StatisticalProfile.CategoricalDepEstimate;
 import dev.sdg.core.profiler.StatisticalProfile.ColumnStatProfile;
 import dev.sdg.core.profiler.StatisticalProfile.CorrelationEstimate;
@@ -308,7 +309,7 @@ final class MultivariateDependencyEstimator {
         );
     }
 
-    List<TimeSeriesEstimate> estimateTimeSeries() {
+    List<TimeSeriesEstimate> estimateTimeSeries(List<ColumnStatProfile> colProfiles) {
         if (reservoirPartHash == null || reservoirOrderKey == null || reservoirSize < 40) return List.of();
         boolean dp = privacy.differentialPrivacyEnabled();
 
@@ -366,9 +367,23 @@ final class MultivariateDependencyEstimator {
                 phi = PrivacyReleaseSupport.noisedCorrelation(phi, pairs, ledger, colTsRho * 0.85, tsLabel + ".phi", entropy);
             }
             if (Math.abs(phi) < 0.45) continue;
-            double meanDelta = sumDelta / pairs;
-            double residVar = Math.max(0.0, vy * (1.0 - phi * phi));
-            double shock = Math.sqrt(residVar);
+            double meanDelta;
+            double shock;
+            if (dp) {
+                ColumnStatProfile cp = (colProfiles != null && i < colProfiles.size()) ? colProfiles.get(i) : null;
+                double q25 = cp != null ? interpolateQuantile(cp.quantiles(), 0.25) : Double.NaN;
+                double q75 = cp != null ? interpolateQuantile(cp.quantiles(), 0.75) : Double.NaN;
+                double sigmaY = (Double.isFinite(q25) && Double.isFinite(q75)) ? (q75 - q25) / 1.349 : Double.NaN;
+                if (!Double.isFinite(sigmaY) || sigmaY <= 0.0) {
+                    sigmaY = (cp != null && cp.stdDev() != null && Double.isFinite(cp.stdDev())) ? cp.stdDev() : 0.0;
+                }
+                meanDelta = 0.0;
+                shock = Math.max(0.0, sigmaY) * Math.sqrt(Math.max(0.0, 1.0 - phi * phi));
+            } else {
+                meanDelta = sumDelta / pairs;
+                double residVar = Math.max(0.0, vy * (1.0 - phi * phi));
+                shock = Math.sqrt(residVar);
+            }
             out.add(new TimeSeriesEstimate(
                     st.col().name(), partColName, phi,
                     PrivacyReleaseSupport.round4(meanDelta),
@@ -377,6 +392,27 @@ final class MultivariateDependencyEstimator {
             ));
         }
         return out;
+    }
+
+    private static double interpolateQuantile(List<ColumnRuleConfig.QuantilePoint> quantiles, double targetP) {
+        if (quantiles == null || quantiles.isEmpty()) {
+            return Double.NaN;
+        }
+        ColumnRuleConfig.QuantilePoint prev = null;
+        for (ColumnRuleConfig.QuantilePoint cur : quantiles) {
+            if (cur == null || !Double.isFinite(cur.getP()) || !Double.isFinite(cur.getValue())) {
+                continue;
+            }
+            if (cur.getP() >= targetP) {
+                if (prev == null || cur.getP() <= prev.getP()) {
+                    return cur.getValue();
+                }
+                double frac = (targetP - prev.getP()) / (cur.getP() - prev.getP());
+                return prev.getValue() + frac * (cur.getValue() - prev.getValue());
+            }
+            prev = cur;
+        }
+        return prev != null ? prev.getValue() : Double.NaN;
     }
 
     private static int find(int[] p, int x) {

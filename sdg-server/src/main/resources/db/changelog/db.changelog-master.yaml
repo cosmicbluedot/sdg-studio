@@ -13,3 +13,7 @@ databaseChangeLog:
       file: db/changelog/006-webhooks.yaml
   - include:
       file: db/changelog/007-webhook-deliveries.yaml
+  - include:
+      file: db/changelog/008-crypto-keys.yaml
+  - include:
+      file: db/changelog/009-runs-exported-files.yaml

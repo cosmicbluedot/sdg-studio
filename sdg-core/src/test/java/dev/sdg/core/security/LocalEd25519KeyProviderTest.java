@@ -167,4 +167,69 @@ class LocalEd25519KeyProviderTest {
         assertThat(dek.encryptedDek()).containsExactly(1, 2, 3);
         assertThat(dek.plaintextDek()).containsExactly(4, 5, 6);
     }
+
+    @Test
+    void retainsRetiredVerifyOnlyPublicKeysAcrossPemRotationsAndRestarts(@TempDir Path tempDir) throws Exception {
+        Path keyFile = tempDir.resolve("keys").resolve("attestation-ring.pem");
+        LocalEd25519KeyProvider provider = LocalEd25519KeyProvider.loadOrGenerate(keyFile);
+        String kid1 = provider.activeSigningKey("attestation").kid();
+        byte[] payload1 = "attestation-v1".getBytes(StandardCharsets.UTF_8);
+        byte[] sig1 = provider.sign(kid1, payload1);
+
+        String kid2 = provider.rotateKey().kid();
+        byte[] payload2 = "attestation-v2".getBytes(StandardCharsets.UTF_8);
+        byte[] sig2 = provider.sign(kid2, payload2);
+
+        String kid3 = provider.rotateKey().kid();
+        byte[] payload3 = "attestation-v3".getBytes(StandardCharsets.UTF_8);
+        byte[] sig3 = provider.sign(kid3, payload3);
+
+        // Reload from disk and verify entire 3-key ring survived restart
+        LocalEd25519KeyProvider reloaded = LocalEd25519KeyProvider.loadOrGenerate(keyFile);
+        assertThat(reloaded.activeSigningKey("attestation").kid()).isEqualTo(kid3);
+        List<KeyProvider.PublicJwk> keys = reloaded.verificationKeys();
+        assertThat(keys).hasSize(3);
+        assertThat(keys.get(0).kid()).isEqualTo(kid3);
+        assertThat(keys.get(0).status()).isEqualTo(KeyProvider.STATUS_ACTIVE);
+        assertThat(keys.stream().skip(1).map(KeyProvider.PublicJwk::kid))
+                .containsExactlyInAnyOrder(kid1, kid2);
+        assertThat(keys.stream().skip(1).map(KeyProvider.PublicJwk::status))
+                .containsOnly(KeyProvider.STATUS_VERIFY_ONLY);
+
+        assertThat(reloaded.verify(kid1, payload1, sig1)).isTrue();
+        assertThat(reloaded.verify(kid2, payload2, sig2)).isTrue();
+        assertThat(reloaded.verify(kid3, payload3, sig3)).isTrue();
+        assertThatThrownBy(() -> reloaded.sign(kid1, payload1))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("verify-only");
+
+        // Duplicate PUBLIC KEY block matching the active key must never downgrade active key to verify-only
+        String pem = Files.readString(keyFile, StandardCharsets.UTF_8);
+        int firstPubStart = pem.indexOf("-----BEGIN PUBLIC KEY-----");
+        int firstPubEnd = pem.indexOf("-----END PUBLIC KEY-----") + "-----END PUBLIC KEY-----".length();
+        String duplicatedActivePem = pem + "\n" + pem.substring(firstPubStart, firstPubEnd) + "\n";
+        LocalEd25519KeyProvider fromDup = LocalEd25519KeyProvider.fromPem(duplicatedActivePem);
+        assertThat(fromDup.verificationKeys()).hasSize(3);
+        assertThat(fromDup.verificationKeys().get(0).kid()).isEqualTo(kid3);
+        assertThat(fromDup.verificationKeys().get(0).status()).isEqualTo(KeyProvider.STATUS_ACTIVE);
+        byte[] postDupSig = fromDup.sign(kid3, payload3);
+        assertThat(fromDup.verify(kid3, payload3, postDupSig)).isTrue();
+    }
+
+    @Test
+    void rotateKeyLeavesInMemoryStateIntactWhenPemPersistenceFails(@TempDir Path tempDir) throws Exception {
+        Path keyFile = tempDir.resolve("keys").resolve("attestation.pem");
+        LocalEd25519KeyProvider provider = LocalEd25519KeyProvider.loadOrGenerate(keyFile);
+        String originalKid = provider.activeSigningKey("attestation").kid();
+
+        // Replace file with a non-empty directory so Files.move(..., REPLACE_EXISTING) fails with IOException
+        Files.delete(keyFile);
+        Files.createDirectories(keyFile);
+        Files.writeString(keyFile.resolve("blocker.txt"), "keep-dir-non-empty", StandardCharsets.UTF_8);
+
+        assertThatThrownBy(provider::rotateKey)
+                .isInstanceOf(java.io.UncheckedIOException.class);
+        assertThat(provider.activeSigningKey("attestation").kid()).isEqualTo(originalKid);
+        assertThat(provider.verificationKeys()).hasSize(1);
+    }
 }

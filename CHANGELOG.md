@@ -6,6 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
+### Security
+- **Attestation & Profile Import Trust Boundary (`R1.1`):**
+  - Clamped untrusted HTTP client imports on `POST /api/v1/projects/{name}/profile/import` and `POST /api/v1/projects/{project}/profile/attestation` (`StatisticalProfile.clampUntrustedImport`) so client payloads can never retain or escalate to `SERVER_ENFORCED_ZCDP` or be co-signed with the server's signing key.
+  - Added explicit `CLIENT_SELF_ATTESTED_ZCDP` classification handling in `ComplianceAttestationService.classifyProfileProtection` and unsigned (`"signed": false`) certificate/Markdown/HTML rendering for unverified or client-attested imports.
+  - Added `ES256` (`EC` / `P-256` via `EcdsaP256KeySupport`) signing and verification dispatch alongside `EdDSA` (`OKP` / `Ed25519`), enforcing JWK `alg`/`kty`/`crv` binding to prevent algorithm confusion.
+- **Multi-Replica Kubernetes JWKS Ring (`R1.2`):**
+  - Added `sdg_crypto_keys` (`008-crypto-keys.yaml`, bringing the metadata schema to 17 tables) and `JdbcKeyProvider` coordinated via `sdg_dist_locks` and `SecretCipher` AES-256-GCM encryption so multi-replica deployments share a single active signing key and retired `verify-only` JWKS keys.
+  - Fixed `LocalEd25519KeyProvider.persistPemBundle` and `parsePemBundle` to retain retired `verify-only` public keys across rotations and restarts and persist before mutating in-memory state.
+- **Zero-PII Profiler DP Post-Processing & Laplace Cleanup (`R1.3`):**
+  - Eliminated unnoised raw-sum moments inside `SERVER_ENFORCED_ZCDP` profiles for `CardinalityEstimate` (`mean`, `variance`, `dispersion` via CKS20 Discrete Gaussian histogram post-processing in `ZeroPiiJdbcProfiler`) and `TimeSeriesEstimate` (`meanDelta`, `shockStdDev` derived from `JointExpQuantiles` post-processing in `MultivariateDependencyEstimator`).
+  - Moved `isotonicNonDecreasing` into `JointExpQuantiles` and removed `DifferentialPrivacy.java` and its public float64 Laplace methods.
+- **Fail-Closed Copy & Mask PII Policy Gate & KeyProvider Attestations (`#50`):**
+  - Added fail-closed Copy & Mask PII policy reporting (`POST /api/v1/projects/{project}/copy-mask/policy-report`), `KeyProvider` Ed25519/JWKS attestations, and the CKS20 zCDP privacy ledger.
+
+### Added & Changed
+- **Studio Surface Grammar, Compound ER-DAG Graph & Workbench Redesign (`#55`, `#59`, `#60`):**
+  - Introduced the 5-primitive Studio Surface Grammar kit (`StudioDrawer`, unified Save/Undo/Diff bar, Day-0 onboarding, `RunLauncher` execution parity, and Copy & Mask PII Matrix).
+  - Rebuilt Schema into a 2-tab ledger (`Project Scope` and `All Tables` returning full schema catalogs when scoped), unified Rules & Gates into a 3-tab workbench with an in-place 2-pane table rules drawer across `Schema`, `Graph`, and `Rules & Gates`, and upgraded Copy & Mask to a 2-tab workbench with a full-width launch bar.
+  - Added compound ER-DAG graph layout with collapsible schema groups, star-hub portal pills, and Canvas2D edge rendering for large schemas, and refreshed user guide screenshots.
+- **Schema `0.6`, Draft 2020-12 JSON Schema Sync, Datafaker Expansion & Bounded Preview Streaming (`#49`, `#51`, `#56`, `#57`):**
+  - Modularized config validation, Copy & Mask orchestration, CLI, and studio views (`#49`).
+  - Added `schemaVersion: "0.6"`, Draft 2020-12 `sdg-project.schema.json` sync, OpenAPI execution parity options (`workers`, `parquetCompression`, `parquetLogicalTypes`, `noManifest`), and the CLI benchmark regression gate (`#51`).
+  - Expanded the Datafaker catalog to 95 providers and flattened Templates & Quality Gates UX (`#57`), and fixed bounded artifact preview streaming, media types, and GB size formatting (`#56`).
+- **S3 `N+1` Elimination & HTTP `Range` Artifact Previews (`R1.4`):**
+  - Added `exported_files_json` (`009-runs-exported-files.yaml`) to `sdg_runs` and dialect-portable `JdbcRunStore` pagination (`findPage`, `countRuns`, `countRunsByWorkspace`) with RBAC-aware cursor pagination (`GenerationJobService.listRunsPage`) so run listings fire zero S3 `ListObjectsV2` calls.
+  - Added `ArtifactStore.openArtifactRange` and HTTP `Range: bytes=0-N` reads in `S3ArtifactStore` for bounded `?maxBytes=` artifact previews.
+- **Dependency Updates (`#52`, `#53`, `#54`):**
+  - Bumped TypeScript in `sdg-sdk-ts` (`5.9.3 -> 7.1.2`), UI dependencies, and Maven minor/patch dependencies.
+- **Code Hygiene Ratchet & Version Sync Guard:**
+  - Graduated `TableCopulaRuntime.java` (extracted `TableCopulaMetadataHelper.java`) and `ruleOverviewSummaries.ts` (extracted `ruleOverviewSummaryHelpers.ts`), ratcheting `scripts/code-hygiene-baseline.json` from `21` to `19` entries.
+  - Added zero-dependency `scripts/check-version-sync.mjs` and unit tests wired into `ci.yml` and `release.yml` to enforce lockstep versions across all 16 release manifests.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added
@@ -145,7 +179,8 @@ Initial open-source SemVer baseline of **SDG Studio** (Apache License 2.0) — a
 - **Sandboxed SpEL, SQL & Vault Guards:** Bounded 1,024-entry SpEL compilation cache inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; `SqlSafetyGuard` blocks `\'`, `$$`, `#`, and `SELECT` subqueries; `SecretReferenceResolver` confines `file:` via `toRealPath()`, allowlists `env:` prefixes, and rejects encoded traversal/query tokens in Vault paths.
 - **Static Analysis, Coverage & Supply-Chain Gates:** `maven-enforcer-plugin`, `spotbugs-maven-plugin`, script-only Maven Wrapper (`./mvnw`), ArchUnit bytecode boundary rules, per-module & per-package JaCoCo Line+Branch gates, optional PITest mutation profile (`-Pmutation`), strict Biome & TypeScript checks, full-UI Vitest coverage, least-privilege SHA-pinned GitHub Actions, Trivy `CRITICAL` image gates, CodeQL SAST, CycloneDX SBOMs, and keyless Sigstore provenance & SBOM attestations.
 
-[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.2.3...v0.3.0

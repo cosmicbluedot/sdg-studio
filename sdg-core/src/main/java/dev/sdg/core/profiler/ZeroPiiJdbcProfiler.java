@@ -4,6 +4,7 @@ import dev.sdg.core.dialect.DatabaseDialect;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.profiler.StatisticalProfile.*;
 import dev.sdg.core.schema.*;
+import dev.sdg.core.stats.DiscreteGaussianSampler;
 import dev.sdg.core.stats.DiscreteGaussianSampler.EntropySource;
 import dev.sdg.core.stats.ZcdpBudgetLedger;
 import org.slf4j.Logger;
@@ -216,35 +217,47 @@ public final class ZeroPiiJdbcProfiler {
             int releasedMin;
             int releasedMax;
             long releasedParents;
+            double mean;
+            double variance;
             if (dp) {
                 String fkLabel = child.id().qualifiedName() + ".fk." + fk.targetTable().qualifiedName();
                 releasedParents = PrivacyReleaseSupport.noisedCount(
-                        totalParents, ledger, perFkRho * 0.25, fkLabel + ".parents", entropy);
+                        totalParents, ledger, perFkRho * 0.20, fkLabel + ".parents", entropy);
                 double[] expanded = expandSortedHistogram(hist, totalParents);
                 double[] qBounds = PrivacyReleaseSupport.privatizeQuantiles(
                         expanded, new double[]{0.05, 0.95}, true, privacy.kAnonymityThreshold(),
-                        ledger, perFkRho * 0.75, fkLabel + ".bounds", entropy);
+                        ledger, perFkRho * 0.55, fkLabel + ".bounds", entropy);
                 releasedMin = Math.max(0, (int) Math.floor(qBounds[0]));
                 releasedMax = Math.max(releasedMin, (int) Math.ceil(qBounds[1]));
+
+                double histRho = perFkRho * 0.25;
+                if (releasedMax <= releasedMin) {
+                    mean = releasedMin;
+                    variance = 0.0;
+                } else {
+                    double[] moments = computeDpHistogramMoments(
+                            hist, releasedMin, releasedMax, privacy.kAnonymityThreshold(),
+                            ledger, histRho, fkLabel + ".hist", entropy);
+                    mean = moments[0];
+                    variance = moments[1];
+                }
             } else {
                 releasedMin = hist.firstKey();
                 releasedMax = hist.lastKey();
                 releasedParents = totalParents;
-            }
 
-            double sum = 0.0;
-            for (Map.Entry<Integer, Long> e : hist.entrySet()) {
-                double c = dp ? Math.clamp(e.getKey(), releasedMin, releasedMax) : e.getKey();
-                sum += c * e.getValue();
+                double sum = 0.0;
+                for (Map.Entry<Integer, Long> e : hist.entrySet()) {
+                    sum += (double) e.getKey() * e.getValue();
+                }
+                mean = sum / totalParents;
+                double sumSqDiff = 0.0;
+                for (Map.Entry<Integer, Long> e : hist.entrySet()) {
+                    double diff = e.getKey() - mean;
+                    sumSqDiff += diff * diff * e.getValue();
+                }
+                variance = sumSqDiff / totalParents;
             }
-            double mean = sum / totalParents;
-            double sumSqDiff = 0.0;
-            for (Map.Entry<Integer, Long> e : hist.entrySet()) {
-                double c = dp ? Math.clamp(e.getKey(), releasedMin, releasedMax) : e.getKey();
-                double diff = c - mean;
-                sumSqDiff += diff * diff * e.getValue();
-            }
-            double variance = sumSqDiff / totalParents;
 
             String recDist = "UNIFORM";
             Double dispersion = null;
@@ -269,6 +282,69 @@ public final class ZeroPiiJdbcProfiler {
             ));
         }
         return out;
+    }
+
+    private static double[] computeDpHistogramMoments(
+            TreeMap<Integer, Long> hist,
+            int releasedMin,
+            int releasedMax,
+            int kThreshold,
+            ZcdpBudgetLedger ledger,
+            double histRho,
+            String label,
+            EntropySource entropy
+    ) {
+        long span = (long) releasedMax - releasedMin + 1L;
+        int bins = span <= 32L ? (int) span : 32;
+        double width = (double) span / bins;
+
+        double[] centers = new double[bins];
+        for (int b = 0; b < bins; b++) {
+            centers[b] = span <= 32L
+                    ? releasedMin + b
+                    : releasedMin + (b + 0.5) * width - 0.5;
+        }
+
+        long[] rawBin = new long[bins];
+        for (Map.Entry<Integer, Long> e : hist.entrySet()) {
+            long clamped = Math.clamp(e.getKey(), (long) releasedMin, (long) releasedMax);
+            int b = span <= 32L
+                    ? (int) (clamped - releasedMin)
+                    : (int) Math.min(bins - 1L, ((clamped - releasedMin) * bins) / span);
+            rawBin[b] += e.getValue();
+        }
+
+        double spentHistRho = ledger.spend(label, histRho);
+        // Replace-one L2 sensitivity is sqrt(2) -> sigma^2 = 1 / spentHistRho = 1^2 / (2 * 0.5 * spentHistRho)
+        double sigma = Math.sqrt(1.0 / spentHistRho);
+        double threshold = Math.max(
+                Math.max(1, kThreshold),
+                sigma * Math.sqrt(2.0 * Math.log(Math.max(2, bins) / 0.05))
+        );
+
+        long[] retainedWeights = new long[bins];
+        double totalWeight = 0.0;
+        double weightedSum = 0.0;
+        for (int b = 0; b < bins; b++) {
+            long noisy = rawBin[b] + DiscreteGaussianSampler.sampleForRho(1.0, spentHistRho * 0.5, entropy);
+            if (noisy >= threshold) {
+                retainedWeights[b] = noisy;
+                totalWeight += noisy;
+                weightedSum += centers[b] * noisy;
+            }
+        }
+        if (totalWeight <= 0.0) {
+            return new double[]{0.5 * (releasedMin + releasedMax), 0.0};
+        }
+        double mean = weightedSum / totalWeight;
+        double weightedSqDiff = 0.0;
+        for (int b = 0; b < bins; b++) {
+            if (retainedWeights[b] > 0L) {
+                double diff = centers[b] - mean;
+                weightedSqDiff += diff * diff * retainedWeights[b];
+            }
+        }
+        return new double[]{mean, weightedSqDiff / totalWeight};
     }
 
     private static double[] expandSortedHistogram(TreeMap<Integer, Long> hist, long totalParents) {

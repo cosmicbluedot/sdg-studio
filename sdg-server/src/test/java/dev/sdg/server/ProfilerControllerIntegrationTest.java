@@ -16,6 +16,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -112,8 +113,46 @@ class ProfilerControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(importReq)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profile.privacyEnvelope.trustTier").value("UNVERIFIED_CLIENT_IMPORT"))
                 .andExpect(jsonPath("$.applyResult.updatedConfig.masking.tables['public.customers'].email").value("EMAIL"))
                 .andExpect(jsonPath("$.applyResult.updatedConfig.tables['public.customers'].columns.ssn.provider").value("id.testSsn"));
+
+        // 2b. Importing CLIENT_SELF_ATTESTED_ZCDP preserves tier iff DP controls are valid
+        ObjectNode selfAttestedProfile = (ObjectNode) csvNode.get("profile").deepCopy();
+        selfAttestedProfile.putObject("privacyEnvelope")
+                .put("trustTier", "CLIENT_SELF_ATTESTED_ZCDP")
+                .put("algorithmVersion", "zcdp-cks20-v1");
+        ObjectNode selfImportReq = mapper.createObjectNode();
+        selfImportReq.set("profile", selfAttestedProfile);
+        mvc.perform(post("/api/v1/projects/phase2-ws/profile/import")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(selfImportReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profile.privacyEnvelope.trustTier").value("CLIENT_SELF_ATTESTED_ZCDP"));
+
+        // 2c. Importing CLIENT_SELF_ATTESTED_ZCDP with invalid epsilon (0, -1, NaN, Infinity, null) or k <= 0 clamps to UNVERIFIED_CLIENT_IMPORT
+        for (String badPrivacy : List.of(
+                "{\"differentialPrivacyEnabled\":true,\"epsilon\":0,\"kAnonymityThreshold\":5,\"suppressPiiHistograms\":true}",
+                "{\"differentialPrivacyEnabled\":true,\"epsilon\":-1,\"kAnonymityThreshold\":5,\"suppressPiiHistograms\":true}",
+                "{\"differentialPrivacyEnabled\":true,\"epsilon\":\"NaN\",\"kAnonymityThreshold\":5,\"suppressPiiHistograms\":true}",
+                "{\"differentialPrivacyEnabled\":true,\"epsilon\":\"Infinity\",\"kAnonymityThreshold\":5,\"suppressPiiHistograms\":true}",
+                "{\"differentialPrivacyEnabled\":true,\"epsilon\":null,\"kAnonymityThreshold\":5,\"suppressPiiHistograms\":true}",
+                "{\"differentialPrivacyEnabled\":true,\"epsilon\":1.5,\"kAnonymityThreshold\":0,\"suppressPiiHistograms\":true}",
+                "{\"differentialPrivacyEnabled\":true,\"epsilon\":1.5,\"kAnonymityThreshold\":-3,\"suppressPiiHistograms\":true}"
+        )) {
+            ObjectNode badProfile = (ObjectNode) csvNode.get("profile").deepCopy();
+            badProfile.set("privacy", mapper.readTree(badPrivacy));
+            badProfile.putObject("privacyEnvelope")
+                    .put("trustTier", "CLIENT_SELF_ATTESTED_ZCDP")
+                    .put("algorithmVersion", "zcdp-cks20-v1");
+            ObjectNode badImportReq = mapper.createObjectNode();
+            badImportReq.set("profile", badProfile);
+            mvc.perform(post("/api/v1/projects/phase2-ws/profile/import")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(badImportReq)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.profile.privacyEnvelope.trustTier").value("UNVERIFIED_CLIENT_IMPORT"));
+        }
 
         // 3. Auto-PII scan & draft-only apply
         String scanResp = mvc.perform(post("/api/v1/projects/phase2-ws/pii/scan"))

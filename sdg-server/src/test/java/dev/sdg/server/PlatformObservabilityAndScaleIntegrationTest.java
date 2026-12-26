@@ -1,12 +1,23 @@
 package dev.sdg.server;
 
 import dev.sdg.exporters.ExportFormat;
+import dev.sdg.server.jobs.CopyMaskOrchestrator;
+import dev.sdg.server.jobs.GenerationOrchestrator;
+import dev.sdg.server.jobs.RunEventBroadcaster;
+import dev.sdg.server.security.AuthorizationService;
+import dev.sdg.server.security.InMemorySecurityRepository;
+import dev.sdg.server.security.ProjectRole;
+import dev.sdg.server.security.SdgPrincipal;
+import dev.sdg.server.security.SecurityRepository;
+import dev.sdg.server.storage.AuditStore;
 import dev.sdg.server.storage.DistributedLockStore;
 import dev.sdg.server.storage.FilesystemArtifactStore;
+import dev.sdg.server.storage.IdempotencyStore;
 import dev.sdg.server.storage.JdbcRunStore;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
 import dev.sdg.server.storage.StorageConfiguration;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,16 +25,23 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -56,6 +74,13 @@ class PlatformObservabilityAndScaleIntegrationTest {
     @Autowired DistributedLockStore lockStore;
     @Autowired RunStore runStore;
     @Autowired FilesystemArtifactStore artifactStore;
+    @Autowired WorkspaceService workspaceService;
+    @Autowired AuditStore auditStore;
+    @Autowired IdempotencyStore idempotencyStore;
+    @Autowired RunEventBroadcaster broadcaster;
+    @Autowired GenerationOrchestrator generationOrchestrator;
+    @Autowired CopyMaskOrchestrator copyMaskOrchestrator;
+    @Autowired SdgProperties props;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
@@ -261,5 +286,130 @@ class PlatformObservabilityAndScaleIntegrationTest {
                 .query(String.class).single();
         assertThat(liveStatus).isEqualTo("RUNNING");
         assertThat(deadStatus).isEqualTo("INTERRUPTED");
+    }
+
+    @Test
+    void paginatesRunsViaSqlCursorSupportsRbacFilteringAndServesBoundedRangeMaxBytesPreviews() throws Exception {
+        mvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"plat-page-a\",\"dialect\":\"POSTGRESQL\",\"seed\":1,\"defaultRows\":1}"))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"plat-page-b\",\"dialect\":\"POSTGRESQL\",\"seed\":2,\"defaultRows\":1}"))
+                .andExpect(status().isCreated());
+
+        Instant base = Instant.now().minusSeconds(300);
+        for (int i = 1; i <= 3; i++) {
+            String runId = "run-pa-" + i;
+            Path outDir = runStore.allocateOutputDir("plat-page-a", runId);
+            if (i == 1) {
+                Files.writeString(outDir.resolve("utf8.sql"), "SELECT 'héllo-world-0123456789';", StandardCharsets.UTF_8);
+            }
+            RunRecord rec = new RunRecord(runId, "plat-page-a", List.of(ExportFormat.SQL), outDir, base.plusSeconds(i * 10L));
+            rec.setStatus("COMPLETED");
+            rec.setFinishedAt(base.plusSeconds(i * 10L + 1));
+            if (i == 1) {
+                rec.setFileDetails(runStore.collectFileDetails(outDir));
+                rec.setExportedFiles(List.of("utf8.sql"));
+            }
+            runStore.persist(rec);
+        }
+        RunRecord rb1 = new RunRecord("run-pb-1", "plat-page-b", List.of(ExportFormat.SQL),
+                runStore.allocateOutputDir("plat-page-b", "run-pb-1"), base.plusSeconds(25));
+        rb1.setStatus("COMPLETED");
+        rb1.setFinishedAt(base.plusSeconds(26));
+        runStore.persist(rb1);
+
+        // 1. Project-scoped SQL cursor pagination
+        String p1Str = mvc.perform(get("/api/v1/projects/plat-page-a/runs?limit=2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.hasMore").value(true))
+                .andExpect(jsonPath("$.total").value(3))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode p1 = mapper.readTree(p1Str);
+        assertThat(p1.get("data").get(0).get("runId").asText()).isEqualTo("run-pa-3");
+        assertThat(p1.get("data").get(1).get("runId").asText()).isEqualTo("run-pa-2");
+
+        String p2Str = mvc.perform(get("/api/v1/projects/plat-page-a/runs?limit=2&cursor=" + p1.get("nextCursor").asText()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.hasMore").value(false))
+                .andExpect(jsonPath("$.total").value(3))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(mapper.readTree(p2Str).get("data").get(0).get("runId").asText()).isEqualTo("run-pa-1");
+
+        // 2. Global /api/v1/runs invalid cursor -> 400 and huge near-MAX_VALUE cursor -> empty page (no overflow)
+        mvc.perform(get("/api/v1/runs?cursor=bad-cursor"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("bad_request"));
+
+        String nearMaxCursor = CursorPage.encodeOffset(Integer.MAX_VALUE - 1);
+        mvc.perform(get("/api/v1/runs?cursor=" + nearMaxCursor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isEmpty())
+                .andExpect(jsonPath("$.hasMore").value(false));
+
+        // 3. Bounded ?maxBytes= preview over Range API sets truncation + total headers & avoids splitting UTF-8
+        MvcResult previewRes = mvc.perform(get("/api/v1/runs/run-pa-1/files/utf8.sql?maxBytes=10"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(previewRes.getResponse().getHeader("X-SDG-Truncated")).isEqualTo("true");
+        assertThat(Long.parseLong(previewRes.getResponse().getHeader("X-SDG-Total-Bytes")))
+                .isEqualTo("SELECT 'héllo-world-0123456789';".getBytes(StandardCharsets.UTF_8).length);
+        assertThat(previewRes.getResponse().getContentAsByteArray().length).isLessThanOrEqualTo(10);
+
+        // 4. Non-admin / API_TOKEN RBAC pagination in dev/oidc mode never fast-paths unfiltered runs
+        SdgProperties devAuthProps = new SdgProperties(
+                props.appName(), props.workspacesDir(), props.driversDir(), props.outputDir(),
+                props.runsDir(), props.examplesDir(), true, false, false, true,
+                List.of(), 4, 120, props.storageMode(), props.metaDb(),
+                new SdgProperties.AuthProperties("dev", null), props.rateLimit()
+        );
+        InMemorySecurityRepository secRepo = new InMemorySecurityRepository();
+        secRepo.upsertMembership("plat-page-a", SecurityRepository.PrincipalType.USER, "dev@sdg.local", ProjectRole.EDITOR, "admin");
+        AuthorizationService rbacAuthz = new AuthorizationService(devAuthProps, secRepo, auditStore);
+        GenerationJobService rbacJobService = new GenerationJobService(
+                workspaceService, runStore, auditStore, idempotencyStore, rbacAuthz,
+                broadcaster, generationOrchestrator, copyMaskOrchestrator, devAuthProps, new SimpleMeterRegistry()
+        );
+        try {
+            SdgPrincipal nonAdmin = new SdgPrincipal(
+                    "u-dev-editor", "dev", "u-dev-editor", "dev@sdg.local", "Dev Editor",
+                    false, Set.of(), SdgPrincipal.AuthMethod.DEV_SWITCHER, null, null
+            );
+            SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken(nonAdmin, null, List.of()));
+            List<String> seenIds = new ArrayList<>();
+            String cursor = null;
+            do {
+                CursorPage<ApiDtos.RunStatusResponse> page = rbacJobService.listRunsPage(null, cursor, 2);
+                assertThat(page.total()).isEqualTo(3);
+                assertThat(page.data()).allMatch(r -> "plat-page-a".equals(r.workspace()));
+                page.data().forEach(r -> seenIds.add(r.runId()));
+                cursor = page.nextCursor();
+            } while (cursor != null);
+            assertThat(seenIds).containsExactly("run-pa-3", "run-pa-2", "run-pa-1");
+
+            CursorPage<ApiDtos.RunStatusResponse> nearMaxRbacPage = rbacJobService.listRunsPage(null, nearMaxCursor, 10);
+            assertThat(nearMaxRbacPage.data()).isEmpty();
+            assertThat(nearMaxRbacPage.hasMore()).isFalse();
+            assertThat(nearMaxRbacPage.total()).isEqualTo(3);
+
+            // API_TOKEN with appAdmin=true flag must STILL respect tokenProjectScope
+            SdgPrincipal scopedToken = new SdgPrincipal(
+                    "tok-1", "api-token", "tok-1", "ci@sdg.local", "CI Token",
+                    true, Set.of(), SdgPrincipal.AuthMethod.API_TOKEN, "plat-page-b", ProjectRole.VIEWER
+            );
+            SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken(scopedToken, null, List.of()));
+            CursorPage<ApiDtos.RunStatusResponse> tokenPage = rbacJobService.listRunsPage(null, null, 10);
+            assertThat(tokenPage.total()).isEqualTo(1);
+            assertThat(tokenPage.data()).extracting(ApiDtos.RunStatusResponse::runId).containsExactly("run-pb-1");
+        } finally {
+            SecurityContextHolder.clearContext();
+            rbacJobService.shutdown();
+        }
     }
 }

@@ -54,8 +54,29 @@ public class StorageConfiguration {
             DistributedLockStore distributedLockStore,
             WebhookStore webhookStore,
             String engineLabel,
-            HikariDataSource managedDataSource
+            HikariDataSource managedDataSource,
+            TransactionTemplate transactionTemplate
     ) implements AutoCloseable {
+        public StorageBackend(
+                WorkspaceStore workspaceStore,
+                RunStore runStore,
+                AuditStore auditStore,
+                SecurityRepository securityRepository,
+                VendingStore vendingStore,
+                IdempotencyStore idempotencyStore,
+                DistributedLockStore distributedLockStore,
+                WebhookStore webhookStore,
+                String engineLabel,
+                HikariDataSource managedDataSource
+        ) {
+            this(workspaceStore, runStore, auditStore, securityRepository, vendingStore,
+                    idempotencyStore, distributedLockStore, webhookStore, engineLabel,
+                    managedDataSource,
+                    managedDataSource != null
+                            ? new TransactionTemplate(new DataSourceTransactionManager(managedDataSource))
+                            : null);
+        }
+
         @Override
         public void close() {
             if (managedDataSource != null && !managedDataSource.isClosed()) {
@@ -171,7 +192,7 @@ public class StorageConfiguration {
 
             return new StorageBackend(
                     new JdbcWorkspaceStore(jdbcClient, txTemplate, props, engineLabel),
-                    new JdbcRunStore(jdbcClient, artifactStore, props.effectiveRunStaleTimeoutSeconds()),
+                    new JdbcRunStore(jdbcClient, artifactStore, props.effectiveRunStaleTimeoutSeconds(), useAnsiFetch),
                     new JdbcAuditStore(jdbcClient, useAnsiFetch),
                     new JdbcSecurityRepository(jdbcClient, txTemplate, useAnsiFetch),
                     new JdbcVendingStore(jdbcClient, txTemplate, engineLabel, useAnsiFetch),
@@ -179,7 +200,8 @@ public class StorageConfiguration {
                     new JdbcDistributedLockStore(jdbcClient),
                     new JdbcWebhookStore(jdbcClient, secrets.secretCipher()),
                     engineLabel,
-                    dataSource
+                    dataSource,
+                    txTemplate
             );
         } catch (Exception e) {
             dataSource.close();

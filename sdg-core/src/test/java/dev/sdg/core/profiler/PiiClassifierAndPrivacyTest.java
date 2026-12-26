@@ -1,5 +1,6 @@
 package dev.sdg.core.profiler;
 
+import dev.sdg.core.config.ColumnRuleConfig;
 import dev.sdg.core.config.GeneratorType;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.TableConfig;
@@ -9,6 +10,7 @@ import dev.sdg.core.profiler.StatisticalProfile.ColumnStatProfile;
 import dev.sdg.core.profiler.StatisticalProfile.PiiFinding;
 import dev.sdg.core.profiler.StatisticalProfile.PrivacySettings;
 import dev.sdg.core.profiler.StatisticalProfile.TableStatProfile;
+import dev.sdg.core.profiler.StatisticalProfile.TimeSeriesEstimate;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.ForeignKeyDef;
 import dev.sdg.core.schema.LogicalType;
@@ -40,6 +42,7 @@ import java.util.SplittableRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 class PiiClassifierAndPrivacyTest {
 
@@ -185,6 +188,78 @@ class PiiClassifierAndPrivacyTest {
 
         ColumnStatProfile singleProf = findColumn(tp, "single_val");
         assertThat(singleProf.min()).isNull();
+    }
+
+    @Test
+    void dpTimeSeriesPostProcessesQuantilesAndSetsZeroMeanDeltaWithoutRawOutlierLeak() {
+        TableId parentId = TableId.of("APP", "ACCOUNT");
+        TableId seriesId = TableId.of("APP", "TS_OUTLIER");
+
+        TableDef seriesTable = new TableDef(
+                seriesId,
+                List.of(
+                        ColumnDef.builder("account_id", LogicalType.BIGINT).nullable(false).build(),
+                        ColumnDef.builder("as_of_ts", LogicalType.TIMESTAMP).nullable(false).build(),
+                        ColumnDef.builder("metric_val", LogicalType.DOUBLE).nullable(false).build()
+                ),
+                List.of("account_id", "as_of_ts"),
+                List.of(),
+                List.of(new ForeignKeyDef("FK_TS_ACCT", seriesId, List.of("account_id"), parentId, List.of("id"), false)),
+                List.of()
+        );
+
+        // Build identical series with 3 consecutive extreme outliers (1_000_000.0) on account 0
+        // so raw variance and raw delta are huge while bulk IQR stays ~185.
+        PrivacySettings rawSettings = new PrivacySettings(false, null, 5, 25, 300, true, 77L);
+        PrivacySettings dpSettings = PrivacySettings.withDifferentialPrivacy(3.0, 5, 300, 77L);
+        StatisticalAccumulator rawAcc = new StatisticalAccumulator(seriesTable, rawSettings);
+        StatisticalAccumulator dpAcc = new StatisticalAccumulator(seriesTable, dpSettings);
+
+        for (int r = 0; r < 300; r++) {
+            int acct = r % 4;
+            int step = r / 4;
+            double val = (acct == 0 && step >= 72) ? 1_000_000.0 : (100.0 + step * 5.0 + acct * 2.0);
+            LocalDateTime ts = LocalDateTime.of(2024, 1, 1, 10, 0, 0).plusDays(step);
+            rawAcc.addRow(new Object[]{(long) (acct + 1), ts, val});
+            dpAcc.addRow(new Object[]{(long) (acct + 1), ts, val});
+        }
+
+        TableStatProfile rawProfile = rawAcc.finish(List.of()).profile();
+        TableStatProfile dpProfile = dpAcc.finish(List.of()).profile();
+
+        TimeSeriesEstimate rawTs = rawProfile.timeSeries().getFirst();
+        assertThat(rawTs.meanDelta()).isGreaterThan(1_000.0);
+        assertThat(rawTs.shockStdDev()).isGreaterThan(10_000.0);
+
+        assertThat(dpProfile.timeSeries()).hasSize(1);
+        TimeSeriesEstimate dpTs = dpProfile.timeSeries().getFirst();
+        assertThat(dpTs.meanDelta()).isZero();
+        assertThat(dpTs.shockStdDev()).isBetween(0.0, 500.0);
+
+        ColumnStatProfile metricCol = findColumn(dpProfile, "metric_val");
+        double q25 = interpolateQuantileForTest(metricCol.quantiles(), 0.25);
+        double q75 = interpolateQuantileForTest(metricCol.quantiles(), 0.75);
+        double sigmaY = (q75 - q25) / 1.349;
+        if (!Double.isFinite(sigmaY) || sigmaY <= 0.0) {
+            sigmaY = metricCol.stdDev() != null ? metricCol.stdDev() : 0.0;
+        }
+        double expectedShock = Math.round(sigmaY * Math.sqrt(Math.max(0.0, 1.0 - dpTs.lag1Autocorrelation() * dpTs.lag1Autocorrelation())) * 10000.0) / 10000.0;
+        assertThat(dpTs.shockStdDev()).isCloseTo(expectedShock, within(1e-3));
+    }
+
+    private static double interpolateQuantileForTest(List<ColumnRuleConfig.QuantilePoint> quantiles, double targetP) {
+        ColumnRuleConfig.QuantilePoint prev = null;
+        for (ColumnRuleConfig.QuantilePoint cur : quantiles) {
+            if (cur.getP() >= targetP) {
+                if (prev == null || cur.getP() <= prev.getP()) {
+                    return cur.getValue();
+                }
+                double frac = (targetP - prev.getP()) / (cur.getP() - prev.getP());
+                return prev.getValue() + frac * (cur.getValue() - prev.getValue());
+            }
+            prev = cur;
+        }
+        return prev != null ? prev.getValue() : Double.NaN;
     }
 
     @Test
