@@ -1,6 +1,7 @@
 import { Grid, Stack } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
+import { Play } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useProjectRunsQuery } from '../hooks/useProjectQueries';
@@ -26,6 +27,7 @@ import {
   loadInitialRunTargets as buildInitialTargets,
   persistRunTargetsWithoutPasswords as persistTargetsWithoutPasswords,
 } from './runs/runTargetStorage';
+import { StudioConfirmModal, StudioPageHeader } from './ui';
 
 interface RunPanelProps {
   workspace: string;
@@ -98,6 +100,8 @@ export function RunPanel({
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
+  const [confirmCleanOpen, setConfirmCleanOpen] = useState(false);
+  const [pendingRollbackRun, setPendingRollbackRun] = useState<RunStatusResponse | null>(null);
   const { subscribe } = useRunStream(workspace);
 
   // In-browser artifact file preview modal
@@ -264,6 +268,17 @@ export function RunPanel({
     }
   }
 
+  function handleRequestStartRun() {
+    const cleanTargets = formats.includes('JDBC')
+      ? effectiveSources.filter((ds) => targets[ds.id]?.loadMode === 'CLEAN_AND_LOAD')
+      : [];
+    if (cleanTargets.length > 0) {
+      setConfirmCleanOpen(true);
+      return;
+    }
+    void handleStartRun();
+  }
+
   async function handleStartRun() {
     if (formats.length === 0) {
       notifications.show({ title: 'Select a format', message: 'Choose at least one output format.', color: 'orange' });
@@ -389,8 +404,19 @@ export function RunPanel({
       )
     : 0;
 
+  const cleanLoadTargetNames = formats.includes('JDBC')
+    ? effectiveSources.filter((ds) => targets[ds.id]?.loadMode === 'CLEAN_AND_LOAD').map((ds) => ds.name)
+    : [];
+
   return (
-    <Stack gap="lg">
+    <Stack gap="md">
+      <StudioPageHeader
+        title="Generate Data"
+        subtitle="Synthesize referentially intact datasets to SQL, CSV, JSON, Parquet, or direct JDBC targets."
+        workspace={workspace}
+        icon={<Play size={16} color="var(--mantine-color-indigo-6)" aria-hidden="true" />}
+      />
+
       {/* Compact Run Launcher */}
       <RunLauncherCard
         workspace={workspace}
@@ -425,11 +451,11 @@ export function RunPanel({
         testingDs={testingDs}
         onTestTarget={(ds) => void handleTestTarget(ds)}
         launching={launching}
-        onStartRun={() => void handleStartRun()}
+        onStartRun={handleRequestStartRun}
       />
 
       {/* Master-Detail Run History & Inspector */}
-      <Grid gutter="md">
+      <Grid gutter="md" align="flex-start">
         <Grid.Col span={{ base: 12, lg: 5 }}>
           <RunHistoryList
             workspace={workspace}
@@ -448,13 +474,44 @@ export function RunPanel({
             rollingBack={rollingBack}
             onCancelRun={(runId) => void handleCancelRun(runId)}
             onInspectArtifact={(runId, path) => void handleInspectArtifact(runId, path)}
-            onRollback={(r) => void handleRollback(r)}
+            onRollback={(r) => setPendingRollbackRun(r)}
           />
         </Grid.Col>
       </Grid>
 
       {/* In-Browser SQL/CSV/JSON Artifact Preview Modal */}
       <ArtifactPreviewModal previewFile={previewFile} onClose={() => setPreviewFile(null)} />
+
+      {/* Destructive CLEAN_AND_LOAD confirmation */}
+      <StudioConfirmModal
+        opened={confirmCleanOpen}
+        onClose={() => setConfirmCleanOpen(false)}
+        title="Confirm Clean & Load Run"
+        description={`Clean & Load mode will delete existing rows before inserting generated data on: ${cleanLoadTargetNames.join(', ')}.`}
+        confirmLabel="Confirm & Run"
+        confirmColor="red"
+        loading={launching}
+        onConfirm={async () => {
+          setConfirmCleanOpen(false);
+          await handleStartRun();
+        }}
+      />
+
+      {/* Destructive Rollback confirmation */}
+      <StudioConfirmModal
+        opened={pendingRollbackRun != null}
+        onClose={() => setPendingRollbackRun(null)}
+        title="Confirm Run Rollback"
+        description={`Surgically delete all synthetic rows recorded by run ${pendingRollbackRun?.runId ?? ''} across ${(pendingRollbackRun?.manifestDataSources ?? ['default']).join(', ')}?`}
+        confirmLabel="Rollback Run"
+        confirmColor="red"
+        loading={rollingBack}
+        onConfirm={async () => {
+          const target = pendingRollbackRun;
+          setPendingRollbackRun(null);
+          if (target) await handleRollback(target);
+        }}
+      />
     </Stack>
   );
 }

@@ -1,5 +1,5 @@
 import { Alert, Badge, Code, Group, Paper, Progress, SimpleGrid, Stack, Table, Text, ThemeIcon } from '@mantine/core';
-import { CheckCircle2, Clock, Gauge, Layers, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Clock, Gauge, Layers, ShieldCheck, XCircle } from 'lucide-react';
 import { formatDurationSeconds, type RunStatusResponse } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { BulkLoadReportCard } from '../BulkLoadReportCard';
@@ -68,14 +68,18 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
 
           <Paper withBorder p="sm" radius="md">
             <Group gap="xs" mb={4}>
-              <ThemeIcon size="sm" variant="light" color="teal">
-                <ShieldCheck size={13} />
+              <ThemeIcon size="sm" variant="light" color={qr.allForeignKeysVerified ? 'teal' : 'red'}>
+                {qr.allForeignKeysVerified ? (
+                  <ShieldCheck size={13} aria-hidden="true" />
+                ) : (
+                  <XCircle size={13} aria-hidden="true" />
+                )}
               </ThemeIcon>
               <Text size="xs" c="dimmed">
                 FK Integrity
               </Text>
             </Group>
-            <Text fw={700} size="lg" c="teal">
+            <Text fw={700} size="lg" c={qr.allForeignKeysVerified ? 'teal' : 'red'}>
               {qr.allForeignKeysVerified ? '100% Pass' : 'Failed'}
             </Text>
           </Paper>
@@ -137,82 +141,89 @@ export function RunQualityReport({ run }: RunQualityReportProps) {
           </Alert>
         )}
 
-        <Table striped withTableBorder fz="xs">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Table</Table.Th>
-              <Table.Th>Status</Table.Th>
-              <Table.Th ta="right">Generated</Table.Th>
-              {hasLiveCounts && <Table.Th ta="right">Live DB Count</Table.Th>}
-              <Table.Th w={140}>Volume Share</Table.Th>
-              <Table.Th>Scenarios</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {qr.tables.map((t) => {
-              const total = Math.max(1, qr.totalRowsGenerated);
-              const pct = Math.round((t.rowsGenerated / total) * 100);
-              const liveCount = run.postLoadCounts?.[t.table];
-              return (
-                <Table.Tr key={t.table}>
-                  <Table.Td ff="monospace" fw={500}>
-                    {t.table}
-                  </Table.Td>
-                  <Table.Td>
-                    <Badge size="xs" variant="light" color={t.mode === 'SKIP' ? 'gray' : 'indigo'}>
-                      {t.mode === 'GENERATE'
-                        ? 'Generated'
-                        : t.mode === 'SKIP'
-                          ? 'Skipped'
-                          : t.mode === 'SEED_FILE'
-                            ? 'CSV Seed'
-                            : 'Live DB'}
-                    </Badge>
-                  </Table.Td>
-                  <Table.Td ta="right" fw={600}>
-                    {t.rowsGenerated.toLocaleString()}
-                  </Table.Td>
-                  {hasLiveCounts && (
-                    <Table.Td ta="right">
-                      {liveCount !== undefined ? (
-                        <Badge size="xs" color="teal" variant="light">
-                          {liveCount.toLocaleString()}
-                        </Badge>
-                      ) : (
-                        <Text size="xs" c="dimmed">
-                          —
-                        </Text>
-                      )}
+        <section
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable overflow data region (WCAG 2.1.1)
+          tabIndex={0}
+          aria-label="Generated rows by table"
+          className="sdg-table-region"
+        >
+          <Table striped withTableBorder fz="xs">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Table</Table.Th>
+                <Table.Th>Status</Table.Th>
+                <Table.Th ta="right">Generated</Table.Th>
+                {hasLiveCounts && <Table.Th ta="right">Live DB Count</Table.Th>}
+                <Table.Th w={140}>Volume Share</Table.Th>
+                <Table.Th>Scenarios</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {qr.tables.map((t) => {
+                const total = Math.max(1, qr.totalRowsGenerated);
+                const pct = Math.round((t.rowsGenerated / total) * 100);
+                const liveCount = run.postLoadCounts?.[t.table];
+                return (
+                  <Table.Tr key={t.table}>
+                    <Table.Td ff="monospace" fw={500}>
+                      {t.table}
                     </Table.Td>
-                  )}
-                  <Table.Td>
-                    <Group gap={6} wrap="nowrap">
-                      <Progress
-                        value={pct}
-                        size="sm"
-                        color="indigo"
-                        aria-label={`Row share for ${t.table}: ${pct}%`}
-                        style={{ flex: 1 }}
-                      />
-                      <Text size="xs" c="dimmed" w={32} ta="right">
-                        {pct}%
-                      </Text>
-                    </Group>
-                  </Table.Td>
-                  <Table.Td>
-                    {Object.keys(t.scenarioCounts ?? {}).length === 0
-                      ? '—'
-                      : Object.entries(t.scenarioCounts).map(([k, v]) => (
-                          <Badge key={k} size="xs" variant="outline" mr={4}>
-                            {k}: {v}
+                    <Table.Td>
+                      <Badge size="xs" variant="light" color={t.mode === 'SKIP' ? 'gray' : 'indigo'}>
+                        {t.mode === 'GENERATE'
+                          ? 'Generated'
+                          : t.mode === 'SKIP'
+                            ? 'Skipped'
+                            : t.mode === 'SEED_FILE'
+                              ? 'CSV Seed'
+                              : 'Live DB'}
+                      </Badge>
+                    </Table.Td>
+                    <Table.Td ta="right" fw={600}>
+                      {t.rowsGenerated.toLocaleString()}
+                    </Table.Td>
+                    {hasLiveCounts && (
+                      <Table.Td ta="right">
+                        {liveCount !== undefined ? (
+                          <Badge size="xs" color="teal" variant="light">
+                            {liveCount.toLocaleString()}
                           </Badge>
-                        ))}
-                  </Table.Td>
-                </Table.Tr>
-              );
-            })}
-          </Table.Tbody>
-        </Table>
+                        ) : (
+                          <Text size="xs" c="dimmed">
+                            —
+                          </Text>
+                        )}
+                      </Table.Td>
+                    )}
+                    <Table.Td>
+                      <Group gap={6} wrap="nowrap">
+                        <Progress
+                          value={pct}
+                          size="sm"
+                          color="indigo"
+                          aria-label={`Row share for ${t.table}: ${pct}%`}
+                          style={{ flex: 1 }}
+                        />
+                        <Text size="xs" c="dimmed" w={32} ta="right">
+                          {pct}%
+                        </Text>
+                      </Group>
+                    </Table.Td>
+                    <Table.Td>
+                      {Object.keys(t.scenarioCounts ?? {}).length === 0
+                        ? '—'
+                        : Object.entries(t.scenarioCounts).map(([k, v]) => (
+                            <Badge key={k} size="xs" variant="outline" mr={4}>
+                              {k}: {v}
+                            </Badge>
+                          ))}
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+        </section>
       </Stack>
     );
   }

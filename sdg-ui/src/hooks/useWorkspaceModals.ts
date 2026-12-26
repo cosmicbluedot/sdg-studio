@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { api } from '../api';
 import { queryKeys } from '../queryClient';
 import type { DialectType, ProjectConfig, RuleSuggestion, SchemaDiff, SchemaResponse } from '../types';

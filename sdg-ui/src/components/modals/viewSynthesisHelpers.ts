@@ -1,7 +1,7 @@
 import {
+  type ColumnDef,
   formatSqlTableName,
   formatTableId,
-  type ColumnDef,
   type TableDef,
   type ViewPredicateStatus,
 } from '../../types';

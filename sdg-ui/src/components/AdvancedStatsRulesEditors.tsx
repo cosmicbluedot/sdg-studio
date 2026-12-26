@@ -1,4 +1,3 @@
-import { useMemo, useState } from 'react';
 import {
   ActionIcon,
   Badge,
@@ -17,19 +16,20 @@ import {
   TextInput,
 } from '@mantine/core';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import {
+  type CategoricalDependencyConfig,
   formatSqlTableName,
   formatTableId,
-  type CategoricalDependencyConfig,
   type NullGroupConfig,
   type TableConfig,
   type TableDef,
   type TimeSeriesDriftConfig,
   type WeightedValue,
 } from '../types';
-import { VisualConditionBuilder } from './VisualConditionBuilder';
-import { DriftPreviewChart } from './CurvePreviewChart';
 import { useStableRowIds, withStableKeys } from '../utils/listKeys';
+import { DriftPreviewChart } from './CurvePreviewChart';
+import { VisualConditionBuilder } from './VisualConditionBuilder';
 
 const NUMERIC_TYPES = new Set(['INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE']);
 

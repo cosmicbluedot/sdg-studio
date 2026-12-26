@@ -219,7 +219,7 @@ describe('AdminPortalView', () => {
 
     expect(await screen.findByText('Platform Admin Portal')).toBeInTheDocument();
     expect(screen.getByText('APP_ADMIN · Full Platform')).toBeInTheDocument();
-    expect(screen.getByText('PostgreSQL 16')).toBeInTheDocument();
+    expect(screen.getByText('Meta Store: PostgreSQL 16')).toBeInTheDocument();
 
     const projectsTab = screen.getByRole('tab', { name: 'All Projects (2)' });
     const teamsTab = screen.getByRole('tab', { name: 'Teams & Groups (2)' });

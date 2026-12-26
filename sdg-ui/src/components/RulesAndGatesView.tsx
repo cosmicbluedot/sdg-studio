@@ -7,6 +7,7 @@ import { BusinessRulesOverview } from './BusinessRulesOverview';
 import type { BusinessRuleSectionId } from './BusinessRulesPanel';
 import { ColumnTemplatesSection } from './templates/ColumnTemplatesSection';
 import { QualityGatesSection } from './templates/QualityGatesSection';
+import { StudioPageHeader } from './ui';
 
 export type RulesAndGatesTab = 'rules' | 'templates' | 'gates';
 
@@ -56,6 +57,26 @@ export function RulesAndGatesView({
 
   return (
     <Stack gap="md">
+      <StudioPageHeader
+        title="Rules & Gates"
+        subtitle="Define cross-table invariants, reusable column templates, and CI quality-gate assertions."
+        workspace={workspace}
+        icon={<ShieldCheck size={16} aria-hidden="true" />}
+        badges={
+          <Group gap={6} wrap="nowrap">
+            <Badge size="sm" variant="light" color="indigo">
+              {businessRuleCount} rule{businessRuleCount === 1 ? '' : 's'}
+            </Badge>
+            <Badge size="sm" variant="light" color="gray">
+              {templateCount} template{templateCount === 1 ? '' : 's'}
+            </Badge>
+            <Badge size="sm" variant="light" color="teal">
+              {gatesCount} gate{gatesCount === 1 ? '' : 's'}
+            </Badge>
+          </Group>
+        }
+      />
+
       <Tabs
         keepMounted={false}
         value={activeTab}
@@ -101,6 +122,7 @@ export function RulesAndGatesView({
             config={config}
             isDirty={isDirty}
             canEdit={canEdit}
+            compactHeader
             hideInlineSaveActions={hideInlineSaveActions}
             onConfigChange={onConfigChange}
             onSaveConfig={onSaveConfig}
@@ -110,30 +132,28 @@ export function RulesAndGatesView({
         </Tabs.Panel>
 
         <Tabs.Panel value="templates">
-          <fieldset disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            <ColumnTemplatesSection
-              config={config}
-              isDirty={isDirty}
-              canEdit={canEdit}
-              hideInlineSaveActions={hideInlineSaveActions}
-              saving={saving}
-              onConfigChange={onConfigChange}
-              onSave={handleSave}
-              onRevertConfig={onRevertConfig}
-            />
-          </fieldset>
+          <ColumnTemplatesSection
+            config={config}
+            isDirty={isDirty}
+            canEdit={canEdit}
+            compactHeader
+            hideInlineSaveActions={hideInlineSaveActions}
+            saving={saving}
+            onConfigChange={onConfigChange}
+            onSave={handleSave}
+            onRevertConfig={onRevertConfig}
+          />
         </Tabs.Panel>
 
         <Tabs.Panel value="gates">
-          <fieldset disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            <QualityGatesSection
-              schema={schema}
-              config={config}
-              canEdit={canEdit}
-              onConfigChange={onConfigChange}
-              onOpenBusinessRules={() => onTabChange('rules')}
-            />
-          </fieldset>
+          <QualityGatesSection
+            schema={schema}
+            config={config}
+            canEdit={canEdit}
+            compactHeader
+            onConfigChange={onConfigChange}
+            onOpenBusinessRules={() => onTabChange('rules')}
+          />
         </Tabs.Panel>
       </Tabs>
     </Stack>

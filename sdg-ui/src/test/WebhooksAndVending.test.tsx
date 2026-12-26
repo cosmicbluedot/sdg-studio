@@ -77,8 +77,9 @@ describe('WebhooksTab and DataVendingTab (React Query wired)', () => {
 
     expect(await screen.findByText(/No webhooks configured for billing/i)).toBeVisible();
 
-    await user.type(screen.getByLabelText('Endpoint URL'), 'https://ci.example.com/hooks/sdg');
-    await user.click(screen.getByRole('button', { name: 'Add Webhook' }));
+    await user.click(screen.getAllByRole('button', { name: 'Add Webhook' })[0]);
+    await user.type(await screen.findByLabelText(/Endpoint URL/i), 'https://ci.example.com/hooks/sdg');
+    await user.click(screen.getByRole('button', { name: 'Register Webhook' }));
 
     expect(createSpy).toHaveBeenCalledWith('billing', {
       targetUrl: 'https://ci.example.com/hooks/sdg',
@@ -91,7 +92,8 @@ describe('WebhooksTab and DataVendingTab (React Query wired)', () => {
     expect(testSpy).toHaveBeenCalledWith('billing', 'wh-1');
 
     await user.click(screen.getByRole('button', { name: 'Delete webhook' }));
-    expect(deleteSpy).toHaveBeenCalledWith('billing', 'wh-1');
+    await user.click(await screen.findByRole('button', { name: 'Delete Webhook' }));
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith('billing', 'wh-1'));
 
     await waitFor(() => {
       expect(listSpy).toHaveBeenCalledTimes(3);

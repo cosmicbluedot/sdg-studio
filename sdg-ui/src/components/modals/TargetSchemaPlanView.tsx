@@ -48,11 +48,11 @@ export function TargetSchemaPlanView({ plan, sqlScript, sqlExpanded, onToggleSql
           overflow: 'auto',
           maxHeight: 220,
           borderRadius: 6,
-          border: '1px solid var(--mantine-color-default-border)',
+          border: '1px solid var(--sdg-border)',
         }}
       >
         <Table striped highlightOnHover fz="xs" style={{ borderCollapse: 'separate', borderSpacing: 0 }}>
-          <Table.Thead style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--mantine-color-body)' }}>
+          <Table.Thead style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--sdg-surface-bg)' }}>
             <Table.Tr>
               <Table.Th scope="col">Table</Table.Th>
               <Table.Th scope="col">Status</Table.Th>
@@ -145,7 +145,7 @@ export function TargetSchemaPlanView({ plan, sqlScript, sqlExpanded, onToggleSql
               overflow: 'auto',
               maxHeight: 200,
               borderRadius: 6,
-              border: '1px solid var(--mantine-color-default-border)',
+              border: '1px solid var(--sdg-border)',
             }}
           >
             <Code block fz="11px" style={{ margin: 0 }}>

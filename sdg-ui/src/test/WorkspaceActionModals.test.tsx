@@ -196,9 +196,9 @@ describe('Workspace Action Modals', () => {
     fireEvent.click(within(deleteDialog).getByRole('button', { name: 'Delete Project' }));
     expect(onDeleteConfirm).toHaveBeenCalledTimes(1);
 
-    // NewProjectModal
-    const newDialog = screen.getByRole('dialog', { name: 'Create New Project' });
-    fireEvent.click(within(newDialog).getByRole('button', { name: 'Create Project' }));
+    // NewProjectModal (StudioDrawer)
+    expect(screen.getByText('Create New Project')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }));
     expect(onCreateProject).toHaveBeenCalledTimes(1);
 
     // SmartRulesModal

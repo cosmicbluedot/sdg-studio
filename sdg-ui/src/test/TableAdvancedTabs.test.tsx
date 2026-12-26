@@ -1,7 +1,7 @@
-import { useState } from 'react';
 import { MantineProvider, Tabs } from '@mantine/core';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import { TableAdvancedTabPanels, TableAdvancedTabTriggers } from '../components/tables/TableAdvancedTabs';

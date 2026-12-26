@@ -1,4 +1,3 @@
-import type { Dispatch, SetStateAction } from 'react';
 import {
   Button,
   Code,
@@ -15,7 +14,8 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
-import { Check, Copy, Database, FileJson, FileSpreadsheet, ShieldCheck } from 'lucide-react';
+import { Check, Copy, Database, FileJson, FileSpreadsheet } from 'lucide-react';
+import type { Dispatch, SetStateAction } from 'react';
 import type { DataSourceConfig, PrivacySettings } from '../../../types';
 import { ProfilerPrivacyControls } from './ProfilerPrivacyControls';
 
@@ -28,13 +28,11 @@ interface ProfilerSourceTabsProps {
   tableOptions: { value: string; label: string }[];
   cliSnippet: string;
   canEdit: boolean;
-  busy: boolean;
   // CSV state
   csvFiles: File[];
   onCsvFilesChange: (files: File[]) => void;
   csvTargetTable: string | null;
   onCsvTargetTableChange: (val: string | null) => void;
-  onRunCsv: () => void;
   // JDBC state
   dsId: string | null;
   onDsIdChange: (val: string | null) => void;
@@ -48,14 +46,11 @@ interface ProfilerSourceTabsProps {
   onSchemasRawChange: (val: string) => void;
   tablesRaw: string;
   onTablesRawChange: (val: string) => void;
-  onRunJdbc: () => void;
   // Air-gapped JSON import state
   jsonFile: File | null;
   onLoadJsonFile: (file: File | null) => void;
   jsonText: string;
   onJsonTextChange: (val: string) => void;
-  onImportJson: () => void;
-  onClose: () => void;
 }
 
 export function ProfilerSourceTabs({
@@ -66,13 +61,10 @@ export function ProfilerSourceTabs({
   dataSources,
   tableOptions,
   cliSnippet,
-  canEdit,
-  busy,
   csvFiles,
   onCsvFilesChange,
   csvTargetTable,
   onCsvTargetTableChange,
-  onRunCsv,
   dsId,
   onDsIdChange,
   jdbcUrl,
@@ -85,13 +77,10 @@ export function ProfilerSourceTabs({
   onSchemasRawChange,
   tablesRaw,
   onTablesRawChange,
-  onRunJdbc,
   jsonFile,
   onLoadJsonFile,
   jsonText,
   onJsonTextChange,
-  onImportJson,
-  onClose,
 }: ProfilerSourceTabsProps) {
   return (
     <>
@@ -101,7 +90,7 @@ export function ProfilerSourceTabs({
       </Text>
 
       <Tabs value={tab} onChange={(v) => onTabChange(v ?? 'csv')}>
-        <Tabs.List mb="sm">
+        <Tabs.List className="sdg-tabs-strip" mb="sm">
           <Tabs.Tab value="csv" leftSection={<FileSpreadsheet size={14} />}>
             Upload CSV(s)
           </Tabs.Tab>
@@ -140,21 +129,6 @@ export function ProfilerSourceTabs({
               />
             )}
             <ProfilerPrivacyControls privacy={privacy} onChange={onPrivacyChange} />
-            <Group justify="flex-end">
-              <Button variant="default" size="xs" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button
-                size="xs"
-                color="indigo"
-                loading={busy}
-                disabled={!canEdit || csvFiles.length === 0}
-                leftSection={<ShieldCheck size={14} />}
-                onClick={onRunCsv}
-              >
-                Profile CSV (Zero Raw Storage)
-              </Button>
-            </Group>
           </Stack>
         </Tabs.Panel>
 
@@ -209,21 +183,6 @@ export function ProfilerSourceTabs({
               />
             </SimpleGrid>
             <ProfilerPrivacyControls privacy={privacy} onChange={onPrivacyChange} />
-            <Group justify="flex-end">
-              <Button variant="default" size="xs" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button
-                size="xs"
-                color="indigo"
-                loading={busy}
-                disabled={!canEdit || !jdbcUrl.trim()}
-                leftSection={<ShieldCheck size={14} />}
-                onClick={onRunJdbc}
-              >
-                Run Zero-PII Profile
-              </Button>
-            </Group>
           </Stack>
         </Tabs.Panel>
 
@@ -271,21 +230,6 @@ export function ProfilerSourceTabs({
               value={jsonText}
               onChange={(e) => onJsonTextChange(e.currentTarget.value)}
             />
-            <Group justify="flex-end">
-              <Button variant="default" size="xs" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button
-                size="xs"
-                color="indigo"
-                loading={busy}
-                disabled={!canEdit || !jsonText.trim()}
-                leftSection={<FileJson size={14} />}
-                onClick={onImportJson}
-              >
-                Inspect &amp; Preview Profile
-              </Button>
-            </Group>
           </Stack>
         </Tabs.Panel>
       </Tabs>

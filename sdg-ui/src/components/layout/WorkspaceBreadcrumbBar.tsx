@@ -38,8 +38,8 @@ export function WorkspaceBreadcrumbBar({
       mb="sm"
       style={{
         borderRadius: 8,
-        background: 'var(--mantine-color-default)',
-        border: '1px solid var(--mantine-color-default-border)',
+        background: 'var(--sdg-surface-subtle)',
+        border: '1px solid var(--sdg-border)',
       }}
     >
       <Group gap="sm" wrap="wrap">
@@ -95,7 +95,7 @@ export function WorkspaceBreadcrumbBar({
           leftSection={<ShieldCheck size={12} aria-hidden="true" />}
           onClick={onOpenBusinessRules}
         >
-          All Business Rules
+          Rules &amp; Gates
         </Button>
       )}
     </Group>

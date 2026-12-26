@@ -1,10 +1,10 @@
-import { useEffect, useRef } from 'react';
 import { yaml } from '@codemirror/lang-yaml';
 import { Compartment, EditorState } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { EditorView, keymap } from '@codemirror/view';
-import { basicSetup } from 'codemirror';
 import { useMantineColorScheme } from '@mantine/core';
+import { basicSetup } from 'codemirror';
+import { useEffect, useRef } from 'react';
 
 interface YamlCodeEditorProps {
   value: string;

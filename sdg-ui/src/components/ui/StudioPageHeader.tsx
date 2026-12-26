@@ -32,7 +32,12 @@ export function StudioPageHeader({
           {icon}
           <Title order={order} className="sdg-page-title">
             <span>{title}</span>
-            {workspace && <ProjectNamePill workspace={workspace} />}
+            {workspace && (
+              <>
+                {' '}
+                <ProjectNamePill workspace={workspace} />
+              </>
+            )}
           </Title>
           {badges}
         </Group>

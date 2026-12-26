@@ -13,6 +13,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { Check, Copy, Download, Eye, FileArchive, RotateCcw, ShieldCheck } from 'lucide-react';
+import { useRef } from 'react';
 import { formatBytes, type RunStatusResponse } from '../../types';
 import { StudioDrawer } from '../ui';
 
@@ -102,58 +103,65 @@ export function RunDownloadsPanel({ run, previewLoadingPath, onInspectArtifact }
 
   return (
     <ScrollArea mah={320}>
-      <Table striped highlightOnHover withTableBorder fz="xs">
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Type</Table.Th>
-            <Table.Th>File</Table.Th>
-            <Table.Th ta="right">Size</Table.Th>
-            <Table.Th w={175} />
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {sortedFiles.map((file) => {
-            const canInspect = file.category !== 'PARQUET';
-            return (
-              <Table.Tr key={file.path}>
-                <Table.Td>
-                  <Badge size="xs" color={CATEGORY_COLORS[file.category] ?? 'gray'} variant="light">
-                    {file.category}
-                  </Badge>
-                </Table.Td>
-                <Table.Td ff="monospace">{file.path}</Table.Td>
-                <Table.Td ta="right" c="dimmed">
-                  {file.sizeBytes > 0 ? formatBytes(file.sizeBytes) : '—'}
-                </Table.Td>
-                <Table.Td>
-                  <Group gap={4} justify="flex-end" wrap="nowrap">
-                    {canInspect && (
+      <section
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable overflow data region (WCAG 2.1.1)
+        tabIndex={0}
+        aria-label="Run downloadable artifacts"
+        className="sdg-table-region"
+      >
+        <Table striped highlightOnHover withTableBorder fz="xs">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Type</Table.Th>
+              <Table.Th>File</Table.Th>
+              <Table.Th ta="right">Size</Table.Th>
+              <Table.Th w={175} />
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {sortedFiles.map((file) => {
+              const canInspect = file.category !== 'PARQUET';
+              return (
+                <Table.Tr key={file.path}>
+                  <Table.Td>
+                    <Badge size="xs" color={CATEGORY_COLORS[file.category] ?? 'gray'} variant="light">
+                      {file.category}
+                    </Badge>
+                  </Table.Td>
+                  <Table.Td ff="monospace">{file.path}</Table.Td>
+                  <Table.Td ta="right" c="dimmed">
+                    {file.sizeBytes > 0 ? formatBytes(file.sizeBytes) : '—'}
+                  </Table.Td>
+                  <Table.Td>
+                    <Group gap={4} justify="flex-end" wrap="nowrap">
+                      {canInspect && (
+                        <Button
+                          size="compact-xs"
+                          variant="subtle"
+                          leftSection={<Eye size={12} />}
+                          loading={previewLoadingPath === file.path}
+                          onClick={() => onInspectArtifact(run.runId, file.path)}
+                        >
+                          Inspect
+                        </Button>
+                      )}
                       <Button
+                        component="a"
+                        href={`/api/v1/runs/${encodeURIComponent(run.runId)}/files/${file.path}`}
                         size="compact-xs"
-                        variant="subtle"
-                        leftSection={<Eye size={12} />}
-                        loading={previewLoadingPath === file.path}
-                        onClick={() => onInspectArtifact(run.runId, file.path)}
+                        variant="light"
+                        leftSection={<Download size={12} />}
                       >
-                        Inspect
+                        Download
                       </Button>
-                    )}
-                    <Button
-                      component="a"
-                      href={`/api/v1/runs/${encodeURIComponent(run.runId)}/files/${file.path}`}
-                      size="compact-xs"
-                      variant="light"
-                      leftSection={<Download size={12} />}
-                    >
-                      Download
-                    </Button>
-                  </Group>
-                </Table.Td>
-              </Table.Tr>
-            );
-          })}
-        </Table.Tbody>
-      </Table>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              );
+            })}
+          </Table.Tbody>
+        </Table>
+      </section>
     </ScrollArea>
   );
 }
@@ -199,34 +207,39 @@ export interface ArtifactPreviewModalProps {
 }
 
 export function ArtifactPreviewModal({ previewFile, onClose }: ArtifactPreviewModalProps) {
+  const lastPreviewRef = useRef<ArtifactPreviewFile | null>(null);
+  if (previewFile) lastPreviewRef.current = previewFile;
+  const shownFile = previewFile ?? lastPreviewRef.current;
+
   return (
     <StudioDrawer
       opened={previewFile != null}
       onClose={onClose}
       tier="wide"
+      fillHeight
       title={
-        previewFile ? (
+        shownFile ? (
           <Text fw={700} ff="monospace" size="sm">
-            {previewFile.path}
+            {shownFile.path}
           </Text>
         ) : (
           'Artifact Preview'
         )
       }
       badge={
-        previewFile?.truncated ? (
+        shownFile?.truncated ? (
           <Badge size="xs" color="gray" variant="light">
-            {previewFile.serverTruncated && previewFile.totalBytes
-              ? `Preview · first 64 KB of ${formatBytes(previewFile.totalBytes)}`
-              : previewFile.totalBytes
-                ? `First ${previewFile.shownLines ?? 250} lines · ${formatBytes(previewFile.totalBytes)}`
-                : `First ${previewFile.shownLines ?? 250} lines`}
+            {shownFile.serverTruncated && shownFile.totalBytes
+              ? `Preview · first 64 KB of ${formatBytes(shownFile.totalBytes)}`
+              : shownFile.totalBytes
+                ? `First ${shownFile.shownLines ?? 250} lines · ${formatBytes(shownFile.totalBytes)}`
+                : `First ${shownFile.shownLines ?? 250} lines`}
           </Badge>
         ) : null
       }
       headerActions={
-        previewFile ? (
-          <CopyButton value={previewFile.content}>
+        shownFile ? (
+          <CopyButton value={shownFile.content}>
             {({ copied, copy }) => (
               <Button
                 size="compact-xs"
@@ -242,9 +255,9 @@ export function ArtifactPreviewModal({ previewFile, onClose }: ArtifactPreviewMo
         ) : null
       }
     >
-      {previewFile && (
-        <Code block className="sdg-code-editor">
-          {previewFile.content}
+      {shownFile && (
+        <Code block className="sdg-code-editor" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+          {shownFile.content}
         </Code>
       )}
     </StudioDrawer>

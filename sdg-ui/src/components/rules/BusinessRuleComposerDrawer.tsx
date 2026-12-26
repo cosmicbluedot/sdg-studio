@@ -27,12 +27,14 @@ import {
   Workflow,
 } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
-import { formatSqlTableName, formatTableId, type ProjectConfig, type TableDef } from '../../types';
+import { formatSqlTableName, formatTableId, type ProjectConfig, type TableConfig, type TableDef } from '../../types';
+import { CategoricalDependenciesEditor, NullGroupsEditor, TimeSeriesDriftsEditor } from '../AdvancedStatsRulesEditors';
 import type { BusinessRuleSectionId } from '../BusinessRulesPanel';
+import { LinkedColumnsEditor } from '../LinkedColumnsEditor';
 import { RULE_GUIDE_META, RuleExamplePopover, type RuleGuideId } from '../RuleExamplePopover';
 import { StudioDrawer } from '../ui';
-import type { WizardRuleKind } from './ruleOverviewSummaries';
 import { RuleWizardForm } from './RuleWizardModal';
+import { resolveTableConfigKey, type WizardRuleKind } from './ruleOverviewSummaries';
 
 export type ComposerPatternId = WizardRuleKind | 'linked-columns' | 'null-groups' | 'time-series' | 'cat-deps';
 
@@ -230,6 +232,27 @@ export function BusinessRuleComposerDrawer({
     );
   }, [patternSearch]);
 
+  const statTableDef = statTableKey ? (tableByKey.get(statTableKey) ?? null) : null;
+  const statTableCfgKey =
+    statTableDef && statTableKey
+      ? resolveTableConfigKey(config, statTableKey, formatSqlTableName(statTableDef.id), statTableDef.id.name)
+      : '';
+  const statTableCfg: TableConfig = (statTableCfgKey ? config.tables?.[statTableCfgKey] : undefined) ?? {
+    mode: 'GENERATE',
+    columns: {},
+  };
+
+  function updateStatTableConfig(patch: Partial<TableConfig>) {
+    if (!statTableCfgKey) return;
+    onConfigChange({
+      ...config,
+      tables: {
+        ...(config.tables ?? {}),
+        [statTableCfgKey]: { ...statTableCfg, ...patch },
+      },
+    });
+  }
+
   const tableOptions = useMemo(
     () => tables.map((t) => ({ value: formatTableId(t.id), label: formatSqlTableName(t.id) })),
     [tables]
@@ -352,16 +375,46 @@ export function BusinessRuleComposerDrawer({
                 value={statTableKey}
                 onChange={setStatTableKey}
               />
-              <Text size="xs" c="dimmed">
-                Statistical and correlation rules open directly in the Table Rules Inspector drawer where you can tune
-                column pairs, copula correlation matrices, null-groups, and drift curves.
-              </Text>
-              <Group justify="flex-end" mt="sm">
-                <Button size="xs" variant="default" onClick={onClose}>
-                  Cancel
-                </Button>
+              {statTableDef && activeItem.id === 'linked-columns' && (
+                <LinkedColumnsEditor
+                  table={statTableDef}
+                  allTables={tables}
+                  projectConfig={config}
+                  tableConfig={statTableCfg}
+                  canEdit
+                  onUpdate={(next) => updateStatTableConfig({ linkedColumns: next })}
+                />
+              )}
+              {statTableDef && activeItem.id === 'null-groups' && (
+                <NullGroupsEditor
+                  table={statTableDef}
+                  tableConfig={statTableCfg}
+                  canEdit
+                  onUpdate={(next) => updateStatTableConfig({ nullGroups: next })}
+                />
+              )}
+              {statTableDef && activeItem.id === 'time-series' && (
+                <TimeSeriesDriftsEditor
+                  table={statTableDef}
+                  allTables={tables}
+                  tableConfig={statTableCfg}
+                  canEdit
+                  onUpdate={(next) => updateStatTableConfig({ timeSeriesDrifts: next })}
+                />
+              )}
+              {statTableDef && activeItem.id === 'cat-deps' && (
+                <CategoricalDependenciesEditor
+                  table={statTableDef}
+                  allTables={tables}
+                  tableConfig={statTableCfg}
+                  canEdit
+                  onUpdate={(next) => updateStatTableConfig({ categoricalDependencies: next })}
+                />
+              )}
+              <Group justify="space-between" mt="sm" wrap="wrap" gap="xs">
                 <Button
                   size="xs"
+                  variant="subtle"
                   color="indigo"
                   rightSection={<ArrowRight size={13} aria-hidden="true" />}
                   disabled={!statTableKey}
@@ -371,7 +424,10 @@ export function BusinessRuleComposerDrawer({
                     onOpenStatisticalDrawer(statTableKey, activeItem.id as BusinessRuleSectionId);
                   }}
                 >
-                  Configure on Table
+                  Open Full Table Inspector
+                </Button>
+                <Button size="xs" color="indigo" onClick={onClose}>
+                  Done
                 </Button>
               </Group>
             </Stack>

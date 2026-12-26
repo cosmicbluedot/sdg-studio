@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
 import { Badge, Button, Group, Select, Stack, Text, TextInput } from '@mantine/core';
 import { Calculator, Plus } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { formatSqlTableName, formatTableId, type RollupRuleConfig, type TableDef } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { EmptyState } from '../ui/EmptyState';

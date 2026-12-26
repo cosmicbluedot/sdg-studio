@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Badge, Box, Button, Group, Loader, Paper, Stack, Text } from '@mantine/core';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import type { ColumnRuleConfig } from '../types';
 import { withStableKeys } from '../utils/listKeys';
@@ -192,7 +192,7 @@ export function CurvePreviewChart({ rule, min, max, logicalType }: CurvePreviewC
   }
 
   return (
-    <Paper withBorder p="xs" radius="sm" bg="var(--mantine-color-body)">
+    <Paper withBorder p="xs" radius="sm" bg="var(--sdg-surface-bg)">
       <Stack gap={6}>
         <Group justify="space-between" gap="xs">
           <Group gap={6}>
@@ -511,7 +511,7 @@ export function ScatterPreviewChart({
         : 'var(--mantine-color-indigo-5)';
 
   return (
-    <Paper withBorder p={6} radius="sm" bg="var(--mantine-color-body)">
+    <Paper withBorder p={6} radius="sm" bg="var(--sdg-surface-bg)">
       <Group justify="space-between" mb={2}>
         <Text size="10px" fw={600} c="dimmed" truncate maw={140}>
           {labelX} ↔ {labelY}
@@ -691,7 +691,7 @@ export function DriftPreviewChart({
   const mapY = (v: number) => padTop + plotH * (1 - Math.min(1, Math.max(0, (v - loY) / Math.max(1e-6, hiY - loY))));
 
   return (
-    <Paper withBorder p={6} radius="sm" bg="var(--mantine-color-body)">
+    <Paper withBorder p={6} radius="sm" bg="var(--sdg-surface-bg)">
       <Group justify="space-between" mb={2}>
         <Group gap={6}>
           <Text size="10px" fw={600} c="dimmed">

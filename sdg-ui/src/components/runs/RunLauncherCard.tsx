@@ -1,7 +1,6 @@
 import {
   Badge,
   Button,
-  Card,
   Checkbox,
   Chip,
   Group,
@@ -31,9 +30,7 @@ import {
 } from '../../types';
 import { dataSourceColor } from '../DataSourcesView';
 import { RuleExamplePopover } from '../RuleExamplePopover';
-import { ProjectPageTitle } from '../ui/ProjectNamePill';
 import { StudioDisclosureBand } from '../ui/StudioDisclosureBand';
-import { ValidationIssuesBanner } from '../ValidationIssuesBanner';
 import { JdbcTargetCard } from './JdbcTargetCard';
 import { isSecretReference } from './runTargetStorage';
 
@@ -211,11 +208,13 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
   }
 
   return (
-    <Card withBorder shadow="xs" padding="md">
+    <Paper withBorder p="md" radius="md">
       <Stack gap="md">
         <Group justify="space-between" align="center" wrap="wrap" gap="md">
           <div style={{ flex: '1 1 280px', minWidth: 240 }}>
-            <ProjectPageTitle title="Generate Data" workspace={workspace} />
+            <Text size="sm" fw={700}>
+              Launch Configuration
+            </Text>
             <Text size="xs" c="dimmed" mt={2}>
               Choose output formats and optionally scope this run to a subset of tables + their FK dependencies.
             </Text>
@@ -240,7 +239,7 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
                 !canRun
                   ? 'Read-only access (VIEWER) — requires RUNNER role or higher'
                   : hasBlockingErrors
-                    ? 'Resolve blocking configuration conflicts below before running'
+                    ? 'Resolve blocking configuration conflicts above before running'
                     : isSaveAndRun
                       ? 'Save unsaved rule edits and launch synthetic data generation'
                       : 'Launch synthetic data generation'
@@ -249,7 +248,8 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
             >
               <Button
                 size="sm"
-                leftSection={<Play size={15} />}
+                color="indigo"
+                leftSection={<Play size={15} aria-hidden="true" />}
                 loading={props.launching || savingDraft}
                 disabled={!canRun || hasBlockingErrors}
                 onClick={() => void handleLaunchClick()}
@@ -260,20 +260,11 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
           </Group>
         </Group>
 
-        {props.validationIssues.length > 0 && (
-          <ValidationIssuesBanner
-            compact
-            canEdit={canEdit}
-            issues={props.validationIssues}
-            onApplyFix={props.onApplyFix}
-          />
-        )}
-
         <Group justify="space-between" wrap="wrap" gap="sm">
           <Chip.Group multiple value={formats} onChange={(v) => props.onFormatsChange(v as ExportFormat[])}>
-            <Group gap="xs">
+            <Group gap={6}>
               {FORMAT_OPTIONS.map((opt) => (
-                <Chip key={opt.value} value={opt.value} variant="light" size="sm">
+                <Chip key={opt.value} value={opt.value} variant="light" size="xs">
                   {opt.label}
                 </Chip>
               ))}
@@ -474,6 +465,6 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
           </Suspense>
         )}
       </Stack>
-    </Card>
+    </Paper>
   );
 }

@@ -100,7 +100,8 @@ describe('YamlCiCdView & YamlCodeEditor', () => {
     );
 
     expect(await screen.findByTestId('yaml-code-editor')).toBeInTheDocument();
-    expect(screen.getByText('Unsaved changes')).toBeVisible();
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+    expect(screen.getByText('Meta Store: PostgreSQL')).toBeVisible();
 
     // Download, Revert, Save YAML
     fireEvent.click(screen.getByRole('button', { name: 'Download' }));
@@ -133,6 +134,12 @@ describe('YamlCiCdView & YamlCodeEditor', () => {
     expect(await screen.findByText(/version: 1/)).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'Restore v1' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Restore revision v1?' });
+    const confirmBtn = Array.from(confirmDialog.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Restore v1'
+    );
+    expect(confirmBtn).toBeTruthy();
+    fireEvent.click(confirmBtn!);
     await waitFor(() => expect(restoreSpy).toHaveBeenCalledWith('shop', 1));
     expect(onRestored).toHaveBeenCalledWith(3);
   });

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   ActionIcon,
   Badge,
@@ -18,6 +17,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import { ChevronDown, ChevronRight, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { api } from '../api';
 import type {
   AnomalyWindowConfig,
@@ -28,9 +28,9 @@ import type {
   SeasonalPreset,
   WhatIfOverlayConfig,
 } from '../types';
+import { useStableRowIds } from '../utils/listKeys';
 import { CurvePreviewChart } from './CurvePreviewChart';
 import { RuleExamplePopover } from './RuleExamplePopover';
-import { useStableRowIds } from '../utils/listKeys';
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

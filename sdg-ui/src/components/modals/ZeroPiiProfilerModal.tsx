@@ -1,6 +1,6 @@
-import { Alert, Badge, Group, Stack, Text } from '@mantine/core';
+import { Alert, Badge, Button, Group, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { Activity, AlertTriangle } from 'lucide-react';
+import { Activity, AlertTriangle, Download, FileJson, ShieldCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import {
@@ -270,6 +270,74 @@ export function ZeroPiiProfilerModal({
     });
   }
 
+  const drawerFooter = !result ? (
+    <>
+      <Button variant="default" size="xs" onClick={onClose}>
+        Cancel
+      </Button>
+      {tab === 'csv' ? (
+        <Button
+          size="xs"
+          color="indigo"
+          loading={busy}
+          disabled={!canEdit || csvFiles.length === 0}
+          leftSection={<ShieldCheck size={14} aria-hidden="true" />}
+          onClick={() => void handleRunCsv()}
+        >
+          Profile CSV (Zero Raw Storage)
+        </Button>
+      ) : tab === 'jdbc' ? (
+        <Button
+          size="xs"
+          color="indigo"
+          loading={busy}
+          disabled={!canEdit || !jdbcUrl.trim()}
+          leftSection={<ShieldCheck size={14} aria-hidden="true" />}
+          onClick={() => void handleRunJdbc()}
+        >
+          Run Zero-PII Profile
+        </Button>
+      ) : (
+        <Button
+          size="xs"
+          color="indigo"
+          loading={busy}
+          disabled={!canEdit || !jsonText.trim()}
+          leftSection={<FileJson size={14} aria-hidden="true" />}
+          onClick={() => void handleImportJson()}
+        >
+          Inspect &amp; Preview Profile
+        </Button>
+      )}
+    </>
+  ) : (
+    <Group justify="space-between" w="100%" wrap="wrap" gap="xs">
+      <Button
+        size="xs"
+        variant="default"
+        leftSection={<Download size={14} aria-hidden="true" />}
+        onClick={handleDownloadProfileJson}
+      >
+        Download profile.json
+      </Button>
+      <Group gap="xs">
+        <Button size="xs" variant="default" onClick={onClose}>
+          Close
+        </Button>
+        <Button
+          size="xs"
+          color="indigo"
+          disabled={!canEdit}
+          loading={applying}
+          leftSection={<ShieldCheck size={14} aria-hidden="true" />}
+          onClick={() => void handleApplyToDraft()}
+        >
+          Apply to Project Draft
+        </Button>
+      </Group>
+    </Group>
+  );
+
   return (
     <StudioDrawer
       opened={opened}
@@ -289,6 +357,7 @@ export function ZeroPiiProfilerModal({
           No Raw Rows Stored
         </Badge>
       }
+      footer={drawerFooter}
     >
       <Stack gap="sm">
         {error && (
@@ -310,12 +379,10 @@ export function ZeroPiiProfilerModal({
             tableOptions={tableOptions}
             cliSnippet={cliSnippet}
             canEdit={canEdit}
-            busy={busy}
             csvFiles={csvFiles}
             onCsvFilesChange={setCsvFiles}
             csvTargetTable={csvTargetTable}
             onCsvTargetTableChange={setCsvTargetTable}
-            onRunCsv={handleRunCsv}
             dsId={dsId}
             onDsIdChange={setDsId}
             jdbcUrl={jdbcUrl}
@@ -328,29 +395,21 @@ export function ZeroPiiProfilerModal({
             onSchemasRawChange={setSchemasRaw}
             tablesRaw={tablesRaw}
             onTablesRawChange={setTablesRaw}
-            onRunJdbc={handleRunJdbc}
             jsonFile={jsonFile}
             onLoadJsonFile={handleLoadJsonFile}
             jsonText={jsonText}
             onJsonTextChange={setJsonText}
-            onImportJson={handleImportJson}
-            onClose={onClose}
           />
         ) : (
           <ProfilerResultsPreview
             result={result}
             options={options}
             optionsDirty={optionsDirty}
-            canEdit={canEdit}
-            applying={applying}
             onUpdateOption={updateOption}
             onResetResult={() => {
               setResult(null);
               setError(null);
             }}
-            onDownloadProfileJson={handleDownloadProfileJson}
-            onApplyToDraft={handleApplyToDraft}
-            onClose={onClose}
           />
         )}
       </Stack>

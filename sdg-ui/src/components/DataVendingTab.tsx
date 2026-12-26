@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useState } from 'react';
-import { Alert, Button, Group, Stack, Tabs, Text, Title } from '@mantine/core';
+import { Alert, Button, Stack, Tabs, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ExternalLink, RefreshCw, Zap } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { api } from '../api';
 import { useVendingScenariosQuery, useVendLeasesQuery } from '../hooks/useProjectQueries';
 import { queryKeys } from '../queryClient';
@@ -15,6 +15,7 @@ import {
   type VendScenarioSummary,
 } from '../types';
 import { RuleExamplePopover } from './RuleExamplePopover';
+import { StudioConfirmModal, StudioPageHeader } from './ui';
 import { ScenarioFormModal } from './vending/ScenarioFormModal';
 import { VendingLeasesSection } from './vending/VendingLeasesSection';
 import { VendingScenariosSection } from './vending/VendingScenariosSection';
@@ -54,6 +55,7 @@ export function DataVendingTab({ workspace, tables, canEdit, canRun }: DataVendi
   // Checked-out result preview modal
   const [checkoutResult, setCheckoutResult] = useState<VendCheckoutResponse | null>(null);
   const [busySlug, setBusySlug] = useState<string | null>(null);
+  const [pendingDeleteSlug, setPendingDeleteSlug] = useState<string | null>(null);
 
   // DB-seeded lease release modal
   const [releaseTarget, setReleaseTarget] = useState<VendLeaseView | null>(null);
@@ -226,42 +228,38 @@ export function DataVendingTab({ workspace, tables, canEdit, canRun }: DataVendi
   const sampleSlug = scenarios[0]?.scenario.slug ?? 'my-scenario';
 
   return (
-    <Stack gap="sm">
-      <Group justify="space-between" align="flex-start" wrap="wrap" gap="sm">
-        <div style={{ flex: 1, minWidth: 240 }}>
-          <Group gap={6}>
-            <Zap size={15} color="var(--mantine-color-teal-6)" />
-            <Title order={5}>Test Data Vending API</Title>
-            <RuleExamplePopover ruleId="data-vending" size="sm" />
-          </Group>
-          <Text size="xs" c="dimmed">
-            Serve referentially intact synthetic mini-graphs on demand (JSON / SQL / CSV) or via atomic TTL-leased pools
-            for parallel CI and QA suites. Authenticate with scoped API tokens (Admin Portal → CI/CD API Tokens).
-          </Text>
-        </div>
-        <Group gap="xs">
-          <Button
-            component="a"
-            href="/api/v1/openapi.json"
-            target="_blank"
-            rel="noreferrer"
-            size="xs"
-            variant="default"
-            leftSection={<ExternalLink size={12} />}
-          >
-            OpenAPI 3.1 JSON
-          </Button>
-          <Button
-            size="xs"
-            variant="default"
-            leftSection={<RefreshCw size={12} />}
-            loading={loading}
-            onClick={() => void loadAll()}
-          >
-            Refresh
-          </Button>
-        </Group>
-      </Group>
+    <Stack gap="md">
+      <StudioPageHeader
+        title="Test Data Vending API"
+        workspace={workspace}
+        icon={<Zap size={16} color="var(--mantine-color-teal-6)" aria-hidden="true" />}
+        badges={<RuleExamplePopover ruleId="data-vending" size="sm" />}
+        subtitle="Serve referentially intact synthetic mini-graphs on demand (JSON / SQL / CSV) or via atomic TTL-leased pools for parallel CI and QA suites. Authenticate with scoped API tokens (Admin Portal → CI/CD API Tokens)."
+        actions={
+          <>
+            <Button
+              component="a"
+              href="/api/v1/openapi.json"
+              target="_blank"
+              rel="noreferrer"
+              size="xs"
+              variant="default"
+              leftSection={<ExternalLink size={12} aria-hidden="true" />}
+            >
+              OpenAPI 3.1 JSON
+            </Button>
+            <Button
+              size="xs"
+              variant="default"
+              leftSection={<RefreshCw size={12} aria-hidden="true" />}
+              loading={loading}
+              onClick={() => void loadAll()}
+            >
+              Refresh
+            </Button>
+          </>
+        }
+      />
 
       {error && (
         <Alert color="red" icon={<AlertTriangle size={15} />} role="alert">
@@ -269,8 +267,8 @@ export function DataVendingTab({ workspace, tables, canEdit, canRun }: DataVendi
         </Alert>
       )}
 
-      <Tabs value={subTab} onChange={(v) => setSubTab(v ?? 'scenarios')} variant="pills">
-        <Tabs.List mb="sm">
+      <Tabs value={subTab} onChange={(v) => setSubTab(v ?? 'scenarios')}>
+        <Tabs.List mb="sm" className="sdg-tabs-strip">
           <Tabs.Tab value="scenarios">Scenarios &amp; Pools ({scenarios.length})</Tabs.Tab>
           <Tabs.Tab value="leases">
             Leases &amp; Pool Items (
@@ -288,7 +286,7 @@ export function DataVendingTab({ workspace, tables, canEdit, canRun }: DataVendi
             busySlug={busySlug}
             onCreate={openCreate}
             onEdit={openEdit}
-            onDelete={(slug) => void handleDeleteScenario(slug)}
+            onDelete={(slug) => setPendingDeleteSlug(slug)}
             onRefill={(slug, count) => void handleRefill(slug, count)}
             onCheckout={(slug) => void handleCheckout(slug)}
           />
@@ -342,6 +340,21 @@ export function DataVendingTab({ workspace, tables, canEdit, canRun }: DataVendi
         onSkipRollbackChange={setRelSkipRollback}
         onExecuteRelease={(leaseId) => void executeRelease(leaseId)}
         onClose={() => setReleaseTarget(null)}
+      />
+
+      <StudioConfirmModal
+        opened={pendingDeleteSlug !== null}
+        onClose={() => setPendingDeleteSlug(null)}
+        title="Delete Vending Scenario"
+        description={`Delete scenario '${pendingDeleteSlug ?? ''}' and remove all of its pooled items?`}
+        confirmLabel="Delete Scenario"
+        confirmColor="red"
+        loading={pendingDeleteSlug !== null && busySlug === pendingDeleteSlug}
+        onConfirm={async () => {
+          const slug = pendingDeleteSlug;
+          setPendingDeleteSlug(null);
+          if (slug) await handleDeleteScenario(slug);
+        }}
       />
     </Stack>
   );

@@ -1,19 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
-import {
-  Badge,
-  Button,
-  Card,
-  Code,
-  Divider,
-  Drawer,
-  Group,
-  Loader,
-  Paper,
-  Stack,
-  Tabs,
-  Text,
-  Title,
-} from '@mantine/core';
+import { Badge, Button, Code, Divider, Group, Loader, Paper, Stack, Tabs, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
   ArrowLeft,
@@ -26,6 +11,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { AdminSummaryResponse } from '../types';
 import { roleBadgeColor } from '../utils/projectHelpers';
@@ -34,6 +20,7 @@ import { AdminProjectsTab, ProjectAccessDrawer } from './admin/AdminProjectsTab'
 import { AdminTeamsTab } from './admin/AdminTeamsTab';
 import { AdminTokensTab } from './admin/AdminTokensTab';
 import { AdminUsersTab } from './admin/AdminUsersTab';
+import { StudioDrawer, StudioPageHeader } from './ui';
 
 interface AdminPortalViewProps {
   currentUserId: string | null;
@@ -92,40 +79,38 @@ export function AdminPortalView({
 
   return (
     <Stack gap="md">
-      {/* Header Banner + Compact KPI Strip */}
-      <Card withBorder shadow="xs" padding="md">
-        <Group justify="space-between" align="flex-start" wrap="wrap" gap="md">
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <Group gap="xs" wrap="wrap">
-              <Title order={4}>{summary?.isAppAdmin ? 'Platform Admin Portal' : 'Project Admin Portal'}</Title>
-              {summary && (
-                <Badge size="xs" variant="light" color={summary.isAppAdmin ? 'gray' : 'indigo'}>
-                  {summary.isAppAdmin
-                    ? 'APP_ADMIN · Full Platform'
-                    : `PROJECT_ADMIN · ${summary.projectCount} administered (${summary.accessibleProjectCount} accessible in top menu)`}
-                </Badge>
-              )}
-              {summary?.storageEngine && (
-                <Badge size="xs" variant="light" color="teal" leftSection={<Database size={10} />}>
-                  {summary.storageEngine}
-                  {summary.storageMode === 'database' && summary.migrationMode !== 'auto'
-                    ? ` · ${summary.migrationMode} (DBA)`
-                    : ''}
-                </Badge>
-              )}
-            </Group>
-            <Text size="xs" c="dimmed" mt={4}>
-              {summary?.isAppAdmin
-                ? 'Server-paginated governance for projects, DB-managed teams, SSO users, CI/CD tokens, and compliance audit logs.'
-                : 'Manage projects where you hold PROJECT_ADMIN. Projects where you hold EDITOR/RUNNER remain accessible from the top selector.'}
-            </Text>
-          </div>
-
+      <StudioPageHeader
+        title={summary?.isAppAdmin ? 'Platform Admin Portal' : 'Project Admin Portal'}
+        subtitle={
+          summary?.isAppAdmin
+            ? 'Manage projects, teams, users, service tokens, and platform-wide audit trails.'
+            : 'Manage projects where you hold PROJECT_ADMIN. Projects where you hold EDITOR/RUNNER remain accessible from the top selector.'
+        }
+        badges={
+          <>
+            {summary && (
+              <Badge size="xs" variant="light" color={summary.isAppAdmin ? 'gray' : 'indigo'}>
+                {summary.isAppAdmin
+                  ? 'APP_ADMIN · Full Platform'
+                  : `PROJECT_ADMIN · ${summary.projectCount} administered (${summary.accessibleProjectCount} accessible in top menu)`}
+              </Badge>
+            )}
+            {summary?.storageEngine && (
+              <Badge size="xs" variant="light" color="teal" leftSection={<Database size={10} aria-hidden="true" />}>
+                Meta Store: {summary.storageEngine}
+                {summary.storageMode === 'database' && summary.migrationMode !== 'auto'
+                  ? ` · ${summary.migrationMode} (DBA)`
+                  : ''}
+              </Badge>
+            )}
+          </>
+        }
+        actions={
           <Group gap="xs" wrap="wrap">
             {summary && (
               <Group gap="md" mr="xs" visibleFrom="md">
                 <div style={{ textAlign: 'right' }}>
-                  <Text size="sm" fw={700} lh={1.1}>
+                  <Text size="sm" fw={700} lh={1.1} className="sdg-num">
                     {summary.projectCount.toLocaleString()}
                   </Text>
                   <Text size="10px" c="dimmed">
@@ -136,7 +121,7 @@ export function AdminPortalView({
                   <>
                     <Divider orientation="vertical" />
                     <div style={{ textAlign: 'right' }}>
-                      <Text size="sm" fw={700} lh={1.1}>
+                      <Text size="sm" fw={700} lh={1.1} className="sdg-num">
                         {summary.teamCount.toLocaleString()}
                       </Text>
                       <Text size="10px" c="dimmed">
@@ -145,7 +130,7 @@ export function AdminPortalView({
                     </div>
                     <Divider orientation="vertical" />
                     <div style={{ textAlign: 'right' }}>
-                      <Text size="sm" fw={700} lh={1.1}>
+                      <Text size="sm" fw={700} lh={1.1} className="sdg-num">
                         {summary.userCount.toLocaleString()}
                       </Text>
                       <Text size="10px" c="dimmed">
@@ -162,7 +147,7 @@ export function AdminPortalView({
             <Button
               size="xs"
               variant="default"
-              leftSection={<HelpCircle size={13} />}
+              leftSection={<HelpCircle size={13} aria-hidden="true" />}
               onClick={() => setRoleGuideOpen(true)}
             >
               Role Guide
@@ -170,115 +155,118 @@ export function AdminPortalView({
             <Button
               size="xs"
               variant="default"
-              leftSection={<RefreshCw size={13} />}
+              leftSection={<RefreshCw size={13} aria-hidden="true" />}
               loading={loadingSummary}
               onClick={() => void refreshCurrentTabAndSummary()}
             >
               Refresh
             </Button>
-            <Button size="xs" variant="light" leftSection={<ArrowLeft size={13} />} onClick={onBackToWorkspace}>
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<ArrowLeft size={13} aria-hidden="true" />}
+              onClick={onBackToWorkspace}
+            >
               Back to Project
             </Button>
           </Group>
-        </Group>
-      </Card>
+        }
+      />
 
       {loadingSummary && !summary ? (
         <Group justify="center" py="xl">
           <Loader size="md" />
         </Group>
       ) : summary ? (
-        <Card withBorder shadow="xs" padding="md">
-          <Tabs value={tab} onChange={(v) => setTab(v ?? 'projects')}>
-            <Tabs.List mb="md">
-              <Tabs.Tab value="projects" leftSection={<FolderKanban size={14} />}>
-                {summary.isAppAdmin
-                  ? `All Projects (${summary.projectCount})`
-                  : `My Administered Projects (${summary.projectCount})`}
-              </Tabs.Tab>
-              {summary.isAppAdmin && (
-                <Tabs.Tab value="teams" leftSection={<UserPlus size={14} />}>
-                  Teams &amp; Groups ({summary.teamCount})
-                </Tabs.Tab>
-              )}
-              {summary.isAppAdmin && (
-                <Tabs.Tab value="users" leftSection={<Users size={14} />}>
-                  Users &amp; App Admins ({summary.userCount.toLocaleString()})
-                </Tabs.Tab>
-              )}
-              <Tabs.Tab value="audit" leftSection={<ShieldCheck size={14} />}>
-                {summary.isAppAdmin
-                  ? `Global Audit Log (${summary.auditCount.toLocaleString()})`
-                  : `Project Audit Log (${summary.auditCount.toLocaleString()})`}
-              </Tabs.Tab>
-              <Tabs.Tab value="tokens" leftSection={<KeyRound size={14} />}>
-                CI/CD API Tokens ({summary.activeTokenCount})
-              </Tabs.Tab>
-            </Tabs.List>
-
-            {/* TAB 1: PROJECTS */}
-            <Tabs.Panel value="projects">
-              <AdminProjectsTab
-                active={tab === 'projects'}
-                refreshKey={refreshKey + projectsRefreshKey}
-                onOpenProjectAccess={setDrawerProject}
-                onProjectDeleted={(name) => {
-                  if (drawerProject === name) setDrawerProject(null);
-                }}
-                onOpenProject={onOpenProject}
-                onBackToWorkspace={onBackToWorkspace}
-                onWorkspacesChanged={onWorkspacesChanged}
-                onSummaryChanged={loadSummary}
-                onProjectsLoaded={(items) => {
-                  if (!summary.isAppAdmin && !defaultTokenScope && items.length > 0) {
-                    setDefaultTokenScope(items[0].name);
-                  }
-                }}
-              />
-            </Tabs.Panel>
-
-            {/* TAB 2: TEAMS & GROUPS */}
+        <Tabs value={tab} onChange={(v) => setTab(v ?? 'projects')}>
+          <Tabs.List className="sdg-tabs-strip" mb="md">
+            <Tabs.Tab value="projects" leftSection={<FolderKanban size={14} aria-hidden="true" />}>
+              {summary.isAppAdmin
+                ? `All Projects (${summary.projectCount})`
+                : `My Administered Projects (${summary.projectCount})`}
+            </Tabs.Tab>
             {summary.isAppAdmin && (
-              <Tabs.Panel value="teams">
-                <AdminTeamsTab
-                  active={tab === 'teams'}
-                  refreshKey={refreshKey}
-                  userEmailOptions={userEmailOptions}
-                  onSummaryChanged={loadSummary}
-                  onInspectProject={setDrawerProject}
-                />
-              </Tabs.Panel>
+              <Tabs.Tab value="teams" leftSection={<UserPlus size={14} aria-hidden="true" />}>
+                Teams &amp; Groups ({summary.teamCount})
+              </Tabs.Tab>
             )}
-
-            {/* TAB 3: USERS & APP ADMINS */}
             {summary.isAppAdmin && (
-              <Tabs.Panel value="users">
-                <AdminUsersTab
-                  active={tab === 'users'}
-                  refreshKey={refreshKey}
-                  currentUserId={currentUserId}
-                  teamNameOptions={teamNameOptions}
-                />
-              </Tabs.Panel>
+              <Tabs.Tab value="users" leftSection={<Users size={14} aria-hidden="true" />}>
+                Users &amp; App Admins ({summary.userCount.toLocaleString()})
+              </Tabs.Tab>
             )}
+            <Tabs.Tab value="audit" leftSection={<ShieldCheck size={14} aria-hidden="true" />}>
+              {summary.isAppAdmin
+                ? `Global Audit Log (${summary.auditCount.toLocaleString()})`
+                : `Project Audit Log (${summary.auditCount.toLocaleString()})`}
+            </Tabs.Tab>
+            <Tabs.Tab value="tokens" leftSection={<KeyRound size={14} aria-hidden="true" />}>
+              CI/CD API Tokens ({summary.activeTokenCount})
+            </Tabs.Tab>
+          </Tabs.List>
 
-            {/* TAB 4: AUDIT LOG */}
-            <Tabs.Panel value="audit">
-              <AdminAuditAndDdlTab active={tab === 'audit'} refreshKey={refreshKey} />
-            </Tabs.Panel>
+          {/* TAB 1: PROJECTS */}
+          <Tabs.Panel value="projects">
+            <AdminProjectsTab
+              active={tab === 'projects'}
+              refreshKey={refreshKey + projectsRefreshKey}
+              onOpenProjectAccess={setDrawerProject}
+              onProjectDeleted={(name) => {
+                if (drawerProject === name) setDrawerProject(null);
+              }}
+              onOpenProject={onOpenProject}
+              onBackToWorkspace={onBackToWorkspace}
+              onWorkspacesChanged={onWorkspacesChanged}
+              onSummaryChanged={loadSummary}
+              onProjectsLoaded={(items) => {
+                if (!summary.isAppAdmin && !defaultTokenScope && items.length > 0) {
+                  setDefaultTokenScope(items[0].name);
+                }
+              }}
+            />
+          </Tabs.Panel>
 
-            {/* TAB 5: CI/CD API TOKENS */}
-            <Tabs.Panel value="tokens">
-              <AdminTokensTab
-                active={tab === 'tokens'}
+          {/* TAB 2: TEAMS & GROUPS */}
+          {summary.isAppAdmin && (
+            <Tabs.Panel value="teams">
+              <AdminTeamsTab
+                active={tab === 'teams'}
                 refreshKey={refreshKey}
-                isAppAdmin={summary.isAppAdmin}
-                defaultProjectScope={defaultTokenScope}
+                userEmailOptions={userEmailOptions}
                 onSummaryChanged={loadSummary}
+                onInspectProject={setDrawerProject}
               />
             </Tabs.Panel>
-          </Tabs>
-        </Card>
+          )}
+
+          {/* TAB 3: USERS & APP ADMINS */}
+          {summary.isAppAdmin && (
+            <Tabs.Panel value="users">
+              <AdminUsersTab
+                active={tab === 'users'}
+                refreshKey={refreshKey}
+                currentUserId={currentUserId}
+                teamNameOptions={teamNameOptions}
+              />
+            </Tabs.Panel>
+          )}
+
+          {/* TAB 4: AUDIT LOG */}
+          <Tabs.Panel value="audit">
+            <AdminAuditAndDdlTab active={tab === 'audit'} refreshKey={refreshKey} />
+          </Tabs.Panel>
+
+          {/* TAB 5: CI/CD API TOKENS */}
+          <Tabs.Panel value="tokens">
+            <AdminTokensTab
+              active={tab === 'tokens'}
+              refreshKey={refreshKey}
+              isAppAdmin={summary.isAppAdmin}
+              defaultProjectScope={defaultTokenScope}
+              onSummaryChanged={loadSummary}
+            />
+          </Tabs.Panel>
+        </Tabs>
       ) : null}
 
       {/* Right Slide-Over Drawer: Project Access Inspector */}
@@ -291,12 +279,16 @@ export function AdminPortalView({
       />
 
       {/* Right Slide-Over Drawer: Role Permissions Guide */}
-      <Drawer
+      <StudioDrawer
         opened={roleGuideOpen}
         onClose={() => setRoleGuideOpen(false)}
-        position="right"
-        size="md"
+        tier="narrow"
         title="RBAC Role Permissions Guide"
+        footer={
+          <Button size="xs" variant="default" onClick={() => setRoleGuideOpen(false)}>
+            Close
+          </Button>
+        }
       >
         <Stack gap="sm">
           <Text size="xs" c="dimmed">
@@ -314,7 +306,7 @@ export function AdminPortalView({
             </Paper>
           ))}
         </Stack>
-      </Drawer>
+      </StudioDrawer>
     </Stack>
   );
 }

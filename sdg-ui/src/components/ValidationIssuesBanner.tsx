@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { Alert, Badge, Button, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { AlertTriangle, RefreshCw, ShieldAlert, Wrench } from 'lucide-react';
+import { useState } from 'react';
 import type { ValidationIssue, ValidationQuickFix } from '../types';
 import { withStableKeys } from '../utils/listKeys';
 

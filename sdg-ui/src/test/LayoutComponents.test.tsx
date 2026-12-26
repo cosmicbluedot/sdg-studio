@@ -169,7 +169,7 @@ describe('Layout Components', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Back to Schema/i }));
     fireEvent.click(screen.getByText('Tables'));
-    fireEvent.click(screen.getByRole('button', { name: 'All Business Rules' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rules & Gates' }));
     fireEvent.click(screen.getByRole('textbox', { name: 'Switch active table' }));
     fireEvent.click(screen.getByRole('option', { name: 'CORE.USERS' }));
     expect(onBack).toHaveBeenCalledTimes(1);

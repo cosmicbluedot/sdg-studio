@@ -1,28 +1,25 @@
-import { useCallback, useEffect, useState } from 'react';
 import {
   ActionIcon,
-  Autocomplete,
   Badge,
   Button,
   Code,
-  Drawer,
   Group,
   Loader,
-  Modal,
   Paper,
   Stack,
   Table,
-  Tabs,
   Text,
   TextInput,
   Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { ChevronRight, Plus, Search, Trash2, UserPlus } from 'lucide-react';
+import { ChevronRight, Plus, Search, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { PageResponse, TeamDetailPageResponse, TeamSummaryRecord } from '../../types';
-import { roleBadgeColor } from '../../utils/projectHelpers';
+import { StudioConfirmModal, StudioDrawer } from '../ui';
 import { PaginationBar } from './PaginationBar';
+import { TeamInspectorDrawer } from './TeamInspectorDrawer';
 
 export interface AdminTeamsTabProps {
   active: boolean;
@@ -44,7 +41,6 @@ export function AdminTeamsTab({
   const [teamPage, setTeamPage] = useState<PageResponse<TeamSummaryRecord> | null>(null);
   const [loadingTeams, setLoadingTeams] = useState(false);
 
-  // Team Inspector Drawer (with server-paginated members!)
   const [drawerTeamName, setDrawerTeamName] = useState<string | null>(null);
   const [drawerTeamTab, setDrawerTeamTab] = useState<'members' | 'projects'>('members');
   const [drawerTeamQuery, setDrawerTeamQuery] = useState('');
@@ -54,22 +50,31 @@ export function AdminTeamsTab({
   const [drawerNewMemberEmail, setDrawerNewMemberEmail] = useState('');
   const [drawerTeamBusy, setDrawerTeamBusy] = useState(false);
 
-  // Create Team Modal
   const [createTeamOpen, setCreateTeamOpen] = useState(false);
   const [newTeamName, setNewTeamName] = useState('');
   const [newTeamDesc, setNewTeamDesc] = useState('');
   const [creatingTeam, setCreatingTeam] = useState(false);
 
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const reqSeqRef = useRef(0);
+  const detailSeqRef = useRef(0);
+
   const loadTeamsPage = useCallback(
     async (p: number) => {
+      const seq = ++reqSeqRef.current;
       setLoadingTeams(true);
       try {
         const res = await api.listAdminTeamsPage({ q: teamQuery, page: p, size: 10 });
+        if (seq !== reqSeqRef.current) return;
         setTeamPage(res);
+        if (res.page !== p) setTeamPageIdx(res.page);
       } catch (e) {
+        if (seq !== reqSeqRef.current) return;
         notifications.show({ title: 'Failed loading teams', message: String(e), color: 'red' });
       } finally {
-        setLoadingTeams(false);
+        if (seq === reqSeqRef.current) setLoadingTeams(false);
       }
     },
     [teamQuery]
@@ -81,18 +86,23 @@ export function AdminTeamsTab({
   }, [active, refreshKey, teamPageIdx, loadTeamsPage]);
 
   const loadTeamDrawer = useCallback(async (teamName: string, q: string, p: number) => {
+    const seq = ++detailSeqRef.current;
     setDrawerTeamLoading(true);
     try {
       const res = await api.getAdminTeamMembersPage(teamName, { q, page: p, size: 15 });
+      if (seq !== detailSeqRef.current) return;
       setDrawerTeamDetail(res);
+      if (res.members.page !== p) setDrawerTeamPageIdx(res.members.page);
     } catch (e) {
+      if (seq !== detailSeqRef.current) return;
       notifications.show({ title: 'Load team failed', message: String(e), color: 'red' });
     } finally {
-      setDrawerTeamLoading(false);
+      if (seq === detailSeqRef.current) setDrawerTeamLoading(false);
     }
   }, []);
 
   function openTeamDrawer(teamName: string) {
+    setDrawerTeamDetail(null);
     setDrawerTeamName(teamName);
     setDrawerTeamTab('members');
     setDrawerTeamQuery('');
@@ -160,16 +170,20 @@ export function AdminTeamsTab({
     }
   }
 
-  async function handleDeleteTeam(teamName: string) {
-    if (!window.confirm(`Delete team "${teamName}" and revoke its group grants across all projects?`)) return;
+  async function handleConfirmDeleteTeam() {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await api.deleteTeam(teamName);
-      if (drawerTeamName === teamName) setDrawerTeamName(null);
-      notifications.show({ title: 'Team deleted', message: teamName, color: 'gray' });
+      await api.deleteTeam(deleteTarget);
+      if (drawerTeamName === deleteTarget) setDrawerTeamName(null);
+      notifications.show({ title: 'Team deleted', message: deleteTarget, color: 'gray' });
+      setDeleteTarget(null);
       await onSummaryChanged();
       await loadTeamsPage(teamPageIdx);
     } catch (e) {
       notifications.show({ title: 'Delete team failed', message: String(e), color: 'red' });
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -181,7 +195,7 @@ export function AdminTeamsTab({
             <TextInput
               size="xs"
               w={280}
-              leftSection={<Search size={13} />}
+              leftSection={<Search size={13} aria-hidden="true" />}
               placeholder="Search teams by name or description..."
               value={teamQuery}
               onChange={(e) => {
@@ -193,17 +207,27 @@ export function AdminTeamsTab({
               Stored in <Code fz="11px">sdg_teams</Code> — works with zero Entra ID group claims
             </Text>
           </Group>
-          <Button size="xs" color="indigo" leftSection={<Plus size={13} />} onClick={() => setCreateTeamOpen(true)}>
+          <Button
+            size="xs"
+            color="indigo"
+            leftSection={<Plus size={13} aria-hidden="true" />}
+            onClick={() => setCreateTeamOpen(true)}
+          >
             New Team
           </Button>
         </Group>
 
         {loadingTeams && !teamPage ? (
-          <Group justify="center" py="lg">
+          <Group justify="center" py="lg" mih={240}>
             <Loader size="sm" />
           </Group>
         ) : (
-          <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+          <Paper
+            withBorder
+            radius="md"
+            mih={240}
+            style={{ overflow: 'hidden', opacity: loadingTeams ? 0.6 : 1, transition: 'opacity 120ms' }}
+          >
             <section
               // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable overflow data region (WCAG 2.1.1)
               tabIndex={0}
@@ -217,13 +241,13 @@ export function AdminTeamsTab({
                       Team Name
                     </Table.Th>
                     <Table.Th scope="col">Description</Table.Th>
-                    <Table.Th scope="col" w={130}>
+                    <Table.Th scope="col" w={120}>
                       Members
                     </Table.Th>
-                    <Table.Th scope="col" w={140}>
+                    <Table.Th scope="col" w={135}>
                       Assigned Projects
                     </Table.Th>
-                    <Table.Th scope="col" ta="right" w={140}>
+                    <Table.Th scope="col" ta="right" w={130}>
                       Actions
                     </Table.Th>
                   </Table.Tr>
@@ -239,8 +263,15 @@ export function AdminTeamsTab({
                     (teamPage?.items ?? []).map((t) => (
                       <Table.Tr
                         key={t.teamName}
+                        tabIndex={0}
                         style={{ cursor: 'pointer' }}
                         onClick={() => openTeamDrawer(t.teamName)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openTeamDrawer(t.teamName);
+                          }
+                        }}
                       >
                         <Table.Td fw={700} ff="monospace">
                           <Tooltip label={t.teamName} openDelay={250}>
@@ -273,7 +304,7 @@ export function AdminTeamsTab({
                             <Button
                               size="compact-xs"
                               variant="light"
-                              rightSection={<ChevronRight size={12} />}
+                              rightSection={<ChevronRight size={12} aria-hidden="true" />}
                               onClick={() => openTeamDrawer(t.teamName)}
                             >
                               Manage
@@ -284,9 +315,10 @@ export function AdminTeamsTab({
                                 size="sm"
                                 variant="subtle"
                                 color="gray"
-                                onClick={() => void handleDeleteTeam(t.teamName)}
+                                aria-label={`Delete team ${t.teamName}`}
+                                onClick={() => setDeleteTarget(t.teamName)}
                               >
-                                <Trash2 size={13} />
+                                <Trash2 size={13} aria-hidden="true" />
                               </ActionIcon>
                             </Tooltip>
                           </Group>
@@ -311,164 +343,49 @@ export function AdminTeamsTab({
         )}
       </Stack>
 
-      {/* Right Slide-Over Drawer: Internal DB Team Inspector */}
-      <Drawer
-        opened={drawerTeamName !== null}
+      <TeamInspectorDrawer
+        teamName={drawerTeamName}
         onClose={() => setDrawerTeamName(null)}
-        position="right"
-        size="lg"
-        title={
-          <div>
-            <Text size="10px" fw={700} tt="uppercase" c="dimmed">
-              Internal DB Team Inspector
-            </Text>
-            <Text size="sm" fw={700} ff="monospace">
-              {drawerTeamName}
-            </Text>
-          </div>
-        }
-      >
-        {drawerTeamLoading && !drawerTeamDetail ? (
-          <Group justify="center" py="lg">
-            <Loader size="sm" />
-          </Group>
-        ) : drawerTeamDetail ? (
-          <Stack gap="md">
-            {drawerTeamDetail.description && (
-              <Text size="xs" c="dimmed">
-                {drawerTeamDetail.description}
-              </Text>
-            )}
+        tab={drawerTeamTab}
+        onTabChange={setDrawerTeamTab}
+        detail={drawerTeamDetail}
+        loading={drawerTeamLoading}
+        busy={drawerTeamBusy}
+        userEmailOptions={userEmailOptions}
+        newMemberEmail={drawerNewMemberEmail}
+        onNewMemberEmailChange={setDrawerNewMemberEmail}
+        onAddMember={() => void handleAddMemberToDrawerTeam()}
+        onRemoveMember={(email) => void handleRemoveMemberFromDrawerTeam(email)}
+        memberQuery={drawerTeamQuery}
+        onMemberQueryChange={(val) => {
+          setDrawerTeamQuery(val);
+          setDrawerTeamPageIdx(0);
+        }}
+        onMemberPageChange={setDrawerTeamPageIdx}
+        onInspectProject={onInspectProject}
+      />
 
-            <Tabs value={drawerTeamTab} onChange={(v) => setDrawerTeamTab((v as 'members' | 'projects') ?? 'members')}>
-              <Tabs.List mb="sm">
-                <Tabs.Tab value="members">Members ({drawerTeamDetail.members.totalElements.toLocaleString()})</Tabs.Tab>
-                <Tabs.Tab value="projects">Assigned Projects ({drawerTeamDetail.assignedProjects.length})</Tabs.Tab>
-              </Tabs.List>
-
-              <Tabs.Panel value="members">
-                <Stack gap="sm">
-                  <Group gap="xs" wrap="nowrap">
-                    <Autocomplete
-                      size="xs"
-                      style={{ flex: 1 }}
-                      placeholder="Add corporate/SSO email (e.g. alice@company.com)"
-                      data={userEmailOptions}
-                      value={drawerNewMemberEmail}
-                      onChange={setDrawerNewMemberEmail}
-                    />
-                    <Button
-                      size="xs"
-                      color="indigo"
-                      leftSection={<UserPlus size={13} />}
-                      loading={drawerTeamBusy}
-                      disabled={!drawerNewMemberEmail.trim()}
-                      onClick={() => void handleAddMemberToDrawerTeam()}
-                    >
-                      Add
-                    </Button>
-                  </Group>
-
-                  <TextInput
-                    size="xs"
-                    leftSection={<Search size={13} />}
-                    placeholder="Filter team members..."
-                    value={drawerTeamQuery}
-                    onChange={(e) => {
-                      setDrawerTeamQuery(e.currentTarget.value);
-                      setDrawerTeamPageIdx(0);
-                    }}
-                  />
-
-                  <Table fz="xs" withTableBorder>
-                    <Table.Tbody>
-                      {drawerTeamDetail.members.items.length === 0 ? (
-                        <Table.Tr>
-                          <Table.Td ta="center" c="dimmed" py="md">
-                            No members match this filter.
-                          </Table.Td>
-                        </Table.Tr>
-                      ) : (
-                        drawerTeamDetail.members.items.map((email) => (
-                          <Table.Tr key={email}>
-                            <Table.Td ff="monospace">{email}</Table.Td>
-                            <Table.Td ta="right" w={80}>
-                              <Button
-                                size="compact-xs"
-                                variant="subtle"
-                                color="red"
-                                loading={drawerTeamBusy}
-                                onClick={() => void handleRemoveMemberFromDrawerTeam(email)}
-                              >
-                                Remove
-                              </Button>
-                            </Table.Td>
-                          </Table.Tr>
-                        ))
-                      )}
-                    </Table.Tbody>
-                  </Table>
-
-                  <PaginationBar
-                    page={drawerTeamDetail.members.page}
-                    totalPages={drawerTeamDetail.members.totalPages}
-                    totalElements={drawerTeamDetail.members.totalElements}
-                    size={drawerTeamDetail.members.size}
-                    onChange={setDrawerTeamPageIdx}
-                  />
-                </Stack>
-              </Tabs.Panel>
-
-              <Tabs.Panel value="projects">
-                <Table fz="xs" highlightOnHover withTableBorder>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>Project</Table.Th>
-                      <Table.Th w={150}>Granted Role</Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {drawerTeamDetail.assignedProjects.length === 0 ? (
-                      <Table.Tr>
-                        <Table.Td colSpan={2} ta="center" c="dimmed" py="md">
-                          Not bound to any project yet. Assign it from the Projects tab.
-                        </Table.Td>
-                      </Table.Tr>
-                    ) : (
-                      drawerTeamDetail.assignedProjects.map((ap) => (
-                        <Table.Tr
-                          key={ap.projectName}
-                          style={{ cursor: 'pointer' }}
-                          onClick={() => {
-                            setDrawerTeamName(null);
-                            onInspectProject(ap.projectName);
-                          }}
-                        >
-                          <Table.Td ff="monospace" fw={600}>
-                            {ap.projectName}
-                          </Table.Td>
-                          <Table.Td>
-                            <Badge size="xs" variant="light" color={roleBadgeColor(ap.role)}>
-                              {ap.role}
-                            </Badge>
-                          </Table.Td>
-                        </Table.Tr>
-                      ))
-                    )}
-                  </Table.Tbody>
-                </Table>
-              </Tabs.Panel>
-            </Tabs>
-          </Stack>
-        ) : null}
-      </Drawer>
-
-      {/* Create Team Modal */}
-      <Modal
+      <StudioDrawer
         opened={createTeamOpen}
         onClose={() => setCreateTeamOpen(false)}
+        tier="narrow"
         title="Create Internal SDG Team"
-        size="md"
+        footer={
+          <>
+            <Button size="xs" variant="default" onClick={() => setCreateTeamOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="xs"
+              color="indigo"
+              loading={creatingTeam}
+              disabled={!newTeamName.trim()}
+              onClick={() => void handleCreateTeam()}
+            >
+              Create Team
+            </Button>
+          </>
+        }
       >
         <Stack gap="sm">
           <Text size="xs" c="dimmed">
@@ -489,22 +406,23 @@ export function AdminTeamsTab({
             value={newTeamDesc}
             onChange={(e) => setNewTeamDesc(e.currentTarget.value)}
           />
-          <Group justify="flex-end" gap="xs" mt="xs">
-            <Button size="xs" variant="default" onClick={() => setCreateTeamOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              size="xs"
-              color="indigo"
-              loading={creatingTeam}
-              disabled={!newTeamName.trim()}
-              onClick={() => void handleCreateTeam()}
-            >
-              Create Team
-            </Button>
-          </Group>
         </Stack>
-      </Modal>
+      </StudioDrawer>
+
+      <StudioConfirmModal
+        opened={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDeleteTeam}
+        title="Delete Team?"
+        description={
+          <Text size="xs" c="dimmed">
+            Delete team <strong>{deleteTarget}</strong> and revoke its group grants across all projects?
+          </Text>
+        }
+        confirmLabel="Delete Team"
+        confirmColor="red"
+        loading={deleting}
+      />
     </>
   );
 }

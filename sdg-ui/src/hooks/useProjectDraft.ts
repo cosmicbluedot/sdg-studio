@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiConflictError, api } from '../api';
 import type { ConflictState } from '../components/layout/ConflictResolutionModal';
 import { queryKeys } from '../queryClient';

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
 import { Badge, Button, Group, NumberInput, Select, Stack, Text, TextInput } from '@mantine/core';
 import { FlaskConical, Plus } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type { GeneratorType } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { EmptyState } from '../ui/EmptyState';

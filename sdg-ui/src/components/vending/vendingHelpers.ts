@@ -16,6 +16,29 @@ export const EMPTY_VEND_SCENARIO_FORM: SaveVendScenarioRequest = {
   autoReplenish: true,
 };
 
+export function formatLeaseStatus(status: string): string {
+  switch (status) {
+    case 'ACTIVE':
+      return 'Active';
+    case 'CHECKED_OUT':
+      return 'Checked Out';
+    case 'AVAILABLE':
+      return 'Available';
+    case 'EXPIRED_PENDING_ROLLBACK':
+      return 'Expired (Pending Rollback)';
+    case 'CONSUMED':
+      return 'Consumed';
+    case 'RELEASED':
+      return 'Released';
+    default:
+      return status
+        .toLowerCase()
+        .split('_')
+        .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+        .join(' ');
+  }
+}
+
 export function leaseStatusColor(status: string): string {
   switch (status) {
     case 'AVAILABLE':
@@ -51,13 +74,28 @@ export function formatOutputPreview(
   return JSON.stringify(tablesObj, null, 2);
 }
 
-export function buildVendingSnippets(origin: string, workspace: string, sampleSlug: string) {
+export interface VendingSnippetOptions {
+  rowsPerTable?: number;
+  seed?: number;
+  format?: VendOutputFormat;
+}
+
+export function buildVendingSnippets(
+  origin: string,
+  workspace: string,
+  sampleSlug: string,
+  options?: VendingSnippetOptions
+) {
+  const rows = options?.rowsPerTable ?? 1;
+  const format = options?.format ?? 'JSON';
+  const seedPart = options?.seed != null ? `, "seed": ${options.seed}` : '';
+  const javaSeedPart = options?.seed != null ? `,\\"seed\\":${options.seed}` : '';
   const curl = `# 1. Stateless on-demand vend (unique seed per call, optional Idempotency-Key):
 curl -sS -X POST "${origin}/api/v1/projects/${workspace}/vend" \\
   -H "X-SDG-API-Key: sdg_pat_YOUR_TOKEN" \\
   -H "Content-Type: application/json" \\
   -H "Idempotency-Key: run-001" \\
-  -d '{"rowsPerTable": 1, "format": "JSON", "includeChildTables": true}'
+  -d '{"rowsPerTable": ${rows}, "format": "${format}"${seedPart}, "includeChildTables": true}'
 
 # 2. Atomic exclusive checkout from a saved pool:
 curl -sS -X POST "${origin}/api/v1/projects/${workspace}/scenarios/${sampleSlug}/checkout" \\
@@ -94,7 +132,7 @@ var req = HttpRequest.newBuilder(URI.create("${origin}/api/v1/projects/${workspa
     .header("X-SDG-API-Key", System.getenv("SDG_API_KEY"))
     .header("Content-Type", "application/json")
     .header("Idempotency-Key", "junit-order-test-1")
-    .POST(HttpRequest.BodyPublishers.ofString("{\\"rowsPerTable\\":1,\\"format\\":\\"JSON\\"}"))
+    .POST(HttpRequest.BodyPublishers.ofString("{\\"rowsPerTable\\":${rows},\\"format\\":\\"${format}\\"${javaSeedPart}}"))
     .build();
 String json = client.send(req, HttpResponse.BodyHandlers.ofString()).body();`;
 

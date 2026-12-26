@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { MantineProvider } from '@mantine/core';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import { AdminProjectsTab, ProjectAccessDrawer } from '../components/admin/AdminProjectsTab';
@@ -110,16 +110,17 @@ describe('Admin Tabs & Vending ScenarioFormModal', () => {
     await waitFor(() => expect(onOpenProject).toHaveBeenCalledWith('billing'));
     expect(onBack).toHaveBeenCalledTimes(1);
 
-    // Rename project modal
+    // Rename project drawer
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
-    const renameDialog = await screen.findByRole('dialog', { name: /Rename Project/i });
-    fireEvent.change(within(renameDialog).getByLabelText('New Project Name'), { target: { value: 'billing-v2' } });
-    fireEvent.click(within(renameDialog).getByRole('button', { name: 'Rename Project' }));
+    fireEvent.change(await screen.findByLabelText('New Project Name'), { target: { value: 'billing-v2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Project' }));
     await waitFor(() => expect(renameSpy).toHaveBeenCalledWith('billing', 'billing-v2'));
 
     // Delete project
     const trashIcons = document.querySelectorAll('.sdg-danger-hover');
     fireEvent.click(trashIcons[0]);
+    const delProjDialog = await screen.findByRole('dialog', { name: 'Delete Project?' });
+    fireEvent.click(within(delProjDialog).getByRole('button', { name: 'Delete Project' }));
     await waitFor(() => expect(delSpy).toHaveBeenCalledWith('billing'));
     expect(onDeleted).toHaveBeenCalledWith('billing');
 
@@ -208,16 +209,17 @@ describe('Admin Tabs & Vending ScenarioFormModal', () => {
     fireEvent.click(screen.getByText('billing'));
     expect(onInspectProject).toHaveBeenCalledWith('billing');
 
-    // Create new team modal
+    // Create new team drawer
     fireEvent.click(screen.getByRole('button', { name: 'New Team' }));
-    const createDialog = await screen.findByRole('dialog');
-    fireEvent.change(within(createDialog).getByLabelText('Team Name'), { target: { value: 'pay-devs' } });
-    fireEvent.change(within(createDialog).getByLabelText('Description'), { target: { value: 'Payments' } });
-    fireEvent.click(within(createDialog).getByRole('button', { name: 'Create Team' }));
+    fireEvent.change(await screen.findByLabelText('Team Name'), { target: { value: 'pay-devs' } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Payments' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Team' }));
     await waitFor(() => expect(createTeamSpy).toHaveBeenCalledTimes(1));
 
     // Delete team
     fireEvent.click(document.querySelector('.sdg-danger-hover')!);
+    const delTeamDialog = await screen.findByRole('dialog', { name: 'Delete Team?' });
+    fireEvent.click(within(delTeamDialog).getByRole('button', { name: 'Delete Team' }));
     await waitFor(() => expect(delTeamSpy).toHaveBeenCalledWith('qa-squad'));
   });
 
@@ -319,6 +321,8 @@ describe('Admin Tabs & Vending ScenarioFormModal', () => {
 
     const adminSwitch = document.querySelector('input[type="checkbox"]')!;
     fireEvent.click(adminSwitch);
+    const promoDialog = await screen.findByRole('dialog', { name: 'Promote to APP_ADMIN?' });
+    fireEvent.click(within(promoDialog).getByRole('button', { name: 'Promote to APP_ADMIN' }));
     await waitFor(() => expect(setAdminSpy).toHaveBeenCalledWith('u-2', true));
 
     fireEvent.click(screen.getByPlaceholderText('Add user to a DB team...'));
@@ -338,6 +342,8 @@ describe('Admin Tabs & Vending ScenarioFormModal', () => {
     expect(await screen.findByText('sdg_pat_new_secret')).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    const revokeTokDialog = await screen.findByRole('dialog', { name: 'Revoke API Token?' });
+    fireEvent.click(within(revokeTokDialog).getByRole('button', { name: 'Revoke Token' }));
     await waitFor(() => expect(revokeTokSpy).toHaveBeenCalledWith('tok-1'));
   });
 

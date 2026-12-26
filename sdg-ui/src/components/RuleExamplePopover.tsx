@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import {
   ActionIcon,
   Badge,
@@ -14,19 +13,20 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { Info, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { withStableKeys } from '../utils/listKeys';
 import {
+  type BusinessRuleGuide,
   INVARIANT_TYPE_LABELS,
   RULE_GUIDE_META,
-  type BusinessRuleGuide,
   type RuleFieldGuide,
   type RuleGuideId,
   type RuleGuideMeta,
   type RuleScenarioTable,
 } from './ruleGuideMeta';
 
-export { INVARIANT_TYPE_LABELS, RULE_GUIDE_META };
 export type { BusinessRuleGuide, RuleFieldGuide, RuleGuideId, RuleGuideMeta, RuleScenarioTable };
+export { INVARIANT_TYPE_LABELS, RULE_GUIDE_META };
 
 let cachedGuides: Record<RuleGuideId, BusinessRuleGuide> | null = null;
 let guidesPromise: Promise<Record<RuleGuideId, BusinessRuleGuide>> | null = null;

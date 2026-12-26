@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   Badge,
   Button,
@@ -15,6 +14,7 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Globe, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type { ProjectConfig } from '../../types';
 
 const LOCALE_OPTIONS = [
@@ -56,6 +56,21 @@ export function ProjectGeneralTab({
   onRequestDelete,
 }: ProjectGeneralTabProps) {
   const [savingDefaults, setSavingDefaults] = useState(false);
+  const [seedInput, setSeedInput] = useState<string | number>(config.seed);
+  const [rowsInput, setRowsInput] = useState<string | number>(config.defaultRows);
+  const [edgeInput, setEdgeInput] = useState<string | number>(Math.round((config.edgeCaseRate ?? 0) * 100));
+
+  useEffect(() => {
+    setSeedInput(config.seed);
+  }, [config.seed]);
+
+  useEffect(() => {
+    setRowsInput(config.defaultRows);
+  }, [config.defaultRows]);
+
+  useEffect(() => {
+    setEdgeInput(Math.round((config.edgeCaseRate ?? 0) * 100));
+  }, [config.edgeCaseRate]);
 
   async function handleSaveDefaults() {
     setSavingDefaults(true);
@@ -82,7 +97,7 @@ export function ProjectGeneralTab({
               <Group gap="xs">
                 <Globe size={16} color="var(--mantine-color-indigo-6)" />
                 <Title order={5}>Project Generation Defaults &amp; Datafaker Locale</Title>
-                {isDirty && (
+                {isDirty && !hideInlineSaveActions && (
                   <Badge size="xs" color="orange" variant="light">
                     Unsaved changes
                   </Badge>
@@ -138,15 +153,37 @@ export function ProjectGeneralTab({
             <NumberInput
               size="xs"
               label="Default Seed"
-              value={config.seed}
-              onChange={(v) => onConfigChange({ ...config, seed: Number(v) || 42 })}
+              allowDecimal={false}
+              value={seedInput}
+              onChange={(v) => {
+                setSeedInput(v);
+                if (typeof v === 'number' && Number.isFinite(v)) {
+                  onConfigChange({ ...config, seed: v });
+                }
+              }}
+              onBlur={() => {
+                if (seedInput === '' || typeof seedInput !== 'number' || !Number.isFinite(seedInput)) {
+                  setSeedInput(config.seed);
+                }
+              }}
             />
             <NumberInput
               size="xs"
               label="Default Rows / Table"
               min={1}
-              value={config.defaultRows}
-              onChange={(v) => onConfigChange({ ...config, defaultRows: Number(v) || 100 })}
+              allowDecimal={false}
+              value={rowsInput}
+              onChange={(v) => {
+                setRowsInput(v);
+                if (typeof v === 'number' && Number.isFinite(v) && v >= 1) {
+                  onConfigChange({ ...config, defaultRows: Math.trunc(v) });
+                }
+              }}
+              onBlur={() => {
+                if (rowsInput === '' || typeof rowsInput !== 'number' || !Number.isFinite(rowsInput) || rowsInput < 1) {
+                  setRowsInput(config.defaultRows);
+                }
+              }}
             />
             <NumberInput
               size="xs"
@@ -154,8 +191,19 @@ export function ProjectGeneralTab({
               min={0}
               max={50}
               suffix="%"
-              value={Math.round((config.edgeCaseRate ?? 0) * 100)}
-              onChange={(v) => onConfigChange({ ...config, edgeCaseRate: (Number(v) || 0) / 100 })}
+              value={edgeInput}
+              onChange={(v) => {
+                setEdgeInput(v);
+                if (typeof v === 'number' && Number.isFinite(v)) {
+                  const clamped = Math.min(50, Math.max(0, v));
+                  onConfigChange({ ...config, edgeCaseRate: clamped / 100 });
+                }
+              }}
+              onBlur={() => {
+                if (edgeInput === '' || typeof edgeInput !== 'number' || !Number.isFinite(edgeInput)) {
+                  setEdgeInput(Math.round((config.edgeCaseRate ?? 0) * 100));
+                }
+              }}
             />
           </SimpleGrid>
         </Stack>

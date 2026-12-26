@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   Badge,
   Button,
@@ -18,6 +17,7 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Check, Copy, Play } from 'lucide-react';
+import { useState } from 'react';
 import { api } from '../../api';
 import type { VendOutputFormat, VendResponse } from '../../types';
 import { buildVendingSnippets, formatOutputPreview, summarizeRowCounts } from './vendingHelpers';
@@ -61,7 +61,14 @@ export function VendingTryItSection({ workspace, tableOptions, canRun, sampleSlu
   }
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8080';
-  const snippets = buildVendingSnippets(origin, workspace, sampleSlug);
+  const snippets = buildVendingSnippets(origin, workspace, sampleSlug, {
+    rowsPerTable: vendRows,
+    seed: vendSeed === '' ? undefined : Number(vendSeed),
+    format: vendFormat,
+  });
+  const vendPreviewText = vendResult
+    ? formatOutputPreview(vendResult.format, vendResult.tables, vendResult.formattedText, vendResult.formattedFiles)
+    : '';
 
   return (
     <Stack gap="md">
@@ -125,38 +132,50 @@ export function VendingTryItSection({ workspace, tableOptions, canRun, sampleSlu
 
           {vendResult && (
             <Stack gap={6}>
-              <Group gap={6} wrap="wrap">
-                <Badge size="xs" color="teal" variant="light">
-                  {vendResult.vendId}
-                </Badge>
-                <Badge size="xs" variant="outline">
-                  seed {vendResult.seed}
-                </Badge>
-                <Badge size="xs" variant="light">
-                  {vendResult.durationMs} ms
-                </Badge>
-                <Badge size="xs" variant="light">
-                  {summarizeRowCounts(vendResult.rowCounts)}
-                </Badge>
-                {vendResult.replayedFromIdempotencyKey && (
-                  <Badge size="xs" color="gray">
-                    Idempotent Replay
+              <Group justify="space-between" gap={6} wrap="wrap">
+                <Group gap={6} wrap="wrap">
+                  <Badge size="xs" color="teal" variant="light">
+                    {vendResult.vendId}
                   </Badge>
-                )}
-                {vendResult.truncated && (
-                  <Badge size="xs" color="orange">
-                    Truncated at 10k rows
+                  <Badge size="xs" variant="outline">
+                    seed {vendResult.seed}
                   </Badge>
-                )}
+                  <Badge size="xs" variant="light">
+                    {vendResult.durationMs} ms
+                  </Badge>
+                  <Badge size="xs" variant="light">
+                    {summarizeRowCounts(vendResult.rowCounts)}
+                  </Badge>
+                  {vendResult.replayedFromIdempotencyKey && (
+                    <Badge size="xs" color="gray">
+                      Idempotent Replay
+                    </Badge>
+                  )}
+                  {vendResult.truncated && (
+                    <Badge size="xs" color="orange">
+                      Truncated at 10k rows
+                    </Badge>
+                  )}
+                </Group>
+                <CopyButton value={vendPreviewText}>
+                  {({ copied, copy }) => (
+                    <Button
+                      size="compact-xs"
+                      variant="light"
+                      color={copied ? 'teal' : 'indigo'}
+                      leftSection={
+                        copied ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />
+                      }
+                      onClick={copy}
+                    >
+                      {copied ? 'Copied' : `Copy ${vendResult.format}`}
+                    </Button>
+                  )}
+                </CopyButton>
               </Group>
               <ScrollArea.Autosize mah={280} offsetScrollbars>
                 <Code block fz="11px">
-                  {formatOutputPreview(
-                    vendResult.format,
-                    vendResult.tables,
-                    vendResult.formattedText,
-                    vendResult.formattedFiles
-                  )}
+                  {vendPreviewText}
                 </Code>
               </ScrollArea.Autosize>
             </Stack>
@@ -165,7 +184,7 @@ export function VendingTryItSection({ workspace, tableOptions, canRun, sampleSlu
       </Paper>
 
       <Tabs defaultValue="curl" variant="default">
-        <Tabs.List mb="xs">
+        <Tabs.List mb="xs" className="sdg-tabs-strip">
           <Tabs.Tab value="curl">curl</Tabs.Tab>
           <Tabs.Tab value="playwright">Playwright (TS)</Tabs.Tab>
           <Tabs.Tab value="junit">JUnit 5 (Java)</Tabs.Tab>

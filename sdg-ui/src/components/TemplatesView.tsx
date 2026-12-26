@@ -39,29 +39,27 @@ export function TemplatesView({
   }
 
   return (
-    <fieldset disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-      <Stack gap="lg">
-        <ColumnTemplatesSection
-          config={config}
-          isDirty={isDirty}
-          canEdit={canEdit}
-          hideInlineSaveActions={hideInlineSaveActions}
-          saving={saving}
-          onConfigChange={onConfigChange}
-          onSave={handleSave}
-          onRevertConfig={onRevertConfig}
-        />
+    <Stack gap="lg">
+      <ColumnTemplatesSection
+        config={config}
+        isDirty={isDirty}
+        canEdit={canEdit}
+        hideInlineSaveActions={hideInlineSaveActions}
+        saving={saving}
+        onConfigChange={onConfigChange}
+        onSave={handleSave}
+        onRevertConfig={onRevertConfig}
+      />
 
-        <Divider />
+      <Divider />
 
-        <QualityGatesSection
-          schema={schema}
-          config={config}
-          canEdit={canEdit}
-          onConfigChange={onConfigChange}
-          onOpenBusinessRules={onOpenBusinessRules}
-        />
-      </Stack>
-    </fieldset>
+      <QualityGatesSection
+        schema={schema}
+        config={config}
+        canEdit={canEdit}
+        onConfigChange={onConfigChange}
+        onOpenBusinessRules={onOpenBusinessRules}
+      />
+    </Stack>
   );
 }

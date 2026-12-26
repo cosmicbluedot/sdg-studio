@@ -1,5 +1,5 @@
-import { useState } from 'react';
 import { notifications } from '@mantine/notifications';
+import { useState } from 'react';
 import { api } from '../api';
 import type { DialectType, ProjectConfig, SchemaDiff, SchemaResponse } from '../types';
 

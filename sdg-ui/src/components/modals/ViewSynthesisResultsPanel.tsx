@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
 import { Alert, Badge, Code, Select, Stack, Table, Tabs, Text } from '@mantine/core';
 import { Database, Eye, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ViewAnalyzeResponse } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { PreviewDataTable } from '../preview/PreviewDataTable';
@@ -50,11 +50,11 @@ export function ViewSynthesisResultsPanel({ result }: ViewSynthesisResultsPanelP
             overflow: 'auto',
             maxHeight: 185,
             borderRadius: 6,
-            border: '1px solid var(--mantine-color-default-border)',
+            border: '1px solid var(--sdg-border)',
           }}
         >
           <Table striped fz="xs" style={{ borderCollapse: 'separate', borderSpacing: 0 }}>
-            <Table.Thead style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--mantine-color-body)' }}>
+            <Table.Thead style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--sdg-surface-bg)' }}>
               <Table.Tr>
                 <Table.Th scope="col">SQL Clause</Table.Th>
                 <Table.Th scope="col">Target</Table.Th>

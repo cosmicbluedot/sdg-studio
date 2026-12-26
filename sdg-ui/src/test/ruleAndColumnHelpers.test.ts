@@ -5,8 +5,8 @@ import {
   guessDefaultMaskStrategy,
   isFpeStrategy,
   loadSessionCreds,
-  saveSessionCreds,
   type SessionCreds,
+  saveSessionCreds,
 } from '../components/copyMask/copyMaskConstants';
 import { buildRuleSummaries, resolveTableConfigKey } from '../components/rules/ruleOverviewSummaries';
 import { applyWizardRuleToConfig, type WizardFormValues } from '../components/rules/ruleWizardBuilders';
@@ -42,17 +42,17 @@ import {
   summarizeRowCounts,
 } from '../components/vending/vendingHelpers';
 import {
+  type ColumnDef,
+  type DataSourceConfig,
   formatBytes,
   formatDialectLabel,
   formatDurationBoth,
   formatDurationSeconds,
   formatSqlTableName,
   formatTableId,
-  resolveProjectScope,
-  type ColumnDef,
-  type DataSourceConfig,
   type MaskingConfig,
   type ProjectConfig,
+  resolveProjectScope,
   type TableConfig,
   type TableDef,
 } from '../types';

@@ -227,18 +227,17 @@ describe('ProjectSettingsView', () => {
     const cbs = renderSettings();
 
     await user.click(screen.getByRole('button', { name: 'Rename' }));
-    const renameDialog = await screen.findByRole('dialog', { name: 'Rename Project' });
-    const renameInput = within(renameDialog).getByLabelText('New Project Name');
+    const renameInput = await screen.findByLabelText('New Project Name');
     await user.clear(renameInput);
     await user.type(renameInput, 'billing-v2');
-    await user.click(within(renameDialog).getByRole('button', { name: 'Rename Project' }));
+    await user.click(screen.getByRole('button', { name: 'Rename Project' }));
 
     await waitFor(() => expect(renameSpy).toHaveBeenCalledWith('billing', 'billing-v2'));
     expect(cbs.onRenamed).toHaveBeenCalledWith('billing-v2');
 
     await user.click(screen.getByRole('button', { name: 'Duplicate' }));
-    const cloneDialog = await screen.findByRole('dialog', { name: 'Duplicate Project' });
-    await user.click(within(cloneDialog).getByRole('button', { name: 'Duplicate Project' }));
+    await screen.findByLabelText('New Copy Name');
+    await user.click(screen.getByRole('button', { name: 'Duplicate Project' }));
 
     await waitFor(() => expect(cloneSpy).toHaveBeenCalledWith('billing', 'billing-copy'));
     expect(cbs.onCloned).toHaveBeenCalledWith('billing-copy');
@@ -270,9 +269,11 @@ describe('ProjectSettingsView', () => {
     expect(within(accessPanel).getByRole('textbox', { name: /SDG Team or Entra\/OIDC Group/i })).toBeVisible();
 
     await user.click(screen.getByRole('button', { name: 'Remove access for alice@example.com' }));
+    const revokeDialog = await screen.findByRole('dialog', { name: 'Revoke Project Access?' });
+    await user.click(within(revokeDialog).getByRole('button', { name: 'Revoke Access' }));
     await waitFor(() => expect(revokeSpy).toHaveBeenCalledWith('billing', 'm-1'));
 
-    await user.click(screen.getByRole('button', { name: /View Role Permissions Reference/i }));
+    await user.click(screen.getByRole('button', { name: /Role Permissions Reference/i }));
     expect(await screen.findByText('Full control over project settings and access.')).toBeVisible();
   });
 

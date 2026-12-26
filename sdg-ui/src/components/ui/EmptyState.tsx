@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
 import { Group, Stack, Text, ThemeIcon } from '@mantine/core';
+import type { ReactNode } from 'react';
 
 interface EmptyStateProps {
   icon: ReactNode;

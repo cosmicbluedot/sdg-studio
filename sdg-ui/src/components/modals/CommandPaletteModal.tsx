@@ -220,7 +220,15 @@ export function CommandPaletteModal({
   let runningIndex = 0;
 
   return (
-    <Modal opened={opened} onClose={onClose} withCloseButton={false} size="lg" padding="sm" radius="md">
+    <Modal
+      opened={opened}
+      onClose={onClose}
+      withCloseButton={false}
+      aria-label="Command palette"
+      size="lg"
+      padding="sm"
+      radius="md"
+    >
       <Stack gap="xs">
         <TextInput
           autoFocus

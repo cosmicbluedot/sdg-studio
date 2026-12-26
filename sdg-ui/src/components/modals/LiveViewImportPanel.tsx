@@ -1,4 +1,3 @@
-import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -13,6 +12,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import { Check, Database, Search } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api';
 import type { DataSourceConfig, DialectType, LiveViewInfo } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';

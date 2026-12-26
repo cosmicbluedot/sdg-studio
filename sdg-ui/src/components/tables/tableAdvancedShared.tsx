@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
 import { ActionIcon, Group } from '@mantine/core';
 import { Trash2 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { TableConfig } from '../../types';
 
 export interface BaseTabProps {

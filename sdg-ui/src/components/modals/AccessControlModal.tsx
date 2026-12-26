@@ -172,9 +172,14 @@ export function AccessControlModal({ opened, workspace, authMe, onClose }: Acces
           {authMe?.user?.appAdmin ? 'APP_ADMIN' : myRole}
         </Badge>
       }
+      footer={
+        <Button size="xs" variant="default" onClick={onClose}>
+          Close
+        </Button>
+      }
     >
       <Tabs value={tab} onChange={(v) => setTab(v ?? 'memberships')}>
-        <Tabs.List mb="md">
+        <Tabs.List className="sdg-tabs-strip" mb="md">
           <Tabs.Tab value="memberships" leftSection={<Users size={14} />} disabled={!workspace}>
             Project Access ({memberships.length})
           </Tabs.Tab>
@@ -284,9 +289,10 @@ export function AccessControlModal({ opened, workspace, authMe, onClose }: Acces
                                 size="sm"
                                 variant="subtle"
                                 color="gray"
+                                aria-label={`Revoke access for ${m.principalId}`}
                                 onClick={() => handleRevokeMembership(m.membershipId)}
                               >
-                                <Trash2 size={13} />
+                                <Trash2 size={13} aria-hidden="true" />
                               </ActionIcon>
                             </Tooltip>
                           </Table.Td>
@@ -308,7 +314,14 @@ export function AccessControlModal({ opened, workspace, authMe, onClose }: Acces
             </Text>
 
             {justCreatedToken && (
-              <Alert color="teal" variant="light" title="Copy your new API token now (shown once)">
+              <Alert
+                color="teal"
+                variant="light"
+                title="Copy your new API token now (shown once)"
+                withCloseButton
+                closeButtonLabel="Dismiss token secret"
+                onClose={() => setJustCreatedToken(null)}
+              >
                 <Stack gap={6}>
                   <Group gap="xs" wrap="nowrap">
                     <Code style={{ flex: 1, fontSize: 11, wordBreak: 'break-all' }}>

@@ -1,6 +1,6 @@
-import type { Dispatch, SetStateAction } from 'react';
 import { Badge, Group, NumberInput, Paper, SimpleGrid, Slider, Stack, Switch, Text } from '@mantine/core';
 import { Lock } from 'lucide-react';
+import type { Dispatch, SetStateAction } from 'react';
 import type { PrivacySettings } from '../../../types';
 import { RuleExamplePopover } from '../../RuleExamplePopover';
 

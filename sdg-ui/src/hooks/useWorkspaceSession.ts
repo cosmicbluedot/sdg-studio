@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { queryKeys } from '../queryClient';
 import type { AuthMeResponse, ProjectRole } from '../types';
@@ -36,6 +36,7 @@ export function useWorkspaceSession({ onBeforeProjectSwitch }: UseWorkspaceSessi
   const metadataQuery = useAppMetadataQuery(canLoadWorkspaceData);
   const projectsQuery = useProjectsQuery(canLoadWorkspaceData);
   const workspaces = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
+  const workspacesLoading = !authLoaded || (canLoadWorkspaceData && projectsQuery.isPending);
 
   const schemaQuery = useProjectSchemaQuery(activeWs, canLoadWorkspaceData);
   const configQuery = useProjectConfigQuery(activeWs, canLoadWorkspaceData);
@@ -274,6 +275,7 @@ export function useWorkspaceSession({ onBeforeProjectSwitch }: UseWorkspaceSessi
     isOidcSignInRequired,
     appBrandName,
     workspaces,
+    workspacesLoading,
     activeWs,
     activeSummary,
     schema,

@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
   Alert,
   Badge,
   Button,
-  Drawer,
   Group,
   Loader,
   NumberInput,
@@ -17,22 +15,13 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core';
-import {
-  AlertTriangle,
-  Clock,
-  Dices,
-  Eye,
-  GitBranch,
-  LayoutList,
-  PanelBottom,
-  PanelRight,
-  RefreshCw,
-  ShieldCheck,
-} from 'lucide-react';
+import { AlertTriangle, Clock, Dices, Eye, GitBranch, LayoutList, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { LivePreviewResult, ProjectConfig, TablePreviewData } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { nextRandomSeed } from '../../utils/previewTableHelpers';
+import { StudioDrawer } from '../ui';
 import { PreviewDataTable } from './PreviewDataTable';
 
 export interface LivePreviewLaunchContext {
@@ -76,7 +65,6 @@ export function LivePreviewDrawer({
   onClose,
 }: LivePreviewDrawerProps) {
   const hasRunSlice = (launchContext?.subsetTables?.length ?? 0) > 0;
-  const [dock, setDock] = useState<'bottom' | 'right'>('bottom');
   const [internalLayout, setInternalLayout] = useState<'tabs' | 'flow'>(() => launchContext?.layout ?? 'tabs');
   const layout = controlledLayout ?? internalLayout;
   const handleLayoutChange = useCallback(
@@ -214,19 +202,15 @@ export function LivePreviewDrawer({
   const currentTable = orderedTabTables.find((t) => t.table === activeTable) ?? orderedTabTables[0] ?? null;
 
   return (
-    <Drawer
+    <StudioDrawer
       opened={opened}
       onClose={onClose}
-      position={dock}
-      size={dock === 'bottom' ? '60%' : 'min(820px, 94vw)'}
-      padding="md"
-      closeButtonProps={{ 'aria-label': 'Close Live Data Preview' }}
-      title={
+      tier="wide"
+      fillHeight
+      icon={<Eye size={16} color="var(--mantine-color-indigo-6)" aria-hidden="true" />}
+      title="Live Data Preview"
+      badge={
         <Group gap="xs" wrap="wrap">
-          <Eye size={16} color="var(--mantine-color-indigo-6)" aria-hidden="true" />
-          <Text fw={700} size="sm">
-            Live Data Preview
-          </Text>
           {isConfigDirty && (
             <Badge size="xs" color="orange" variant="light">
               Unsaved draft
@@ -245,7 +229,7 @@ export function LivePreviewDrawer({
         </Group>
       }
     >
-      <Stack gap="sm">
+      <Stack gap="sm" style={{ flex: 1, minHeight: 0 }}>
         <Group justify="space-between" wrap="wrap" gap="xs">
           <Group gap="xs" wrap="wrap">
             <Group gap={4} wrap="nowrap">
@@ -357,20 +341,6 @@ export function LivePreviewDrawer({
             >
               Refresh
             </Button>
-            <Tooltip label={dock === 'bottom' ? 'Dock drawer to right side' : 'Dock drawer to bottom'}>
-              <ActionIcon
-                size="sm"
-                variant="default"
-                aria-label={dock === 'bottom' ? 'Dock drawer to right' : 'Dock drawer to bottom'}
-                onClick={() => setDock((d) => (d === 'bottom' ? 'right' : 'bottom'))}
-              >
-                {dock === 'bottom' ? (
-                  <PanelRight size={14} aria-hidden="true" />
-                ) : (
-                  <PanelBottom size={14} aria-hidden="true" />
-                )}
-              </ActionIcon>
-            </Tooltip>
           </Group>
         </Group>
 
@@ -439,7 +409,7 @@ export function LivePreviewDrawer({
           </Group>
         ) : topologicalTables.length > 0 ? (
           layout === 'flow' ? (
-            <ScrollArea.Autosize mah={dock === 'bottom' ? '40vh' : '72vh'} offsetScrollbars>
+            <ScrollArea.Autosize mah="72vh" offsetScrollbars style={{ flex: 1, minHeight: 0 }}>
               <Stack gap="sm">
                 {topologicalTables.map((t, idx) => (
                   <Paper key={t.table} withBorder p="xs" radius="md">
@@ -476,7 +446,7 @@ export function LivePreviewDrawer({
           ) : currentTable ? (
             <Stack gap="xs">
               <Tabs value={currentTable.table} onChange={setActiveTable}>
-                <Tabs.List style={{ flexWrap: 'nowrap', overflowX: 'auto' }}>
+                <Tabs.List className="sdg-tabs-strip">
                   {orderedTabTables.map((t) => (
                     <Tabs.Tab key={t.table} value={t.table} fz="xs">
                       <Group gap={6} wrap="nowrap">
@@ -499,7 +469,7 @@ export function LivePreviewDrawer({
                         rows={t.rows}
                         highlights={t.columnHighlights}
                         emptyMessage={`No rows generated for ${t.table} (mode: ${t.mode}).`}
-                        maxHeight={dock === 'bottom' ? '34vh' : '64vh'}
+                        maxHeight="64vh"
                         showCopyActions
                       />
                     )}
@@ -516,6 +486,6 @@ export function LivePreviewDrawer({
           )
         )}
       </Stack>
-    </Drawer>
+    </StudioDrawer>
   );
 }

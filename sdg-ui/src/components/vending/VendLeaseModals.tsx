@@ -1,4 +1,6 @@
-import { Badge, Button, Checkbox, Code, Group, PasswordInput, ScrollArea, Stack, Text, TextInput } from '@mantine/core';
+import { Badge, Button, Checkbox, Code, CopyButton, Group, PasswordInput, Stack, Text, TextInput } from '@mantine/core';
+import { Check, Copy } from 'lucide-react';
+import { useRef } from 'react';
 import type { VendCheckoutResponse, VendLeaseView } from '../../types';
 import { StudioDrawer } from '../ui';
 import { formatOutputPreview, summarizeRowCounts } from './vendingHelpers';
@@ -9,36 +11,59 @@ interface VendCheckoutModalProps {
 }
 
 export function VendCheckoutModal({ checkoutResult, onClose }: VendCheckoutModalProps) {
+  const lastRef = useRef<VendCheckoutResponse | null>(null);
+  if (checkoutResult) lastRef.current = checkoutResult;
+  const shown = checkoutResult ?? lastRef.current;
+  const payloadText = shown
+    ? formatOutputPreview(shown.format, shown.tables, shown.formattedText, shown.formattedFiles)
+    : '';
+
   return (
     <StudioDrawer
       opened={checkoutResult != null}
       onClose={onClose}
       tier="medium"
-      title={checkoutResult ? `Checked Out · ${checkoutResult.lease.leaseId}` : 'Checked Out'}
+      fillHeight
+      title={shown ? `Checked Out · ${shown.lease.leaseId}` : 'Checked Out'}
+      headerActions={
+        shown ? (
+          <CopyButton value={payloadText}>
+            {({ copied, copy }) => (
+              <Button
+                size="compact-xs"
+                variant="light"
+                color={copied ? 'teal' : 'indigo'}
+                leftSection={copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                onClick={copy}
+              >
+                {copied ? 'Copied' : `Copy ${shown.format}`}
+              </Button>
+            )}
+          </CopyButton>
+        ) : null
+      }
+      footer={
+        <Button size="xs" color="indigo" onClick={onClose}>
+          Done
+        </Button>
+      }
     >
-      {checkoutResult && (
-        <Stack gap="xs">
+      {shown && (
+        <Stack gap="xs" style={{ flex: 1, minHeight: 0 }}>
           <Group gap={6} wrap="wrap">
-            <Badge size="xs" color={checkoutResult.servedFromPool ? 'teal' : 'indigo'}>
-              {checkoutResult.servedFromPool ? 'Served from pool' : 'Generated on demand'}
+            <Badge size="xs" color={shown.servedFromPool ? 'teal' : 'indigo'}>
+              {shown.servedFromPool ? 'Served from pool' : 'Generated on demand'}
             </Badge>
             <Badge size="xs" variant="outline">
-              seed {checkoutResult.lease.seed}
+              seed {shown.lease.seed}
             </Badge>
             <Badge size="xs" variant="light">
-              {summarizeRowCounts(checkoutResult.lease.rowCounts)}
+              {summarizeRowCounts(shown.lease.rowCounts)}
             </Badge>
           </Group>
-          <ScrollArea.Autosize mah={520} offsetScrollbars>
-            <Code block fz="11px">
-              {formatOutputPreview(
-                checkoutResult.format,
-                checkoutResult.tables,
-                checkoutResult.formattedText,
-                checkoutResult.formattedFiles
-              )}
-            </Code>
-          </ScrollArea.Autosize>
+          <Code block fz="11px" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+            {payloadText}
+          </Code>
         </Stack>
       )}
     </StudioDrawer>

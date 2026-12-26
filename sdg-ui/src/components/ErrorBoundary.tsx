@@ -1,6 +1,6 @@
-import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Alert, Button, Code, Group, Paper, Stack, Text, Title } from '@mantine/core';
 import { AlertTriangle, RefreshCw, RotateCcw } from 'lucide-react';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 interface ErrorBoundaryProps {
   children: ReactNode;

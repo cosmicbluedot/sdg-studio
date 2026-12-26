@@ -194,4 +194,35 @@ describe('ColumnRulesEditor (Table Studio)', () => {
     // No Save button shown when canEdit is false
     expect(screen.queryByRole('button', { name: /^Save/i })).not.toBeInTheDocument();
   });
+
+  it('switches table mode, row count strategy, and renders inline SamplePreviewCard', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, 'previewTable').mockResolvedValue({
+      table: 'CORE.ORDERS',
+      columns: ['ORDER_ID', 'CUSTOMER_EMAIL', 'ORDER_TOTAL'],
+      rows: [
+        { ORDER_ID: 1, CUSTOMER_EMAIL: 'a@example.test', ORDER_TOTAL: 42.5 },
+        { ORDER_ID: 2, CUSTOMER_EMAIL: null, ORDER_TOTAL: 99.0 },
+      ],
+    });
+
+    const { onConfigChange } = renderEditor();
+
+    await user.click(screen.getByRole('button', { name: /Preview Sample Rows/i }));
+    expect(await screen.findByText(/Sample Preview — CORE\.ORDERS/i)).toBeVisible();
+    expect(screen.getAllByText('NULL').length).toBeGreaterThanOrEqual(1);
+    await user.click(screen.getByRole('button', { name: /Hide Preview/i }));
+    expect(screen.queryByText(/Sample Preview — CORE\.ORDERS/i)).not.toBeInTheDocument();
+
+    const perParent = screen.queryByText(/Per parent/i);
+    if (perParent) {
+      await user.click(perParent);
+    }
+
+    await user.click(screen.getByRole('textbox', { name: 'How should SDG populate this table?' }));
+    await user.click(await screen.findByRole('option', { name: /Use existing rows from live DB/i }));
+    expect(onConfigChange).toHaveBeenCalled();
+    const lastCfg = onConfigChange.mock.calls[onConfigChange.mock.calls.length - 1][0] as ProjectConfig;
+    expect(lastCfg.tables['CORE.ORDERS'].mode).toBe('EXISTING_DB');
+  });
 });

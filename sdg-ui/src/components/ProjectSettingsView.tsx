@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Card, FileButton, Group, Stack, Tabs, Text } from '@mantine/core';
+import { Badge, Button, FileButton, Group, Stack, Tabs } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Copy, Download, Edit3, History, PlugZap, Settings, Upload, Users } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type {
   AdminUserRecord,
@@ -16,8 +16,8 @@ import { ProjectAccessTab } from './settings/ProjectAccessTab';
 import { ProjectAuditTab } from './settings/ProjectAuditTab';
 import { ProjectDriversTab } from './settings/ProjectDriversTab';
 import { ProjectGeneralTab } from './settings/ProjectGeneralTab';
-import { ProjectPageTitle } from './ui/ProjectNamePill';
 import { ProjectWorkspaceModals } from './settings/ProjectWorkspaceModals';
+import { StudioPageHeader } from './ui';
 
 export type SettingsViewTab = 'general' | 'access' | 'drivers' | 'audit';
 
@@ -101,11 +101,27 @@ export function ProjectSettingsView({
     }
   }, [workspace, canManage]);
 
+  const reloadAudit = useCallback(async () => {
+    if (!canManage) return;
+    try {
+      const aRes = await api.listWorkspaceAudit(workspace, 500);
+      setAuditEvents(aRes);
+    } catch {
+      // Keep existing audit events if background refresh fails
+    }
+  }, [workspace, canManage]);
+
   useEffect(() => {
     setRenameValue(workspace);
     setCloneValue(`${workspace}-copy`);
     void loadAll();
   }, [workspace, loadAll]);
+
+  useEffect(() => {
+    if (activeTab === 'audit' && canManage) {
+      void reloadAudit();
+    }
+  }, [activeTab, canManage, reloadAudit]);
 
   async function handleRename() {
     if (!renameValue.trim() || renameValue.trim() === workspace) return;
@@ -147,26 +163,22 @@ export function ProjectSettingsView({
 
   return (
     <Stack gap="md">
-      <Card withBorder shadow="xs" padding="md">
-        <Group justify="space-between" align="center" wrap="wrap" gap="sm">
-          <div>
-            <Group gap="xs" align="center" wrap="wrap">
-              <ProjectPageTitle title="Settings & Access" workspace={workspace} />
-              <Badge size="xs" variant="dot" color={roleBadgeColor(myRole)}>
-                {myRole}
-              </Badge>
-            </Group>
-            <Text size="xs" c="dimmed" mt={4}>
-              Configure project generation defaults, manage project actions, control project access, and review security
-              audit events.
-            </Text>
-          </div>
+      <StudioPageHeader
+        title="Settings & Access"
+        workspace={workspace}
+        subtitle="Configure project generation defaults, manage project actions, control project access, and review security audit events."
+        badges={
+          <Badge size="xs" variant="dot" color={roleBadgeColor(myRole)}>
+            {myRole}
+          </Badge>
+        }
+        actions={
           <Group gap="xs" wrap="wrap">
             {canManage && (
               <Button
                 size="xs"
                 variant="default"
-                leftSection={<Edit3 size={13} />}
+                leftSection={<Edit3 size={13} aria-hidden="true" />}
                 onClick={() => {
                   setRenameValue(workspace);
                   setRenameModalOpen(true);
@@ -179,7 +191,7 @@ export function ProjectSettingsView({
               <Button
                 size="xs"
                 variant="default"
-                leftSection={<Copy size={13} />}
+                leftSection={<Copy size={13} aria-hidden="true" />}
                 onClick={() => {
                   setCloneValue(`${workspace}-copy`);
                   setCloneModalOpen(true);
@@ -193,82 +205,80 @@ export function ProjectSettingsView({
               variant="default"
               component="a"
               href={`/api/v1/projects/${encodeURIComponent(workspace)}/export-zip`}
-              leftSection={<Download size={13} />}
+              leftSection={<Download size={13} aria-hidden="true" />}
             >
               Export (.zip)
             </Button>
             {canCreateProject && (
               <FileButton accept=".zip,application/zip" onChange={onImportZip}>
                 {(props) => (
-                  <Button {...props} size="xs" variant="default" leftSection={<Upload size={13} />}>
+                  <Button {...props} size="xs" variant="default" leftSection={<Upload size={13} aria-hidden="true" />}>
                     Import (.zip)
                   </Button>
                 )}
               </FileButton>
             )}
           </Group>
-        </Group>
-      </Card>
+        }
+      />
 
-      <Card withBorder shadow="xs" padding="md">
-        <Tabs value={activeTab} onChange={(v) => setActiveTab(v ?? 'general')}>
-          <Tabs.List mb="md">
-            <Tabs.Tab value="general" leftSection={<Settings size={14} />}>
-              General &amp; Defaults
-            </Tabs.Tab>
-            <Tabs.Tab value="access" leftSection={<Users size={14} />}>
-              Members &amp; Access ({memberships.length})
-            </Tabs.Tab>
-            <Tabs.Tab value="drivers" leftSection={<PlugZap size={14} />}>
-              JDBC Drivers
-            </Tabs.Tab>
-            {canManage && (
-              <Tabs.Tab value="audit" leftSection={<History size={14} />}>
-                Audit Log ({auditEvents.length})
-              </Tabs.Tab>
-            )}
-          </Tabs.List>
-
-          <Tabs.Panel value="general">
-            <ProjectGeneralTab
-              workspace={workspace}
-              config={config}
-              isDirty={isDirty}
-              canEdit={canEdit}
-              hideInlineSaveActions={hideInlineSaveActions}
-              canManage={canManage}
-              allowProjectDelete={allowProjectDelete}
-              onConfigChange={onConfigChange}
-              onSaveConfig={onSaveConfig}
-              onRevertConfig={onRevertConfig}
-              onRequestDelete={onRequestDelete}
-            />
-          </Tabs.Panel>
-
-          <Tabs.Panel value="access">
-            <ProjectAccessTab
-              workspace={workspace}
-              canManage={canManage}
-              loading={loading}
-              memberships={memberships}
-              roleCapabilities={roleCapabilities}
-              users={users}
-              teams={teams}
-              onReload={loadAll}
-            />
-          </Tabs.Panel>
-
-          <Tabs.Panel value="drivers">
-            <ProjectDriversTab active={activeTab === 'drivers'} />
-          </Tabs.Panel>
-
+      <Tabs value={activeTab} onChange={(v) => setActiveTab(v ?? 'general')}>
+        <Tabs.List className="sdg-tabs-strip" mb="md">
+          <Tabs.Tab value="general" leftSection={<Settings size={14} aria-hidden="true" />}>
+            General &amp; Defaults
+          </Tabs.Tab>
+          <Tabs.Tab value="access" leftSection={<Users size={14} aria-hidden="true" />}>
+            Members &amp; Access ({memberships.length})
+          </Tabs.Tab>
+          <Tabs.Tab value="drivers" leftSection={<PlugZap size={14} aria-hidden="true" />}>
+            JDBC Drivers
+          </Tabs.Tab>
           {canManage && (
-            <Tabs.Panel value="audit">
-              <ProjectAuditTab workspace={workspace} auditEvents={auditEvents} />
-            </Tabs.Panel>
+            <Tabs.Tab value="audit" leftSection={<History size={14} aria-hidden="true" />}>
+              Audit Log ({auditEvents.length})
+            </Tabs.Tab>
           )}
-        </Tabs>
-      </Card>
+        </Tabs.List>
+
+        <Tabs.Panel value="general">
+          <ProjectGeneralTab
+            workspace={workspace}
+            config={config}
+            isDirty={isDirty}
+            canEdit={canEdit}
+            hideInlineSaveActions={hideInlineSaveActions}
+            canManage={canManage}
+            allowProjectDelete={allowProjectDelete}
+            onConfigChange={onConfigChange}
+            onSaveConfig={onSaveConfig}
+            onRevertConfig={onRevertConfig}
+            onRequestDelete={onRequestDelete}
+          />
+        </Tabs.Panel>
+
+        <Tabs.Panel value="access">
+          <ProjectAccessTab
+            workspace={workspace}
+            canManage={canManage}
+            loading={loading}
+            memberships={memberships}
+            roleCapabilities={roleCapabilities}
+            users={users}
+            teams={teams}
+            onReload={loadAll}
+          />
+        </Tabs.Panel>
+
+        <Tabs.Panel value="drivers">
+          <ProjectDriversTab active={activeTab === 'drivers'} />
+        </Tabs.Panel>
+
+        {canManage && (
+          <Tabs.Panel value="audit">
+            <ProjectAuditTab workspace={workspace} auditEvents={auditEvents} />
+          </Tabs.Panel>
+        )}
+      </Tabs>
 
       <ProjectWorkspaceModals
         workspace={workspace}
