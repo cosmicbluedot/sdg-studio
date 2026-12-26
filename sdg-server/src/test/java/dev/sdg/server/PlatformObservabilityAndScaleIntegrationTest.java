@@ -340,10 +340,16 @@ class PlatformObservabilityAndScaleIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(mapper.readTree(p2Str).get("data").get(0).get("runId").asText()).isEqualTo("run-pa-1");
 
-        // 2. Global /api/v1/runs invalid cursor -> 400
+        // 2. Global /api/v1/runs invalid cursor -> 400 and huge near-MAX_VALUE cursor -> empty page (no overflow)
         mvc.perform(get("/api/v1/runs?cursor=bad-cursor"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("bad_request"));
+
+        String nearMaxCursor = CursorPage.encodeOffset(Integer.MAX_VALUE - 1);
+        mvc.perform(get("/api/v1/runs?cursor=" + nearMaxCursor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isEmpty())
+                .andExpect(jsonPath("$.hasMore").value(false));
 
         // 3. Bounded ?maxBytes= preview over Range API sets truncation + total headers & avoids splitting UTF-8
         MvcResult previewRes = mvc.perform(get("/api/v1/runs/run-pa-1/files/utf8.sql?maxBytes=10"))
@@ -385,6 +391,11 @@ class PlatformObservabilityAndScaleIntegrationTest {
                 cursor = page.nextCursor();
             } while (cursor != null);
             assertThat(seenIds).containsExactly("run-pa-3", "run-pa-2", "run-pa-1");
+
+            CursorPage<ApiDtos.RunStatusResponse> nearMaxRbacPage = rbacJobService.listRunsPage(null, nearMaxCursor, 10);
+            assertThat(nearMaxRbacPage.data()).isEmpty();
+            assertThat(nearMaxRbacPage.hasMore()).isFalse();
+            assertThat(nearMaxRbacPage.total()).isEqualTo(3);
 
             // API_TOKEN with appAdmin=true flag must STILL respect tokenProjectScope
             SdgPrincipal scopedToken = new SdgPrincipal(

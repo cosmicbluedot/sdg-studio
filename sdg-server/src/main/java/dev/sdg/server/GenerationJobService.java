@@ -239,34 +239,40 @@ public class GenerationJobService {
             return buildSimpleRunsPage(null, dbOffset, effLimit);
         }
         Map<String, Boolean> readCache = new HashMap<>();
-        int total = 0;
+        long totalLong = 0L;
+        long allRunsCount = 0L;
         for (Map.Entry<String, Integer> e : runStore.countRunsByWorkspace().entrySet()) {
+            int wsCount = Math.max(0, e.getValue());
+            allRunsCount += wsCount;
             if (readCache.computeIfAbsent(e.getKey(), ws -> authz.hasPermission(ws, Permission.RUN_READ))) {
-                total += e.getValue();
+                totalLong += wsCount;
             }
         }
-        if (total == 0) return new CursorPage<>(List.of(), null, false, 0);
+        int total = (int) Math.min(Integer.MAX_VALUE, totalLong);
+        if (total == 0 || dbOffset >= allRunsCount) return new CursorPage<>(List.of(), null, false, total);
         List<ApiDtos.RunStatusResponse> collected = new ArrayList<>(effLimit + 1);
         int batchSize = Math.clamp(effLimit * 2, 100, CursorPage.MAX_LIMIT);
-        int scanOffset = dbOffset;
-        int nextDbOffset = dbOffset;
-        while (collected.size() <= effLimit) {
-            List<RunRecord> batch = runStore.findPage(null, scanOffset, batchSize);
+        long scanOffset = dbOffset;
+        long nextDbOffset = dbOffset;
+        while (collected.size() <= effLimit && scanOffset < Integer.MAX_VALUE) {
+            int effBatch = (int) Math.min(batchSize, (long) Integer.MAX_VALUE - scanOffset);
+            List<RunRecord> batch = runStore.findPage(null, (int) scanOffset, effBatch);
             if (batch.isEmpty()) break;
             for (int i = 0; i < batch.size(); i++) {
                 RunRecord r = batch.get(i);
                 if (readCache.computeIfAbsent(r.workspace(), ws -> authz.hasPermission(ws, Permission.RUN_READ))) {
                     collected.add(r.toResponse());
-                    if (collected.size() == effLimit) nextDbOffset = scanOffset + i + 1;
+                    if (collected.size() == effLimit) nextDbOffset = scanOffset + i + 1L;
                     else if (collected.size() > effLimit) break;
                 }
             }
-            if (batch.size() < batchSize) break;
+            if (batch.size() < effBatch) break;
             scanOffset += batch.size();
         }
-        boolean hasMore = collected.size() > effLimit;
+        boolean hasMore = collected.size() > effLimit && nextDbOffset <= Integer.MAX_VALUE;
         List<ApiDtos.RunStatusResponse> page = hasMore ? List.copyOf(collected.subList(0, effLimit)) : List.copyOf(collected);
-        return new CursorPage<>(page, hasMore ? CursorPage.encodeOffset(nextDbOffset) : null, hasMore, total);
+        int safeNextOffset = (int) Math.clamp(nextDbOffset, 0L, Integer.MAX_VALUE);
+        return new CursorPage<>(page, hasMore ? CursorPage.encodeOffset(safeNextOffset) : null, hasMore, total);
     }
 
     private CursorPage<ApiDtos.RunStatusResponse> buildSimpleRunsPage(String safeWs, int offset, int limit) {
@@ -274,7 +280,7 @@ public class GenerationJobService {
         if (offset >= total) return new CursorPage<>(List.of(), null, false, total);
         List<ApiDtos.RunStatusResponse> page = runStore.findPage(safeWs, offset, limit).stream()
                 .map(RunRecord::toResponse).toList();
-        int nextOffset = offset + page.size();
+        int nextOffset = (int) Math.min(total, (long) offset + page.size());
         boolean hasMore = nextOffset < total && !page.isEmpty();
         return new CursorPage<>(page, hasMore ? CursorPage.encodeOffset(nextOffset) : null, hasMore, total);
     }
