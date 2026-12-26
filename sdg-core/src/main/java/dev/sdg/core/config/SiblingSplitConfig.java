@@ -27,10 +27,15 @@ public class SiblingSplitConfig {
     private String targetTotalExpression;
     private Integer scale;
     private BigDecimal minShare;
-    private String mode = "PARTITION"; // PARTITION or BALANCED_PAIRS
+    private String mode = "PARTITION"; // PARTITION, BALANCED_PAIRS, or FX_BALANCED_PAIRS
+    private String when;
     private String debitCreditColumn;
     private String debitValue = "DEBIT";
     private String creditValue = "CREDIT";
+    private String foreignAmountColumn;
+    private String fxRateColumn;
+    private String currencyColumn;
+    private String baseCurrency = "USD";
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
@@ -48,10 +53,20 @@ public class SiblingSplitConfig {
     public void setMinShare(BigDecimal minShare) { this.minShare = minShare; }
     public String getMode() { return mode == null || mode.isBlank() ? "PARTITION" : mode; }
     public void setMode(String mode) { this.mode = mode; }
+    public String getWhen() { return when; }
+    public void setWhen(String when) { this.when = when; }
     public String getDebitCreditColumn() { return debitCreditColumn; }
     public void setDebitCreditColumn(String debitCreditColumn) { this.debitCreditColumn = debitCreditColumn; }
     public String getDebitValue() { return debitValue == null || debitValue.isBlank() ? "DEBIT" : debitValue; }
     public void setDebitValue(String debitValue) { this.debitValue = debitValue; }
     public String getCreditValue() { return creditValue == null || creditValue.isBlank() ? "CREDIT" : creditValue; }
     public void setCreditValue(String creditValue) { this.creditValue = creditValue; }
+    public String getForeignAmountColumn() { return foreignAmountColumn; }
+    public void setForeignAmountColumn(String foreignAmountColumn) { this.foreignAmountColumn = foreignAmountColumn; }
+    public String getFxRateColumn() { return fxRateColumn; }
+    public void setFxRateColumn(String fxRateColumn) { this.fxRateColumn = fxRateColumn; }
+    public String getCurrencyColumn() { return currencyColumn; }
+    public void setCurrencyColumn(String currencyColumn) { this.currencyColumn = currencyColumn; }
+    public String getBaseCurrency() { return baseCurrency == null || baseCurrency.isBlank() ? "USD" : baseCurrency; }
+    public void setBaseCurrency(String baseCurrency) { this.baseCurrency = baseCurrency; }
 }

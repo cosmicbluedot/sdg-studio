@@ -59,9 +59,25 @@ public final class SeasonalTemporalDistribution {
             boolean businessDaysOnly,
             LocalDate referenceDate
     ) {
+        return create(rawStart, rawEnd, config, businessDaysOnly, referenceDate, HolidayCalendarBitset.EMPTY);
+    }
+
+    public static SeasonalTemporalDistribution create(
+            LocalDate rawStart,
+            LocalDate rawEnd,
+            SeasonalPatternConfig config,
+            boolean businessDaysOnly,
+            LocalDate referenceDate,
+            HolidayCalendarBitset holidays
+    ) {
         LocalDate start = rawStart.isAfter(rawEnd) ? rawEnd : rawStart;
         LocalDate end = rawStart.isAfter(rawEnd) ? rawStart : rawEnd;
         LocalDate ref = referenceDate != null ? referenceDate : LocalDate.now();
+        HolidayCalendarBitset effectiveHolidays = holidays != null ? holidays : HolidayCalendarBitset.EMPTY;
+        if (businessDaysOnly && !hasAtLeastOneBusinessDay(start, end, effectiveHolidays)) {
+            throw new IllegalArgumentException(
+                    "No business days available in range [" + start + " .. " + end + "] with configured holiday calendar.");
+        }
 
         String preset = (config != null && config.getPreset() != null)
                 ? config.getPreset().trim().toUpperCase(Locale.ROOT)
@@ -112,7 +128,10 @@ public final class SeasonalTemporalDistribution {
             long dayOffset = (slots == span) ? i : (long) ((i + 0.5) * span / slots);
             LocalDate d = start.plusDays(Math.min(dayOffset, span - 1));
             double w = dow[d.getDayOfWeek().getValue() - 1] * month[d.getMonthValue() - 1];
-            if (monthEndBoost != 1.0 && d.getDayOfMonth() > d.lengthOfMonth() - 7) {
+            if (businessDaysOnly && !effectiveHolidays.isEmpty() && effectiveHolidays.isHoliday(d)) {
+                w = 0.0;
+            }
+            if (w > 0.0 && monthEndBoost != 1.0 && d.getDayOfMonth() > d.lengthOfMonth() - 7) {
                 w *= monthEndBoost;
             }
             if (trendPerYear != 0.0) {
@@ -199,13 +218,18 @@ public final class SeasonalTemporalDistribution {
     }
 
     public static boolean hasAtLeastOneBusinessDay(LocalDate start, LocalDate end) {
+        return hasAtLeastOneBusinessDay(start, end, HolidayCalendarBitset.EMPTY);
+    }
+
+    public static boolean hasAtLeastOneBusinessDay(LocalDate start, LocalDate end, HolidayCalendarBitset holidays) {
+        if (start == null || end == null) return false;
         LocalDate lo = start.isAfter(end) ? end : start;
         LocalDate hi = start.isAfter(end) ? start : end;
+        HolidayCalendarBitset cal = holidays != null ? holidays : HolidayCalendarBitset.EMPTY;
         long span = ChronoUnit.DAYS.between(lo, hi) + 1;
-        if (span >= 3) return true; // Any 3 consecutive days contain at least one weekday
+        if (cal.isEmpty() && span >= 3) return true; // Any 3 consecutive days contain at least one weekday
         for (LocalDate d = lo; !d.isAfter(hi); d = d.plusDays(1)) {
-            DayOfWeek dow = d.getDayOfWeek();
-            if (dow != DayOfWeek.SATURDAY && dow != DayOfWeek.SUNDAY) return true;
+            if (cal.isBusinessDay(d)) return true;
         }
         return false;
     }

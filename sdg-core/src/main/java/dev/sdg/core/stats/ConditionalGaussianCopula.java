@@ -1,6 +1,7 @@
 package dev.sdg.core.stats;
 
 import dev.sdg.core.config.LinkedColumnsConfig;
+import dev.sdg.core.generator.CounterRng;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -19,6 +20,10 @@ import java.util.random.RandomGenerator;
 public final class ConditionalGaussianCopula {
 
     public record ScatterPoint(double x, double y) {}
+
+    public record ChildBounds(double minValue, double maxValue, double discreteStep) {
+        public static final ChildBounds UNBOUNDED = new ChildBounds(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, 0.0);
+    }
 
     /**
      * Rank-preserving bridge connecting either a numeric {@link UnivariateDistribution}
@@ -43,7 +48,14 @@ public final class ConditionalGaussianCopula {
     private final double[][] correlationMatrix;
     private final double withinParentConsistency;
     private final Double tailDegreesOfFreedom; // null or > 200 => Gaussian; (2, 200] => Student-t copula
+    private final int[] topoToCaller;
+    private final List<ChildBounds> topoBounds;
+    private final double[] effectiveMin;
+    private final double[] effectiveMax;
+    private final List<List<CopulaOrderConstraintSupport.CompiledConstraint>> incomingConstraints;
+    private final boolean hasOrderConstraints;
     private final Map<Integer, MatrixMath.ConditionalGaussianFactor> factorCache = new ConcurrentHashMap<>();
+    private static final ThreadLocal<CounterRng> ENTITY_RNG = ThreadLocal.withInitial(CounterRng::new);
 
     public ConditionalGaussianCopula(
             List<String> childColumns,
@@ -65,27 +77,70 @@ public final class ConditionalGaussianCopula {
             double withinParentConsistency,
             Double tailDegreesOfFreedom
     ) {
+        this(childColumns, childMarginals, parentRefs, parentMarginals, rawCorrelationMatrix,
+                withinParentConsistency, tailDegreesOfFreedom, List.of(), List.of());
+    }
+
+    public ConditionalGaussianCopula(
+            List<String> childColumns,
+            List<MarginalAdapter> childMarginals,
+            List<String> parentRefs,
+            List<MarginalAdapter> parentMarginals,
+            double[][] rawCorrelationMatrix,
+            double withinParentConsistency,
+            Double tailDegreesOfFreedom,
+            List<LinkedColumnsConfig.OrderConstraint> orderConstraints,
+            List<ChildBounds> childBounds
+    ) {
         if (childColumns.size() != childMarginals.size()) {
             throw new IllegalArgumentException("childColumns and childMarginals size mismatch");
         }
         if (parentRefs.size() != parentMarginals.size()) {
             throw new IllegalArgumentException("parentRefs and parentMarginals size mismatch");
         }
-        int total = childColumns.size() + parentRefs.size();
+        int k = childColumns.size();
+        int m = parentRefs.size();
+        int total = k + m;
         if (rawCorrelationMatrix.length != total) {
             throw new IllegalArgumentException("Correlation matrix dimension mismatch: expected " + total);
         }
-        this.childColumns = List.copyOf(childColumns);
-        this.childMarginals = List.copyOf(childMarginals);
+        List<ChildBounds> callerBounds = (childBounds != null && childBounds.size() == k)
+                ? childBounds
+                : Collections.nCopies(k, ChildBounds.UNBOUNDED);
+
+        CopulaOrderConstraintSupport.TopoPlan topo = CopulaOrderConstraintSupport.buildTopoPlan(childColumns, orderConstraints);
+        this.topoToCaller = topo.topoToCaller();
+        this.hasOrderConstraints = !topo.edges().isEmpty();
+
+        List<String> sortedNames = new ArrayList<>(k);
+        List<MarginalAdapter> sortedMarginals = new ArrayList<>(k);
+        List<ChildBounds> sortedBounds = new ArrayList<>(k);
+        for (int t = 0; t < k; t++) {
+            int cIdx = topoToCaller[t];
+            sortedNames.add(childColumns.get(cIdx));
+            sortedMarginals.add(childMarginals.get(cIdx));
+            sortedBounds.add(callerBounds.get(cIdx));
+        }
+        this.childColumns = List.copyOf(sortedNames);
+        this.childMarginals = List.copyOf(sortedMarginals);
+        this.topoBounds = List.copyOf(sortedBounds);
         this.parentRefs = List.copyOf(parentRefs);
         this.parentMarginals = List.copyOf(parentMarginals);
-        MatrixMath.RepairResult repaired = MatrixMath.nearestCorrelationMatrix(rawCorrelationMatrix);
+
+        double[][] permutedMatrix = CopulaOrderConstraintSupport.permuteChildMatrix(rawCorrelationMatrix, k, m, topoToCaller);
+        MatrixMath.RepairResult repaired = MatrixMath.nearestCorrelationMatrix(permutedMatrix);
         this.correlationMatrix = repaired.repaired();
         this.withinParentConsistency = Math.clamp(withinParentConsistency, 0.0, 0.99);
         this.tailDegreesOfFreedom = (tailDegreesOfFreedom != null && Double.isFinite(tailDegreesOfFreedom)
                 && tailDegreesOfFreedom > 2.0 && tailDegreesOfFreedom <= 200.0)
                 ? tailDegreesOfFreedom
                 : null;
+
+        this.incomingConstraints = topo.incoming();
+        this.effectiveMin = new double[k];
+        this.effectiveMax = new double[k];
+        CopulaOrderConstraintSupport.computeEffectiveBounds(
+                k, this.topoBounds, this.incomingConstraints, this.effectiveMin, this.effectiveMax);
     }
 
     /**
@@ -125,10 +180,29 @@ public final class ConditionalGaussianCopula {
      * entries in {@code observedParentValues} (aligned with {@link #parentRefs}).
      *
      * @param observedParentValues length {@code parentRefs.size()} array; {@code NaN} or {@code null} entries are skipped
-     * @param parentEntitySeed     optional deterministic seed representing the parent row PK (used when {@code withinParentConsistency > 0})
+     * @param parentEntitySeed     optional deterministic seed representing the parent row lineage (used when {@code withinParentConsistency > 0})
+     * @param rng                  row-level deterministic {@link CounterRng}
+     */
+    public double[] sampleRow(Double[] observedParentValues, Long parentEntitySeed, CounterRng rng) {
+        return sampleRowCore(observedParentValues, parentEntitySeed, rng);
+    }
+
+    /**
+     * Samples one coupled row of values for {@link #childColumns}, conditioned on any non-null
+     * entries in {@code observedParentValues} (aligned with {@link #parentRefs}).
+     *
+     * @param observedParentValues length {@code parentRefs.size()} array; {@code NaN} or {@code null} entries are skipped
+     * @param parentEntitySeed     optional deterministic seed representing the parent row lineage (used when {@code withinParentConsistency > 0})
      * @param rng                  row-level deterministic RNG
      */
     public double[] sampleRow(Double[] observedParentValues, Long parentEntitySeed, RandomGenerator rng) {
+        if (rng instanceof CounterRng cr) {
+            return sampleRowCore(observedParentValues, parentEntitySeed, cr);
+        }
+        return sampleRowCore(observedParentValues, parentEntitySeed, rng);
+    }
+
+    private double[] sampleRowCore(Double[] observedParentValues, Long parentEntitySeed, RandomGenerator rng) {
         int k = childColumns.size();
         int m = parentRefs.size();
 
@@ -169,7 +243,8 @@ public final class ConditionalGaussianCopula {
 
         double[] eps = new double[k];
         if (withinParentConsistency > 0.0 && parentEntitySeed != null) {
-            SplittableRandom entityRng = new SplittableRandom(parentEntitySeed ^ 0x517CC1B727220A95L);
+            CounterRng entityRng = ENTITY_RNG.get();
+            entityRng.reseed(parentEntitySeed ^ 0x517CC1B727220A95L);
             double wShared = Math.sqrt(withinParentConsistency);
             double wIdio = Math.sqrt(1.0 - withinParentConsistency);
             for (int i = 0; i < k; i++) {
@@ -196,6 +271,7 @@ public final class ConditionalGaussianCopula {
         }
 
         double[] out = new double[k];
+        double[] sampledTopo = hasOrderConstraints ? new double[k] : null;
         double[][] b = factor.regressionMatrix();
         double[][] l = factor.residualCholesky();
         for (int i = 0; i < k; i++) {
@@ -203,15 +279,73 @@ public final class ConditionalGaussianCopula {
             for (int j = 0; j < obsCount; j++) {
                 meanShift += b[i][j] * zParent[j];
             }
-            double innovation = 0.0;
-            for (int j = 0; j <= i; j++) {
-                innovation += l[i][j] * eps[j];
+            double prevInnov = 0.0;
+            for (int j = 0; j < i; j++) {
+                prevInnov += l[i][j] * eps[j];
             }
-            double latent = meanShift + tScale * innovation;
-            double u = useStudentT
-                    ? Math.clamp(GammaMath.studentTCdf(latent, nu), 1e-9, 1.0 - 1e-9)
-                    : Math.clamp(NormalMath.cdf(latent), 1e-9, 1.0 - 1e-9);
-            out[i] = childMarginals.get(i).sampleFromUniform(u);
+            double diagL = l[i][i];
+
+            if (hasOrderConstraints) {
+                double a = effectiveMin[i];
+                double hi = effectiveMax[i];
+                ChildBounds iBounds = topoBounds.get(i);
+                List<CopulaOrderConstraintSupport.CompiledConstraint> preds = incomingConstraints.get(i);
+                for (int p = 0; p < preds.size(); p++) {
+                    CopulaOrderConstraintSupport.CompiledConstraint cc = preds.get(p);
+                    double prevVal = sampledTopo[cc.lowerTopoIdx()];
+                    a = Math.max(a, CopulaOrderConstraintSupport.advanceBound(iBounds, prevVal, cc.strict()));
+                }
+                if (Double.isFinite(hi) && a > hi) {
+                    a = hi;
+                }
+                if (Double.isFinite(a) || Double.isFinite(hi)) {
+                    double uLo = Double.isFinite(a)
+                            ? Math.clamp(childMarginals.get(i).cdf(a), 1e-9, 1.0 - 1e-9)
+                            : 1e-9;
+                    double uHi = Double.isFinite(hi)
+                            ? Math.clamp(childMarginals.get(i).cdf(hi), 1e-9, 1.0 - 1e-9)
+                            : 1.0 - 1e-9;
+                    if (uHi < uLo) {
+                        uHi = uLo;
+                    }
+                    double zLo = useStudentT ? GammaMath.studentTInverseCdf(uLo, nu) : NormalMath.inverseCdf(uLo);
+                    double zHi = useStudentT ? GammaMath.studentTInverseCdf(uHi, nu) : NormalMath.inverseCdf(uHi);
+                    if (diagL > 1e-12) {
+                        double eLo = ((zLo - meanShift) / tScale - prevInnov) / diagL;
+                        double eHi = ((zHi - meanShift) / tScale - prevInnov) / diagL;
+                        double cLo = NormalMath.cdf(eLo);
+                        double cHi = NormalMath.cdf(eHi);
+                        double uEps;
+                        if (cHi - cLo < 1e-12) {
+                            uEps = Math.clamp(0.5 * (cLo + cHi), 1e-12, 1.0 - 1e-12);
+                        } else {
+                            double baseU = NormalMath.cdf(eps[i]);
+                            uEps = Math.clamp(cLo + (cHi - cLo) * baseU, 1e-12, 1.0 - 1e-12);
+                        }
+                        eps[i] = NormalMath.inverseCdf(uEps);
+                    }
+                }
+                double latent = meanShift + tScale * (prevInnov + diagL * eps[i]);
+                double u = useStudentT
+                        ? Math.clamp(GammaMath.studentTCdf(latent, nu), 1e-9, 1.0 - 1e-9)
+                        : Math.clamp(NormalMath.cdf(latent), 1e-9, 1.0 - 1e-9);
+                double sampledVal = childMarginals.get(i).sampleFromUniform(u);
+                if (Double.isFinite(a) && sampledVal < a) sampledVal = a;
+                if (Double.isFinite(hi) && sampledVal > hi) sampledVal = hi;
+                if (iBounds.discreteStep() > 0.0) {
+                    sampledVal = CopulaOrderConstraintSupport.quantizeToStep(sampledVal, iBounds);
+                    if (Double.isFinite(a) && sampledVal < a) sampledVal = a;
+                    if (Double.isFinite(hi) && sampledVal > hi) sampledVal = hi;
+                }
+                sampledTopo[i] = sampledVal;
+                out[topoToCaller[i]] = sampledVal;
+            } else {
+                double latent = meanShift + tScale * (prevInnov + diagL * eps[i]);
+                double u = useStudentT
+                        ? Math.clamp(GammaMath.studentTCdf(latent, nu), 1e-9, 1.0 - 1e-9)
+                        : Math.clamp(NormalMath.cdf(latent), 1e-9, 1.0 - 1e-9);
+                out[i] = childMarginals.get(i).sampleFromUniform(u);
+            }
         }
         return out;
     }
@@ -253,7 +387,7 @@ public final class ConditionalGaussianCopula {
         double orth = Math.sqrt(Math.max(0.0, 1.0 - cr * cr));
         boolean useT = tailDegreesOfFreedom != null && tailDegreesOfFreedom > 2.0 && tailDegreesOfFreedom <= 200.0;
         double nu = useT ? tailDegreesOfFreedom : 0.0;
-        SplittableRandom rng = new SplittableRandom(seed);
+        CounterRng rng = new CounterRng(seed);
         List<ScatterPoint> pts = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
             double z1 = rng.nextGaussian();

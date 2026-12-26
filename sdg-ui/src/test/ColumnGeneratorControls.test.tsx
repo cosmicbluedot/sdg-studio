@@ -3,7 +3,12 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
-import { ColumnGeneratorControls, defaultWeightedMixVariants } from '../components/tables/ColumnGeneratorControls';
+import {
+  ColumnGeneratorControls,
+  defaultTieredBrackets,
+  defaultWeightedMixVariants,
+} from '../components/tables/ColumnGeneratorControls';
+import { summarizeColumnRule } from '../components/tables/columnRuleSummary';
 import type { ColumnDef, ColumnRuleConfig, TableDef } from '../types';
 
 function makeCol(name: string, logicalType: ColumnDef['logicalType'] = 'VARCHAR'): ColumnDef {
@@ -206,5 +211,34 @@ describe('ColumnGeneratorControls', () => {
     fireEvent.change(screen.getByDisplayValue('Slice 4'), { target: { value: 'Spikes' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove variant' })[3]);
     expect(screen.queryByDisplayValue('Spikes')).not.toBeInTheDocument();
+  });
+
+  it('edits TIERED_BRACKET inputColumn and marginal slabs and summarizes rule', () => {
+    const initialBrackets = defaultTieredBrackets();
+    render(
+      <Harness
+        key="tiered"
+        col={TABLE.columns[2]}
+        initialRule={{ type: 'TIERED_BRACKET', inputColumn: 'QTY', brackets: initialBrackets }}
+      />
+    );
+
+    expect(screen.getByText(/Marginal Brackets \(2\)/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Add Bracket/i }));
+    expect(screen.getByText(/Marginal Brackets \(3\)/)).toBeVisible();
+    expect(screen.getByTestId('rule-json').textContent).toContain('"inputColumn":"QTY"');
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove bracket' })[2]);
+    expect(screen.getByText(/Marginal Brackets \(2\)/)).toBeVisible();
+
+    const summary = summarizeColumnRule(
+      TABLE.columns[2],
+      { type: 'TIERED_BRACKET', inputColumn: 'QTY', brackets: initialBrackets },
+      TABLE,
+      new Set(),
+      new Map()
+    );
+    expect(summary.badge).toBe('Tiered Bracket');
+    expect(summary.detail).toBe('QTY · 2 slabs');
   });
 });

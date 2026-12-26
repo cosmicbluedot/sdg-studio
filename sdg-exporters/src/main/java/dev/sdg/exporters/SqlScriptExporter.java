@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 
 /**
@@ -192,7 +193,7 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
                 if (col == currentIdentityCol && val instanceof Number n) {
                     currentIdentityMaxVal = Math.max(currentIdentityMaxVal, n.longValue());
                 }
-                w.write(currentDialect.formatSqlLiteral(val, col));
+                w.write(formatLiteralSafe(currentDialect, val, col));
             }
             w.write(");\n");
             activeWriterState.stmtsSinceCommit++;
@@ -254,7 +255,7 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
                 if (i++ > 0) sb.append(", ");
                 ColumnDef col = table.findColumn(e.getKey()).orElse(null);
                 sb.append(dialect.quoteIdentifier(e.getKey())).append(" = ")
-                        .append(dialect.formatSqlLiteral(e.getValue(), col));
+                        .append(formatLiteralSafe(dialect, e.getValue(), col));
             }
             sb.append(" WHERE ");
             i = 0;
@@ -262,7 +263,7 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
                 if (i++ > 0) sb.append(" AND ");
                 ColumnDef col = table.findColumn(e.getKey()).orElse(null);
                 sb.append(dialect.quoteIdentifier(e.getKey())).append(" = ")
-                        .append(dialect.formatSqlLiteral(e.getValue(), col));
+                        .append(formatLiteralSafe(dialect, e.getValue(), col));
             }
             sb.append(";\n");
             state.writer.write(sb.toString());
@@ -313,6 +314,14 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
             }
         }
         if (first != null) throw first;
+    }
+
+    private static String formatLiteralSafe(DatabaseDialect dialect, Object val, ColumnDef col) {
+        try {
+            return dialect.formatSqlLiteral(val, col);
+        } catch (DateTimeParseException ex) {
+            return "'" + String.valueOf(val).replace("\u0000", "").replace("'", "''") + "'";
+        }
     }
 
     static String beginTransactionStatement(DialectType dt) {

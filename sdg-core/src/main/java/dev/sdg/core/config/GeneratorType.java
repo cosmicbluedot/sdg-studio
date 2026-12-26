@@ -32,6 +32,8 @@ public enum GeneratorType {
     WEIGHTED_MIX,
     /** Computed formula evaluated via sandboxed SpEL (e.g. {@code #row['quantity'] * #row['unit_price']}). */
     COMPUTED,
+    /** Progressive marginal tax/fee/commission bracket calculator over a numeric input column. */
+    TIERED_BRACKET,
     /** Fixed constant value. */
     CONSTANT
 }

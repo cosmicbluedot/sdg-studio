@@ -1,3 +1,4 @@
+import type { ChaosManifest } from './chaosAndPackTypes';
 import type { ProjectConfig } from './rulesTypes';
 import type { DialectType, ExportFormat, TableMode, ValidationIssue } from './schemaTypes';
 
@@ -236,6 +237,7 @@ export interface QualityReport {
   assertions?: AssertionResult[];
   allAssertionsPassed?: boolean;
   statisticalFidelity?: StatisticalFidelitySummary | null;
+  chaosManifest?: ChaosManifest | null;
 }
 
 export interface DriverDialectStatus {
@@ -310,6 +312,7 @@ export interface RunStatusResponse {
   postLoadCounts?: Record<string, number>;
   copyMaskAudit?: CopyMaskAudit | null;
   bulkLoadReport?: BulkLoadReport | null;
+  chaosManifest?: ChaosManifest | null;
   error: string | null;
 }
 

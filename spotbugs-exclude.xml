@@ -27,6 +27,7 @@
     <Match>
         <Or>
             <Class name="dev.sdg.core.generator.DataMasker"/>
+            <Class name="dev.sdg.core.generator.ReseedableCounterRandom"/>
             <Class name="dev.sdg.core.generator.RowGenerationPipeline"/>
             <Class name="dev.sdg.server.vending.VendingPoolLifecycleHelper"/>
         </Or>

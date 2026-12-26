@@ -10,6 +10,7 @@ import dev.sdg.core.schema.ForeignKeyDef;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
 import dev.sdg.core.stats.DistributionFactory;
+import dev.sdg.core.stats.HolidayCalendarBitset;
 import dev.sdg.core.stats.StatisticalFidelityMonitor;
 
 import java.time.LocalDate;
@@ -49,6 +50,35 @@ final class StateMachinePlanner {
             LocalDateTime runReferenceTime,
             RandomGenerator rng,
             StatisticalFidelityMonitor monitor
+    ) {
+        return plan(tp, tc, sm, splits, parentPools, runReferenceTime, rng, monitor, HolidayCalendarBitset.EMPTY);
+    }
+
+    static List<RowAssignmentPlanner.RowAssignment> plan(
+            TablePlan tp,
+            TableConfig tc,
+            StateMachineConfig sm,
+            List<SiblingSplitConfig> splits,
+            Map<TableId, List<Map<String, Object>>> parentPools,
+            LocalDateTime runReferenceTime,
+            RandomGenerator rng,
+            StatisticalFidelityMonitor monitor,
+            HolidayCalendarBitset holidayCalendar
+    ) {
+        long fallbackSeed = TableGenerationPlanner.deriveSeed(0L, tp.table().id().canonicalKey());
+        return plan(tp, tc, sm, splits, parentPools, runReferenceTime, fallbackSeed, monitor, holidayCalendar);
+    }
+
+    static List<RowAssignmentPlanner.RowAssignment> plan(
+            TablePlan tp,
+            TableConfig tc,
+            StateMachineConfig sm,
+            List<SiblingSplitConfig> splits,
+            Map<TableId, List<Map<String, Object>>> parentPools,
+            LocalDateTime runReferenceTime,
+            long tableSeed,
+            StatisticalFidelityMonitor monitor,
+            HolidayCalendarBitset holidayCalendar
     ) {
         TableDef table = tp.table();
         ForeignKeyDef driverFk = ParentProjectionAnalyzer.resolveDrivingFk(tp, sm.getParentTable(), tc.getParentTable());
@@ -98,8 +128,15 @@ final class StateMachinePlanner {
         }
         Map<String, Long> endStateCounts = new LinkedHashMap<>();
 
+        CounterRng parentRng = new CounterRng();
         List<RowAssignmentPlanner.RowAssignment> all = new ArrayList<>();
-        for (Map<String, Object> parentRow : eligibleParents) {
+        int totalParents = eligibleParents.size();
+        for (int p = 0; p < totalParents; p++) {
+            Map<String, Object> parentRow = eligibleParents.get(p);
+            int parentOrdinal = RowAssignmentPlanner.originalOrdinal(eligibleParents, p);
+            long parentUid = RowAssignmentPlanner.parentLineageUid(eligibleParents, p);
+            parentRng.reseed(tableSeed, parentUid, 0L, 0);
+
             ParentContext parentCtx = ParentContext.ofDrivingParent(parentRow);
             LocalDate cursorDate = RowAssignmentPlanner.resolveAnchorDate(
                     sm.getAnchorDateExpression(), parentCtx, runReferenceTime.toLocalDate());
@@ -117,14 +154,14 @@ final class StateMachinePlanner {
                 int gapMin = current.getDayGapMin();
                 int gapMax = current.getDayGapMax();
                 int gap = (gapMin == gapMax) ? gapMin : DistributionFactory.sampleDayGap(
-                        gapMin, gapMax, current.getDayGapDistribution(), current.getDayGapMedian(), current.getDayGapP90(), rng);
+                        gapMin, gapMax, current.getDayGapDistribution(), current.getDayGapMedian(), current.getDayGapP90(), parentRng);
                 StatisticalFidelityMonitor.DayLagHandle lagH = lagByState.get(current.getName());
                 if (lagH != null) lagH.record(gap);
                 if (seq > 1 || gap > 0) {
                     cursorDate = cursorDate.plusDays(gap);
                 }
                 if (bizDays) {
-                    cursorDate = RowAssignmentPlanner.snapForwardToBusinessDay(cursorDate);
+                    cursorDate = RowAssignmentPlanner.snapForwardToBusinessDay(cursorDate, holidayCalendar);
                 }
 
                 Map<String, Object> preVals = new LinkedHashMap<>();
@@ -135,7 +172,7 @@ final class StateMachinePlanner {
                     preVals.put(seqCol.name(), RowAssignmentPlanner.coerceSequence(seq, seqCol));
                 }
                 if (dateCol != null) {
-                    preVals.put(dateCol.name(), RowAssignmentPlanner.coerceDateOrTimestamp(cursorDate, dateCol, rng));
+                    preVals.put(dateCol.name(), RowAssignmentPlanner.coerceDateOrTimestamp(cursorDate, dateCol, parentRng));
                 }
 
                 Map<String, Object> stepMeta = new LinkedHashMap<>();
@@ -146,7 +183,8 @@ final class StateMachinePlanner {
                 stepMeta.put("anchorDate", cursorDate);
 
                 parentGroup.add(new RowAssignmentPlanner.MutableRowAssignment(
-                        driverFk, parentRow, preVals, current.getColumnOverrides(), stepMeta));
+                        driverFk, parentRow, parentOrdinal, RowAssignmentPlanner.childLineageUid(parentUid, seq - 1),
+                        preVals, current.getColumnOverrides(), stepMeta));
 
                 if (current.isTerminal() || current.getTransitions().isEmpty() || seq >= maxSteps) {
                     endStateCounts.merge(current.getName(), 1L, Long::sum);
@@ -179,7 +217,7 @@ final class StateMachinePlanner {
                 }
 
                 // Weighted selection in O(k)
-                int pick = rng.nextInt(totalWeight);
+                int pick = parentRng.nextInt(totalWeight);
                 int running = 0;
                 StateMachineConfig.StateConfig nextState = null;
                 for (StateMachineConfig.TransitionConfig tr : eligible) {
@@ -194,7 +232,7 @@ final class StateMachinePlanner {
                 current = nextState;
             }
 
-            RowAssignmentPlanner.applySiblingSplitsToGroup(table, parentRow, parentGroup, splits, tc, rng);
+            SiblingSplitApplier.applyToGroup(table, parentRow, parentGroup, splits, tc, parentRng);
             for (RowAssignmentPlanner.MutableRowAssignment m : parentGroup) {
                 all.add(m.toImmutable());
             }

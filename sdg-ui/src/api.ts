@@ -12,6 +12,7 @@ export type {
 } from './api/studioFeaturesApi';
 export type { WebhookRecord, WebhookTestResult } from './api/vendingAndWebhooksApi';
 
+import { packsApi } from './api/packsApi';
 import { projectsApi } from './api/projectsApi';
 import { runsApi } from './api/runsApi';
 import { securityApi } from './api/securityApi';
@@ -21,6 +22,7 @@ import { vendingAndWebhooksApi } from './api/vendingAndWebhooksApi';
 export const api = {
   ...securityApi,
   ...projectsApi,
+  ...packsApi,
   ...runsApi,
   ...studioFeaturesApi,
   ...vendingAndWebhooksApi,

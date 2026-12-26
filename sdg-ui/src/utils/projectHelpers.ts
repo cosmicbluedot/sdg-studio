@@ -17,6 +17,9 @@ export function countProjectBusinessRules(config: ProjectConfig | null): number 
     total += (tc.nullGroups ?? []).length;
     total += (tc.timeSeriesDrifts ?? []).length;
     total += (tc.categoricalDependencies ?? []).length;
+    total += (tc.stateAccumulators ?? []).length;
+    total += (tc.dagEdges ?? []).length;
+    total += (tc.polymorphicForeignKeys ?? []).length;
     if (tc.selfRefHierarchy != null) total += 1;
   }
   return total;

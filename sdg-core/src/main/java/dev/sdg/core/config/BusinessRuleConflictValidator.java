@@ -31,10 +31,12 @@ final class BusinessRuleConflictValidator {
             NullGroupConfig ng = groups.get(i);
             String label = (ng.getName() != null && !ng.getName().isBlank()) ? ng.getName() : "Blank Together #" + (i + 1);
             List<String> cols = ng.getColumns();
-            if (cols.size() < 2) {
+            boolean hasWhen = ng.getWhen() != null && !ng.getWhen().isBlank();
+            int minCols = hasWhen ? 1 : 2;
+            if (cols.size() < minCols) {
                 issues.add(ValidationIssue.error(
                         "NULL_GROUP_TOO_FEW_COLS", tableLabel, null, "NULL_GROUP",
-                        "Blank Together rule '" + label + "' on " + tableLabel + " requires at least 2 nullable columns."
+                        "Blank Together rule '" + label + "' on " + tableLabel + " requires at least " + minCols + " nullable column(s)."
                 ));
             }
             if (ng.getNullRate() != null && (!Double.isFinite(ng.getNullRate()) || ng.getNullRate() < 0.0 || ng.getNullRate() > 1.0)) {

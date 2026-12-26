@@ -3,8 +3,8 @@
 // Do not edit by hand — run `npm run gen:api-types` after changing PlatformOpenApiBuilder.java.
 
 export const OPENAPI_SPEC_VERSION = '3.1.0' as const;
-export const OPENAPI_API_VERSION = '0.7.0' as const;
-export const OPENAPI_SCHEMA_COUNT = 58 as const;
+export const OPENAPI_API_VERSION = '0.8.0' as const;
+export const OPENAPI_SCHEMA_COUNT = 65 as const;
 
 export interface CursorPage<T = Record<string, unknown>> {
   data: T[];
@@ -39,6 +39,51 @@ export interface SecretProvidersResponse {
 }
 
 export interface ApiSchemas {
+  ApplyPackRequest: {
+    draftConfig?: ApiSchemas['ProjectConfigDocument'];
+    expectedVersion?: number | null;
+    overwriteExisting?: boolean;
+    packId: string;
+    save?: boolean;
+  };
+  ApplyPackResponse: {
+    appliedSummaries: string[];
+    config: ApiSchemas['ProjectConfigDocument'];
+    issues: ApiSchemas['ValidationIssue'][];
+    packId: string;
+    packName: string;
+    rulesAdded: number;
+    rulesOverwritten: number;
+    saved: boolean;
+    tablesUpdated: number;
+    version?: number | null;
+  };
+  ChaosConfig: {
+    allowConstraintViolations?: boolean;
+    enabled?: boolean;
+    maxInjections?: number | null;
+    modes?: ("NULL_NON_NULLABLE" | "NUMERIC_OUTLIER" | "STRING_TRUNCATE_OVERFLOW" | "BAD_DATE_FORMAT" | "DUPLICATE_ROW" | "FK_ORPHAN")[];
+    rate?: number;
+    seed?: number | null;
+    targetTables?: string[];
+  };
+  ChaosInjectionRecord: {
+    column: string;
+    injectedValue: string;
+    mode: string;
+    originalValue?: string | null;
+    rowIndex: number;
+    table: string;
+  };
+  ChaosManifest: {
+    configuredRate: number;
+    countsByMode: Record<string, unknown>;
+    countsByTable: Record<string, unknown>;
+    enabled: boolean;
+    injections: ApiSchemas['ChaosInjectionRecord'][];
+    totalInjections: number;
+    totalRowsObserved: number;
+  };
   CheckoutRequest: {
     format?: string;
     holder?: string;
@@ -61,6 +106,11 @@ export interface ApiSchemas {
     alpha?: number;
     asNumber?: boolean;
     beta?: number;
+    brackets?: ({
+      flatFee?: number;
+      rate?: number;
+      upTo?: number | null;
+    })[];
     businessDaysOnly?: boolean;
     cases?: {
       thenRule?: ApiSchemas['ColumnRuleSpec'];
@@ -75,6 +125,7 @@ export interface ApiSchemas {
     endDate?: string;
     expression?: string;
     format?: string;
+    inputColumn?: string;
     mask?: string;
     max?: number;
     maxDays?: number;
@@ -256,6 +307,20 @@ export interface ApiSchemas {
     violations: ApiSchemas['PreviewViolation'][];
     warnings: string[];
   };
+  PackCatalogResponse: {
+    packs: ApiSchemas['PackSummary'][];
+  };
+  PackSummary: {
+    description: string;
+    domain: string;
+    highlights: string[];
+    holidayPresets: string[];
+    id: string;
+    name: string;
+    ruleCount: number;
+    slug: string;
+    tables: string[];
+  };
   ParquetColumnSchema: {
     name: string;
     nullable: boolean;
@@ -354,6 +419,7 @@ export interface ApiSchemas {
   ProblemDetail: ProblemDetail;
   ProjectConfigDocument: {
     assertions?: Record<string, unknown>[];
+    chaos?: ApiSchemas['ChaosConfig'];
     chunkCommitSize?: number;
     dataSources?: ({
       ddlFiles?: string[];
@@ -368,6 +434,7 @@ export interface ApiSchemas {
     defaultRows?: number;
     dialect: string;
     edgeCaseRate?: number;
+    holidayCalendar?: Record<string, unknown>;
     includeChildTables?: boolean;
     invariants?: Record<string, unknown>[];
     locale?: string;
@@ -383,6 +450,7 @@ export interface ApiSchemas {
     projectTables?: string[];
     protectedHostPatterns?: string[];
     referenceDate?: string | null;
+    schemaVersion?: string;
     seed?: number;
     subsetTables?: string[];
     tables?: Record<string, unknown>;
@@ -466,12 +534,14 @@ export interface ApiSchemas {
     totalDeleted: number;
   };
   RunStatus: {
+    chaosManifest?: ApiSchemas['ChaosManifest'];
     completedTables?: number;
     currentTable?: string | null;
     error?: string | null;
     estimatedTargetRows?: number;
     finishedAt?: string | null;
     formats?: string[];
+    qualityReport?: Record<string, unknown>;
     rowsEmitted: number;
     runId: string;
     startedAt: string;
@@ -506,6 +576,7 @@ export interface ApiSchemas {
   StartRunRequest: {
     allowProdOverride?: boolean;
     bulkLoadMode?: string;
+    chaosConfig?: ApiSchemas['ChaosConfig'];
     formats?: string[];
     includeChildTables?: boolean;
     jdbcUrl?: string;
@@ -545,6 +616,7 @@ export interface ApiSchemas {
     categoricalDependencies?: Record<string, unknown>[];
     columns?: Record<string, unknown>;
     correlatedGroups?: Record<string, unknown>[];
+    dagEdges?: Record<string, unknown>[];
     exclusiveGroups?: Record<string, unknown>[];
     filteredForeignKeys?: Record<string, unknown>[];
     fkDistribution?: string;
@@ -569,6 +641,7 @@ export interface ApiSchemas {
     seedFile?: string | null;
     selfRefHierarchy?: Record<string, unknown>;
     siblingSplits?: Record<string, unknown>[];
+    stateAccumulators?: Record<string, unknown>[];
     stateMachine?: Record<string, unknown>;
     timeSeriesDrifts?: Record<string, unknown>[];
   };
@@ -893,6 +966,13 @@ export interface ApiPaths {
       pathParams: { tokenId: string };
       responses: {
         200: unknown;
+      };
+    };
+  };
+  '/api/v1/packs': {
+    get: {
+      responses: {
+        200: ApiSchemas['PackCatalogResponse'];
       };
     };
   };
@@ -1327,6 +1407,18 @@ export interface ApiPaths {
       pathParams: { project: string; mappingName: string };
       responses: {
         200: ApiSchemas['ProjectSchemaResponse'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/packs/apply': {
+    post: {
+      pathParams: { project: string };
+      requestBody: ApiSchemas['ApplyPackRequest'];
+      responses: {
+        200: ApiSchemas['ApplyPackResponse'];
+        400: ApiSchemas['ProblemDetail'];
+        403: ApiSchemas['ProblemDetail'];
+        422: ApiSchemas['ProblemDetail'];
       };
     };
   };

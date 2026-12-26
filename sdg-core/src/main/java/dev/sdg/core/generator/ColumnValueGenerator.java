@@ -6,6 +6,7 @@ import dev.sdg.core.schema.CheckConstraintDef;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.schema.TableDef;
+import dev.sdg.core.stats.HolidayCalendarBitset;
 import net.datafaker.Faker;
 
 import java.math.BigDecimal;
@@ -35,6 +36,8 @@ public final class ColumnValueGenerator {
     private final SpelExpressionEvaluator spelEvaluator = SpelExpressionEvaluator.SHARED;
     private final Map<GeneratorType, ValueGeneratorStrategy> strategies = new EnumMap<>(GeneratorType.class);
     private final Set<GeneratorType> customStrategies = EnumSet.noneOf(GeneratorType.class);
+    private final ThreadLocal<HolidayCalendarBitset> activeHolidayCalendar =
+            ThreadLocal.withInitial(() -> HolidayCalendarBitset.EMPTY);
 
     public record GeneratedValue(Object value, boolean edgeCase) {}
 
@@ -71,6 +74,7 @@ public final class ColumnValueGenerator {
         strategies.put(GeneratorType.CONDITIONAL, this::generateConditional);
         strategies.put(GeneratorType.WEIGHTED_MIX, this::generateWeightedMix);
         strategies.put(GeneratorType.COMPUTED, this::generateComputed);
+        strategies.put(GeneratorType.TIERED_BRACKET, this::generateTieredBracket);
         strategies.put(GeneratorType.AUTO, ctx -> AutoValueGenerator.generate(ctx, rangeStrategy));
     }
 
@@ -116,35 +120,60 @@ public final class ColumnValueGenerator {
             ParentContext parentContext,
             boolean forceNonNull
     ) {
-        LocalDateTime refTime = referenceDateTime != null
-                ? referenceDateTime
-                : LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
-        ParentContext pCtx = parentContext != null ? parentContext : ParentContext.EMPTY;
+        return generate(table, column, rule, rowIndex, rng, faker, currentRow, defaultEdgeCaseRate,
+                referenceDateTime, parentContext, forceNonNull, HolidayCalendarBitset.EMPTY);
+    }
 
-        // 1. Nullability check (skipped when forceNonNull e.g. winning XOR exclusive-group branch)
-        double nullRate = forceNonNull ? 0.0 : resolveNullRate(column, rule);
-        if (column.nullable() && nullRate > 0.0 && rng.nextDouble() < nullRate) {
-            return new GeneratedValue(null, false);
-        }
+    GeneratedValue generate(
+            TableDef table,
+            ColumnDef column,
+            ColumnRuleConfig rule,
+            long rowIndex,
+            RandomGenerator rng,
+            Faker faker,
+            Map<String, Object> currentRow,
+            double defaultEdgeCaseRate,
+            LocalDateTime referenceDateTime,
+            ParentContext parentContext,
+            boolean forceNonNull,
+            HolidayCalendarBitset holidayCalendar
+    ) {
+        HolidayCalendarBitset prevCal = activeHolidayCalendar.get();
+        HolidayCalendarBitset nextCal = holidayCalendar != null ? holidayCalendar : prevCal;
+        activeHolidayCalendar.set(nextCal);
+        try {
+            LocalDateTime refTime = referenceDateTime != null
+                    ? referenceDateTime
+                    : LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+            ParentContext pCtx = parentContext != null ? parentContext : ParentContext.EMPTY;
 
-        // 2. Edge-case / boundary injection check
-        double edgeRate = (rule != null && rule.getEdgeCaseRate() != null)
-                ? rule.getEdgeCaseRate()
-                : defaultEdgeCaseRate;
-        GeneratorType type = (rule == null || rule.getType() == null) ? GeneratorType.AUTO : rule.getType();
-
-        if (edgeRate > 0.0 && EdgeCaseValueGenerator.isEligible(type) && rng.nextDouble() < edgeRate) {
-            Object boundary = EdgeCaseValueGenerator.generate(table, column, rule, rng);
-            if (boundary != null) {
-                return new GeneratedValue(boundary, true);
+            // 1. Nullability check (skipped when forceNonNull e.g. winning XOR exclusive-group branch)
+            double nullRate = forceNonNull ? 0.0 : resolveNullRate(column, rule);
+            if (column.nullable() && nullRate > 0.0 && rng.nextDouble() < nullRate) {
+                return new GeneratedValue(null, false);
             }
-        }
 
-        // 3. Dispatch registered Strategy
-        ValueGenerationContext ctx = new ValueGenerationContext(
-                table, column, rule, rowIndex, rng, faker, currentRow, defaultEdgeCaseRate, refTime, pCtx);
-        ValueGeneratorStrategy strategy = strategies.getOrDefault(type, strategies.get(GeneratorType.AUTO));
-        return new GeneratedValue(strategy.generate(ctx), false);
+            // 2. Edge-case / boundary injection check
+            double edgeRate = (rule != null && rule.getEdgeCaseRate() != null)
+                    ? rule.getEdgeCaseRate()
+                    : defaultEdgeCaseRate;
+            GeneratorType type = (rule == null || rule.getType() == null) ? GeneratorType.AUTO : rule.getType();
+
+            if (edgeRate > 0.0 && EdgeCaseValueGenerator.isEligible(type) && rng.nextDouble() < edgeRate) {
+                Object boundary = EdgeCaseValueGenerator.generate(table, column, rule, rng);
+                if (boundary != null) {
+                    return new GeneratedValue(boundary, true);
+                }
+            }
+
+            // 3. Dispatch registered Strategy
+            ValueGenerationContext ctx = new ValueGenerationContext(
+                    table, column, rule, rowIndex, rng, faker, currentRow, defaultEdgeCaseRate, refTime, pCtx);
+            ValueGeneratorStrategy strategy = strategies.getOrDefault(type, strategies.get(GeneratorType.AUTO));
+            return new GeneratedValue(strategy.generate(ctx), false);
+        } finally {
+            activeHolidayCalendar.set(prevCal);
+        }
     }
 
     private double resolveNullRate(ColumnDef column, ColumnRuleConfig rule) {
@@ -235,10 +264,11 @@ public final class ColumnValueGenerator {
         var refTime = ctx.referenceDateTime();
 
         if (column.logicalType() == LogicalType.DATE || column.logicalType() == LogicalType.TIMESTAMP) {
-            boolean hasSpelBound = SpelExpressionEvaluator.looksLikeSpel(rule.getStartDate())
-                    || SpelExpressionEvaluator.looksLikeSpel(rule.getEndDate());
+            HolidayCalendarBitset cal = activeHolidayCalendar.get();
+            boolean hasDynamicBound = DynamicDateParser.isDynamicBoundExpression(rule.getStartDate())
+                    || DynamicDateParser.isDynamicBoundExpression(rule.getEndDate());
             boolean subDay = column.logicalType() == LogicalType.TIMESTAMP
-                    && !hasSpelBound
+                    && !hasDynamicBound
                     && (DynamicDateParser.hasTimePrecision(rule.getStartDate())
                     || DynamicDateParser.hasTimePrecision(rule.getEndDate()));
             if (subDay) {
@@ -255,17 +285,20 @@ public final class ColumnValueGenerator {
                 return startTs.plusSeconds(rng.nextLong(spanSec));
             }
             LocalDate refDate = refTime.toLocalDate();
-            LocalDate start = resolveDateBound(rule.getStartDate(), ctx, refDate, DistributionSampler.DEFAULT_START_DATE);
-            LocalDate end = resolveDateBound(rule.getEndDate(), ctx, refDate, DistributionSampler.DEFAULT_END_DATE);
+            LocalDate start = resolveDateBound(rule.getStartDate(), ctx, refDate, DistributionSampler.DEFAULT_START_DATE, false);
+            LocalDate openFallback = start.isAfter(DistributionSampler.DEFAULT_END_DATE)
+                    ? start
+                    : (refDate.isAfter(DistributionSampler.DEFAULT_END_DATE) ? refDate : DistributionSampler.DEFAULT_END_DATE);
+            LocalDate end = resolveDateBound(rule.getEndDate(), ctx, refDate, openFallback, true);
             if (start.isAfter(end)) {
-                LocalDate tmp = start; start = end; end = tmp;
+                end = start;
             }
             if (column.logicalType() == LogicalType.TIMESTAMP) {
                 return DistributionSampler.sampleDateTimeInRange(
-                        start, end, rule.getDistribution(), rule, Boolean.TRUE.equals(rule.getBusinessDaysOnly()), refDate, rng);
+                        start, end, rule.getDistribution(), rule, Boolean.TRUE.equals(rule.getBusinessDaysOnly()), refDate, cal, rng);
             }
             return DistributionSampler.sampleDateInRange(
-                    start, end, rule.getDistribution(), rule, Boolean.TRUE.equals(rule.getBusinessDaysOnly()), refDate, rng);
+                    start, end, rule.getDistribution(), rule, Boolean.TRUE.equals(rule.getBusinessDaysOnly()), refDate, cal, rng);
         }
 
         List<CheckConstraintDef> checks = ctx.table() != null ? ctx.table().checkConstraintsForColumn(column.name()) : List.of();
@@ -316,8 +349,13 @@ public final class ColumnValueGenerator {
         );
         LocalDate result = baseDate.plusDays(gapDays);
         if (Boolean.TRUE.equals(rule.getBusinessDaysOnly())) {
-            while (result.getDayOfWeek() == DayOfWeek.SATURDAY || result.getDayOfWeek() == DayOfWeek.SUNDAY) {
-                result = result.plusDays(1);
+            HolidayCalendarBitset cal = activeHolidayCalendar.get();
+            if (cal != null && !cal.isEmpty()) {
+                result = cal.snapForwardToBusinessDay(result);
+            } else {
+                while (result.getDayOfWeek() == DayOfWeek.SATURDAY || result.getDayOfWeek() == DayOfWeek.SUNDAY) {
+                    result = result.plusDays(1);
+                }
             }
         }
         if (ctx.column().logicalType() == LogicalType.TIMESTAMP) {
@@ -330,13 +368,14 @@ public final class ColumnValueGenerator {
         var rule = ctx.rule();
         var column = ctx.column();
         LocalDate refDate = ctx.referenceDateTime().toLocalDate();
-        LocalDate start = resolveDateBound(rule.getStartDate(), ctx, refDate, DistributionSampler.DEFAULT_START_DATE);
-        LocalDate end = resolveDateBound(rule.getEndDate(), ctx, refDate, DistributionSampler.DEFAULT_END_DATE);
+        LocalDate start = resolveDateBound(rule.getStartDate(), ctx, refDate, DistributionSampler.DEFAULT_START_DATE, false);
+        LocalDate end = resolveDateBound(rule.getEndDate(), ctx, refDate, DistributionSampler.DEFAULT_END_DATE, true);
         if (start.isAfter(end)) {
             LocalDate tmp = start; start = end; end = tmp;
         }
         LocalDate date = DistributionSampler.sampleDateInRange(
-                start, end, rule.getDistribution(), rule, Boolean.TRUE.equals(rule.getBusinessDaysOnly()), refDate, ctx.rng());
+                start, end, rule.getDistribution(), rule, Boolean.TRUE.equals(rule.getBusinessDaysOnly()),
+                refDate, activeHolidayCalendar.get(), ctx.rng());
         String pattern = (rule.getFormat() != null && !rule.getFormat().isBlank()) ? rule.getFormat() : "yyyyMMdd";
         String formatted = DateTimeFormatter.ofPattern(pattern).format(date);
 
@@ -391,7 +430,7 @@ public final class ColumnValueGenerator {
         return generate(
                 ctx.table(), ctx.column(), branch, ctx.rowIndex(),
                 ctx.rng(), ctx.faker(), ctx.currentRow(), ctx.defaultEdgeCaseRate(),
-                ctx.referenceDateTime(), ctx.parentContext(), false
+                ctx.referenceDateTime(), ctx.parentContext(), false, activeHolidayCalendar.get()
         ).value();
     }
 
@@ -424,7 +463,7 @@ public final class ColumnValueGenerator {
         return generate(
                 ctx.table(), ctx.column(), chosenRule, ctx.rowIndex(),
                 ctx.rng(), ctx.faker(), ctx.currentRow(), ctx.defaultEdgeCaseRate(),
-                ctx.referenceDateTime(), ctx.parentContext(), false
+                ctx.referenceDateTime(), ctx.parentContext(), false, activeHolidayCalendar.get()
         ).value();
     }
 
@@ -436,14 +475,47 @@ public final class ColumnValueGenerator {
         return DistributionSampler.coerceValue(result, ctx.column(), ctx.referenceDateTime());
     }
 
-    private LocalDate resolveDateBound(String expr, ValueGenerationContext ctx, LocalDate refDate, LocalDate fallback) {
-        if (expr == null || expr.isBlank()) return fallback;
-        if (SpelExpressionEvaluator.looksLikeSpel(expr)) {
-            Object raw = spelEvaluator.evaluate(expr, ctx.currentRow(), ctx.parentContext());
-            LocalDate parsed = RowAssignmentPlanner.toLocalDate(raw);
-            return parsed != null ? parsed : fallback;
+    private Object generateTieredBracket(ValueGenerationContext ctx) {
+        ColumnRuleConfig rule = ctx.rule();
+        List<ColumnRuleConfig.BracketTier> brackets = rule.getBrackets();
+        if (brackets == null || brackets.isEmpty()) {
+            return DistributionSampler.coerceValue(0, ctx.column(), ctx.referenceDateTime());
         }
-        return DynamicDateParser.parseDate(expr, refDate);
+        Object rawIn = rule.getInputColumn() != null ? ctx.lookupRowValue(rule.getInputColumn()) : null;
+        double x = 0.0;
+        if (rawIn instanceof Number n) {
+            x = n.doubleValue();
+        } else if (rawIn != null) {
+            try { x = Double.parseDouble(rawIn.toString().trim()); } catch (NumberFormatException ignored) {}
+        }
+        List<ColumnRuleConfig.BracketTier> sorted = new ArrayList<>(brackets);
+        sorted.sort(Comparator.comparing(
+                t -> t != null && t.getUpTo() != null ? t.getUpTo() : BigDecimal.valueOf(Double.MAX_VALUE)));
+        double[] upTo = new double[sorted.size()];
+        double[] rate = new double[sorted.size()];
+        double[] flatFee = new double[sorted.size()];
+        for (int i = 0; i < sorted.size(); i++) {
+            ColumnRuleConfig.BracketTier bt = sorted.get(i);
+            upTo[i] = (bt != null && bt.getUpTo() != null) ? bt.getUpTo().doubleValue() : Double.POSITIVE_INFINITY;
+            rate[i] = (bt != null && bt.getRate() != null) ? bt.getRate().doubleValue() : 0.0;
+            flatFee[i] = (bt != null && bt.getFlatFee() != null) ? bt.getFlatFee().doubleValue() : 0.0;
+        }
+        double total = CompiledColumnPlan.computeTieredBracket(x, upTo, rate, flatFee);
+        int scale = DistributionSampler.resolveScale(ctx.column(), rule);
+        return DistributionSampler.coerceValue(
+                BigDecimal.valueOf(total).setScale(scale, RoundingMode.HALF_UP),
+                ctx.column(),
+                ctx.referenceDateTime());
+    }
+
+    private LocalDate resolveDateBound(
+            String expr, ValueGenerationContext ctx, LocalDate refDate, LocalDate fallback, boolean clampOpenEnd
+    ) {
+        if (expr == null || expr.isBlank()) return fallback;
+        LocalDate resolved = DynamicDateParser.evaluateDateExpression(expr, ctx.currentRow(), ctx.parentContext(), refDate);
+        if (resolved == null) return fallback;
+        if (clampOpenEnd && !resolved.isBefore(LocalDate.of(9999, 12, 31))) return fallback;
+        return resolved;
     }
 
     private static String resolveCharset(String charset) {

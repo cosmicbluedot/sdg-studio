@@ -1,4 +1,4 @@
-import { Badge, Group, Stack, Tabs } from '@mantine/core';
+import { Badge, Divider, Group, Stack, Tabs } from '@mantine/core';
 import { CheckCircle2, Layers, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import type { ProjectConfig, SchemaResponse } from '../types';
@@ -6,6 +6,7 @@ import { countProjectBusinessRules } from '../utils/projectHelpers';
 import { BusinessRulesOverview } from './BusinessRulesOverview';
 import type { BusinessRuleSectionId } from './BusinessRulesPanel';
 import { ColumnTemplatesSection } from './templates/ColumnTemplatesSection';
+import { DomainPacksSection } from './templates/DomainPacksSection';
 import { QualityGatesSection } from './templates/QualityGatesSection';
 import { StudioPageHeader } from './ui';
 
@@ -24,6 +25,7 @@ interface RulesAndGatesViewProps {
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
   onRevertConfig: () => void;
   onJumpToTable: (tableKey: string, focusSection?: BusinessRuleSectionId) => void;
+  onRefreshProject?: () => Promise<void>;
 }
 
 export function RulesAndGatesView({
@@ -39,6 +41,7 @@ export function RulesAndGatesView({
   onSaveConfig,
   onRevertConfig,
   onJumpToTable,
+  onRefreshProject,
 }: RulesAndGatesViewProps) {
   const [saving, setSaving] = useState(false);
 
@@ -132,17 +135,26 @@ export function RulesAndGatesView({
         </Tabs.Panel>
 
         <Tabs.Panel value="templates">
-          <ColumnTemplatesSection
-            config={config}
-            isDirty={isDirty}
-            canEdit={canEdit}
-            compactHeader
-            hideInlineSaveActions={hideInlineSaveActions}
-            saving={saving}
-            onConfigChange={onConfigChange}
-            onSave={handleSave}
-            onRevertConfig={onRevertConfig}
-          />
+          <Stack gap="md">
+            <DomainPacksSection
+              workspace={workspace}
+              canEdit={canEdit}
+              onConfigChange={onConfigChange}
+              onRefreshProject={onRefreshProject}
+            />
+            <Divider />
+            <ColumnTemplatesSection
+              config={config}
+              isDirty={isDirty}
+              canEdit={canEdit}
+              compactHeader
+              hideInlineSaveActions={hideInlineSaveActions}
+              saving={saving}
+              onConfigChange={onConfigChange}
+              onSave={handleSave}
+              onRevertConfig={onRevertConfig}
+            />
+          </Stack>
         </Tabs.Panel>
 
         <Tabs.Panel value="gates">

@@ -33,6 +33,30 @@ public class LinkedColumnsConfig {
     private Double tailDegreesOfFreedom;
     /** When {@code true}, non-PSD correlation matrices emit a WARNING and auto-project to the nearest valid matrix. */
     private Boolean autoRepairMatrix;
+    /** Optional same-group monotonic inequality constraints ({@code lowerColumn <= upperColumn} or {@code <}). */
+    private List<OrderConstraint> orderConstraints = new ArrayList<>();
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class OrderConstraint {
+        private String lowerColumn;
+        private String upperColumn;
+        private boolean strict;
+
+        public OrderConstraint() {}
+
+        public OrderConstraint(String lowerColumn, String upperColumn, boolean strict) {
+            this.lowerColumn = lowerColumn;
+            this.upperColumn = upperColumn;
+            this.strict = strict;
+        }
+
+        public String getLowerColumn() { return lowerColumn; }
+        public void setLowerColumn(String lowerColumn) { this.lowerColumn = lowerColumn; }
+        public String getUpperColumn() { return upperColumn; }
+        public void setUpperColumn(String upperColumn) { this.upperColumn = upperColumn; }
+        public boolean isStrict() { return strict; }
+        public void setStrict(boolean strict) { this.strict = strict; }
+    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class CorrelationPair {
@@ -107,4 +131,10 @@ public class LinkedColumnsConfig {
     public void setTailDegreesOfFreedom(Double tailDegreesOfFreedom) { this.tailDegreesOfFreedom = tailDegreesOfFreedom; }
     public Boolean getAutoRepairMatrix() { return autoRepairMatrix; }
     public void setAutoRepairMatrix(Boolean autoRepairMatrix) { this.autoRepairMatrix = autoRepairMatrix; }
+    public List<OrderConstraint> getOrderConstraints() {
+        return orderConstraints == null ? List.of() : orderConstraints;
+    }
+    public void setOrderConstraints(List<OrderConstraint> orderConstraints) {
+        this.orderConstraints = orderConstraints == null ? new ArrayList<>() : new ArrayList<>(orderConstraints);
+    }
 }

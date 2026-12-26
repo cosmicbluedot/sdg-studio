@@ -102,12 +102,17 @@ final class MultivariateDependencyEstimator {
                 if (n < 30) continue;
                 double estR = StatisticalFidelityMonitor.estimateGaussianCorrelation(xs, ys, n);
                 if (!Double.isFinite(estR)) continue;
+                String label = "corr:" + states[ia].col().name() + ":" + states[ib].col().name();
+                double corrRho = dp ? pairRho * 0.70 : 0.0;
+                double tailRho = dp ? pairRho * 0.30 : 0.0;
                 if (dp) {
-                    String label = "corr:" + states[ia].col().name() + ":" + states[ib].col().name();
-                    estR = PrivacyReleaseSupport.noisedCorrelation(estR, n, ledger, pairRho, label, entropy);
+                    estR = PrivacyReleaseSupport.noisedCorrelation(estR, n, ledger, corrRho, label, entropy);
                 }
                 if (Math.abs(estR) >= 0.25) {
-                    out.add(new CorrelationEstimate(states[ia].col().name(), states[ib].col().name(), estR, n, false));
+                    Double tailDf = TailDependenceEstimator.estimateTailDegreesOfFreedom(
+                            xs, ys, n, estR, dp, ledger, tailRho, label, entropy);
+                    out.add(new CorrelationEstimate(
+                            states[ia].col().name(), states[ib].col().name(), estR, n, false, tailDf));
                 }
             }
         }

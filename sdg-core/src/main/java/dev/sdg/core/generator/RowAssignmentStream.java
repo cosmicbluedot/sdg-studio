@@ -5,6 +5,7 @@ import dev.sdg.core.planner.TablePlan;
 import dev.sdg.core.schema.ForeignKeyDef;
 import dev.sdg.core.schema.TableId;
 import dev.sdg.core.stats.DistributionFactory;
+import dev.sdg.core.stats.HolidayCalendarBitset;
 import dev.sdg.core.stats.StatisticalFidelityMonitor;
 import dev.sdg.core.stats.UnivariateDistribution;
 
@@ -14,12 +15,8 @@ import java.util.random.RandomGenerator;
 
 /**
  * Memory-bounded streaming row-assignment source eliminating multi-gigabyte {@code List<RowAssignment>}
- * materialization on 100M+ row tables while preserving 100% bit-exact RNG draw order.
- *
- * <p>Streams in O(1) memory for independent tables and {@code minPerParent..maxPerParent} child
- * tables (Uniform, Poisson, Negative Binomial), falling back cleanly to {@link RowAssignmentPlanner}
- * for complex multi-step rules (lifecycle chains, state machines, sibling splits, Zipf parent skew,
- * or SCD2).</p>
+ * materialization on 100M+ row tables while preserving 100% bit-exact per-parent {@code lineageUid}
+ * determinism across {@code S=1} and {@code S=N} shards.
  */
 final class RowAssignmentStream {
 
@@ -42,10 +39,14 @@ final class RowAssignmentStream {
     private final int maxPerParent;
     private final UnivariateDistribution countDist;
     private final StatisticalFidelityMonitor.CountCurveHandle countHandle;
-    private final RandomGenerator rng;
+    private final long tableSeed;
+    private final CounterRng parentRng = new CounterRng();
     private int parentCursor;
+    private int currentParentOrdinal;
+    private long currentParentUid;
+    private Map<String, Object> currentParentRow;
+    private int currentChildSeq;
     private int currentParentRemaining;
-    private RowAssignmentPlanner.RowAssignment currentParentAssignment;
 
     // MATERIALIZED_LIST state
     private final List<RowAssignmentPlanner.RowAssignment> list;
@@ -61,7 +62,7 @@ final class RowAssignmentStream {
             int maxPerParent,
             UnivariateDistribution countDist,
             StatisticalFidelityMonitor.CountCurveHandle countHandle,
-            RandomGenerator rng,
+            long tableSeed,
             List<RowAssignmentPlanner.RowAssignment> list
     ) {
         this.kind = kind;
@@ -73,7 +74,7 @@ final class RowAssignmentStream {
         this.maxPerParent = maxPerParent;
         this.countDist = countDist;
         this.countHandle = countHandle;
-        this.rng = rng;
+        this.tableSeed = tableSeed;
         this.list = list;
         if (kind == Kind.STREAMING_PARENT_CARDINALITY) {
             advanceToNextParentWithRows();
@@ -89,6 +90,35 @@ final class RowAssignmentStream {
             StatisticalFidelityMonitor monitor,
             long targetRowsOverride
     ) {
+        long fallbackSeed = TableGenerationPlanner.deriveSeed(0L, tp.table().id().canonicalKey());
+        return create(tp, tc, parentPools, runReferenceTime, rng, monitor, targetRowsOverride, fallbackSeed);
+    }
+
+    static RowAssignmentStream create(
+            TablePlan tp,
+            TableConfig tc,
+            Map<TableId, List<Map<String, Object>>> parentPools,
+            LocalDateTime runReferenceTime,
+            RandomGenerator rng,
+            StatisticalFidelityMonitor monitor,
+            long targetRowsOverride,
+            long tableSeed
+    ) {
+        return create(tp, tc, parentPools, runReferenceTime, rng, monitor,
+                targetRowsOverride, tableSeed, HolidayCalendarBitset.EMPTY);
+    }
+
+    static RowAssignmentStream create(
+            TablePlan tp,
+            TableConfig tc,
+            Map<TableId, List<Map<String, Object>>> parentPools,
+            LocalDateTime runReferenceTime,
+            RandomGenerator rng,
+            StatisticalFidelityMonitor monitor,
+            long targetRowsOverride,
+            long tableSeed,
+            HolidayCalendarBitset holidayCalendar
+    ) {
         boolean hasScd2 = tc.getScd2() != null;
         boolean hasSplits = !tc.getSiblingSplits().isEmpty();
         boolean hasLifecycle = tc.getLifecycleChain() != null && !tc.getLifecycleChain().getSteps().isEmpty();
@@ -97,29 +127,27 @@ final class RowAssignmentStream {
         boolean hasMinMax = tc.getMinPerParent() != null && tc.getMaxPerParent() != null;
         long effectiveTarget = targetRowsOverride >= 0L ? targetRowsOverride : Math.max(0L, tp.targetRows());
 
-        // Fast path 1: Independent UNASSIGNED table (O(1) memory, supports > Integer.MAX_VALUE via long)
         if (!hasLifecycle && !hasStateMachine && !hasCondCard && !hasMinMax
                 && (!hasSplits || tp.activeForeignKeys().isEmpty())) {
             return new RowAssignmentStream(
                     Kind.UNASSIGNED_FIXED, effectiveTarget, effectiveTarget,
-                    null, null, 0, 0, null, null, null, null);
+                    null, null, 0, 0, null, null, tableSeed, null);
         }
 
-        // Fast path 2: Streaming minPerParent..maxPerParent (Uniform / Poisson / NegBin) with no splits/Zipf/SCD2
         if (!hasLifecycle && !hasStateMachine && !hasCondCard && hasMinMax && !hasSplits && !hasScd2
                 && !"ZIPF".equalsIgnoreCase(tc.getFkDistribution())) {
             ForeignKeyDef driverFk = ParentProjectionAnalyzer.resolveDrivingFk(tp, tc);
             if (driverFk == null) {
                 return new RowAssignmentStream(
                         Kind.UNASSIGNED_FIXED, effectiveTarget, effectiveTarget,
-                        null, null, 0, 0, null, null, null, null);
+                        null, null, 0, 0, null, null, tableSeed, null);
             }
             List<Map<String, Object>> eligible = RowAssignmentPlanner.filterParentPool(
                     driverFk, tc, parentPools.getOrDefault(driverFk.targetTable(), List.of()));
             if (eligible.isEmpty()) {
                 return new RowAssignmentStream(
                         Kind.UNASSIGNED_FIXED, 0L, 0L,
-                        null, null, 0, 0, null, null, null, null);
+                        null, null, 0, 0, null, null, tableSeed, null);
             }
             int min = Math.max(0, tc.getMinPerParent());
             int max = Math.max(min, tc.getMaxPerParent());
@@ -135,23 +163,20 @@ final class RowAssignmentStream {
             long known = (countDist == null && min == max) ? (long) eligible.size() * min : -1L;
             return new RowAssignmentStream(
                     Kind.STREAMING_PARENT_CARDINALITY, known, 0L,
-                    driverFk, eligible, min, max, countDist, handle, rng, null);
+                    driverFk, eligible, min, max, countDist, handle, tableSeed, null);
         }
 
-        // General path: materialize via RowAssignmentPlanner (lifecycle, state machine, sibling splits, Zipf, SCD2)
-        List<RowAssignmentPlanner.RowAssignment> materialized =
-                RowAssignmentPlanner.plan(tp, tc, parentPools, runReferenceTime, rng, monitor);
+        List<RowAssignmentPlanner.RowAssignment> materialized = RowAssignmentPlanner.plan(
+                tp, tc, parentPools, runReferenceTime, rng, monitor, tableSeed, holidayCalendar, targetRowsOverride);
         return new RowAssignmentStream(
                 Kind.MATERIALIZED_LIST, materialized.size(), 0L,
-                null, null, 0, 0, null, null, null, materialized);
+                null, null, 0, 0, null, null, tableSeed, materialized);
     }
 
-    /** Returns exact upfront row count when known, or {@code -1L} when lazily streaming variable cardinality. */
     long knownTotalRows() {
         return knownTotalRows;
     }
 
-    /** Returns underlying list if materialized (e.g. for SCD2), or {@link List#of()} if streaming. */
     List<RowAssignmentPlanner.RowAssignment> materializedOrEmpty() {
         return list != null ? list : List.of();
     }
@@ -173,7 +198,11 @@ final class RowAssignmentStream {
             }
             case STREAMING_PARENT_CARDINALITY -> {
                 if (currentParentRemaining <= 0) throw new NoSuchElementException();
-                RowAssignmentPlanner.RowAssignment out = currentParentAssignment;
+                long childSeq = currentChildSeq++;
+                long childUid = RowAssignmentPlanner.childLineageUid(currentParentUid, childSeq);
+                RowAssignmentPlanner.RowAssignment out = new RowAssignmentPlanner.RowAssignment(
+                        drivingFk, currentParentRow, currentParentOrdinal, childUid,
+                        Map.of(), Map.of(), Map.of());
                 currentParentRemaining--;
                 if (currentParentRemaining == 0) {
                     advanceToNextParentWithRows();
@@ -188,22 +217,27 @@ final class RowAssignmentStream {
     }
 
     private void advanceToNextParentWithRows() {
-        currentParentAssignment = null;
+        currentParentRow = null;
         currentParentRemaining = 0;
+        currentChildSeq = 0;
         int totalParents = eligibleParents.size();
         while (parentCursor < totalParents) {
             int p = parentCursor++;
+            long parentUid = RowAssignmentPlanner.parentLineageUid(eligibleParents, p);
+            parentRng.reseed(tableSeed, parentUid, 0L, 0);
             int count;
             if (countDist != null) {
-                count = Math.clamp((int) Math.round(countDist.sample(rng)), minPerParent, maxPerParent);
+                count = Math.clamp(
+                        (int) Math.round(countDist.sampleFromUniform(parentRng.nextDouble())),
+                        minPerParent, maxPerParent);
                 if (countHandle != null) countHandle.record(count);
             } else {
-                count = (minPerParent == maxPerParent) ? minPerParent : rng.nextInt(minPerParent, maxPerParent + 1);
+                count = (minPerParent == maxPerParent) ? minPerParent : parentRng.nextInt(minPerParent, maxPerParent + 1);
             }
             if (count > 0) {
-                Map<String, Object> parentRow = eligibleParents.get(p);
-                currentParentAssignment = new RowAssignmentPlanner.RowAssignment(
-                        drivingFk, parentRow, Map.of(), Map.of(), Map.of());
+                currentParentOrdinal = RowAssignmentPlanner.originalOrdinal(eligibleParents, p);
+                currentParentUid = parentUid;
+                currentParentRow = eligibleParents.get(p);
                 currentParentRemaining = count;
                 return;
             }

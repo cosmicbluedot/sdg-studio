@@ -3,21 +3,25 @@ package dev.sdg.core.config;
 import dev.sdg.core.generator.DynamicDateParser;
 import dev.sdg.core.generator.SpelExpressionEvaluator;
 import dev.sdg.core.schema.ColumnDef;
+import dev.sdg.core.schema.ForeignKeyDef;
+import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.schema.TableDef;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
 /**
  * Validates table-level relational and behavioral business rules configured on a {@link TableConfig}
  * (parent cardinality, lifecycle chains, sibling splits, exclusive groups, logical unique keys,
- * row invariants, self-referencing hierarchies, scoped foreign keys, state machines, and
- * non-overlapping date/timestamp ranges).
+ * row invariants, self-referencing hierarchies, scoped foreign keys, state machines,
+ * non-overlapping date/timestamp ranges, running-balance accumulators, and DAG edge rules).
  */
 final class TableBusinessRuleValidator {
 
@@ -25,6 +29,16 @@ final class TableBusinessRuleValidator {
 
     static void validate(
             SchemaModel schema,
+            TableDef table,
+            TableConfig tc,
+            List<String> issues
+    ) {
+        validate(schema, new ProjectConfig(), table, tc, issues);
+    }
+
+    static void validate(
+            SchemaModel schema,
+            ProjectConfig config,
             TableDef table,
             TableConfig tc,
             List<String> issues
@@ -111,8 +125,13 @@ final class TableBusinessRuleValidator {
                 issues.add("siblingSplits '" + label + "' column not found: " + table.id() + "." + split.getColumn());
             }
             String mode = split.getMode().trim().toUpperCase(Locale.ROOT);
-            if (!Set.of("PARTITION", "BALANCED_PAIRS").contains(mode)) {
-                issues.add("siblingSplits '" + label + "' unsupported mode '" + split.getMode() + "' (use PARTITION or BALANCED_PAIRS)");
+            if (!Set.of("PARTITION", "BALANCED_PAIRS", "FX_BALANCED_PAIRS").contains(mode)) {
+                issues.add("siblingSplits '" + label + "' unsupported mode '" + split.getMode()
+                        + "' (use PARTITION, BALANCED_PAIRS, or FX_BALANCED_PAIRS)");
+            }
+            if (split.getWhen() != null && !split.getWhen().isBlank()) {
+                ProjectConfigRuleValidator.validateSpel(
+                        split.getWhen(), "siblingSplits '" + label + "' when on " + table.id(), issues);
             }
             if ("PARTITION".equals(mode) && split.getTargetTotal() == null
                     && (split.getTargetTotalExpression() == null || split.getTargetTotalExpression().isBlank())) {
@@ -126,6 +145,18 @@ final class TableBusinessRuleValidator {
             if (split.getDebitCreditColumn() != null && !split.getDebitCreditColumn().isBlank()
                     && table.findColumn(split.getDebitCreditColumn()).isEmpty()) {
                 issues.add("siblingSplits '" + label + "' debitCreditColumn not found: " + table.id() + "." + split.getDebitCreditColumn());
+            }
+            if (split.getForeignAmountColumn() != null && !split.getForeignAmountColumn().isBlank()
+                    && table.findColumn(split.getForeignAmountColumn()).isEmpty()) {
+                issues.add("siblingSplits '" + label + "' foreignAmountColumn not found: " + table.id() + "." + split.getForeignAmountColumn());
+            }
+            if (split.getFxRateColumn() != null && !split.getFxRateColumn().isBlank()
+                    && table.findColumn(split.getFxRateColumn()).isEmpty()) {
+                issues.add("siblingSplits '" + label + "' fxRateColumn not found: " + table.id() + "." + split.getFxRateColumn());
+            }
+            if (split.getCurrencyColumn() != null && !split.getCurrencyColumn().isBlank()
+                    && table.findColumn(split.getCurrencyColumn()).isEmpty()) {
+                issues.add("siblingSplits '" + label + "' currencyColumn not found: " + table.id() + "." + split.getCurrencyColumn());
             }
         }
 
@@ -205,8 +236,7 @@ final class TableBusinessRuleValidator {
                     issues.add("scopedForeignKeys '" + label + "' fkColumn not found: " + table.id() + "." + c);
                 }
             }
-            if (sfk.getLocalColumn() == null || sfk.getLocalColumn().isBlank()
-                    || table.findColumn(sfk.getLocalColumn()).isEmpty()) {
+            if (!validateLocalOrCrossRef(schema, config, table, tc, sfk.getLocalColumn())) {
                 issues.add("scopedForeignKeys '" + label + "' localColumn not found: " + table.id() + "." + sfk.getLocalColumn());
             }
             if (sfk.getMatchColumn() == null || sfk.getMatchColumn().isBlank()) {
@@ -285,6 +315,15 @@ final class TableBusinessRuleValidator {
                 ProjectConfigRuleValidator.validateSpel(
                         nr.getAnchorDateExpression(), "nonOverlappingRanges '" + label + "' anchorDateExpression on " + table.id(), issues);
             }
+            if (nr.getMaxEndDateExpression() != null && !nr.getMaxEndDateExpression().isBlank()) {
+                if (SpelExpressionEvaluator.looksLikeSpel(nr.getMaxEndDateExpression())) {
+                    ProjectConfigRuleValidator.validateSpel(
+                            nr.getMaxEndDateExpression(), "nonOverlappingRanges '" + label + "' maxEndDateExpression on " + table.id(), issues);
+                } else if (!DynamicDateParser.isValidDateExpressionOrRef(nr.getMaxEndDateExpression())) {
+                    issues.add("nonOverlappingRanges '" + label + "' invalid maxEndDateExpression '"
+                            + nr.getMaxEndDateExpression() + "' on " + table.id());
+                }
+            }
             for (String bd : nr.getBlackoutDates()) {
                 try {
                     LocalDate.parse(bd.trim());
@@ -292,6 +331,117 @@ final class TableBusinessRuleValidator {
                     issues.add("nonOverlappingRanges '" + label + "' invalid blackoutDate (expected YYYY-MM-DD): " + bd);
                 }
             }
+        }
+
+        // 11. Running-balance accumulators
+        for (int i = 0; i < tc.getStateAccumulators().size(); i++) {
+            LedgerAccumulatorConfig acc = tc.getStateAccumulators().get(i);
+            String label = acc.getName() != null && !acc.getName().isBlank() ? acc.getName() : "stateAccumulator #" + (i + 1);
+            validateNumericColumn(table, acc.getDeltaColumn(), "stateAccumulators '" + label + "' deltaColumn", issues);
+            validateNumericColumn(table, acc.getBalanceAfterColumn(), "stateAccumulators '" + label + "' balanceAfterColumn", issues);
+            if (acc.getBalanceBeforeColumn() != null && !acc.getBalanceBeforeColumn().isBlank()) {
+                validateNumericColumn(table, acc.getBalanceBeforeColumn(), "stateAccumulators '" + label + "' balanceBeforeColumn", issues);
+            }
+            for (String pc : acc.getPartitionColumns()) {
+                if (!validateLocalOrCrossRef(schema, config, table, tc, pc)) {
+                    issues.add("stateAccumulators '" + label + "' partitionColumn not found: " + table.id() + "." + pc);
+                }
+            }
+            if (acc.getMinBalance() != null && acc.getMaxBalance() != null
+                    && acc.getMinBalance().compareTo(acc.getMaxBalance()) > 0) {
+                issues.add("stateAccumulators '" + label + "' on " + table.id() + ": minBalance > maxBalance");
+            }
+            if (acc.getInitialBalance() != null && acc.getMinBalance() != null
+                    && acc.getInitialBalance().compareTo(acc.getMinBalance()) < 0) {
+                issues.add("stateAccumulators '" + label + "' on " + table.id() + ": initialBalance < minBalance");
+            }
+            if (acc.getInitialBalance() != null && acc.getMaxBalance() != null
+                    && acc.getInitialBalance().compareTo(acc.getMaxBalance()) > 0) {
+                issues.add("stateAccumulators '" + label + "' on " + table.id() + ": initialBalance > maxBalance");
+            }
+            if (acc.getDeltaMin() != null && acc.getDeltaMax() != null
+                    && acc.getDeltaMin().compareTo(acc.getDeltaMax()) > 0) {
+                issues.add("stateAccumulators '" + label + "' on " + table.id() + ": deltaMin > deltaMax");
+            }
+            validateOptionalSpel(acc.getInitialBalanceExpression(), "stateAccumulators '" + label + "' initialBalanceExpression on " + table.id(), issues);
+            validateOptionalSpel(acc.getMinBalanceExpression(), "stateAccumulators '" + label + "' minBalanceExpression on " + table.id(), issues);
+            validateOptionalSpel(acc.getMaxBalanceExpression(), "stateAccumulators '" + label + "' maxBalanceExpression on " + table.id(), issues);
+        }
+
+        // 12. Acyclic DAG edges
+        for (int i = 0; i < tc.getDagEdges().size(); i++) {
+            DagEdgeConfig edge = tc.getDagEdges().get(i);
+            String label = edge.getName() != null && !edge.getName().isBlank() ? edge.getName() : "dagEdge #" + (i + 1);
+            if (edge.getSourceColumn() == null || table.findColumn(edge.getSourceColumn()).isEmpty()) {
+                issues.add("dagEdges '" + label + "' sourceColumn not found: " + table.id() + "." + edge.getSourceColumn());
+            }
+            if (edge.getTargetColumn() == null || table.findColumn(edge.getTargetColumn()).isEmpty()) {
+                issues.add("dagEdges '" + label + "' targetColumn not found: " + table.id() + "." + edge.getTargetColumn());
+            }
+            if (edge.getSourceColumn() != null && edge.getTargetColumn() != null
+                    && edge.getSourceColumn().equalsIgnoreCase(edge.getTargetColumn())) {
+                issues.add("dagEdges '" + label + "' sourceColumn and targetColumn must differ on " + table.id());
+            }
+            if (edge.getMaxInDegree() != null && edge.getMaxInDegree() < 1) {
+                issues.add("dagEdges '" + label + "' maxInDegree must be >= 1");
+            }
+            if (edge.getMaxOutDegree() != null && edge.getMaxOutDegree() < 1) {
+                issues.add("dagEdges '" + label + "' maxOutDegree must be >= 1");
+            }
+        }
+
+        // 13. Weighted / tenant-scoped polymorphic foreign keys
+        for (int i = 0; i < tc.getPolymorphicForeignKeys().size(); i++) {
+            TableConfig.PolymorphicForeignKeyConfig pfk = tc.getPolymorphicForeignKeys().get(i);
+            if (pfk.getLocalColumn() != null && !pfk.getLocalColumn().isBlank()
+                    && !validateLocalOrCrossRef(schema, config, table, tc, pfk.getLocalColumn())) {
+                issues.add("polymorphicForeignKeys #" + (i + 1) + " localColumn not found: " + table.id() + "." + pfk.getLocalColumn());
+            }
+            for (Map.Entry<String, Integer> w : pfk.getWeights().entrySet()) {
+                if (w.getValue() == null || w.getValue() < 0) {
+                    issues.add("polymorphicForeignKeys #" + (i + 1) + " weight for '" + w.getKey() + "' must be >= 0");
+                }
+            }
+        }
+    }
+
+    private static boolean validateLocalOrCrossRef(
+            SchemaModel schema, ProjectConfig config, TableDef table, TableConfig tc, String ref
+    ) {
+        if (ref == null || ref.isBlank()) return false;
+        String lower = ref.trim().toLowerCase(Locale.ROOT);
+        if (!lower.startsWith("parent.") && !lower.startsWith("fk.")) {
+            return table.findColumn(ref).isPresent();
+        }
+        List<ForeignKeyDef> effectiveFks = new ArrayList<>(table.foreignKeys());
+        for (ProjectConfig.LogicalForeignKeyConfig lfk : config.getLogicalForeignKeys()) {
+            if (lfk.getSourceTable() != null && schema.findTable(lfk.getSourceTable())
+                    .map(t -> t.id().equals(table.id())).orElse(false)) {
+                schema.findTable(lfk.getTargetTable()).ifPresent(tgt -> effectiveFks.add(new ForeignKeyDef(
+                        lfk.getName() != null ? lfk.getName() : "LFK",
+                        table.id(), lfk.getSourceColumns(), tgt.id(), lfk.getTargetColumns(), true)));
+            }
+        }
+        ForeignKeyDef driving = RuleConflictAnalyzer.resolveDrivingFk(table, tc, effectiveFks);
+        return RuleConflictAnalyzer.resolveParentColumn(schema, config, table, effectiveFks, driving, ref).isPresent();
+    }
+
+    private static void validateNumericColumn(TableDef table, String colName, String context, List<String> issues) {
+        Optional<ColumnDef> col = colName == null ? Optional.empty() : table.findColumn(colName);
+        if (col.isEmpty()) {
+            issues.add(context + " not found: " + table.id() + "." + colName);
+        } else {
+            LogicalType lt = col.get().logicalType();
+            if (lt != LogicalType.INTEGER && lt != LogicalType.BIGINT && lt != LogicalType.DECIMAL
+                    && lt != LogicalType.DOUBLE) {
+                issues.add(context + " must be numeric on " + table.id() + "." + col.get().name());
+            }
+        }
+    }
+
+    private static void validateOptionalSpel(String expr, String context, List<String> issues) {
+        if (expr != null && !expr.isBlank() && SpelExpressionEvaluator.looksLikeSpel(expr)) {
+            ProjectConfigRuleValidator.validateSpel(expr, context, issues);
         }
     }
 }

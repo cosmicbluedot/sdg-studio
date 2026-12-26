@@ -273,13 +273,75 @@ describe('Business Rules Accordions & RuleWizardForm', () => {
 
     // Non-overlapping ranges: edit, toggle contiguous & biz days, update, add new, delete
     fireEvent.click(editBtns()[1]);
+    fireEvent.change(screen.getByLabelText(/Max End Date/i), { target: { value: 'COALESCE(parent.end_date, TODAY)' } });
     fireEvent.click(screen.getByLabelText(/Back-to-back/i));
     fireEvent.click(screen.getByLabelText(/Business days/i));
     fireEvent.click(screen.getByRole('button', { name: 'Update Schedule' }));
     expect(screen.getByText('Contiguous')).toBeVisible();
+    expect(screen.getByText(/COALESCE\(parent\.end_date, TODAY\)/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Add Schedule' }));
     expect(onAddInv).toHaveBeenCalledWith(expect.objectContaining({ type: 'NON_OVERLAPPING_RANGE' }));
     fireEvent.click(delBtns()[1]);
+  });
+
+  it('supports FX_BALANCED_PAIRS with when guard and dotted m-hop Scoped FK paths', () => {
+    const onUndo = vi.fn();
+
+    function Harness() {
+      const [cfg, setCfg] = useState<TableConfig>({ mode: 'GENERATE', columns: {} });
+      return (
+        <MantineProvider env="test">
+          <Accordion multiple defaultValue={['splits', 'scoped-fk']}>
+            <SplitsAndIntervalsAccordions
+              tableKey="CORE.EVENTS"
+              allTables={ALL_TABLES}
+              hasParentFks
+              externalParentFks={CHILD.foreignKeys}
+              drivingParentKey="CORE.ACCOUNTS"
+              drivingParentName="ACCOUNTS"
+              columnOptions={COL_OPTS}
+              numericColumnOptions={NUM_OPTS}
+              dateColumnOptions={DATE_OPTS}
+              parentNumericColumnOptions={['BUDGET']}
+              parentColumnOptions={['TIER', 'ORG_ID']}
+              parentSources={[
+                { fkColumn: 'ACCOUNT_ID', parentName: 'ACCOUNTS', isDriving: true, columns: ['TIER', 'ORG_ID'] },
+              ]}
+              anchorDropdownData={ANCHOR_OPTS}
+              siblingSplits={cfg.siblingSplits ?? []}
+              scopedFks={cfg.scopedForeignKeys ?? []}
+              nonOverlappingRanges={cfg.nonOverlappingRanges ?? []}
+              canEdit
+              autoVerify={false}
+              onUpdateTableConfig={(p) => setCfg((c) => ({ ...c, ...p }))}
+              onShowUndoDelete={onUndo}
+            />
+          </Accordion>
+        </MantineProvider>
+      );
+    }
+
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('textbox', { name: 'Split Behavior' }));
+    fireEvent.click(screen.getByRole('option', { name: /Multi-Currency FX Balanced Pairs/i }));
+    fireEvent.change(screen.getByLabelText('Rule Name', { selector: 'input[placeholder="Cost-center 100% split"]' }), {
+      target: { value: 'FX Ledger' },
+    });
+    fireEvent.change(screen.getByLabelText('Base Currency'), { target: { value: 'eur' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Split Rule' }));
+    expect(screen.getByText('FX Balanced (EUR)')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('textbox', { name: 'Foreign Key Column to Restrict' }));
+    fireEvent.click(screen.getByRole('option', { name: /BANK_ID → ACCOUNTS/i }));
+    fireEvent.change(screen.getByLabelText('Target dotted owner path'), {
+      target: { value: 'parent.branch_id.org_id' },
+    });
+    fireEvent.change(screen.getByLabelText('Local dotted owner path'), {
+      target: { value: 'fk.account_id.org_id' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Same-Owner FK' }));
+    expect(screen.getByText(/parent\.branch_id\.org_id/)).toBeVisible();
   });
 
   it('exercises StateMachineRuleAccordion add/edit/remove', () => {

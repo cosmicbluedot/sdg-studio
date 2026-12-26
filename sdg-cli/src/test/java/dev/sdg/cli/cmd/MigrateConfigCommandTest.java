@@ -34,14 +34,14 @@ class MigrateConfigCommandTest {
         assertThat(dryJson.exitCode()).isZero();
         JsonNode dryNode = CliContext.JSON.readTree(dryJson.stdout().trim());
         assertThat(dryNode.get("fromVersion").asString()).isEqualTo("0.5");
-        assertThat(dryNode.get("toVersion").asString()).isEqualTo("0.6");
+        assertThat(dryNode.get("toVersion").asString()).isEqualTo("0.8");
         assertThat(dryNode.get("changed").asBoolean()).isTrue();
         assertThat(dryNode.get("written").asBoolean()).isFalse();
         assertThat(dryNode.get("dryRun").asBoolean()).isTrue();
         assertThat(dryNode.get("notes")).isNotEmpty();
         assertThat(dryNode.get("updatedYaml").asString())
                 .contains("# Custom header comment")
-                .contains("schemaVersion: \"0.6\"")
+                .contains("schemaVersion: \"0.8\"")
                 .contains("seed: 7 # lucky seed");
         assertThat(Files.readString(projectYaml, StandardCharsets.UTF_8)).isEqualTo(original);
 
@@ -54,12 +54,12 @@ class MigrateConfigCommandTest {
         // 3. --write upgrades file on disk and preserves all comments
         ExecResult writeText = exec("migrate-config", "-p", projectYaml.toString(), "--write", "--no-color");
         assertThat(writeText.exitCode()).isZero();
-        assertThat(writeText.stdout()).contains("MIGRATED").contains("0.5 -> 0.6");
+        assertThat(writeText.stdout()).contains("MIGRATED").contains("0.5 -> 0.8");
         String afterWrite = Files.readString(projectYaml, StandardCharsets.UTF_8);
         assertThat(afterWrite).isEqualTo("""
                 # yaml-language-server: $schema=sdg-project.schema.json
                 # Custom header comment
-                schemaVersion: "0.6"
+                schemaVersion: "0.8"
                 name: cli-migrate-demo
                 dialect: POSTGRESQL
                 seed: 7 # lucky seed

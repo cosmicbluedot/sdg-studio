@@ -244,6 +244,7 @@ export function WorkspaceMainContent({
               onJumpToTable={(fq, focusSec) =>
                 onNavigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })
               }
+              onRefreshProject={onRefreshActiveProject}
             />
           )}
 

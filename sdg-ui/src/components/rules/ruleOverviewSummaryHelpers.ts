@@ -145,4 +145,72 @@ export function appendAdvancedRuleSummaries({
         ),
     });
   }
+
+  (tc.stateAccumulators ?? []).forEach((acc, idx) => {
+    out.push({
+      id: `${fq}::acc::${idx}`,
+      tableKey: fq,
+      configKey,
+      tableLabel: label,
+      sectionId: 'state-accumulators',
+      category: RULE_GUIDE_META['state-accumulators'].shortBadge,
+      badgeColor: 'teal',
+      summary: acc.name || `${acc.balanceAfterColumn} running balance`,
+      detail: `${acc.deltaColumn} → ${acc.balanceAfterColumn} [${acc.minBalance ?? 0}..${acc.maxBalance ?? '∞'}]`,
+      verified: true,
+      onDelete: () =>
+        onDeleteWithUndo(
+          `Removed "${acc.name || 'Running Balance'}" on ${label}`,
+          makeUpdatedConfig({
+            stateAccumulators: (tc.stateAccumulators ?? []).filter((_, i) => i !== idx),
+          })
+        ),
+    });
+  });
+
+  (tc.dagEdges ?? []).forEach((edge, idx) => {
+    out.push({
+      id: `${fq}::dag::${idx}`,
+      tableKey: fq,
+      configKey,
+      tableLabel: label,
+      sectionId: 'dag-edges',
+      category: RULE_GUIDE_META['dag-edges'].shortBadge,
+      badgeColor: 'indigo',
+      summary: edge.name || `${edge.sourceColumn} → ${edge.targetColumn}`,
+      detail: `${edge.enforceAcyclic !== false ? 'Acyclic' : 'Directed'} ${edge.sourceColumn} → ${edge.targetColumn}`,
+      verified: true,
+      onDelete: () =>
+        onDeleteWithUndo(
+          `Removed "${edge.name || 'DAG Edge'}" on ${label}`,
+          makeUpdatedConfig({
+            dagEdges: (tc.dagEdges ?? []).filter((_, i) => i !== idx),
+          })
+        ),
+    });
+  });
+
+  (tc.polymorphicForeignKeys ?? []).forEach((pfk, idx) => {
+    out.push({
+      id: `${fq}::pfk::${idx}`,
+      tableKey: fq,
+      configKey,
+      tableLabel: label,
+      sectionId: 'polymorphic-fk',
+      category: RULE_GUIDE_META['polymorphic-fk'].shortBadge,
+      badgeColor: 'indigo',
+      summary: `(${pfk.discriminatorColumn}, ${pfk.targetColumn})`,
+      detail: Object.entries(pfk.targets ?? {})
+        .map(([k, t]) => `${k}→${t.table}.${t.column}`)
+        .join(', '),
+      verified: true,
+      onDelete: () =>
+        onDeleteWithUndo(
+          `Removed Polymorphic FK (${pfk.discriminatorColumn}) on ${label}`,
+          makeUpdatedConfig({
+            polymorphicForeignKeys: (tc.polymorphicForeignKeys ?? []).filter((_, i) => i !== idx),
+          })
+        ),
+    });
+  });
 }

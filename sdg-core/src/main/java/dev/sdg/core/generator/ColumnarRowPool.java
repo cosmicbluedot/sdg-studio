@@ -28,6 +28,7 @@ public final class ColumnarRowPool extends AbstractList<Map<String, Object>> imp
     private final Map<String, Integer> nameToIndex;
     private final Map<String, Integer> lowerNameToIndex;
     private final ColumnBuffer[] columns;
+    private final List<long[]> lineageChunks = new ArrayList<>();
     private int rowCount;
 
     public ColumnarRowPool(TableDef table, Collection<String> retainedColumns) {
@@ -69,6 +70,11 @@ public final class ColumnarRowPool extends AbstractList<Map<String, Object>> imp
      */
     @Override
     public boolean add(Map<String, Object> row) {
+        addWithLineage(row, CounterRng.mix64(rowCount));
+        return true;
+    }
+
+    void addWithLineage(Map<String, Object> row, long lineageUid) {
         int r = rowCount;
         int chunkIdx = r / CHUNK_SIZE;
         int offset = r % CHUNK_SIZE;
@@ -76,13 +82,14 @@ public final class ColumnarRowPool extends AbstractList<Map<String, Object>> imp
             for (ColumnBuffer col : columns) {
                 col.allocateChunk();
             }
+            lineageChunks.add(new long[CHUNK_SIZE]);
         }
         for (int c = 0; c < columnNames.length; c++) {
             Object val = row != null ? CaseInsensitiveRowView.getCI(row, columnNames[c]) : null;
             columns[c].set(chunkIdx, offset, val, r);
         }
+        lineageChunks.get(chunkIdx)[offset] = lineageUid;
         rowCount = r + 1;
-        return true;
     }
 
     /**
@@ -108,6 +115,11 @@ public final class ColumnarRowPool extends AbstractList<Map<String, Object>> imp
 
     @Override
     public void addProjected(IndexedRow row, int[] layoutIndices) {
+        addProjected(row, layoutIndices, CounterRng.mix64(rowCount));
+    }
+
+    @Override
+    public void addProjected(IndexedRow row, int[] layoutIndices, long lineageUid) {
         int r = rowCount;
         int chunkIdx = r / CHUNK_SIZE;
         int offset = r % CHUNK_SIZE;
@@ -115,13 +127,23 @@ public final class ColumnarRowPool extends AbstractList<Map<String, Object>> imp
             for (ColumnBuffer col : columns) {
                 col.allocateChunk();
             }
+            lineageChunks.add(new long[CHUNK_SIZE]);
         }
         for (int c = 0; c < columnNames.length; c++) {
             int srcIdx = layoutIndices[c];
             Object val = srcIdx >= 0 ? row.getByIndex(srcIdx) : row.getIgnoreCase(columnNames[c]);
             columns[c].set(chunkIdx, offset, val, r);
         }
+        lineageChunks.get(chunkIdx)[offset] = lineageUid;
         rowCount = r + 1;
+    }
+
+    @Override
+    public long getLineageUid(int rowIndex) {
+        if (rowIndex < 0 || rowIndex >= rowCount) {
+            throw new IndexOutOfBoundsException("Row index " + rowIndex + " out of bounds for size " + rowCount);
+        }
+        return lineageChunks.get(rowIndex / CHUNK_SIZE)[rowIndex % CHUNK_SIZE];
     }
 
     /** Case-insensitive O(1) column ordinal lookup, or {@code -1} if absent. */

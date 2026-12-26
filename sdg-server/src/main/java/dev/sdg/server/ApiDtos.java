@@ -1,5 +1,6 @@
 package dev.sdg.server;
 
+import dev.sdg.core.config.ChaosConfig;
 import dev.sdg.core.config.DataSourceConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ValidationIssue;
@@ -315,12 +316,13 @@ public final class ApiDtos {
             Integer workers,
             String parquetCompression,
             Boolean parquetLogicalTypes,
-            Boolean noManifest
+            Boolean noManifest,
+            ChaosConfig chaosConfig
     ) {
         public static GenerateRequest empty() {
             return new GenerateRequest(
                     null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null, null);
         }
 
         public GenerateRequest(
@@ -342,7 +344,7 @@ public final class ApiDtos {
         ) {
             this(formats, seedOverride, jdbcUrl, username, password, loadMode, allowProdOverride,
                     introspectLive, schemas, jdbcTargets, subsetTables, includeChildTables,
-                    bulkLoadMode, allowLocalInfile, generateBulkScripts, null, null, null, null, null);
+                    bulkLoadMode, allowLocalInfile, generateBulkScripts, null, null, null, null, null, null);
         }
 
         public GenerateRequest(
@@ -366,7 +368,35 @@ public final class ApiDtos {
             this(formats, seedOverride, jdbcUrl, username, password, loadMode, allowProdOverride,
                     introspectLive, schemas, jdbcTargets, subsetTables, includeChildTables,
                     bulkLoadMode, allowLocalInfile, generateBulkScripts, provisionMissingTables,
-                    null, null, null, null);
+                    null, null, null, null, null);
+        }
+
+        public GenerateRequest(
+                List<ExportFormat> formats,
+                Long seedOverride,
+                String jdbcUrl,
+                String username,
+                String password,
+                JdbcBatchExporter.LoadMode loadMode,
+                Boolean allowProdOverride,
+                Boolean introspectLive,
+                List<String> schemas,
+                Map<String, JdbcTargetSpec> jdbcTargets,
+                List<String> subsetTables,
+                Boolean includeChildTables,
+                BulkLoadMode bulkLoadMode,
+                Boolean allowLocalInfile,
+                Boolean generateBulkScripts,
+                Boolean provisionMissingTables,
+                Integer workers,
+                String parquetCompression,
+                Boolean parquetLogicalTypes,
+                Boolean noManifest
+        ) {
+            this(formats, seedOverride, jdbcUrl, username, password, loadMode, allowProdOverride,
+                    introspectLive, schemas, jdbcTargets, subsetTables, includeChildTables,
+                    bulkLoadMode, allowLocalInfile, generateBulkScripts, provisionMissingTables,
+                    workers, parquetCompression, parquetLogicalTypes, noManifest, null);
         }
     }
 
@@ -405,7 +435,8 @@ public final class ApiDtos {
             String error,
             long estimatedTargetRows,
             int completedTables,
-            int totalTables
+            int totalTables,
+            QualityReport.ChaosManifest chaosManifest
     ) {
         public RunStatusResponse(
                 String runId,
@@ -430,7 +461,38 @@ public final class ApiDtos {
             this(runId, workspace, triggeredBy, status, startedAt, finishedAt, formats,
                     currentTable, rowsEmitted, hasManifest, manifestDataSources,
                     exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit,
-                    bulkLoadReport, error, 0L, 0, 0);
+                    bulkLoadReport, error, 0L, 0, 0,
+                    qualityReport != null ? qualityReport.chaosManifest() : null);
+        }
+
+        public RunStatusResponse(
+                String runId,
+                String workspace,
+                String triggeredBy,
+                String status,
+                Instant startedAt,
+                Instant finishedAt,
+                List<ExportFormat> formats,
+                String currentTable,
+                long rowsEmitted,
+                boolean hasManifest,
+                List<String> manifestDataSources,
+                List<String> exportedFiles,
+                List<ExportedFileInfo> fileDetails,
+                QualityReport qualityReport,
+                Map<String, Long> postLoadCounts,
+                CopyMaskAudit copyMaskAudit,
+                BulkLoadReport bulkLoadReport,
+                String error,
+                long estimatedTargetRows,
+                int completedTables,
+                int totalTables
+        ) {
+            this(runId, workspace, triggeredBy, status, startedAt, finishedAt, formats,
+                    currentTable, rowsEmitted, hasManifest, manifestDataSources,
+                    exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit,
+                    bulkLoadReport, error, estimatedTargetRows, completedTables, totalTables,
+                    qualityReport != null ? qualityReport.chaosManifest() : null);
         }
     }
 

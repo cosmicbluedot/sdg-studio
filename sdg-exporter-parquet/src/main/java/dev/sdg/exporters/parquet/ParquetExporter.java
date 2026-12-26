@@ -1,5 +1,6 @@
 package dev.sdg.exporters.parquet;
 
+import dev.sdg.core.config.ChaosConfig;
 import dev.sdg.core.config.TableMode;
 import dev.sdg.core.generator.GeneratedRow;
 import dev.sdg.core.generator.RowSink;
@@ -43,18 +44,29 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
     private final Path outputDir;
     private final CompressionCodecName compressionCodec;
     private final ParquetTypeMode typeMode;
+    private final ChaosConfig chaosConfig;
 
     private ParquetWriter<GeneratedRow> activeWriter;
 
     public ParquetExporter(Path outputDir) throws IOException {
-        this(outputDir, CompressionCodecName.UNCOMPRESSED, ParquetTypeMode.STRING_COMPAT);
+        this(outputDir, CompressionCodecName.UNCOMPRESSED, ParquetTypeMode.STRING_COMPAT, null);
     }
 
     public ParquetExporter(Path outputDir, CompressionCodecName compressionCodec, ParquetTypeMode typeMode)
             throws IOException {
+        this(outputDir, compressionCodec, typeMode, null);
+    }
+
+    public ParquetExporter(
+            Path outputDir,
+            CompressionCodecName compressionCodec,
+            ParquetTypeMode typeMode,
+            ChaosConfig chaosConfig
+    ) throws IOException {
         this.outputDir = Objects.requireNonNull(outputDir, "outputDir must not be null");
         this.compressionCodec = compressionCodec != null ? compressionCodec : CompressionCodecName.UNCOMPRESSED;
         this.typeMode = typeMode != null ? typeMode : ParquetTypeMode.STRING_COMPAT;
+        this.chaosConfig = chaosConfig;
         Files.createDirectories(outputDir);
     }
 
@@ -67,7 +79,9 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
             closeActive();
             List<ColumnDef> cols = table.generatableColumns();
             Path outFile = resolveOutputFile(table);
-            GeneratedRowWriteSupport writeSupport = new GeneratedRowWriteSupport(table, cols, typeMode);
+            boolean downgradeTemporal = isBadDateChaosActive(chaosConfig, table);
+            GeneratedRowWriteSupport writeSupport = new GeneratedRowWriteSupport(
+                    table, cols, typeMode, downgradeTemporal);
 
             activeWriter = new DirectWriterBuilder(new LocalOutputFile(outFile), writeSupport)
                     .withConf(new PlainParquetConfiguration())
@@ -107,10 +121,31 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
     @Override
     public RowSink forkForComponent(int componentIndex) {
         try {
-            return new ParquetExporter(outputDir, compressionCodec, typeMode);
+            return new ParquetExporter(outputDir, compressionCodec, typeMode, chaosConfig);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    static boolean isBadDateChaosActive(ChaosConfig chaos, TableDef table) {
+        if (chaos == null || !chaos.isEnabled() || chaos.getRate() <= 0.0) {
+            return false;
+        }
+        List<ChaosConfig.ChaosMode> modes = chaos.getModes();
+        if (!modes.isEmpty() && !modes.contains(ChaosConfig.ChaosMode.BAD_DATE_FORMAT)) {
+            return false;
+        }
+        List<String> targets = chaos.getTargetTables();
+        if (targets.isEmpty() || table == null) {
+            return true;
+        }
+        String qName = table.id().qualifiedName();
+        String sName = table.id().sqlName();
+        String bName = table.id().name();
+        return targets.stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .anyMatch(t -> t.equalsIgnoreCase(qName) || t.equalsIgnoreCase(sName) || t.equalsIgnoreCase(bName));
     }
 
     @Override

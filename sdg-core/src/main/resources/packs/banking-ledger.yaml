@@ -1,0 +1,88 @@
+id: BANKING_LEDGER
+name: Banking & Multi-Currency Ledger
+domain: Finance
+description: >
+  Constructive banking & ledger bundle with 40-country LOCALE_IDENTITY KYC profiles,
+  RunningBalance stateAccumulators, double-entry FX_BALANCED_PAIRS journal postings,
+  NYSE settlement holiday calendars, and acyclic transfer DAG edges.
+highlights:
+  - RunningBalance stateAccumulators guaranteeing min <= balance <= max & before + delta == after
+  - Double-entry FX_BALANCED_PAIRS journal lines with exact minor-unit FX reconciliation
+  - 40-country LOCALE_IDENTITY with ISO-7064 mod-97 IBAN generation
+  - NYSE holiday calendar on settlement dates
+holidayCalendar:
+  presets:
+    - NYSE
+tables:
+  accounts:
+    rows: 200
+    correlatedGroups:
+      - type: LOCALE_IDENTITY
+        columns:
+          country: country
+          currency: currency
+          iban: iban
+          phone: phone
+          postalCode: postal_code
+          timezone: timezone
+    columns:
+      opened_at:
+        type: RANGE
+        startDate: TODAY-730d
+        endDate: TODAY-30d
+        businessDaysOnly: true
+      balance:
+        type: RANGE
+        min: 100.00
+        max: 250000.00
+        scale: 2
+  ledger_entries:
+    parentTable: accounts
+    minPerParent: 4
+    maxPerParent: 8
+    columns:
+      entry_amount:
+        type: RANGE
+        min: -2500.00
+        max: 5000.00
+        scale: 2
+      posted_at:
+        type: RANGE
+        startDate: parent.opened_at
+        endDate: COALESCE(parent.closed_at, TODAY)
+        businessDaysOnly: true
+    stateAccumulators:
+      - name: account_running_balance
+        parentTable: accounts
+        deltaColumn: entry_amount
+        balanceBeforeColumn: balance_before
+        balanceAfterColumn: balance_after
+        initialBalance: 1000.00
+        minBalance: 0.00
+        maxBalance: 500000.00
+        scale: 2
+  journal_lines:
+    parentTable: journal_batches
+    minPerParent: 2
+    maxPerParent: 6
+    siblingSplits:
+      - name: double_entry_fx
+        mode: FX_BALANCED_PAIRS
+        column: base_amount
+        debitCreditColumn: entry_side
+        debitValue: DR
+        creditValue: CR
+        foreignAmountColumn: foreign_amount
+        fxRateColumn: fx_rate
+        currencyColumn: currency
+        baseCurrency: USD
+        scale: 2
+  account_transfers:
+    rows: 500
+    dagEdges:
+      - name: acyclic_transfers
+        sourceColumn: from_account_id
+        targetColumn: to_account_id
+        enforceAcyclic: true
+        allowDuplicateEdges: false
+        maxOutDegree: 8

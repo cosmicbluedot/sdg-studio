@@ -18,7 +18,7 @@ import { formatSqlType } from '../../utils/sqlTypeFormat';
 import { StudioDrawer } from '../ui';
 import { ValidationIssuesBanner } from '../ValidationIssuesBanner';
 import { formatSpelToPlainEnglish, VisualConditionBuilder } from '../VisualConditionBuilder';
-import { ColumnGeneratorControls, defaultWeightedMixVariants } from './ColumnGeneratorControls';
+import { ColumnGeneratorControls, defaultTieredBrackets, defaultWeightedMixVariants } from './ColumnGeneratorControls';
 import { ColumnMicroDiffStrip } from './ColumnMicroDiffStrip';
 import { GENERATOR_OPTIONS } from './datePreview';
 
@@ -114,6 +114,30 @@ export function ColumnInspectorPanel({
     if ((tableCfg.categoricalDependencies ?? []).some((d) => d.targetColumn.toLowerCase() === colLower)) {
       linkedBadges.push({ label: 'Conditional Category', color: 'gray' });
     }
+    if (
+      (tableCfg.stateAccumulators ?? []).some(
+        (a) =>
+          a.deltaColumn.toLowerCase() === colLower ||
+          a.balanceAfterColumn.toLowerCase() === colLower ||
+          a.balanceBeforeColumn?.toLowerCase() === colLower
+      )
+    ) {
+      linkedBadges.push({ label: 'Running Balance', color: 'teal' });
+    }
+    if (
+      (tableCfg.dagEdges ?? []).some(
+        (d) => d.sourceColumn.toLowerCase() === colLower || d.targetColumn.toLowerCase() === colLower
+      )
+    ) {
+      linkedBadges.push({ label: 'DAG Edge', color: 'indigo' });
+    }
+    if (
+      (tableCfg.polymorphicForeignKeys ?? []).some(
+        (p) => p.discriminatorColumn.toLowerCase() === colLower || p.targetColumn.toLowerCase() === colLower
+      )
+    ) {
+      linkedBadges.push({ label: 'Polymorphic FK', color: 'indigo' });
+    }
     const generatedCols = table.columns.filter((c) => !c.systemManaged).map((c) => c.name);
     const hasDbManagedCols = table.columns.some((c) => c.systemManaged);
 
@@ -165,6 +189,11 @@ export function ColumnInspectorPanel({
               onUpdateColumnRule(col.name, {
                 type: nextType,
                 variants: defaultWeightedMixVariants(col),
+              });
+            } else if (nextType === 'TIERED_BRACKET' && (!rule.brackets || rule.brackets.length === 0)) {
+              onUpdateColumnRule(col.name, {
+                type: nextType,
+                brackets: defaultTieredBrackets(),
               });
             } else {
               onUpdateColumnRule(col.name, { type: nextType });

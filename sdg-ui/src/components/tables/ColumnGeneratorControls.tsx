@@ -20,8 +20,10 @@ import { NumericCurveEditor, SeasonalDateEditor } from '../StatisticalRangeEdito
 import {
   ComputedFormulaControls,
   ConditionalBranchControls,
+  defaultTieredBrackets,
   defaultWeightedMixVariants,
   isDateColumn,
+  TieredBracketControls,
   WeightedMixControls,
 } from './ColumnBranchControls';
 import { DateBoundInput } from './DateBoundInput';
@@ -36,7 +38,7 @@ import {
   START_DATE_PRESETS,
 } from './datePreview';
 
-export { defaultWeightedMixVariants };
+export { defaultTieredBrackets, defaultWeightedMixVariants };
 
 export interface ColumnGeneratorControlsProps {
   col: ColumnDef;
@@ -381,6 +383,8 @@ export function ColumnGeneratorControls({ col, rule, table, onPatch }: ColumnGen
       return <WeightedMixControls col={col} rule={rule} table={table} onPatch={onPatch} />;
     case 'COMPUTED':
       return <ComputedFormulaControls col={col} rule={rule} table={table} onPatch={onPatch} />;
+    case 'TIERED_BRACKET':
+      return <TieredBracketControls col={col} rule={rule} table={table} onPatch={onPatch} />;
     case 'CONSTANT': {
       const isDateCol = isDateColumn(col);
       const constPrev = isDateCol ? previewDynamicDate(String(rule.constantValue ?? ''), false) : null;

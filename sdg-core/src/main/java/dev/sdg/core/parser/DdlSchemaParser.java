@@ -62,11 +62,13 @@ public final class DdlSchemaParser {
         DatabaseDialect dialect = DialectRegistry.get(dialectType);
         String strippedComments = stripComments(rawDdl == null ? "" : rawDdl);
 
-        // 1. Pre-scan raw DDL for dialect-specific column flags (identity, computed, temporal) before preprocessing
+        // 1. Pre-scan raw DDL for dialect-specific column flags & EXCLUDE USING gist constraints before preprocessing
         Map<String, ColumnFlags> columnFlagsByTableCol = scanRawColumnFlags(strippedComments, dialect);
+        ExclusionConstraintExtractor.ExtractionResult exclRes =
+                ExclusionConstraintExtractor.extractAndStrip(strippedComments, dialect);
 
         // 2. Preprocess dialect syntax & parse with JSqlParser
-        String preprocessed = dialect.preprocessDdl(strippedComments);
+        String preprocessed = dialect.preprocessDdl(exclRes.cleanedSql());
         Map<TableId, MutableTable> tables = new LinkedHashMap<>();
 
         List<String> rawStatements = splitStatements(preprocessed);
@@ -89,6 +91,13 @@ public final class DdlSchemaParser {
             } catch (JSQLParserException e) {
                 log.warn("JSqlParser skipped statement (dialect={}): {} -> {}",
                         dialectType, abbreviate(trimmed), e.getMessage());
+            }
+        }
+
+        for (Map.Entry<TableId, List<ExclusionConstraintDef>> e : exclRes.constraintsByTable().entrySet()) {
+            MutableTable mt = tables.get(e.getKey());
+            if (mt != null) {
+                mt.exclusionConstraints.addAll(e.getValue());
             }
         }
 
@@ -358,7 +367,7 @@ public final class DdlSchemaParser {
         return out;
     }
 
-    private static List<String> splitTopLevelComma(String body) {
+    static List<String> splitTopLevelComma(String body) {
         List<String> items = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
         int depth = 0;
@@ -381,7 +390,7 @@ public final class DdlSchemaParser {
         return items;
     }
 
-    private static int findMatchingParen(String text, int openIndex) {
+    static int findMatchingParen(String text, int openIndex) {
         int depth = 0;
         boolean inQuote = false;
         for (int i = openIndex; i < text.length(); i++) {
@@ -411,7 +420,7 @@ public final class DdlSchemaParser {
         return TableId.of(schema, cleanIdentifier(table.getName()));
     }
 
-    private static String cleanIdentifier(String raw) {
+    static String cleanIdentifier(String raw) {
         if (raw == null) return null;
         String s = raw.trim();
         if (s.length() >= 2) {
@@ -450,6 +459,7 @@ public final class DdlSchemaParser {
         final List<UniqueConstraintDef> uniqueConstraints = new ArrayList<>();
         final List<ForeignKeyDef> foreignKeys = new ArrayList<>();
         final List<CheckConstraintDef> checkConstraints = new ArrayList<>();
+        final List<ExclusionConstraintDef> exclusionConstraints = new ArrayList<>();
 
         MutableTable(TableId id) {
             this.id = id;
@@ -474,7 +484,7 @@ public final class DdlSchemaParser {
             if (!primaryKeyColumns.isEmpty()) {
                 allUnique.addFirst(new UniqueConstraintDef("PK_" + id.name(), primaryKeyColumns, true));
             }
-            return new TableDef(id, columns, primaryKeyColumns, allUnique, foreignKeys, checkConstraints);
+            return new TableDef(id, columns, primaryKeyColumns, allUnique, foreignKeys, checkConstraints, exclusionConstraints);
         }
     }
 }

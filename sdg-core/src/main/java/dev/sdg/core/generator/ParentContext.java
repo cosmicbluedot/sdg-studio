@@ -20,25 +20,29 @@ import java.util.Map;
 public final class ParentContext {
 
     public static final ParentContext EMPTY = new ParentContext(
-            CaseInsensitiveRowView.EMPTY, Map.of(), CaseInsensitiveRowView.EMPTY);
+            CaseInsensitiveRowView.EMPTY, Map.of(), CaseInsensitiveRowView.EMPTY, MultiHopPathResolver.EMPTY);
 
     private final CaseInsensitiveRowView drivingParent;
     private final Map<String, CaseInsensitiveRowView> fkParentsByKey;
     private final CaseInsensitiveRowView stepMetadata;
+    private final MultiHopPathResolver multiHopResolver;
 
     private ParentContext(
             CaseInsensitiveRowView drivingParent,
             Map<String, CaseInsensitiveRowView> fkParentsByKey,
-            CaseInsensitiveRowView stepMetadata
+            CaseInsensitiveRowView stepMetadata,
+            MultiHopPathResolver multiHopResolver
     ) {
         this.drivingParent = drivingParent;
         this.fkParentsByKey = fkParentsByKey;
         this.stepMetadata = stepMetadata;
+        this.multiHopResolver = multiHopResolver != null ? multiHopResolver : MultiHopPathResolver.EMPTY;
     }
 
     public static ParentContext ofDrivingParent(Map<String, Object> parentRow) {
         if (parentRow == null || parentRow.isEmpty()) return EMPTY;
-        return new ParentContext(CaseInsensitiveRowView.of(parentRow), Map.of(), CaseInsensitiveRowView.EMPTY);
+        return new ParentContext(CaseInsensitiveRowView.of(parentRow), Map.of(),
+                CaseInsensitiveRowView.EMPTY, MultiHopPathResolver.EMPTY);
     }
 
     public static Builder builder() {
@@ -77,14 +81,21 @@ public final class ParentContext {
         String trimmed = path.trim();
         String lower = trimmed.toLowerCase(Locale.ROOT);
         if (lower.startsWith("parent.")) {
-            return drivingParent.get(trimmed.substring("parent.".length()));
+            String rest = trimmed.substring("parent.".length());
+            if (rest.indexOf('.') >= 0 && !multiHopResolver.isEmpty()) {
+                return multiHopResolver.resolve(trimmed, this);
+            }
+            return drivingParent.get(rest);
         }
         if (lower.startsWith("fk.")) {
             String rest = trimmed.substring("fk.".length());
             int dot = rest.indexOf('.');
             if (dot > 0 && dot < rest.length() - 1) {
-                String fkKey = rest.substring(0, dot).toLowerCase(Locale.ROOT);
                 String col = rest.substring(dot + 1);
+                if (col.indexOf('.') >= 0 && !multiHopResolver.isEmpty()) {
+                    return multiHopResolver.resolve(trimmed, this);
+                }
+                String fkKey = rest.substring(0, dot).toLowerCase(Locale.ROOT);
                 CaseInsensitiveRowView parentView = fkParentsByKey.get(fkKey);
                 if (parentView != null) {
                     return parentView.get(col);
@@ -98,6 +109,7 @@ public final class ParentContext {
         private CaseInsensitiveRowView drivingParent = CaseInsensitiveRowView.EMPTY;
         private final Map<String, CaseInsensitiveRowView> fkParents = new HashMap<>();
         private CaseInsensitiveRowView stepMetadata = CaseInsensitiveRowView.EMPTY;
+        private MultiHopPathResolver multiHopResolver = MultiHopPathResolver.EMPTY;
 
         public Builder drivingParent(Map<String, Object> row) {
             if (row != null && !row.isEmpty()) {
@@ -128,11 +140,20 @@ public final class ParentContext {
             return this;
         }
 
+        Builder multiHopResolver(MultiHopPathResolver resolver) {
+            this.multiHopResolver = resolver != null ? resolver : MultiHopPathResolver.EMPTY;
+            return this;
+        }
+
         public ParentContext build() {
             if (drivingParent.isEmpty() && fkParents.isEmpty() && stepMetadata.isEmpty()) {
                 return EMPTY;
             }
-            return new ParentContext(drivingParent, fkParents.isEmpty() ? Map.of() : Map.copyOf(fkParents), stepMetadata);
+            return new ParentContext(
+                    drivingParent,
+                    fkParents.isEmpty() ? Map.of() : Map.copyOf(fkParents),
+                    stepMetadata,
+                    multiHopResolver);
         }
     }
 }

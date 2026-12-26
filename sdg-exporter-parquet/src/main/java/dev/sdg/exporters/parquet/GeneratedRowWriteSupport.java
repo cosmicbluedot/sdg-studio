@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 
@@ -46,6 +47,15 @@ final class GeneratedRowWriteSupport extends WriteSupport<GeneratedRow> {
     private RecordConsumer recordConsumer;
 
     GeneratedRowWriteSupport(TableDef table, List<ColumnDef> cols, ParquetExporter.ParquetTypeMode typeMode) {
+        this(table, cols, typeMode, false);
+    }
+
+    GeneratedRowWriteSupport(
+            TableDef table,
+            List<ColumnDef> cols,
+            ParquetExporter.ParquetTypeMode typeMode,
+            boolean downgradeTemporalToString
+    ) {
         int n = cols.size();
         this.sourceNames = new String[n];
         this.fieldNames = new String[n];
@@ -58,7 +68,7 @@ final class GeneratedRowWriteSupport extends WriteSupport<GeneratedRow> {
             String fieldName = sanitizeFieldName(col.name());
             sourceNames[i] = col.name();
             fieldNames[i] = fieldName;
-            FieldEncoding enc = selectEncoding(col, typeMode);
+            FieldEncoding enc = selectEncoding(col, typeMode, downgradeTemporalToString);
             encodings[i] = enc;
             decimalScales[i] = resolveScale(col);
             addField(builder, fieldName, enc, col, decimalScales[i]);
@@ -109,23 +119,47 @@ final class GeneratedRowWriteSupport extends WriteSupport<GeneratedRow> {
                 String text = val instanceof BigDecimal bd ? bd.toPlainString() : val.toString();
                 rc.addBinary(Binary.fromString(text));
             }
-            case DEC_INT32 -> rc.addInteger(toScaledDecimal(val, scale).unscaledValue().intValueExact());
-            case DEC_INT64 -> rc.addLong(toScaledDecimal(val, scale).unscaledValue().longValueExact());
+            case DEC_INT32 -> {
+                try {
+                    rc.addInteger(toScaledDecimal(val, scale).unscaledValue().intValueExact());
+                } catch (ArithmeticException ex) {
+                    rc.addInteger(0);
+                }
+            }
+            case DEC_INT64 -> {
+                try {
+                    rc.addLong(toScaledDecimal(val, scale).unscaledValue().longValueExact());
+                } catch (ArithmeticException ex) {
+                    rc.addLong(0L);
+                }
+            }
             case DEC_BINARY -> rc.addBinary(Binary.fromReusedByteArray(
                     toScaledDecimal(val, scale).unscaledValue().toByteArray()));
             case DATE_INT32 -> {
-                LocalDate d = val instanceof LocalDate ld ? ld : LocalDate.parse(val.toString());
-                rc.addInteger(Math.toIntExact(d.toEpochDay()));
+                try {
+                    LocalDate d = val instanceof LocalDate ld ? ld : LocalDate.parse(val.toString());
+                    rc.addInteger(Math.toIntExact(d.toEpochDay()));
+                } catch (DateTimeParseException ex) {
+                    rc.addInteger(0);
+                }
             }
             case TIME_MICROS -> {
-                LocalTime t = val instanceof LocalTime lt ? lt : LocalTime.parse(val.toString());
-                rc.addLong(t.toNanoOfDay() / 1_000L);
+                try {
+                    LocalTime t = val instanceof LocalTime lt ? lt : LocalTime.parse(val.toString());
+                    rc.addLong(t.toNanoOfDay() / 1_000L);
+                } catch (DateTimeParseException ex) {
+                    rc.addLong(0L);
+                }
             }
             case TIMESTAMP_MICROS -> {
-                LocalDateTime dt = val instanceof LocalDateTime ldt ? ldt : LocalDateTime.parse(val.toString());
-                long micros = Math.addExact(Math.multiplyExact(dt.toEpochSecond(ZoneOffset.UTC), 1_000_000L),
-                        dt.getNano() / 1_000L);
-                rc.addLong(micros);
+                try {
+                    LocalDateTime dt = val instanceof LocalDateTime ldt ? ldt : LocalDateTime.parse(val.toString());
+                    long micros = Math.addExact(Math.multiplyExact(dt.toEpochSecond(ZoneOffset.UTC), 1_000_000L),
+                            dt.getNano() / 1_000L);
+                    rc.addLong(micros);
+                } catch (DateTimeParseException ex) {
+                    rc.addLong(0L);
+                }
             }
         }
     }
@@ -135,7 +169,11 @@ final class GeneratedRowWriteSupport extends WriteSupport<GeneratedRow> {
         return bd.setScale(scale, RoundingMode.HALF_UP);
     }
 
-    private static FieldEncoding selectEncoding(ColumnDef col, ParquetExporter.ParquetTypeMode typeMode) {
+    private static FieldEncoding selectEncoding(
+            ColumnDef col,
+            ParquetExporter.ParquetTypeMode typeMode,
+            boolean downgradeTemporalToString
+    ) {
         LogicalType lt = col.logicalType();
         if (typeMode == ParquetExporter.ParquetTypeMode.NATIVE_LOGICAL) {
             if (lt == LogicalType.DECIMAL && col.precision() != null && col.precision() >= 1) {
@@ -144,9 +182,11 @@ final class GeneratedRowWriteSupport extends WriteSupport<GeneratedRow> {
                 if (p <= 18) return FieldEncoding.DEC_INT64;
                 return FieldEncoding.DEC_BINARY;
             }
-            if (lt == LogicalType.DATE) return FieldEncoding.DATE_INT32;
-            if (lt == LogicalType.TIME) return FieldEncoding.TIME_MICROS;
-            if (lt == LogicalType.TIMESTAMP) return FieldEncoding.TIMESTAMP_MICROS;
+            if (!downgradeTemporalToString) {
+                if (lt == LogicalType.DATE) return FieldEncoding.DATE_INT32;
+                if (lt == LogicalType.TIME) return FieldEncoding.TIME_MICROS;
+                if (lt == LogicalType.TIMESTAMP) return FieldEncoding.TIMESTAMP_MICROS;
+            }
         }
         return switch (lt) {
             case INTEGER -> FieldEncoding.INT32;

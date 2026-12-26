@@ -418,6 +418,14 @@ class OpenApiAuthorizationMatrixTest {
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content("{\"targetUrl\":\"https://198.51.100.10/sdg-hook\",\"events\":[\"run.completed\"],\"enabled\":false}")
                     ),
+                    new RoleMatrixRow(
+                            "POST /api/v1/projects/{project}/packs/apply (EDITOR+)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200,
+                                    AccessExpectation.DENY_403, AccessExpectation.DENY_403),
+                            () -> post("/api/v1/projects/" + SEEDED_PROJECT + "/packs/apply")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"packId\":\"BANKING_LEDGER\",\"save\":false}")
+                    ),
 
                     // Project execution routes (RUNNER+ allowed; VIEWER denied)
                     new RoleMatrixRow(
@@ -428,8 +436,23 @@ class OpenApiAuthorizationMatrixTest {
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content("{\"formats\":[\"SQL\"],\"subsetTables\":[\"public.service_plans\"],\"includeChildTables\":false}")
                     ),
+                    new RoleMatrixRow(
+                            "POST /api/v1/projects/{project}/runs with chaosConfig (RUNNER+)",
+                            matrix(AccessExpectation.ALLOW_NOT_403, AccessExpectation.ALLOW_NOT_403, AccessExpectation.ALLOW_NOT_403,
+                                    AccessExpectation.ALLOW_NOT_403, AccessExpectation.DENY_403),
+                            () -> post("/api/v1/projects/" + SEEDED_PROJECT + "/runs")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"formats\":[\"SQL\"],\"subsetTables\":[\"public.service_plans\"],\"includeChildTables\":false,"
+                                            + "\"chaosConfig\":{\"enabled\":true,\"rate\":0.2,\"modes\":[\"BAD_DATE_FORMAT\"]}}")
+                    ),
 
-                    // Project read routes (all 5 personas including VIEWER allowed)
+                    // Project & catalog read routes (all 5 personas including VIEWER allowed)
+                    new RoleMatrixRow(
+                            "GET /api/v1/packs (all 5 roles)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200,
+                                    AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200),
+                            () -> get("/api/v1/packs")
+                    ),
                     new RoleMatrixRow(
                             "GET /api/v1/projects/{project} (all 5 roles)",
                             matrix(AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200,
@@ -501,7 +524,8 @@ class OpenApiAuthorizationMatrixTest {
                                     .as("[%s] persona=%s expected 2xx (not 401/403) but got %d (body=%s)",
                                             row.label(), persona, actualStatus, body)
                                     .isBetween(200, 299);
-                            trackCreatedArtifacts(row.label(), body, createdRunIds, createdWebhookIds);
+                            trackCreatedArtifacts(row.label(), body, createdRunIds, createdWebhookIds,
+                                    "Bearer " + bearerTokens.get(Persona.APP_ADMIN));
                         }
                         case DENY_403 -> assertThat(actualStatus)
                                 .as("[%s] persona=%s expected 403 Forbidden but got %d (body=%s)",
@@ -626,13 +650,15 @@ class OpenApiAuthorizationMatrixTest {
     }
 
     private void trackCreatedArtifacts(
-            String label, String responseBody, List<String> runIds, List<String> webhookIds
+            String label, String responseBody, List<String> runIds, List<String> webhookIds, String adminBearer
     ) {
         if (responseBody == null || responseBody.isBlank()) return;
         try {
             JsonNode node = MAPPER.readTree(responseBody);
             if (label.contains("/runs") && node.has("runId")) {
-                runIds.add(node.get("runId").asString());
+                String runId = node.get("runId").asString();
+                runIds.add(runId);
+                awaitRunTerminal(runId, adminBearer);
             } else if (label.contains("/webhooks") && node.has("webhookId")) {
                 webhookIds.add(node.get("webhookId").asString());
             }

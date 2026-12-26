@@ -73,6 +73,10 @@ public sealed interface UnivariateDistribution
         return sampleFromUniform(rng.nextDouble());
     }
 
+    default double sample(dev.sdg.core.generator.CounterRng rng) {
+        return sampleFromUniform(rng.nextDouble());
+    }
+
     /** Computes normalized probability density bars across {@code buckets} bins for UI rendering. */
     default List<CurvePoint> previewDensity(int buckets) {
         int n = Math.clamp(buckets, 8, 80);

@@ -25,19 +25,14 @@
     }
   },
   "ratchetBaseline": {
-    "sdg-core/src/main/java/dev/sdg/core/generator/RowAssignmentPlanner.java": 704,
     "sdg-core/src/main/java/dev/sdg/core/parser/JdbcSchemaIntrospector.java": 703,
-    "sdg-core/src/main/java/dev/sdg/core/profiler/ProfileApplier.java": 642,
     "sdg-core/src/main/java/dev/sdg/core/schema/SchemaDriftAnalyzer.java": 602,
     "sdg-exporters/src/main/java/dev/sdg/exporters/JdbcBatchExporter.java": 632,
     "sdg-exporters/src/main/java/dev/sdg/exporters/JdbcCopyAndMaskRunner.java": 686,
     "sdg-exporters/src/main/java/dev/sdg/exporters/RelationalSubsetResolver.java": 763,
     "sdg-sdk-ts/src/index.ts": 565,
     "sdg-server/src/main/java/dev/sdg/server/storage/JdbcWorkspaceStore.java": 788,
-    "sdg-server/src/main/java/dev/sdg/server/webhooks/WebhookService.java": 667,
-    "sdg-ui/src/components/rules/ConstraintsAndHierarchyAccordions.tsx": 827,
-    "sdg-ui/src/components/rules/SplitsAndIntervalsAccordions.tsx": 811,
-    "sdg-ui/src/components/rules/StateMachineRuleAccordion.tsx": 589
+    "sdg-server/src/main/java/dev/sdg/server/webhooks/WebhookService.java": 667
   },
   "allowedGlobalSpotBugsPatterns": [
     "EI_EXPOSE_REP",

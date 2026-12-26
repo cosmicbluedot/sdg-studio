@@ -35,6 +35,10 @@ final class FrozenIndexedRow extends AbstractMap<String, Object> implements Case
         return slots.length;
     }
 
+    Object[] rawSlots() {
+        return slots;
+    }
+
     boolean isSet(int index) {
         return slots[index] != IndexedRow.UNSET;
     }

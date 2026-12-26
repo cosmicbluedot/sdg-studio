@@ -2,7 +2,15 @@ package dev.sdg.cli.cmd;
 
 import dev.sdg.cli.CliContext;
 import dev.sdg.cli.SdgCli;
+import dev.sdg.core.config.ProjectConfig;
+import dev.sdg.core.config.ProjectConfigLoader;
 import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.packs.DomainPack;
+import dev.sdg.core.packs.DomainPackApplier;
+import dev.sdg.core.packs.DomainPackId;
+import dev.sdg.core.packs.DomainPackRegistry;
+import dev.sdg.core.parser.DdlSchemaParser;
+import dev.sdg.core.schema.SchemaModel;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -29,6 +37,9 @@ public final class InitCommand implements Callable<Integer> {
     @Option(names = "--dialect", defaultValue = "POSTGRESQL", description = "SQL dialect (${COMPLETION-CANDIDATES})")
     DialectType dialect;
 
+    @Option(names = "--pack", description = "Optional built-in domain pack ID or slug (e.g. BANKING_LEDGER, healthcare-claims)")
+    String packId;
+
     @Option(names = "--force", description = "Overwrite existing sdg-project.yaml and schema.sql")
     boolean force;
 
@@ -49,7 +60,28 @@ public final class InitCommand implements Callable<Integer> {
             throw new IllegalArgumentException("sdg-project.yaml or schema.sql already exists in " + dir + " (pass --force to overwrite).");
         }
 
-        String ddl = """
+        String ddl;
+        String yaml;
+        String resolvedPackId = null;
+        if (packId != null && !packId.isBlank()) {
+            DomainPack pack = DomainPackRegistry.getRequired(packId);
+            DomainPackId enumId = DomainPackId.fromString(pack.getId()).orElseThrow();
+            resolvedPackId = pack.getId();
+            ddl = InitPackSchemaCatalog.starterDdl(enumId);
+            SchemaModel schema = new DdlSchemaParser().parse(ddl, dialect);
+            ProjectConfig base = new ProjectConfig();
+            base.setSchemaVersion(ProjectConfig.CURRENT_SCHEMA_VERSION);
+            base.setName(projName);
+            base.setDialect(dialect);
+            base.setSeed(2026L);
+            base.setDefaultRows(25);
+            base.setChunkCommitSize(2000);
+            base.setDdlFiles(java.util.List.of("schema.sql"));
+            DomainPackApplier.ApplyResult applied = DomainPackApplier.apply(schema, base, pack, true);
+            yaml = "# yaml-language-server: $schema=./sdg-project.schema.json\n"
+                    + new ProjectConfigLoader().toYaml(applied.config());
+        } else {
+            ddl = """
                 CREATE TABLE customers (
                     customer_id INT PRIMARY KEY,
                     email VARCHAR(120) NOT NULL UNIQUE,
@@ -66,7 +98,7 @@ public final class InitCommand implements Callable<Integer> {
                     ordered_at DATE NOT NULL
                 );
                 """;
-        String yaml = """
+            yaml = """
                 # yaml-language-server: $schema=./sdg-project.schema.json
                 name: %s
                 dialect: %s
@@ -95,6 +127,7 @@ public final class InitCommand implements Callable<Integer> {
                           - { value: "PENDING", weight: 15 }
                           - { value: "REFUNDED", weight: 10 }
                 """.formatted(projName, dialect.name());
+        }
 
         Files.writeString(ddlPath, ddl, StandardCharsets.UTF_8);
         Files.writeString(yamlPath, yaml, StandardCharsets.UTF_8);
@@ -103,11 +136,15 @@ public final class InitCommand implements Callable<Integer> {
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("project", projName);
             out.put("dialect", dialect.name());
+            if (resolvedPackId != null) {
+                out.put("pack", resolvedPackId);
+            }
             out.put("directory", dir.toString());
             out.put("files", java.util.List.of(yamlPath.toString(), ddlPath.toString()));
             ctx.printJson(out);
         } else {
-            ctx.info(ctx.okTag("Initialized") + " project " + ctx.bold(projName) + " (" + dialect + ") in " + dir);
+            ctx.info(ctx.okTag("Initialized") + " project " + ctx.bold(projName) + " (" + dialect
+                    + (resolvedPackId != null ? ", pack=" + resolvedPackId : "") + ") in " + dir);
             ctx.info("  " + ctx.dim("created") + " schema.sql");
             ctx.info("  " + ctx.dim("created") + " sdg-project.yaml");
             ctx.info("Next: " + ctx.cyan("sdg validate -p " + yamlPath.getFileName())

@@ -84,6 +84,14 @@ export function summarizeColumnRule(
       return { badge: 'Faker', color: 'gray', detail: rule.provider ?? 'name.fullName' };
     case 'COMPUTED':
       return { badge: 'Formula', color: 'gray', detail: rule.expression ?? '' };
+    case 'TIERED_BRACKET': {
+      const count = rule.brackets?.length ?? 0;
+      return {
+        badge: 'Tiered Bracket',
+        color: 'gray',
+        detail: `${rule.inputColumn ?? '?'} · ${count} slab${count === 1 ? '' : 's'}`,
+      };
+    }
     case 'CONDITIONAL': {
       const branchCount = rule.cases?.length ?? (rule.when ? 1 : 0);
       return {

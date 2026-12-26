@@ -2,7 +2,9 @@ package dev.sdg.core.generator;
 
 import dev.sdg.core.config.NonOverlappingRangeConfig;
 import dev.sdg.core.schema.ColumnDef;
+import dev.sdg.core.schema.ExclusionConstraintDef;
 import dev.sdg.core.schema.TableDef;
+import dev.sdg.core.stats.HolidayCalendarBitset;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -19,7 +21,7 @@ import java.util.random.RandomGenerator;
  */
 final class IntervalSchedulePlanner {
 
-    static final IntervalSchedulePlanner EMPTY = new IntervalSchedulePlanner(List.of());
+    static final IntervalSchedulePlanner EMPTY = new IntervalSchedulePlanner(List.of(), HolidayCalendarBitset.EMPTY);
 
     private static final class CompiledRule {
         final NonOverlappingRangeConfig config;
@@ -43,15 +45,40 @@ final class IntervalSchedulePlanner {
     }
 
     private final List<CompiledRule> rules;
+    private final HolidayCalendarBitset holidayCalendar;
 
-    private IntervalSchedulePlanner(List<CompiledRule> rules) {
+    private IntervalSchedulePlanner(List<CompiledRule> rules, HolidayCalendarBitset holidayCalendar) {
         this.rules = rules;
+        this.holidayCalendar = holidayCalendar != null ? holidayCalendar : HolidayCalendarBitset.EMPTY;
     }
 
     static IntervalSchedulePlanner create(TableDef table, List<NonOverlappingRangeConfig> configs) {
-        if (configs == null || configs.isEmpty()) return EMPTY;
+        return create(table, configs, HolidayCalendarBitset.EMPTY);
+    }
+
+    static IntervalSchedulePlanner create(
+            TableDef table, List<NonOverlappingRangeConfig> configs, HolidayCalendarBitset holidayCalendar
+    ) {
+        List<NonOverlappingRangeConfig> effective = new ArrayList<>();
+        if (configs != null) effective.addAll(configs);
+        if (table != null && !table.exclusionConstraints().isEmpty()) {
+            for (ExclusionConstraintDef ec : table.exclusionConstraints()) {
+                boolean covered = effective.stream().anyMatch(c ->
+                        c != null && ec.startColumn().equalsIgnoreCase(c.getStartColumn())
+                                && ec.endColumn().equalsIgnoreCase(c.getEndColumn()));
+                if (!covered) {
+                    NonOverlappingRangeConfig autoCfg = NonOverlappingRangeConfig.of(
+                            ec.name(), ec.startColumn(), ec.endColumn(), 1, 30, 1, 14);
+                    autoCfg.setPartitionColumns(ec.partitionColumns());
+                    autoCfg.setMaxConcurrent(1);
+                    effective.add(autoCfg);
+                }
+            }
+        }
+        if (effective.isEmpty()) return EMPTY;
         List<CompiledRule> compiled = new ArrayList<>();
-        for (NonOverlappingRangeConfig cfg : configs) {
+        for (NonOverlappingRangeConfig cfg : effective) {
+            if (cfg == null) continue;
             ColumnDef sCol = cfg.getStartColumn() != null ? table.findColumn(cfg.getStartColumn()).orElse(null) : null;
             ColumnDef eCol = cfg.getEndColumn() != null ? table.findColumn(cfg.getEndColumn()).orElse(null) : null;
             if (sCol == null || eCol == null) continue;
@@ -65,7 +92,7 @@ final class IntervalSchedulePlanner {
             }
             compiled.add(new CompiledRule(cfg, sCol, eCol, blackouts));
         }
-        return compiled.isEmpty() ? EMPTY : new IntervalSchedulePlanner(compiled);
+        return compiled.isEmpty() ? EMPTY : new IntervalSchedulePlanner(compiled, holidayCalendar);
     }
 
     boolean isEmpty() {
@@ -143,24 +170,38 @@ final class IntervalSchedulePlanner {
                 }
             }
 
-            start = advancePastConstraints(start, cfg.isBusinessDaysOnly(), rule.blackouts);
+            start = advancePastConstraints(start, cfg.isBusinessDaysOnly(), holidayCalendar, rule.blackouts);
+
+            LocalDate maxEndDate = resolveMaxEndDate(cfg.getMaxEndDateExpression(), rowValues, parentCtx, runReferenceTime.toLocalDate());
+            if (maxEndDate != null && start.isAfter(maxEndDate)) {
+                if (rule.startCol.nullable() && rule.endCol.nullable()) {
+                    rowValues.put(rule.startCol.name(), null);
+                    rowValues.put(rule.endCol.name(), null);
+                    slots[i] = null;
+                    continue;
+                }
+                start = maxEndDate;
+            }
 
             int dMin = cfg.getMinDurationDays();
             int dMax = cfg.getMaxDurationDays();
             int duration = (dMin == dMax) ? dMin : rng.nextInt(dMin, dMax + 1);
             LocalDate end = start.plusDays(duration);
             if (cfg.isBusinessDaysOnly()) {
-                end = RowAssignmentPlanner.snapForwardToBusinessDay(end);
+                end = snapForward(end, holidayCalendar);
             }
             if (!rule.blackouts.isEmpty()) {
                 int guard = 0;
                 while (guard++ < 366 && overlapsBlackout(start, end, rule.blackouts)) {
-                    start = advancePastConstraints(start.plusDays(1), cfg.isBusinessDaysOnly(), rule.blackouts);
+                    start = advancePastConstraints(start.plusDays(1), cfg.isBusinessDaysOnly(), holidayCalendar, rule.blackouts);
                     end = start.plusDays(duration);
                     if (cfg.isBusinessDaysOnly()) {
-                        end = RowAssignmentPlanner.snapForwardToBusinessDay(end);
+                        end = snapForward(end, holidayCalendar);
                     }
                 }
+            }
+            if (maxEndDate != null && end.isAfter(maxEndDate)) {
+                end = maxEndDate;
             }
             if (end.isBefore(start)) {
                 end = start;
@@ -171,6 +212,78 @@ final class IntervalSchedulePlanner {
             slots[i] = new ScheduledSlot(partKey, start, end, replacedEnd);
         }
         return new PendingSlots(slots);
+    }
+
+    static List<LocalDate[]> scheduleIntervals(
+            NonOverlappingRangeConfig cfg,
+            LocalDate anchor,
+            LocalDate maxEndDateRaw,
+            int count,
+            HolidayCalendarBitset holidays,
+            Set<LocalDate> blackouts,
+            RandomGenerator rng
+    ) {
+        LocalDate maxEnd = (maxEndDateRaw != null && maxEndDateRaw.isBefore(LocalDate.of(9999, 12, 31)))
+                ? maxEndDateRaw : null;
+        HolidayCalendarBitset cal = holidays != null ? holidays : HolidayCalendarBitset.EMPTY;
+        Set<LocalDate> bDates = blackouts != null ? blackouts : Set.of();
+        PriorityQueue<LocalDate> heap = new PriorityQueue<>();
+        int maxConc = cfg.getMaxConcurrent();
+        List<LocalDate[]> out = new ArrayList<>();
+
+        for (int i = 0; i < count; i++) {
+            LocalDate start;
+            if (heap.size() < maxConc) {
+                int initialJitter = cfg.isContiguous() ? 0 : rng.nextInt(0, Math.min(30, cfg.getMaxGapDays()) + 1);
+                start = anchor.plusDays(initialJitter);
+            } else {
+                LocalDate earliest = heap.peek();
+                if (cfg.isContiguous()) {
+                    start = earliest.plusDays(1);
+                } else {
+                    int gMin = Math.max(1, cfg.getMinGapDays());
+                    int gMax = Math.max(gMin, cfg.getMaxGapDays());
+                    int gap = (gMin == gMax) ? gMin : rng.nextInt(gMin, gMax + 1);
+                    start = earliest.plusDays(gap);
+                }
+            }
+            start = advancePastConstraints(start, cfg.isBusinessDaysOnly(), cal, bDates);
+            if (maxEnd != null && start.isAfter(maxEnd)) {
+                break;
+            }
+            int dMin = cfg.getMinDurationDays();
+            int dMax = cfg.getMaxDurationDays();
+            int duration = (dMin == dMax) ? dMin : rng.nextInt(dMin, dMax + 1);
+            LocalDate end = start.plusDays(duration);
+            if (cfg.isBusinessDaysOnly()) {
+                end = snapForward(end, cal);
+            }
+            if (maxEnd != null && end.isAfter(maxEnd)) {
+                end = maxEnd;
+            }
+            if (end.isBefore(start)) {
+                end = start;
+            }
+            if (heap.size() >= maxConc) heap.poll();
+            heap.offer(end);
+            out.add(new LocalDate[]{start, end});
+        }
+        return out;
+    }
+
+    private static LocalDate resolveMaxEndDate(
+            String expr, Map<String, Object> rowValues, ParentContext parentCtx, LocalDate refDate
+    ) {
+        if (expr == null || expr.isBlank()) return null;
+        try {
+            LocalDate d = DynamicDateParser.evaluateDateExpression(expr, rowValues, parentCtx, refDate);
+            if (d == null || !d.isBefore(LocalDate.of(9999, 12, 31))) {
+                return null;
+            }
+            return d;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     /** Commits the chosen slots once the row passes unique/invariant validation. */
@@ -198,12 +311,14 @@ final class IntervalSchedulePlanner {
         return false;
     }
 
-    private static LocalDate advancePastConstraints(LocalDate date, boolean bizDays, Set<LocalDate> blackouts) {
+    private static LocalDate advancePastConstraints(
+            LocalDate date, boolean bizDays, HolidayCalendarBitset holidays, Set<LocalDate> blackouts
+    ) {
         LocalDate cur = date;
         int guard = 0;
         while (guard++ < 366) {
             if (bizDays) {
-                cur = RowAssignmentPlanner.snapForwardToBusinessDay(cur);
+                cur = snapForward(cur, holidays);
             }
             if (!blackouts.contains(cur)) {
                 return cur;
@@ -211,6 +326,13 @@ final class IntervalSchedulePlanner {
             cur = cur.plusDays(1);
         }
         return cur;
+    }
+
+    private static LocalDate snapForward(LocalDate d, HolidayCalendarBitset holidays) {
+        if (holidays != null && !holidays.isEmpty()) {
+            return holidays.snapForwardToBusinessDay(d);
+        }
+        return RowAssignmentPlanner.snapForwardToBusinessDay(d);
     }
 
     private static String buildPartitionKey(

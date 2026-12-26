@@ -71,7 +71,7 @@ class CliGoldenContractTest {
         assertThat(rootHelp.stdout())
                 .contains("Usage: sdg")
                 .contains("--json", "-q, --quiet", "-v, --verbose", "--no-color", "-h, --help", "-V, --version")
-                .contains("init", "doctor", "inspect", "validate", "migrate-config", "diff", "plan", "profile", "apply-profile")
+                .contains("init", "doctor", "inspect", "validate", "migrate-config", "diff", "plan", "profile", "apply-profile", "apply-pack")
                 .contains("generate", "copy-mask", "rollback", "vend", "checkout", "release", "benchmark", "generate-completion");
 
         // Subcommand --help contracts
@@ -82,6 +82,8 @@ class CliGoldenContractTest {
         assertSubcommandHelp("doctor", "--drivers-dir", "--server-url", "--json");
         assertSubcommandHelp("generate", "-p, --project", "-f, --format", "-o, --output", "--seed", "--bulk-mode", "--report-json", "--report-md", "--json");
         assertSubcommandHelp("inspect", "-p, --project", "-d, --ddl", "--dialect", "--jdbc-url", "--json");
+        assertSubcommandHelp("init", "--pack", "--dialect", "--force", "--json");
+        assertSubcommandHelp("apply-pack", "-p, --project", "--pack", "--write", "--overwrite", "--json");
     }
 
     @Test

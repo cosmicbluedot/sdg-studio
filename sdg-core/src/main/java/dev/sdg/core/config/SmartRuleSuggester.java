@@ -74,8 +74,13 @@ public final class SmartRuleSuggester {
             // 1. Correlated PERSON_EMAIL group
             suggestPersonEmailGroup(table, tableKey, tc, correlatedClaimed, suggestions);
 
-            // 2. Correlated US_ADDRESS group
-            suggestUsAddressGroup(table, tableKey, tc, correlatedClaimed, suggestions);
+            // 2. Correlated LOCALE_IDENTITY (40 countries) or US_ADDRESS group
+            if (!SmartRuleExtraSuggester.suggestLocaleIdentityGroup(table, tableKey, tc, correlatedClaimed, suggestions)) {
+                suggestUsAddressGroup(table, tableKey, tc, correlatedClaimed, suggestions);
+            }
+
+            // 2b. PostgreSQL EXCLUDE USING gist -> NonOverlappingRangeConfig
+            SmartRuleExtraSuggester.suggestExclusionConstraints(table, tableKey, tc, suggestions);
 
             // 3. Per-column heuristics
             for (ColumnDef col : table.generatableColumns()) {
@@ -169,6 +174,9 @@ public final class SmartRuleSuggester {
                     ));
                 }
             }
+
+            // 6. Soft-delete cascades (COALESCE(parent.deleted_at, TODAY) + 1-col conditional NullGroup)
+            SmartRuleExtraSuggester.suggestSoftDeleteCascades(schema, table, tableKey, tc, suggestions);
         }
 
         return new SuggestionResult(cfg, suggestions);

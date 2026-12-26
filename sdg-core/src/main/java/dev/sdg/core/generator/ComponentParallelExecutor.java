@@ -59,6 +59,24 @@ final class ComponentParallelExecutor {
             int workerCount,
             BooleanSupplier isCancelled
     ) throws IOException {
+        return execute(
+                fullPlan, SyntheticDataGenerator.buildTableOrdinals(fullPlan),
+                config, rootSink, workspaceDir, existingKeyProvider,
+                runReferenceTime, rowPipeline, workerCount, isCancelled);
+    }
+
+    static ParallelRunOutcome execute(
+            GenerationPlan fullPlan,
+            Map<TableId, Integer> tableOrdinals,
+            ProjectConfig config,
+            RowSink rootSink,
+            Path workspaceDir,
+            ExistingKeyProvider existingKeyProvider,
+            LocalDateTime runReferenceTime,
+            RowGenerationPipeline rowPipeline,
+            int workerCount,
+            BooleanSupplier isCancelled
+    ) throws IOException {
         List<List<TablePlan>> components = fullPlan.components();
         int compCount = components.size();
 
@@ -132,7 +150,7 @@ final class ComponentParallelExecutor {
                 final List<ForeignKeyDef> compDeferred = deferredByComp.get(compIdx);
                 final List<IndexedInvariant> compInvariants = invariantsByComp.get(compIdx);
                 futures.add(pool.submit(() -> runSingleComponent(
-                        compIdx, compTables, compDeferred, compInvariants,
+                        compIdx, compTables, tableOrdinals, compDeferred, compInvariants,
                         config, rootSink, workspaceDir, existingKeyProvider,
                         runReferenceTime, rowPipeline, combinedCancelled)));
             }
@@ -205,6 +223,7 @@ final class ComponentParallelExecutor {
     private static ComponentResult runSingleComponent(
             int compIdx,
             List<TablePlan> compTables,
+            Map<TableId, Integer> tableOrdinals,
             List<ForeignKeyDef> compDeferred,
             List<IndexedInvariant> compInvariants,
             ProjectConfig config,
@@ -264,11 +283,12 @@ final class ComponentParallelExecutor {
                             table, tc, workspaceDir, retainedColumnsByTable, sink, acc, parentPools,
                             rollupTracker, invariantEvaluator, isCancelled);
                 } else {
+                    int tableOrdinal = tableOrdinals.getOrDefault(table.id(), 0);
                     totalRows += rowPipeline.generateTableRows(
-                            tp, tc, config, workspaceDir, runReferenceTime,
+                            tableOrdinal, tp, tc, config, workspaceDir, runReferenceTime,
                             retainedColumnsByTable, parentPools, marginalsByTable, deferredRowsByTable,
                             rollupTracker, invariantEvaluator, fidelityMonitor, sink, acc, isCancelled,
-                            dev.sdg.core.planner.ShardPlanner.TableShardSlice.IDENTITY);
+                            dev.sdg.core.planner.ShardPlanner.TableShardSlice.IDENTITY, projectionPlan);
                 }
 
                 acc.sealColumns();

@@ -1,0 +1,73 @@
+id: TELCO_CDR
+name: Telecom CDRs, Usage Slabs & Holidays
+domain: Telecommunications
+description: >
+  Telecommunications call & data usage pack combining US_FEDERAL holiday-aware
+  seasonal traffic curves, time-series network usage drift, TIERED_BRACKET
+  roaming/overage billing, and 40-country LOCALE_IDENTITY subscriber metadata.
+highlights:
+  - HolidayCalendarBitset (US_FEDERAL) applied to seasonal weekday-heavy traffic
+  - Progressive data overage rating via TIERED_BRACKET
+  - Per-subscriber autoregressive TimeSeriesDriftConfig on bandwidth usage
+  - 40-country LOCALE_IDENTITY with country-matched phone & timezone
+holidayCalendar:
+  presets:
+    - US_FEDERAL
+tables:
+  subscribers:
+    rows: 200
+    correlatedGroups:
+      - type: LOCALE_IDENTITY
+        columns:
+          country: country
+          currency: currency
+          phone: msisdn
+          postalCode: postal_code
+          timezone: timezone
+    columns:
+      activated_at:
+        type: RANGE
+        startDate: TODAY-730d
+        endDate: TODAY-30d
+        businessDaysOnly: true
+  cdr_records:
+    parentTable: subscribers
+    minPerParent: 5
+    maxPerParent: 12
+    columns:
+      event_date:
+        type: RANGE
+        startDate: parent.activated_at
+        endDate: COALESCE(parent.terminated_at, TODAY)
+        businessDaysOnly: true
+        distribution: SEASONAL
+        seasonalPattern:
+          preset: BUSINESS_HOURS
+      data_mb:
+        type: RANGE
+        min: 1.00
+        max: 25000.00
+        scale: 2
+        distribution: LOG_NORMAL
+      overage_charge:
+        type: TIERED_BRACKET
+        inputColumn: data_mb
+        scale: 2
+        brackets:
+          - upTo: 2000
+            rate: 0.00
+            flatFee: 0.00
+          - upTo: 10000
+            rate: 0.015
+            flatFee: 5.00
+          - rate: 0.025
+    timeSeriesDrifts:
+      - name: signal_latency_drift
+        column: latency_ms
+        partitionBy: subscriber_id
+        autocorrelation: 0.85
+        driftPerStep: 0.5
+        shockStdDev: 3.0
+        min: 5.0
+        max: 250.0
+        initialValue: 25.0

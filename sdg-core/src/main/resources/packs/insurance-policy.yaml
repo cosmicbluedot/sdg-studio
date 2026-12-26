@@ -1,0 +1,104 @@
+id: INSURANCE_POLICY
+name: Insurance Policies & Heavy-Tail Claims
+domain: Insurance
+description: >
+  Property & casualty insurance pack with Student-t heavy-tail loss copulas,
+  O(1) truncated inequality bounds (net_claim <= gross_claim), Markov policy
+  endorsement workflows, and COALESCE cancellation-bounded schedules.
+highlights:
+  - Student-t heavy tail copula (tailDegreesOfFreedom = 4.0) with O(1) truncated orderConstraints
+  - Markov policy state machine (ISSUED -> ENDORSED -> RENEWED / CANCELLED)
+  - Non-overlapping policy terms bounded by COALESCE(parent.cancelled_at, TODAY+365d)
+tables:
+  policyholders:
+    rows: 200
+    correlatedGroups:
+      - type: PERSON_EMAIL
+        columns:
+          firstName: first_name
+          lastName: last_name
+          email: email
+      - type: LOCALE_IDENTITY
+        columns:
+          country: country
+          currency: currency
+          phone: phone
+          postalCode: postal_code
+  policies:
+    parentTable: policyholders
+    minPerParent: 1
+    maxPerParent: 3
+    nonOverlappingRanges:
+      - name: non_overlapping_policy_terms
+        partitionColumns:
+          - policyholder_id
+        startColumn: effective_date
+        endColumn: expiration_date
+        minDurationDays: 180
+        maxDurationDays: 365
+        maxConcurrent: 1
+        maxEndDateExpression: COALESCE(parent.cancelled_at, TODAY+365d)
+    stateMachine:
+      stateColumn: status
+      sequenceColumn: version_no
+      dateColumn: updated_at
+      initialState: ISSUED
+      states:
+        - name: ISSUED
+          dayGapMin: 5
+          dayGapMax: 60
+          transitions:
+            - to: ENDORSED
+              weight: 75
+            - to: CANCELLED
+              weight: 25
+        - name: ENDORSED
+          dayGapMin: 30
+          dayGapMax: 180
+          transitions:
+            - to: RENEWED
+              weight: 100
+        - name: RENEWED
+          terminal: true
+        - name: CANCELLED
+          terminal: true
+  insurance_claims:
+    parentTable: policies
+    minPerParent: 0
+    maxPerParent: 4
+    columns:
+      claim_gross:
+        type: RANGE
+        min: 500.00
+        max: 150000.00
+        scale: 2
+        distribution: LOG_NORMAL
+      claim_paid:
+        type: RANGE
+        min: 0.00
+        max: 150000.00
+        scale: 2
+        distribution: LOG_NORMAL
+      deductible:
+        type: RANGE
+        min: 250.00
+        max: 5000.00
+        scale: 2
+    linkedColumns:
+      - name: claim_severity_heavy_tail
+        columns:
+          - deductible
+          - claim_paid
+          - claim_gross
+        tailDegreesOfFreedom: 4.0
+        correlations:
+          - columnA: claim_paid
+            columnB: claim_gross
+            r: 0.88
+          - columnA: deductible
+            columnB: claim_paid
+            r: -0.25
+        orderConstraints:
+          - lowerColumn: claim_paid
+            upperColumn: claim_gross
+            strict: false

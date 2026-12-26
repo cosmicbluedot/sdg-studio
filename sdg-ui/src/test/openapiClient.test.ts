@@ -10,7 +10,7 @@ import {
 describe('OpenAPI 3.1 typed API client', () => {
   it('exposes generated OpenAPI version metadata and complete DTO schema count', () => {
     expect(OPENAPI_SPEC_VERSION).toBe('3.1.0');
-    expect(OPENAPI_API_VERSION).toBe('0.7.0');
+    expect(OPENAPI_API_VERSION).toBe('0.8.0');
     expect(OPENAPI_SCHEMA_COUNT).toBeGreaterThanOrEqual(37);
     const sampleRun: OpenApiSchema<'RunStatus'> = {
       runId: 'run-1',
@@ -195,6 +195,98 @@ describe('OpenAPI 3.1 typed API client', () => {
       const [repUrl, repInit] = fetchMock.mock.calls[1];
       expect(repUrl).toBe('/api/v1/projects/demo/copy-mask/policy-report');
       expect(repInit?.method).toBe('POST');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('lists and applies domain packs via packsApi and forwards chaosConfig on startGeneration', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            packs: [
+              {
+                id: 'BANKING_LEDGER',
+                slug: 'banking-ledger',
+                name: 'Banking Ledger',
+                domain: 'Finance',
+                description: 'Double-entry ledger pack',
+                highlights: ['RunningBalance'],
+                tables: ['ledger_entries'],
+                holidayPresets: ['NYSE'],
+                ruleCount: 4,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            packId: 'BANKING_LEDGER',
+            packName: 'Banking Ledger',
+            tablesUpdated: 1,
+            rulesAdded: 4,
+            rulesOverwritten: 0,
+            appliedSummaries: ['Added stateAccumulators on ledger_entries'],
+            saved: true,
+            version: 2,
+            config: {
+              name: 'demo',
+              dialect: 'POSTGRESQL',
+              seed: 42,
+              defaultRows: 100,
+              edgeCaseRate: 0,
+              chunkCommitSize: 1000,
+              ddlFiles: [],
+              tables: {},
+            },
+            issues: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            runId: 'run-chaos-1',
+            workspace: 'demo',
+            status: 'PENDING',
+            startedAt: '2026-01-01T00:00:00Z',
+            finishedAt: null,
+            formats: ['CSV'],
+            currentTable: null,
+            rowsEmitted: 0,
+            hasManifest: false,
+            exportedFiles: [],
+            qualityReport: null,
+            error: null,
+          }),
+          { status: 202, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const catalog = await api.listPacks();
+      expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/v1/packs', undefined);
+      expect(catalog.packs[0].id).toBe('BANKING_LEDGER');
+
+      const applied = await api.applyPack('demo', { packId: 'BANKING_LEDGER', save: true });
+      expect(applied.rulesAdded).toBe(4);
+      expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/projects/demo/packs/apply');
+
+      await api.startGeneration('demo', {
+        formats: ['CSV'],
+        chaosConfig: { enabled: true, rate: 0.05, modes: ['BAD_DATE_FORMAT'] },
+      });
+      expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toMatchObject({
+        formats: ['CSV'],
+        chaosConfig: { enabled: true, rate: 0.05, modes: ['BAD_DATE_FORMAT'] },
+      });
     } finally {
       vi.unstubAllGlobals();
     }

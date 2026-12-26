@@ -1,4 +1,5 @@
 export * from './generated/openapi-types';
+export * from './types/chaosAndPackTypes';
 export * from './types/rulesTypes';
 export * from './types/runAndMaskingTypes';
 export * from './types/schemaTypes';

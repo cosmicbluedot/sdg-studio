@@ -21,6 +21,9 @@ final class VirtualSequencePool extends AbstractList<Map<String, Object>> implem
     private final String columnName;
     private final String columnNameLower;
     private final boolean longType;
+    private final long lineageSalt;
+    private final long lineageStart;
+    private final long lineageStride;
 
     private boolean virtualMode = true;
     private long first;
@@ -29,10 +32,23 @@ final class VirtualSequencePool extends AbstractList<Map<String, Object>> implem
     private ColumnarRowPool spilled;
 
     VirtualSequencePool(TableDef table, ColumnDef pkColumn) {
+        this(table, pkColumn, 0L, 0L, 1L);
+    }
+
+    VirtualSequencePool(
+            TableDef table,
+            ColumnDef pkColumn,
+            long lineageSalt,
+            long lineageStart,
+            long lineageStride
+    ) {
         this.table = table;
         this.columnName = pkColumn.name();
         this.columnNameLower = this.columnName.toLowerCase(Locale.ROOT);
         this.longType = pkColumn.logicalType() == LogicalType.BIGINT;
+        this.lineageSalt = lineageSalt;
+        this.lineageStart = lineageStart;
+        this.lineageStride = lineageStride;
     }
 
     static boolean isEligible(TableDef table, Collection<String> retainedColumns, boolean hasSelfRefFks) {
@@ -73,15 +89,31 @@ final class VirtualSequencePool extends AbstractList<Map<String, Object>> implem
 
     @Override
     public void addProjected(IndexedRow row, int[] layoutIndices) {
+        addProjected(row, layoutIndices, CounterRng.mix64(size()));
+    }
+
+    @Override
+    public void addProjected(IndexedRow row, int[] layoutIndices, long lineageUid) {
         if (!virtualMode) {
-            spilled.addProjected(row, layoutIndices);
+            spilled.addProjected(row, layoutIndices, lineageUid);
             return;
         }
         int srcIdx = layoutIndices[0];
         Object val = srcIdx >= 0 ? row.getByIndex(srcIdx) : row.getIgnoreCase(columnName);
-        if (!tryAppendVirtual(val)) {
-            spillAndAppend(val);
+        if (lineageUid != expectedLineageUid(count) || !tryAppendVirtual(val)) {
+            spillAndAppend(val, lineageUid);
         }
+    }
+
+    @Override
+    public long getLineageUid(int rowIndex) {
+        if (!virtualMode) {
+            return spilled.getLineageUid(rowIndex);
+        }
+        if (rowIndex < 0 || rowIndex >= count) {
+            throw new IndexOutOfBoundsException("Row index " + rowIndex + " out of bounds for size " + count);
+        }
+        return expectedLineageUid(rowIndex);
     }
 
     @Override
@@ -89,9 +121,10 @@ final class VirtualSequencePool extends AbstractList<Map<String, Object>> implem
         if (!virtualMode) {
             return spilled.add(row);
         }
+        long expectedUid = expectedLineageUid(count);
         Object val = row != null ? CaseInsensitiveRowView.getCI(row, columnName) : null;
         if (!tryAppendVirtual(val)) {
-            spillAndAppend(val);
+            spillAndAppend(val, expectedUid);
         }
         return true;
     }
@@ -149,12 +182,16 @@ final class VirtualSequencePool extends AbstractList<Map<String, Object>> implem
         return false;
     }
 
-    private void spillAndAppend(Object failingValue) {
+    private long expectedLineageUid(int rowIndex) {
+        return CounterRng.mix64(lineageSalt ^ (lineageStart + ((long) rowIndex * lineageStride)));
+    }
+
+    private void spillAndAppend(Object failingValue, long failingLineageUid) {
         ColumnarRowPool pool = new ColumnarRowPool(table, List.of(columnName));
         for (int i = 0; i < count; i++) {
-            pool.add(Collections.singletonMap(columnName, valueAtVirtual(i)));
+            pool.addWithLineage(Collections.singletonMap(columnName, valueAtVirtual(i)), expectedLineageUid(i));
         }
-        pool.add(Collections.singletonMap(columnName, failingValue));
+        pool.addWithLineage(Collections.singletonMap(columnName, failingValue), failingLineageUid);
         this.spilled = pool;
         this.virtualMode = false;
     }

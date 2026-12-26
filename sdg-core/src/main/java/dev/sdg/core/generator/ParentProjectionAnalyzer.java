@@ -35,8 +35,17 @@ final class ParentProjectionAnalyzer {
 
     record ProjectionPlan(
             Map<TableId, Set<String>> retainedColumnsByTable,
-            Map<TableId, Integer> lastConsumerIndexByParent
+            Map<TableId, Integer> lastConsumerIndexByParent,
+            Map<TableId, TablePlan> tablePlansById,
+            Map<TableId, Set<String>> multiHopPathsByTable
     ) {
+        ProjectionPlan(
+                Map<TableId, Set<String>> retainedColumnsByTable,
+                Map<TableId, Integer> lastConsumerIndexByParent
+        ) {
+            this(retainedColumnsByTable, lastConsumerIndexByParent, Map.of(), Map.of());
+        }
+
         Set<String> retainedColumns(TableId id) {
             return retainedColumnsByTable.getOrDefault(id, Set.of());
         }
@@ -52,10 +61,14 @@ final class ParentProjectionAnalyzer {
     static ProjectionPlan analyze(GenerationPlan plan, ProjectConfig config) {
         Map<TableId, Set<String>> retained = new HashMap<>();
         Map<TableId, Integer> lastConsumer = new HashMap<>();
+        Map<TableId, Set<String>> multiHopPaths = new HashMap<>();
         List<TablePlan> order = plan.insertOrder();
         Map<TableId, Integer> stepByTableId = new HashMap<>(order.size() * 2);
+        Map<TableId, TablePlan> plansById = new HashMap<>(order.size() * 2);
         for (int i = 0; i < order.size(); i++) {
-            stepByTableId.put(order.get(i).table().id(), i);
+            TablePlan tp = order.get(i);
+            stepByTableId.put(tp.table().id(), i);
+            plansById.put(tp.table().id(), tp);
         }
 
         for (int idx = 0; idx < order.size(); idx++) {
@@ -92,22 +105,33 @@ final class ParentProjectionAnalyzer {
                         });
             }
 
-            // 2b. Tenant-scoped / diamond-consistent ("same-owner") foreign keys
+            // 2b. Tenant-scoped / diamond-consistent ("same-owner") foreign keys (including m-hop dotted paths)
             for (ScopedForeignKeyConfig sfk : tc.getScopedForeignKeys()) {
+                scanPathRef(sfk.getLocalColumn(), tp, drivingFk, retained, lastConsumer, stepIdx, plansById, multiHopPaths);
                 tp.activeForeignKeys().stream()
                         .filter(fk -> matchesColumns(fk.sourceColumns(), sfk.getFkColumns()))
                         .findFirst()
                         .ifPresent(fk -> {
-                            addRetained(retained, fk.targetTable(), List.of(sfk.getMatchColumn()));
+                            String match = sfk.getMatchColumn();
+                            if (match != null && match.indexOf('.') >= 0) {
+                                TablePlan targetTp = plansById.get(fk.targetTable());
+                                scanMultiHopMatchOnTarget(targetTp, match, retained, lastConsumer, stepIdx, plansById);
+                            } else {
+                                addRetained(retained, fk.targetTable(), List.of(match));
+                            }
                             markConsumer(lastConsumer, fk.targetTable(), stepIdx);
                         });
             }
 
-            // 3. Polymorphic foreign keys
+            // 3. Polymorphic foreign keys (including tenant-scoped matchColumn/localColumn)
             for (TableConfig.PolymorphicForeignKeyConfig pfk : tc.getPolymorphicForeignKeys()) {
+                scanPathRef(pfk.getLocalColumn(), tp, drivingFk, retained, lastConsumer, stepIdx, plansById, multiHopPaths);
                 for (TableConfig.PolymorphicTarget pt : pfk.getTargets().values()) {
                     TableId ptId = TableId.parse(pt.getTable(), table.id().dataSource(), table.id().schema());
                     addRetained(retained, ptId, List.of(pt.getColumn()));
+                    if (pfk.getMatchColumn() != null && !pfk.getMatchColumn().isBlank()) {
+                        addRetained(retained, ptId, List.of(pfk.getMatchColumn()));
+                    }
                     markConsumer(lastConsumer, ptId, stepIdx);
                 }
             }
@@ -116,7 +140,7 @@ final class ParentProjectionAnalyzer {
             for (ParentCardinalityRuleConfig rule : tc.getParentCardinalityRules()) {
                 scanExpression(rule.getWhen(), tp, drivingFk, retained, lastConsumer, stepIdx);
                 for (ColumnRuleConfig ov : rule.getColumnOverrides().values()) {
-                    scanColumnRule(ov, tp, drivingFk, retained, lastConsumer, stepIdx);
+                    scanColumnRule(ov, tp, drivingFk, retained, lastConsumer, stepIdx, plansById, multiHopPaths);
                 }
             }
 
@@ -128,7 +152,7 @@ final class ParentProjectionAnalyzer {
                 for (LifecycleChainConfig.LifecycleStepConfig step : lc.getSteps()) {
                     scanExpression(step.getWhen(), tp, lcFk, retained, lastConsumer, stepIdx);
                     for (ColumnRuleConfig ov : step.getColumnOverrides().values()) {
-                        scanColumnRule(ov, tp, lcFk, retained, lastConsumer, stepIdx);
+                        scanColumnRule(ov, tp, lcFk, retained, lastConsumer, stepIdx, plansById, multiHopPaths);
                     }
                 }
             }
@@ -140,7 +164,7 @@ final class ParentProjectionAnalyzer {
                 scanExpression(sm.getAnchorDateExpression(), tp, smFk, retained, lastConsumer, stepIdx);
                 for (StateMachineConfig.StateConfig state : sm.getStates()) {
                     for (ColumnRuleConfig ov : state.getColumnOverrides().values()) {
-                        scanColumnRule(ov, tp, smFk, retained, lastConsumer, stepIdx);
+                        scanColumnRule(ov, tp, smFk, retained, lastConsumer, stepIdx, plansById, multiHopPaths);
                     }
                     for (StateMachineConfig.TransitionConfig tr : state.getTransitions()) {
                         scanExpression(tr.getWhen(), tp, smFk, retained, lastConsumer, stepIdx);
@@ -148,16 +172,17 @@ final class ParentProjectionAnalyzer {
                 }
             }
 
-            // 5c. Non-Overlapping Date Intervals (anchorDateExpression)
+            // 5c. Non-Overlapping Date Intervals (anchorDateExpression, maxEndDateExpression)
             for (NonOverlappingRangeConfig nr : tc.getNonOverlappingRanges()) {
                 ForeignKeyDef nrFk = resolveDrivingFk(tp, nr.getParentTable(), tc.getParentTable());
-                scanExpression(nr.getAnchorDateExpression(), tp, nrFk, retained, lastConsumer, stepIdx);
+                scanDateExprOrRef(nr.getAnchorDateExpression(), tp, nrFk, retained, lastConsumer, stepIdx, plansById, multiHopPaths);
+                scanDateExprOrRef(nr.getMaxEndDateExpression(), tp, nrFk, retained, lastConsumer, stepIdx, plansById, multiHopPaths);
             }
 
             // 5d. Linked Columns (Conditional Gaussian / Student-t Copula parent conditioning & sibling consistency)
             for (LinkedColumnsConfig lcGroup : tc.getLinkedColumns()) {
                 for (String pRef : lcGroup.effectiveParentColumns()) {
-                    scanPathRef(pRef, tp, drivingFk, retained, lastConsumer, stepIdx);
+                    scanPathRef(pRef, tp, drivingFk, retained, lastConsumer, stepIdx, plansById, multiHopPaths);
                 }
                 if (lcGroup.getWithinParentConsistency() != null && lcGroup.getWithinParentConsistency() > 0.0
                         && drivingFk != null) {
@@ -175,7 +200,7 @@ final class ParentProjectionAnalyzer {
             for (TimeSeriesDriftConfig ts : tc.getTimeSeriesDrifts()) {
                 scanExpression(ts.getInitialExpression(), tp, drivingFk, retained, lastConsumer, stepIdx);
                 if (ts.getPartitionBy() != null && !ts.getPartitionBy().isBlank()) {
-                    scanPathRef(ts.getPartitionBy(), tp, drivingFk, retained, lastConsumer, stepIdx);
+                    scanPathRef(ts.getPartitionBy(), tp, drivingFk, retained, lastConsumer, stepIdx, plansById, multiHopPaths);
                 } else if (drivingFk != null) {
                     addRetained(retained, drivingFk.targetTable(), drivingFk.targetColumns());
                     markConsumer(lastConsumer, drivingFk.targetTable(), stepIdx);
@@ -185,14 +210,26 @@ final class ParentProjectionAnalyzer {
             // 5g. Joint Categorical Dependencies (CPT)
             for (CategoricalDependencyConfig cd : tc.getCategoricalDependencies()) {
                 for (String given : cd.getGivenColumns()) {
-                    scanPathRef(given, tp, drivingFk, retained, lastConsumer, stepIdx);
+                    scanPathRef(given, tp, drivingFk, retained, lastConsumer, stepIdx, plansById, multiHopPaths);
                 }
             }
 
-            // 6. Sibling splits (targetTotalExpression)
+            // 6. Sibling splits (targetTotalExpression, when)
             for (SiblingSplitConfig split : tc.getSiblingSplits()) {
                 ForeignKeyDef splitFk = resolveDrivingFk(tp, split.getParentTable(), tc.getParentTable());
+                scanExpression(split.getWhen(), tp, splitFk, retained, lastConsumer, stepIdx);
                 scanExpression(split.getTargetTotalExpression(), tp, splitFk, retained, lastConsumer, stepIdx);
+            }
+
+            // 6b. Running balance stateAccumulators
+            for (LedgerAccumulatorConfig la : tc.getStateAccumulators()) {
+                ForeignKeyDef laFk = resolveDrivingFk(tp, la.getParentTable(), tc.getParentTable());
+                scanExpression(la.getInitialBalanceExpression(), tp, laFk, retained, lastConsumer, stepIdx);
+                scanExpression(la.getMinBalanceExpression(), tp, laFk, retained, lastConsumer, stepIdx);
+                scanExpression(la.getMaxBalanceExpression(), tp, laFk, retained, lastConsumer, stepIdx);
+                for (String pc : la.getPartitionColumns()) {
+                    scanPathRef(pc, tp, laFk, retained, lastConsumer, stepIdx, plansById, multiHopPaths);
+                }
             }
 
             // 7. Row invariants
@@ -208,11 +245,11 @@ final class ParentProjectionAnalyzer {
             // 9. Column rules (including templates & nested CONDITIONAL branches)
             for (ColumnDef col : table.columns()) {
                 config.resolveColumnRule(table.id(), col.name()).ifPresent(rule ->
-                        scanColumnRule(rule, tp, drivingFk, retained, lastConsumer, stepIdx));
+                        scanColumnRule(rule, tp, drivingFk, retained, lastConsumer, stepIdx, plansById, multiHopPaths));
             }
             for (TableConfig.ScenarioConfig sc : tc.getScenarios()) {
                 for (ColumnRuleConfig ov : sc.getColumnOverrides().values()) {
-                    scanColumnRule(ov, tp, drivingFk, retained, lastConsumer, stepIdx);
+                    scanColumnRule(ov, tp, drivingFk, retained, lastConsumer, stepIdx, plansById, multiHopPaths);
                 }
             }
         }
@@ -260,7 +297,7 @@ final class ParentProjectionAnalyzer {
             }
         }
 
-        return new ProjectionPlan(retained, lastConsumer);
+        return new ProjectionPlan(retained, lastConsumer, Map.copyOf(plansById), Map.copyOf(multiHopPaths));
     }
 
     static ForeignKeyDef resolveDrivingFk(TablePlan tp, TableConfig tc) {
@@ -299,30 +336,53 @@ final class ParentProjectionAnalyzer {
             ForeignKeyDef drivingFk,
             Map<TableId, Set<String>> retained,
             Map<TableId, Integer> lastConsumer,
-            int consumerIdx
+            int consumerIdx,
+            Map<TableId, TablePlan> plansById,
+            Map<TableId, Set<String>> multiHopPaths
     ) {
         if (rule == null) return;
         scanExpression(rule.getWhen(), tp, drivingFk, retained, lastConsumer, consumerIdx);
         scanExpression(rule.getExpression(), tp, drivingFk, retained, lastConsumer, consumerIdx);
-        scanExpression(rule.getStartDate(), tp, drivingFk, retained, lastConsumer, consumerIdx);
-        scanExpression(rule.getEndDate(), tp, drivingFk, retained, lastConsumer, consumerIdx);
-        scanPathRef(rule.getAfterColumn(), tp, drivingFk, retained, lastConsumer, consumerIdx);
-        scanColumnRule(rule.getThenRule(), tp, drivingFk, retained, lastConsumer, consumerIdx);
+        scanDateExprOrRef(rule.getStartDate(), tp, drivingFk, retained, lastConsumer, consumerIdx, plansById, multiHopPaths);
+        scanDateExprOrRef(rule.getEndDate(), tp, drivingFk, retained, lastConsumer, consumerIdx, plansById, multiHopPaths);
+        scanPathRef(rule.getAfterColumn(), tp, drivingFk, retained, lastConsumer, consumerIdx, plansById, multiHopPaths);
+        scanColumnRule(rule.getThenRule(), tp, drivingFk, retained, lastConsumer, consumerIdx, plansById, multiHopPaths);
         if (rule.getCases() != null) {
             for (ColumnRuleConfig.ConditionalBranch br : rule.getCases()) {
                 if (br == null) continue;
                 scanExpression(br.getWhen(), tp, drivingFk, retained, lastConsumer, consumerIdx);
-                scanColumnRule(br.getThenRule(), tp, drivingFk, retained, lastConsumer, consumerIdx);
+                scanColumnRule(br.getThenRule(), tp, drivingFk, retained, lastConsumer, consumerIdx, plansById, multiHopPaths);
             }
         }
-        scanColumnRule(rule.getElseRule(), tp, drivingFk, retained, lastConsumer, consumerIdx);
+        scanColumnRule(rule.getElseRule(), tp, drivingFk, retained, lastConsumer, consumerIdx, plansById, multiHopPaths);
         if (rule.getVariants() != null) {
             for (ColumnRuleConfig.WeightedVariant v : rule.getVariants()) {
                 if (v != null) {
-                    scanColumnRule(v.getRule(), tp, drivingFk, retained, lastConsumer, consumerIdx);
+                    scanColumnRule(v.getRule(), tp, drivingFk, retained, lastConsumer, consumerIdx, plansById, multiHopPaths);
                 }
             }
         }
+    }
+
+    private static void scanDateExprOrRef(
+            String expr,
+            TablePlan tp,
+            ForeignKeyDef drivingFk,
+            Map<TableId, Set<String>> retained,
+            Map<TableId, Integer> lastConsumer,
+            int consumerIdx,
+            Map<TableId, TablePlan> plansById,
+            Map<TableId, Set<String>> multiHopPaths
+    ) {
+        if (expr == null || expr.isBlank()) return;
+        String trimmed = expr.trim();
+        if (trimmed.toLowerCase(Locale.ROOT).startsWith("coalesce(") && trimmed.endsWith(")")) {
+            for (String arg : DynamicDateParser.splitCoalesceArgs(trimmed)) {
+                scanDateExprOrRef(arg, tp, drivingFk, retained, lastConsumer, consumerIdx, plansById, multiHopPaths);
+            }
+            return;
+        }
+        scanPathRef(trimmed, tp, drivingFk, retained, lastConsumer, consumerIdx, plansById, multiHopPaths);
     }
 
     private static void scanExpression(
@@ -358,7 +418,9 @@ final class ParentProjectionAnalyzer {
             ForeignKeyDef drivingFk,
             Map<TableId, Set<String>> retained,
             Map<TableId, Integer> lastConsumer,
-            int consumerIdx
+            int consumerIdx,
+            Map<TableId, TablePlan> plansById,
+            Map<TableId, Set<String>> multiHopPaths
     ) {
         if (path == null || path.isBlank()) return;
         String trimmed = path.trim();
@@ -376,7 +438,47 @@ final class ParentProjectionAnalyzer {
             });
             return;
         }
+        MultiHopPathResolver.ParsedChain chain = MultiHopPathResolver.parseChain(tp, drivingFk, trimmed, plansById);
+        if (chain != null && chain.hops().size() >= 2) {
+            retainChain(chain, retained, lastConsumer, consumerIdx);
+            multiHopPaths.computeIfAbsent(tp.table().id(), _ -> new LinkedHashSet<>()).add(trimmed);
+            return;
+        }
         scanExpression(trimmed, tp, drivingFk, retained, lastConsumer, consumerIdx);
+    }
+
+    private static void scanMultiHopMatchOnTarget(
+            TablePlan targetTp,
+            String matchPath,
+            Map<TableId, Set<String>> retained,
+            Map<TableId, Integer> lastConsumer,
+            int consumerIdx,
+            Map<TableId, TablePlan> plansById
+    ) {
+        if (targetTp == null || matchPath == null) return;
+        MultiHopPathResolver.ParsedChain chain = MultiHopPathResolver.parseChain(targetTp, null, matchPath, plansById);
+        if (chain == null || chain.hops().isEmpty()) return;
+        addRetained(retained, targetTp.table().id(), chain.hops().getFirst().fk().sourceColumns());
+        retainChain(chain, retained, lastConsumer, consumerIdx);
+    }
+
+    private static void retainChain(
+            MultiHopPathResolver.ParsedChain chain,
+            Map<TableId, Set<String>> retained,
+            Map<TableId, Integer> lastConsumer,
+            int consumerIdx
+    ) {
+        List<MultiHopPathResolver.HopStep> hops = chain.hops();
+        for (int i = 0; i < hops.size(); i++) {
+            MultiHopPathResolver.HopStep hop = hops.get(i);
+            addRetained(retained, hop.targetTable(), hop.fk().targetColumns());
+            if (i + 1 < hops.size()) {
+                addRetained(retained, hop.targetTable(), hops.get(i + 1).fk().sourceColumns());
+            } else {
+                addRetained(retained, hop.targetTable(), List.of(chain.terminalAttr()));
+            }
+            markConsumer(lastConsumer, hop.targetTable(), consumerIdx);
+        }
     }
 
     private static Optional<TableId> resolveFkTargetByKey(TablePlan tp, String fkKey) {

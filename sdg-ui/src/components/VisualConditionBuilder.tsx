@@ -244,6 +244,7 @@ export function VisualConditionBuilder({
       {advanced || !hasOptions ? (
         <TextInput
           size="xs"
+          aria-label={`${label} expression`}
           disabled={disabled}
           placeholder={
             variable === 'parent'
@@ -258,6 +259,13 @@ export function VisualConditionBuilder({
           {!lockedColumn && (
             <Select
               size="xs"
+              aria-label={
+                variable === 'parent'
+                  ? parentSources && parentSources.length > 1
+                    ? 'Pick column from any parent table'
+                    : 'Pick parent column'
+                  : 'Pick column'
+              }
               placeholder={
                 variable === 'parent'
                   ? parentSources && parentSources.length > 1
@@ -282,6 +290,7 @@ export function VisualConditionBuilder({
           )}
           <Select
             size="xs"
+            aria-label="Condition operator"
             disabled={disabled || !colKey}
             data={OPERATORS}
             value={op}
@@ -295,6 +304,7 @@ export function VisualConditionBuilder({
           {effectiveRhsMode === 'column' ? (
             <Select
               size="xs"
+              aria-label="Pick column to compare"
               placeholder="Pick column to compare"
               searchable
               disabled={disabled || !colKey}
@@ -309,6 +319,7 @@ export function VisualConditionBuilder({
           ) : (
             <TextInput
               size="xs"
+              aria-label="Condition value"
               disabled={disabled || !colKey}
               placeholder={placeholderValue}
               value={parsed?.rhsIsColumn ? '' : val}

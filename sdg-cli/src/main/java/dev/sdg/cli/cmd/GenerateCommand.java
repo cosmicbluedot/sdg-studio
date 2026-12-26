@@ -3,6 +3,7 @@ package dev.sdg.cli.cmd;
 import dev.sdg.cli.CliContext;
 import dev.sdg.cli.SdgCli;
 import dev.sdg.cli.SecretResolver;
+import dev.sdg.core.config.ChaosConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
 import dev.sdg.core.config.ShardConfig;
@@ -70,6 +71,9 @@ public final class GenerateCommand implements Callable<Integer> {
     @Option(names = "--allow-prod-override", description = "Explicitly allow writing to protected production host patterns") boolean allowProdOverride;
     @Option(names = "--report-json", description = "Path to write Quality Report JSON") Path reportJson;
     @Option(names = "--report-md", description = "Path to write Quality Report Markdown") Path reportMd;
+    @Option(names = "--chaos-rate", description = "Override outer-loop chaos injection rate (0.0..0.5; >0 enables chaos)") Double chaosRate;
+    @Option(names = "--chaos-mode", split = ",", description = "Comma-separated chaos modes (${COMPLETION-CANDIDATES})") List<ChaosConfig.ChaosMode> chaosModes;
+    @Option(names = "--allow-constraint-violations", description = "Allow exporting chaos-mutated streams to JDBC sinks") boolean allowConstraintViolations;
 
     @Override
     public Integer call() throws Exception {
@@ -83,6 +87,8 @@ public final class GenerateCommand implements Callable<Integer> {
         ProjectConfig cfg = loader.load(projectFile);
         if (seedOverride != null) cfg.setSeed(seedOverride);
         if (workers != null) cfg.setWorkers(workers);
+        applyChaosOverrides(cfg);
+        JdbcChaosGuard.assertSafeForJdbc(cfg.getChaos(), formats.contains(ExportFormat.JDBC));
 
         Path effectiveOutputDir = outputDir;
         if (shardCount > 1) {
@@ -149,7 +155,8 @@ public final class GenerateCommand implements Callable<Integer> {
                             parquetCompression,
                             parquetLogicalTypes
                                     ? ParquetExporter.ParquetTypeMode.NATIVE_LOGICAL
-                                    : ParquetExporter.ParquetTypeMode.STRING_COMPAT));
+                                    : ParquetExporter.ParquetTypeMode.STRING_COMPAT,
+                            cfg.getChaos()));
                 }
             }
             RowSink progress = ctx.progressSink(expectedRows);
@@ -192,6 +199,12 @@ public final class GenerateCommand implements Callable<Integer> {
                 if (jdbcExporter != null && jdbcExporter.manifestPath() != null) {
                     ctx.info("Rollback manifest: " + jdbcExporter.manifestPath());
                 }
+                if (report.chaosManifest() != null && report.chaosManifest().enabled()) {
+                    ctx.info(String.format("Chaos injected: %d fault(s) across %d rows (modes=%s)",
+                            report.chaosManifest().totalInjections(),
+                            report.chaosManifest().totalRowsObserved(),
+                            report.chaosManifest().countsByMode()));
+                }
                 if (!report.allAssertionsPassed()) {
                     ctx.error(ctx.errTag("Quality-gate assertions FAILED:"));
                     for (QualityReport.AssertionResult ar : report.assertions()) {
@@ -205,6 +218,26 @@ public final class GenerateCommand implements Callable<Integer> {
         } finally {
             if (jdbcConn != null) jdbcConn.close();
         }
+    }
+
+    private void applyChaosOverrides(ProjectConfig cfg) {
+        if (chaosRate == null && (chaosModes == null || chaosModes.isEmpty()) && !allowConstraintViolations) {
+            return;
+        }
+        ChaosConfig chaos = cfg.getChaos() != null ? cfg.getChaos() : new ChaosConfig();
+        if (chaosRate != null) {
+            chaos.setRate(chaosRate);
+            chaos.setEnabled(chaosRate > 0.0);
+        } else if (chaosModes != null && !chaosModes.isEmpty()) {
+            chaos.setEnabled(true);
+        }
+        if (chaosModes != null && !chaosModes.isEmpty()) {
+            chaos.setModes(chaosModes);
+        }
+        if (allowConstraintViolations) {
+            chaos.setAllowConstraintViolations(true);
+        }
+        cfg.setChaos(chaos);
     }
 
     private static int resolveShardIndex(Integer explicitIndex) {

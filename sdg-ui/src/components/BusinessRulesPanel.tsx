@@ -36,7 +36,10 @@ export type BusinessRuleSectionId =
   | 'null-groups'
   | 'time-series'
   | 'cat-deps'
-  | 'hierarchy';
+  | 'hierarchy'
+  | 'state-accumulators'
+  | 'dag-edges'
+  | 'polymorphic-fk';
 
 interface BusinessRulesPanelProps {
   workspace?: string;
@@ -251,6 +254,9 @@ export function BusinessRulesPanel({
           timeSeriesDrifts: nextTc.timeSeriesDrifts,
           categoricalDependencies: nextTc.categoricalDependencies,
           selfRefHierarchy: nextTc.selfRefHierarchy,
+          stateAccumulators: nextTc.stateAccumulators,
+          dagEdges: nextTc.dagEdges,
+          polymorphicForeignKeys: nextTc.polymorphicForeignKeys,
         });
         showUndoDeleteNotification(desc, prevSnapshot);
       },
