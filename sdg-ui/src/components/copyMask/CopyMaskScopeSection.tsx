@@ -195,11 +195,17 @@ export function CopyMaskScopeSection({
           )}
 
           <Group align="flex-end" justify="space-between" wrap="wrap" gap="md">
-            <Group align="flex-end" gap="sm" wrap="wrap">
+            <Group
+              align="flex-end"
+              gap="sm"
+              wrap="wrap"
+              style={masking.subset?.enabled ? { opacity: 0.65 } : undefined}
+            >
               <NumberInput
                 size="xs"
                 w={210}
                 label="Max Rows to Migrate / Table"
+                description={masking.subset?.enabled ? 'Overridden by Smart Subsetting Anchor Slice' : undefined}
                 disabled={unlimitedRows}
                 placeholder={unlimitedRows ? 'Unlimited (streaming all rows)' : '5000'}
                 min={1}
@@ -268,7 +274,7 @@ export function CopyMaskScopeSection({
                     </Group>
                     <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
                       <ActionIcon
-                        size={22}
+                        size="sm"
                         variant="subtle"
                         color="gray"
                         aria-label={`Edit override for ${ov.table}`}
@@ -285,7 +291,7 @@ export function CopyMaskScopeSection({
                       </ActionIcon>
                       <ActionIcon
                         className="sdg-danger-hover"
-                        size={22}
+                        size="sm"
                         variant="subtle"
                         color="gray"
                         aria-label={`Remove override for ${ov.table}`}

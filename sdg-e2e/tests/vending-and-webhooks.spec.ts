@@ -101,14 +101,17 @@ test.describe('Data Vending API & Signed Webhooks', () => {
 
       // 3. Inspect active lease on Leases tab and release it
       await page.getByRole('tab', { name: /Leases & Pool Items/i }).click();
-      const leaseRow = page.locator('table tbody tr', { hasText: 'CHECKED_OUT' }).first();
+      const leaseRow = page.locator('table tbody tr', { hasText: /Checked Out|CHECKED_OUT/i }).first();
       await expect(leaseRow).toBeVisible({ timeout: 10_000 });
       await leaseRow.getByRole('button', { name: /^Release$/i }).click();
       await expect(leaseRow).toBeHidden({ timeout: 15_000 });
 
-      // 4. Delete scenario via UI
+      // 4. Delete scenario via UI (confirm inside StudioConfirmModal)
       await page.getByRole('tab', { name: /Scenarios & Pools/i }).click();
       await page.getByRole('button', { name: new RegExp(`Delete ${slug}`, 'i') }).click();
+      const confirmDelete = page.getByRole('dialog');
+      await expect(confirmDelete).toBeVisible();
+      await confirmDelete.getByRole('button', { name: /^Delete/i }).click();
       await expect(page.locator('table tbody tr', { hasText: slug })).toHaveCount(0, { timeout: 10_000 });
 
       errors.assertZeroErrors();
@@ -135,9 +138,12 @@ test.describe('Data Vending API & Signed Webhooks', () => {
       await page.getByRole('tab', { name: /^Webhooks$/i }).click();
       await expect(page.getByText(/Outbound Webhooks \(HMAC-SHA256\)/i)).toBeVisible({ timeout: 15_000 });
 
-      // 1. Add Webhook button is disabled until Endpoint URL is provided
-      const addBtn = page.getByRole('button', { name: /^Add Webhook$/i });
-      await expect(addBtn).toBeDisabled();
+      // 1. Open Add Webhook StudioDrawer and verify submit is disabled until Endpoint URL is provided
+      await page.getByRole('button', { name: /^Add Webhook$/i }).click();
+      const hookDrawer = page.getByRole('dialog');
+      await expect(hookDrawer).toBeVisible();
+      const submitBtn = hookDrawer.getByRole('button', { name: /^Register Webhook$/i });
+      await expect(submitBtn).toBeDisabled();
 
       // 2. Verify backend rejects invalid schemes, embedded credentials, and cloud metadata SSRF hosts
       const invalidCases: Array<{ url: string; allowedStatuses: number[] }> = [
@@ -157,10 +163,11 @@ test.describe('Data Vending API & Signed Webhooks', () => {
         );
       }
 
-      // 3. Register valid webhook via UI and verify one-time signing secret reveal
-      await page.getByLabel('Endpoint URL').fill(hookUrl);
-      await expect(addBtn).toBeEnabled();
-      await addBtn.click();
+      // 3. Register valid webhook via UI drawer and verify one-time signing secret reveal
+      await hookDrawer.getByLabel('Endpoint URL').fill(hookUrl);
+      await expect(submitBtn).toBeEnabled();
+      await submitBtn.click();
+      await expect(hookDrawer).toBeHidden({ timeout: 10_000 });
 
       await expect(page.getByText(/Copy your signing secret \(shown once\)/i)).toBeVisible({ timeout: 10_000 });
       await expect(page.locator('code', { hasText: /^whsec_/ }).first()).toBeVisible();
@@ -180,8 +187,11 @@ test.describe('Data Vending API & Signed Webhooks', () => {
       expect(savedHook!.signingSecret).toMatch(/•|\*|…|\.\.\./);
       expect(savedHook!.signingSecret.length).toBeLessThan(24);
 
-      // 5. Delete webhook via UI and confirm removal
+      // 5. Delete webhook via UI and confirm removal inside StudioConfirmModal
       await hookRow.getByRole('button', { name: /Delete webhook/i }).click();
+      const confirmDelete = page.getByRole('dialog');
+      await expect(confirmDelete).toBeVisible();
+      await confirmDelete.getByRole('button', { name: /^Delete/i }).click();
       await expect(page.locator('table tbody tr', { hasText: hookUrl })).toHaveCount(0, { timeout: 10_000 });
 
       errors.assertZeroErrors();

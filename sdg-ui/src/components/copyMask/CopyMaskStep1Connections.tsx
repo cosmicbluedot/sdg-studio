@@ -1,12 +1,12 @@
 import { Badge, Box, Button, Group, Paper, SegmentedControl, Stack, Switch, Text } from '@mantine/core';
-import { PlugZap, Settings2 } from 'lucide-react';
-import {
-  type DataSourceConfig,
-  type ExportFormat,
-  type FkHandlingMode,
-  type MaskingConfig,
-  type ProjectConfig,
-  type TableDef,
+import { Database, PlugZap, Settings2 } from 'lucide-react';
+import type {
+  DataSourceConfig,
+  ExportFormat,
+  FkHandlingMode,
+  MaskingConfig,
+  ProjectConfig,
+  TableDef,
 } from '../../types';
 import { type ConnectionDrawerKind, CopyMaskConnectionDrawer } from './CopyMaskConnectionDrawer';
 import { CopyMaskScopeSection } from './CopyMaskScopeSection';
@@ -46,6 +46,7 @@ interface CopyMaskStep1ConnectionsProps {
   onGenerateBulkScriptsChange: (val: boolean) => void;
   onTableScopeChoiceChange: (choice: 'project' | 'all' | 'custom') => void;
   onTestConnection: (which: 'source' | 'target') => void;
+  onOpenProvisionModal?: () => void;
 }
 
 export function CopyMaskStep1Connections({
@@ -82,6 +83,7 @@ export function CopyMaskStep1Connections({
   onGenerateBulkScriptsChange,
   onTableScopeChoiceChange,
   onTestConnection,
+  onOpenProvisionModal,
 }: CopyMaskStep1ConnectionsProps) {
   const needsJdbc = formats.includes('JDBC');
   const hasSourceUrl = creds.sourceUrl.trim().length > 0;
@@ -216,6 +218,17 @@ export function CopyMaskStep1Connections({
             </Group>
 
             <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
+              {needsJdbc && hasTargetUrl && onOpenProvisionModal && (
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  color="indigo"
+                  leftSection={<Database size={12} aria-hidden="true" />}
+                  onClick={onOpenProvisionModal}
+                >
+                  Provision Schema
+                </Button>
+              )}
               {needsJdbc && (
                 <Button
                   size="xs"
@@ -335,6 +348,7 @@ export function CopyMaskStep1Connections({
         onUpdateCreds={onUpdateCreds}
         onFormatsChange={onFormatsChange}
         onTestConnection={onTestConnection}
+        onOpenProvisionModal={onOpenProvisionModal}
         onClose={() => onOpenConnectionDrawer(null)}
       />
     </Stack>

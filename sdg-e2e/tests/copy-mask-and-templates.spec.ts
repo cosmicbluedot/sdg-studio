@@ -78,9 +78,25 @@ test.describe('Copy & Mask Migration Wizard, Smart Subsetting & Templates', () =
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toBeHidden();
 
-      // Docked Pre-Flight rail exposes always-reachable Dry-Run Preview Drawer
-      const rail = page.getByRole('complementary', { name: /Migration pre-flight and launch rail/i });
-      await expect(rail.getByRole('button', { name: /^Dry-Run Preview$/i })).toBeEnabled();
+      // Full-width Pre-Flight & Launch bar exposes CLI popover + always-reachable Dry-Run Preview Drawer
+      const preFlightBar = page.getByRole('region', { name: /Migration pre-flight and launch/i });
+      await expect(preFlightBar.getByRole('button', { name: /^Dry-Run Preview$/i })).toBeEnabled();
+      await preFlightBar.getByRole('button', { name: /^CLI$/i }).click();
+      await expect(page.getByText(/CI \/ CLI Command/i)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByText(/CI \/ CLI Command/i)).toBeHidden();
+
+      // Filling Target JDBC URL surfaces Provision Schema directly on Row 2
+      await page.getByRole('tab', { name: /Connections & Scope/i }).click();
+      await page.getByRole('button', { name: /Configure Target Destination/i }).click();
+      const targetDrawer = page.getByRole('dialog');
+      await expect(targetDrawer).toBeVisible();
+      await targetDrawer.getByLabel('Target Dev/QA JDBC URL').fill('jdbc:postgresql://qa-tgt:5432/shop');
+      await targetDrawer.getByRole('button', { name: 'Done' }).click();
+      await expect(targetDrawer).toBeHidden();
+      await expect(
+        page.getByRole('tabpanel', { name: /Connections & Scope/i }).getByRole('button', { name: /^Provision Schema$/i })
+      ).toBeVisible();
 
       // Discard any dirty policy changes so sample project stays untouched
       const discardBtn = page.getByRole('button', { name: /^Discard Changes$/i });

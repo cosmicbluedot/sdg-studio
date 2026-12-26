@@ -1,12 +1,12 @@
 import {
   Badge,
   Button,
-  Grid,
   Group,
   Paper,
   ScrollArea,
   SegmentedControl,
   Select,
+  SimpleGrid,
   Stack,
   Switch,
   Table,
@@ -54,6 +54,10 @@ interface CopyMaskStep2PiiPolicyProps {
   onAutoDetectPii: () => void;
 }
 
+function formatCleanTableTitle(id: TableDef['id']): string {
+  return id.schema ? `${id.schema}.${id.name}` : id.name;
+}
+
 export function CopyMaskStep2PiiPolicy({
   workspace,
   seed,
@@ -87,6 +91,28 @@ export function CopyMaskStep2PiiPolicy({
   const [testerCfg, setTesterCfg] = useState<FpeColumnConfig | null>(null);
 
   const knownTableFqs = useMemo(() => scopedTablesForSource.map((t) => formatTableId(t.id)), [scopedTablesForSource]);
+  const hasMultiDs = useMemo(() => {
+    const sources = new Set(scopedTablesForSource.map((t) => t.id.dataSource).filter(Boolean));
+    return sources.size > 1;
+  }, [scopedTablesForSource]);
+
+  const unmaskedByTable = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const f of policyReport?.findings ?? []) {
+      if (f.status !== 'UNMASKED_BLOCKER') continue;
+      const key = f.table.toUpperCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      const bareKey = key.includes('::') ? key.split('::').slice(1).join('::') : key;
+      if (bareKey !== key) counts.set(bareKey, (counts.get(bareKey) ?? 0) + 1);
+    }
+    return counts;
+  }, [policyReport]);
+
+  function getTableUnmaskedCount(t: TableDef): number {
+    const fqKey = formatTableId(t.id).toUpperCase();
+    const cleanKey = formatCleanTableTitle(t.id).toUpperCase();
+    return unmaskedByTable.get(fqKey) ?? unmaskedByTable.get(cleanKey) ?? 0;
+  }
 
   function openTester(strategy: MaskStrategy = 'FPE_FORMAT', cfg: FpeColumnConfig | null = null) {
     setTesterStrategy(strategy);
@@ -142,12 +168,13 @@ export function CopyMaskStep2PiiPolicy({
         onAutoMaskUnmasked={onAutoMaskUnmasked ?? (() => undefined)}
       />
 
-      <Grid gutter="md" align="flex-start">
-        <Grid.Col span={{ base: 12, md: 4 }}>
-          <Paper withBorder p="sm" radius="md">
-            <Stack gap="xs">
+      <Stack gap="md">
+        <Paper withBorder p="sm" radius="md">
+          <Stack gap="xs">
+            <Group justify="space-between" wrap="wrap" gap="xs">
               <TextInput
                 size="xs"
+                w={{ base: '100%', sm: 240 }}
                 placeholder="Filter tables..."
                 leftSection={<Search size={12} aria-hidden="true" />}
                 value={piiTableSearch}
@@ -166,11 +193,19 @@ export function CopyMaskStep2PiiPolicy({
                   ...(blockerCount > 0 ? [{ value: 'blockers', label: `Blockers (${blockerCount})` }] : []),
                 ]}
               />
-              <ScrollArea mah={420}>
-                <Stack gap={4}>
+            </Group>
+            <ScrollArea.Autosize mah={220} offsetScrollbars="y">
+              {filteredPiiTables.length === 0 ? (
+                <Text size="xs" c="dimmed" ta="center" py="md">
+                  No tables match this filter.
+                </Text>
+              ) : (
+                <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="xs">
                   {filteredPiiTables.map((t) => {
                     const fq = formatTableId(t.id);
-                    const piiCount = Object.keys(masking.tables?.[fq] ?? {}).length;
+                    const cleanTitle = formatCleanTableTitle(t.id);
+                    const maskedCount = Object.keys(masking.tables?.[fq] ?? {}).length;
+                    const tableUnmaskedCount = getTableUnmaskedCount(t);
                     const isSelected = activePiiTable === fq;
                     const isAutoFkParent = migrationScopeResolved.fkParentIds.has(fq);
                     return (
@@ -190,193 +225,215 @@ export function CopyMaskStep2PiiPolicy({
                       >
                         <Group justify="space-between" wrap="nowrap" gap={6}>
                           <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-                            <Table2 size={13} aria-hidden="true" />
+                            <Table2 size={13} style={{ flexShrink: 0 }} aria-hidden="true" />
                             <Text size="xs" fw={600} ff="monospace" truncate>
-                              {t.id.schema ? `${t.id.schema}.${t.id.name}` : t.id.name}
+                              {cleanTitle}
                             </Text>
+                            {hasMultiDs && t.id.dataSource && (
+                              <Badge size="xs" color="gray" variant="outline">
+                                {t.id.dataSource}
+                              </Badge>
+                            )}
                             {isAutoFkParent && (
                               <Badge size="xs" color="indigo" variant="light">
                                 FK Parent
                               </Badge>
                             )}
                           </Group>
-                          <Badge
-                            size="xs"
-                            color={piiCount > 0 ? 'teal' : 'gray'}
-                            variant={piiCount > 0 ? 'filled' : 'light'}
-                          >
-                            {piiCount} PII
-                          </Badge>
+                          {tableUnmaskedCount > 0 ? (
+                            <Badge size="xs" color="red" variant="filled">
+                              {tableUnmaskedCount} unmasked
+                            </Badge>
+                          ) : maskedCount > 0 ? (
+                            <Badge size="xs" color="teal" variant="light">
+                              {maskedCount} masked
+                            </Badge>
+                          ) : (
+                            <Badge size="xs" color="gray" variant="light">
+                              0 PII
+                            </Badge>
+                          )}
                         </Group>
                       </UnstyledButton>
                     );
                   })}
-                </Stack>
-              </ScrollArea>
-            </Stack>
-          </Paper>
-        </Grid.Col>
+                </SimpleGrid>
+              )}
+            </ScrollArea.Autosize>
+          </Stack>
+        </Paper>
 
-        <Grid.Col span={{ base: 12, md: 8 }}>
-          <Paper withBorder p="sm" radius="md" h="100%">
-            {!selectedTableDef ? (
-              <Text size="xs" c="dimmed" ta="center" py="xl">
-                Select a table on the left to configure its PII columns.
-              </Text>
-            ) : (
-              <Stack gap="sm">
-                <Group justify="space-between" wrap="wrap">
-                  <Group gap="xs">
-                    <Text size="sm" fw={700} ff="monospace">
-                      {formatTableId(selectedTableDef.id)}
-                    </Text>
-                    <Badge size="xs" variant="light">
-                      {selectedTableDef.columns.length} columns
+        <Paper withBorder p="sm" radius="md">
+          {!selectedTableDef ? (
+            <Text size="xs" c="dimmed" ta="center" py="xl">
+              Select a table above to configure its PII columns.
+            </Text>
+          ) : (
+            <Stack gap="sm">
+              <Group justify="space-between" wrap="wrap">
+                <Group gap="xs">
+                  <Text size="sm" fw={700} ff="monospace">
+                    {formatCleanTableTitle(selectedTableDef.id)}
+                  </Text>
+                  {hasMultiDs && selectedTableDef.id.dataSource && (
+                    <Badge size="xs" color="gray" variant="outline">
+                      {selectedTableDef.id.dataSource}
                     </Badge>
-                  </Group>
-                  <Group gap="xs">
-                    {canEditPolicy &&
-                      Object.keys(masking.tables?.[formatTableId(selectedTableDef.id)] ?? {}).length > 0 && (
-                        <Button
-                          size="compact-xs"
-                          variant="light"
-                          color="red"
-                          onClick={() => onClearTableMasks(formatTableId(selectedTableDef.id))}
-                        >
-                          Clear Table Masks
-                        </Button>
-                      )}
-                    <Text size="xs" c="dimmed">
-                      PKs &amp; FKs stay unmasked by default
-                    </Text>
-                  </Group>
+                  )}
+                  <Badge size="xs" variant="light">
+                    {selectedTableDef.columns.length} columns
+                  </Badge>
                 </Group>
+                <Group gap="xs">
+                  {canEditPolicy &&
+                    Object.keys(masking.tables?.[formatTableId(selectedTableDef.id)] ?? {}).length > 0 && (
+                      <Button
+                        size="compact-xs"
+                        variant="light"
+                        color="red"
+                        onClick={() => onClearTableMasks(formatTableId(selectedTableDef.id))}
+                      >
+                        Clear Table Masks
+                      </Button>
+                    )}
+                  <Text size="xs" c="dimmed">
+                    PKs &amp; FKs stay unmasked by default
+                  </Text>
+                </Group>
+              </Group>
 
-                <ScrollArea mah={420}>
-                  <Table striped withTableBorder fz="xs">
-                    <Table.Thead>
-                      <Table.Tr>
-                        <Table.Th scope="col" w={52}>
-                          Mask
-                        </Table.Th>
-                        <Table.Th scope="col">Column</Table.Th>
-                        <Table.Th scope="col">SQL Type</Table.Th>
-                        <Table.Th scope="col" w={270}>
-                          Masking Strategy
-                        </Table.Th>
-                      </Table.Tr>
-                    </Table.Thead>
-                    <Table.Tbody>
-                      {selectedTableDef.columns.map((col) => {
-                        const fq = formatTableId(selectedTableDef.id);
-                        const activeStrategy = masking.tables?.[fq]?.[col.name] ?? null;
-                        const isPk = selectedTableDef.primaryKeyColumns.some(
-                          (p) => p.toUpperCase() === col.name.toUpperCase()
-                        );
-                        const isFk = selectedTableDef.foreignKeys.some((fk) =>
-                          fk.sourceColumns.some((sc) => sc.toUpperCase() === col.name.toUpperCase())
-                        );
-                        const isSystem = col.computed || col.temporal;
-                        const isPolicyLocked = !canEditPolicy && Boolean(savedMaskingTables?.[fq]?.[col.name]);
+              <section
+                // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable overflow data region (WCAG 2.1.1)
+                tabIndex={0}
+                aria-label={`PII masking columns for ${formatCleanTableTitle(selectedTableDef.id)}`}
+                className="sdg-table-region"
+                style={{ maxHeight: 'calc(100vh - 300px)', overflow: 'auto' }}
+              >
+                <Table striped withTableBorder fz="xs" className="sdg-fixed-table" style={{ minWidth: 580 }}>
+                  <Table.Thead style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--sdg-surface-bg)' }}>
+                    <Table.Tr>
+                      <Table.Th scope="col" w={56}>
+                        Mask
+                      </Table.Th>
+                      <Table.Th scope="col" w="34%">
+                        Column
+                      </Table.Th>
+                      <Table.Th scope="col" w={128}>
+                        SQL Type
+                      </Table.Th>
+                      <Table.Th scope="col">Masking Strategy</Table.Th>
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {selectedTableDef.columns.map((col) => {
+                      const fq = formatTableId(selectedTableDef.id);
+                      const activeStrategy = masking.tables?.[fq]?.[col.name] ?? null;
+                      const isPk = selectedTableDef.primaryKeyColumns.some(
+                        (p) => p.toUpperCase() === col.name.toUpperCase()
+                      );
+                      const isFk = selectedTableDef.foreignKeys.some((fk) =>
+                        fk.sourceColumns.some((sc) => sc.toUpperCase() === col.name.toUpperCase())
+                      );
+                      const isSystem = col.computed || col.temporal;
+                      const isPolicyLocked = !canEditPolicy && Boolean(savedMaskingTables?.[fq]?.[col.name]);
 
-                        return (
-                          <Table.Tr key={col.name}>
-                            <Table.Td>
-                              <Switch
-                                size="xs"
-                                color="indigo"
-                                aria-label={`Mask column ${col.name}`}
-                                disabled={isSystem || isPolicyLocked || (!canEditPolicy && activeStrategy === null)}
-                                checked={activeStrategy !== null}
-                                onChange={(e) => {
-                                  if (e.currentTarget.checked) {
-                                    onSetColumnMask(fq, col.name, guessDefaultMaskStrategy(col));
-                                  } else {
-                                    onSetColumnMask(fq, col.name, null);
-                                  }
-                                }}
-                              />
-                            </Table.Td>
-                            <Table.Td>
-                              <Group gap={6} wrap="nowrap">
-                                <Text size="xs" ff="monospace" fw={activeStrategy ? 700 : 500}>
-                                  {col.name}
-                                </Text>
-                                {isPolicyLocked && (
-                                  <Badge
-                                    size="xs"
-                                    color="teal"
-                                    variant="light"
-                                    leftSection={<Lock size={9} aria-hidden="true" />}
-                                  >
-                                    Policy Locked
-                                  </Badge>
-                                )}
-                                {isPk && (
-                                  <Badge size="xs" color="orange" variant="light">
-                                    PK
-                                  </Badge>
-                                )}
-                                {isFk && (
-                                  <Badge size="xs" color="indigo" variant="light">
-                                    FK
-                                  </Badge>
-                                )}
-                                {isSystem && (
-                                  <Badge size="xs" color="gray" variant="light">
-                                    DB Managed
-                                  </Badge>
+                      return (
+                        <Table.Tr key={col.name}>
+                          <Table.Td>
+                            <Switch
+                              size="xs"
+                              color="indigo"
+                              aria-label={`Mask column ${col.name}`}
+                              disabled={isSystem || isPolicyLocked || (!canEditPolicy && activeStrategy === null)}
+                              checked={activeStrategy !== null}
+                              onChange={(e) => {
+                                if (e.currentTarget.checked) {
+                                  onSetColumnMask(fq, col.name, guessDefaultMaskStrategy(col));
+                                } else {
+                                  onSetColumnMask(fq, col.name, null);
+                                }
+                              }}
+                            />
+                          </Table.Td>
+                          <Table.Td>
+                            <Group gap={6} wrap="nowrap">
+                              <Text size="xs" ff="monospace" fw={activeStrategy ? 700 : 500}>
+                                {col.name}
+                              </Text>
+                              {isPolicyLocked && (
+                                <Badge
+                                  size="xs"
+                                  color="teal"
+                                  variant="light"
+                                  leftSection={<Lock size={9} aria-hidden="true" />}
+                                >
+                                  Policy Locked
+                                </Badge>
+                              )}
+                              {isPk && (
+                                <Badge size="xs" color="orange" variant="light">
+                                  PK
+                                </Badge>
+                              )}
+                              {isFk && (
+                                <Badge size="xs" color="indigo" variant="light">
+                                  FK
+                                </Badge>
+                              )}
+                              {isSystem && (
+                                <Badge size="xs" color="gray" variant="light">
+                                  DB Managed
+                                </Badge>
+                              )}
+                            </Group>
+                          </Table.Td>
+                          <Table.Td ff="monospace" c="dimmed">
+                            {formatSqlType(col)}
+                          </Table.Td>
+                          <Table.Td>
+                            {activeStrategy ? (
+                              <Group gap={4} wrap="nowrap">
+                                <Select
+                                  size="xs"
+                                  style={{ flex: 1, minWidth: 0 }}
+                                  disabled={!canEditPolicy}
+                                  searchable
+                                  maxDropdownHeight={300}
+                                  nothingFoundMessage="No matching strategy"
+                                  data={MASK_STRATEGIES}
+                                  value={activeStrategy}
+                                  onChange={(v) => {
+                                    if (v) onSetColumnMask(fq, col.name, v as MaskStrategy);
+                                  }}
+                                />
+                                {isFpeStrategy(activeStrategy) && (
+                                  <CopyMaskFpeOptionsPopover
+                                    tableFq={fq}
+                                    colName={col.name}
+                                    activeStrategy={activeStrategy}
+                                    fpeCfg={masking.fpeOptions?.[fq]?.[col.name] ?? {}}
+                                    canEditPolicy={canEditPolicy}
+                                    onSetColumnFpe={onSetColumnFpe}
+                                    onOpenTester={openTester}
+                                  />
                                 )}
                               </Group>
-                            </Table.Td>
-                            <Table.Td ff="monospace" c="dimmed">
-                              {formatSqlType(col)}
-                            </Table.Td>
-                            <Table.Td>
-                              {activeStrategy ? (
-                                <Group gap={4} wrap="nowrap">
-                                  <Select
-                                    size="xs"
-                                    style={{ flex: 1, minWidth: 0 }}
-                                    disabled={!canEditPolicy}
-                                    searchable
-                                    maxDropdownHeight={300}
-                                    nothingFoundMessage="No matching strategy"
-                                    data={MASK_STRATEGIES}
-                                    value={activeStrategy}
-                                    onChange={(v) => {
-                                      if (v) onSetColumnMask(fq, col.name, v as MaskStrategy);
-                                    }}
-                                  />
-                                  {isFpeStrategy(activeStrategy) && (
-                                    <CopyMaskFpeOptionsPopover
-                                      tableFq={fq}
-                                      colName={col.name}
-                                      activeStrategy={activeStrategy}
-                                      fpeCfg={masking.fpeOptions?.[fq]?.[col.name] ?? {}}
-                                      canEditPolicy={canEditPolicy}
-                                      onSetColumnFpe={onSetColumnFpe}
-                                      onOpenTester={openTester}
-                                    />
-                                  )}
-                                </Group>
-                              ) : (
-                                <Text size="xs" c="dimmed">
-                                  Keep original
-                                </Text>
-                              )}
-                            </Table.Td>
-                          </Table.Tr>
-                        );
-                      })}
-                    </Table.Tbody>
-                  </Table>
-                </ScrollArea>
-              </Stack>
-            )}
-          </Paper>
-        </Grid.Col>
-      </Grid>
+                            ) : (
+                              <Text size="xs" c="dimmed">
+                                Keep original
+                              </Text>
+                            )}
+                          </Table.Td>
+                        </Table.Tr>
+                      );
+                    })}
+                  </Table.Tbody>
+                </Table>
+              </section>
+            </Stack>
+          )}
+        </Paper>
+      </Stack>
 
       <FpeTesterModal
         opened={testerOpen}

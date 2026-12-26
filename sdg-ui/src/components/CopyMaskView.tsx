@@ -1,15 +1,17 @@
-import { Alert, Badge, Button, Grid, Group, Stack, Tabs, Text } from '@mantine/core';
+import { Alert, Badge, Button, Group, Stack, Tabs, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { AlertTriangle, Database, Lock, RotateCcw, Save, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import type { DataSourceConfig, MaskStrategy, ProjectConfig, TableDef } from '../types';
+import { CopyMaskActiveRunStrip } from './copyMask/CopyMaskActiveRunStrip';
 import type { ConnectionDrawerKind } from './copyMask/CopyMaskConnectionDrawer';
 import { CopyMaskDryRunDrawer } from './copyMask/CopyMaskDryRunDrawer';
-import { CopyMaskPreFlightRail } from './copyMask/CopyMaskPreFlightRail';
+import { CopyMaskPreFlightBar } from './copyMask/CopyMaskPreFlightBar';
 import { CopyMaskReadOnlyPolicyCard } from './copyMask/CopyMaskReadOnlyPolicyCard';
 import { CopyMaskStep1Connections } from './copyMask/CopyMaskStep1Connections';
 import { CopyMaskStep2PiiPolicy } from './copyMask/CopyMaskStep2PiiPolicy';
 import { CopyMaskStep4Execution } from './copyMask/CopyMaskStep4Execution';
+import { useCopyMaskRunHistory } from './copyMask/useCopyMaskRunHistory';
 import { type CopyMaskTab, useCopyMaskWorkflow } from './copyMask/useCopyMaskWorkflow';
 import { isSecretReference } from './runs/runTargetStorage';
 import { StudioConfirmModal, StudioPageHeader } from './ui';
@@ -68,6 +70,8 @@ export function CopyMaskView({
   const [confirmRollbackOpen, setConfirmRollbackOpen] = useState(false);
   const [connectionDrawer, setConnectionDrawer] = useState<ConnectionDrawerKind | null>(null);
   const [piiReviewOpen, setPiiReviewOpen] = useState(false);
+
+  const { recentRuns } = useCopyMaskRunHistory(workspace, canRun, wf.activeRun, wf.setActiveRun);
 
   const needsJdbc = wf.formats.includes('JDBC');
   const armedDangerReasons: string[] = [];
@@ -178,155 +182,157 @@ export function CopyMaskView({
             </Alert>
           )}
 
-          <Grid gutter="md" align="flex-start">
-            {/* Main 2-Tab Workbench */}
-            <Grid.Col span={{ base: 12, lg: 8, xl: 9 }}>
-              <Stack gap="md">
-                <Tabs
-                  keepMounted={false}
-                  value={wf.activeTab}
-                  onChange={(v) => wf.setActiveTab((v === 'policy' ? 'policy' : 'scope') as CopyMaskTab)}
-                >
-                  <Tabs.List mb="md" className="sdg-tabs-strip">
-                    <Tabs.Tab value="scope" leftSection={<Database size={14} aria-hidden="true" />}>
-                      <Group gap={6} wrap="nowrap">
-                        <span>Connections &amp; Scope</span>
-                        <Badge size="xs" variant="light" color="gray">
-                          {wf.migrationScopeResolved.ids.size}
-                        </Badge>
-                      </Group>
-                    </Tabs.Tab>
-                    <Tabs.Tab value="policy" leftSection={<ShieldCheck size={14} aria-hidden="true" />}>
-                      <Group gap={6} wrap="nowrap">
-                        <span>PII Policy</span>
-                        <Badge
-                          size="xs"
-                          variant="light"
-                          color={unmaskedBlockers > 0 ? 'red' : wf.totalConfiguredPiiCols > 0 ? 'teal' : 'gray'}
-                        >
-                          {unmaskedBlockers > 0
-                            ? `${unmaskedBlockers} blockers`
-                            : `${wf.totalConfiguredPiiCols} masked`}
-                        </Badge>
-                      </Group>
-                    </Tabs.Tab>
-                  </Tabs.List>
+          {/* Full-Width Horizontal Pre-Flight & Launch Bar */}
+          <CopyMaskPreFlightBar
+            sourceUrl={wf.creds.sourceUrl}
+            targetUrl={wf.creds.targetUrl}
+            targetLoadMode={wf.creds.targetLoadMode}
+            needsTargetJdbc={needsJdbc}
+            hasDangerOverride={hasDangerOverride}
+            scopedTableCount={wf.migrationScopeResolved.ids.size}
+            maskedColumnCount={wf.totalConfiguredPiiCols}
+            policyReport={wf.policyReport}
+            previewData={wf.previewData}
+            previewLoading={wf.previewLoading}
+            isDirty={isDirty}
+            canEditPolicy={canEditPolicy}
+            canRun={canRun}
+            launching={wf.launching}
+            activeRun={wf.activeRun}
+            recentRuns={recentRuns}
+            cliSnippet={wf.cliSnippet}
+            onJumpToTab={wf.setActiveTab}
+            onFocusBlockers={() => wf.setPiiTableFilter('blockers')}
+            onConfigureConnection={(kind) => {
+              wf.setActiveTab('scope');
+              setConnectionDrawer(kind);
+            }}
+            onSelectRecentRun={(run) => wf.setActiveRun(run)}
+            onOpenDryRun={handleOpenDryRun}
+            onRequestStartMigration={handleRequestStartMigration}
+          />
 
-                  <Tabs.Panel value="scope">
-                    <CopyMaskStep1Connections
-                      workspace={workspace}
-                      effectiveSources={wf.effectiveSources}
-                      scopedTablesForSource={wf.scopedTablesForSource}
-                      config={config}
-                      masking={wf.masking}
-                      creds={wf.creds}
-                      formats={wf.formats}
-                      maskSecret={wf.maskSecret}
-                      allowProdOverride={wf.allowProdOverride}
-                      allowSameDatabase={wf.allowSameDatabase}
-                      bulkLoadMode={wf.bulkLoadMode}
-                      allowLocalInfile={wf.allowLocalInfile}
-                      generateBulkScripts={wf.generateBulkScripts}
-                      testingSource={wf.testingSource}
-                      testingTarget={wf.testingTarget}
-                      sourceTestMsg={wf.sourceTestMsg}
-                      targetTestMsg={wf.targetTestMsg}
-                      projectScope={wf.projectScope}
-                      tableScopeChoice={wf.tableScopeChoice}
-                      unlimitedRows={wf.unlimitedRows}
-                      activeConnectionDrawer={connectionDrawer}
-                      onOpenConnectionDrawer={setConnectionDrawer}
-                      onUpdateCreds={wf.updateCreds}
-                      onUpdateMasking={wf.updateMasking}
-                      onFormatsChange={wf.setFormats}
-                      onMaskSecretChange={wf.setMaskSecret}
-                      onAllowProdOverrideChange={wf.setAllowProdOverride}
-                      onAllowSameDatabaseChange={wf.setAllowSameDatabase}
-                      onBulkLoadModeChange={wf.setBulkLoadMode}
-                      onAllowLocalInfileChange={wf.setAllowLocalInfile}
-                      onGenerateBulkScriptsChange={wf.setGenerateBulkScripts}
-                      onTableScopeChoiceChange={wf.setTableScopeChoice}
-                      onTestConnection={wf.handleTestConnection}
-                    />
-                  </Tabs.Panel>
+          {/* Hoisted Live Run Progress, Attestation & Rollback Banner */}
+          {wf.activeRun && (
+            <CopyMaskActiveRunStrip
+              activeRun={wf.activeRun}
+              rollingBack={wf.rollingBack}
+              onCancelRun={() => void wf.handleCancelMigration()}
+              onRequestRollback={() => setConfirmRollbackOpen(true)}
+              onResetRun={() => wf.setActiveRun(null)}
+            />
+          )}
 
-                  <Tabs.Panel value="policy">
-                    <CopyMaskStep2PiiPolicy
-                      workspace={workspace}
-                      seed={wf.masking.seed ?? config.seed}
-                      maskSecret={wf.maskSecret}
-                      scopedTablesForSource={wf.scopedTablesForSource}
-                      filteredPiiTables={wf.filteredPiiTables}
-                      selectedTableDef={wf.selectedTableDef}
-                      activePiiTable={wf.activePiiTable}
-                      masking={wf.masking}
-                      piiTableSearch={wf.piiTableSearch}
-                      piiTableFilter={wf.piiTableFilter}
-                      blockerCount={wf.blockerTableKeys.size}
-                      scanningPii={wf.scanningPii}
-                      canEditPolicy={canEditPolicy}
-                      savedMaskingTables={savedMaskingTables}
-                      migrationScopeResolved={wf.migrationScopeResolved}
-                      policyReport={wf.policyReport}
-                      policyReportLoading={wf.policyReportLoading}
-                      onSearchChange={wf.setPiiTableSearch}
-                      onFilterChange={wf.setPiiTableFilter}
-                      onSelectTable={wf.setActivePiiTable}
-                      onSelectTableFromMatrix={wf.selectPiiTableFromMatrix}
-                      onAutoMaskUnmasked={wf.handleAutoMaskUnmasked}
-                      onSetColumnMask={wf.setColumnMask}
-                      onSetColumnFpe={wf.setColumnFpe}
-                      onClearTableMasks={wf.clearTableMasks}
-                      onAutoDetectPii={() => setPiiReviewOpen(true)}
-                    />
-                  </Tabs.Panel>
-                </Tabs>
+          {/* 100% Full-Width 2-Tab Workbench */}
+          <Tabs
+            keepMounted={false}
+            value={wf.activeTab}
+            onChange={(v) => wf.setActiveTab((v === 'policy' ? 'policy' : 'scope') as CopyMaskTab)}
+          >
+            <Tabs.List mb="md" className="sdg-tabs-strip">
+              <Tabs.Tab value="scope" leftSection={<Database size={14} aria-hidden="true" />}>
+                <Group gap={6} wrap="nowrap">
+                  <span>Connections &amp; Scope</span>
+                  <Badge size="xs" variant="light" color="gray">
+                    {wf.migrationScopeResolved.ids.size}
+                  </Badge>
+                </Group>
+              </Tabs.Tab>
+              <Tabs.Tab value="policy" leftSection={<ShieldCheck size={14} aria-hidden="true" />}>
+                <Group gap={6} wrap="nowrap">
+                  <span>PII Policy</span>
+                  <Badge
+                    size="xs"
+                    variant="light"
+                    color={unmaskedBlockers > 0 ? 'red' : wf.totalConfiguredPiiCols > 0 ? 'teal' : 'gray'}
+                  >
+                    {unmaskedBlockers > 0 ? `${unmaskedBlockers} blockers` : `${wf.totalConfiguredPiiCols} masked`}
+                  </Badge>
+                </Group>
+              </Tabs.Tab>
+            </Tabs.List>
 
-                {/* Live Run Audit & Artifacts Card */}
-                <CopyMaskStep4Execution
-                  activeRun={wf.activeRun}
-                  rollingBack={wf.rollingBack}
-                  inspectArtifact={wf.inspectArtifact}
-                  inspectLoading={wf.inspectLoading}
-                  onRequestRollback={() => setConfirmRollbackOpen(true)}
-                  onInspectFile={wf.handleInspectRunFile}
-                  onCloseInspect={() => wf.setInspectArtifact(null)}
-                />
-              </Stack>
-            </Grid.Col>
-
-            {/* Docked Pre-Flight & Launch Rail */}
-            <Grid.Col span={{ base: 12, lg: 4, xl: 3 }}>
-              <CopyMaskPreFlightRail
-                sourceUrl={wf.creds.sourceUrl}
-                targetUrl={wf.creds.targetUrl}
-                targetLoadMode={wf.creds.targetLoadMode}
-                needsTargetJdbc={needsJdbc}
-                scopedTableCount={wf.migrationScopeResolved.ids.size}
-                maskedColumnCount={wf.totalConfiguredPiiCols}
-                policyReport={wf.policyReport}
-                previewData={wf.previewData}
-                previewLoading={wf.previewLoading}
-                isDirty={isDirty}
-                canEditPolicy={canEditPolicy}
-                canRun={canRun}
-                launching={wf.launching}
-                rollingBack={wf.rollingBack}
-                activeRun={wf.activeRun}
-                cliSnippet={wf.cliSnippet}
-                onJumpToTab={wf.setActiveTab}
-                onConfigureConnection={(kind) => {
-                  wf.setActiveTab('scope');
-                  setConnectionDrawer(kind);
-                }}
-                onOpenDryRun={handleOpenDryRun}
+            <Tabs.Panel value="scope">
+              <CopyMaskStep1Connections
+                workspace={workspace}
+                effectiveSources={wf.effectiveSources}
+                scopedTablesForSource={wf.scopedTablesForSource}
+                config={config}
+                masking={wf.masking}
+                creds={wf.creds}
+                formats={wf.formats}
+                maskSecret={wf.maskSecret}
+                allowProdOverride={wf.allowProdOverride}
+                allowSameDatabase={wf.allowSameDatabase}
+                bulkLoadMode={wf.bulkLoadMode}
+                allowLocalInfile={wf.allowLocalInfile}
+                generateBulkScripts={wf.generateBulkScripts}
+                testingSource={wf.testingSource}
+                testingTarget={wf.testingTarget}
+                sourceTestMsg={wf.sourceTestMsg}
+                targetTestMsg={wf.targetTestMsg}
+                projectScope={wf.projectScope}
+                tableScopeChoice={wf.tableScopeChoice}
+                unlimitedRows={wf.unlimitedRows}
+                activeConnectionDrawer={connectionDrawer}
+                onOpenConnectionDrawer={setConnectionDrawer}
+                onUpdateCreds={wf.updateCreds}
+                onUpdateMasking={wf.updateMasking}
+                onFormatsChange={wf.setFormats}
+                onMaskSecretChange={wf.setMaskSecret}
+                onAllowProdOverrideChange={wf.setAllowProdOverride}
+                onAllowSameDatabaseChange={wf.setAllowSameDatabase}
+                onBulkLoadModeChange={wf.setBulkLoadMode}
+                onAllowLocalInfileChange={wf.setAllowLocalInfile}
+                onGenerateBulkScriptsChange={wf.setGenerateBulkScripts}
+                onTableScopeChoiceChange={wf.setTableScopeChoice}
+                onTestConnection={wf.handleTestConnection}
                 onOpenProvisionModal={() => wf.setProvisionOpen(true)}
-                onRequestStartMigration={handleRequestStartMigration}
-                onRequestRollback={() => setConfirmRollbackOpen(true)}
-                onResetRun={() => wf.setActiveRun(null)}
               />
-            </Grid.Col>
-          </Grid>
+            </Tabs.Panel>
+
+            <Tabs.Panel value="policy">
+              <CopyMaskStep2PiiPolicy
+                workspace={workspace}
+                seed={wf.masking.seed ?? config.seed}
+                maskSecret={wf.maskSecret}
+                scopedTablesForSource={wf.scopedTablesForSource}
+                filteredPiiTables={wf.filteredPiiTables}
+                selectedTableDef={wf.selectedTableDef}
+                activePiiTable={wf.activePiiTable}
+                masking={wf.masking}
+                piiTableSearch={wf.piiTableSearch}
+                piiTableFilter={wf.piiTableFilter}
+                blockerCount={wf.blockerTableKeys.size}
+                scanningPii={wf.scanningPii}
+                canEditPolicy={canEditPolicy}
+                savedMaskingTables={savedMaskingTables}
+                migrationScopeResolved={wf.migrationScopeResolved}
+                policyReport={wf.policyReport}
+                policyReportLoading={wf.policyReportLoading}
+                onSearchChange={wf.setPiiTableSearch}
+                onFilterChange={wf.setPiiTableFilter}
+                onSelectTable={wf.setActivePiiTable}
+                onSelectTableFromMatrix={wf.selectPiiTableFromMatrix}
+                onAutoMaskUnmasked={wf.handleAutoMaskUnmasked}
+                onSetColumnMask={wf.setColumnMask}
+                onSetColumnFpe={wf.setColumnFpe}
+                onClearTableMasks={wf.clearTableMasks}
+                onAutoDetectPii={() => setPiiReviewOpen(true)}
+              />
+            </Tabs.Panel>
+          </Tabs>
+
+          {/* Live Run Audit & Artifacts Card */}
+          <CopyMaskStep4Execution
+            activeRun={wf.activeRun}
+            rollingBack={wf.rollingBack}
+            inspectArtifact={wf.inspectArtifact}
+            inspectLoading={wf.inspectLoading}
+            onRequestRollback={() => setConfirmRollbackOpen(true)}
+            onInspectFile={wf.handleInspectRunFile}
+            onCloseInspect={() => wf.setInspectArtifact(null)}
+          />
         </Stack>
       )}
 

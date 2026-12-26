@@ -2,7 +2,7 @@ import { Badge, Button, Chip, Group, PasswordInput, Select, Stack, Text, TextInp
 import { Database, PlugZap } from 'lucide-react';
 import { type DataSourceConfig, type ExportFormat, formatDialectLabel } from '../../types';
 import { StudioDrawer } from '../ui';
-import { FORMAT_OPTIONS, type SessionCreds } from './copyMaskConstants';
+import { FORMAT_OPTIONS, jdbcUrlPlaceholderForDialect, type SessionCreds } from './copyMaskConstants';
 
 export type ConnectionDrawerKind = 'source' | 'target';
 
@@ -18,6 +18,7 @@ interface CopyMaskConnectionDrawerProps {
   onUpdateCreds: (patch: Partial<SessionCreds>) => void;
   onFormatsChange: (formats: ExportFormat[]) => void;
   onTestConnection: (which: 'source' | 'target') => void;
+  onOpenProvisionModal?: () => void;
   onClose: () => void;
 }
 
@@ -33,11 +34,15 @@ export function CopyMaskConnectionDrawer({
   onUpdateCreds,
   onFormatsChange,
   onTestConnection,
+  onOpenProvisionModal,
   onClose,
 }: CopyMaskConnectionDrawerProps) {
   const isSource = kind === 'source';
   const needsJdbc = formats.includes('JDBC');
   const isCleanAndLoad = needsJdbc && creds.targetLoadMode === 'CLEAN_AND_LOAD';
+  const activeDialect = effectiveSources.find((d) => d.id === creds.sourceDsId)?.dialect;
+  const sourcePlaceholder = jdbcUrlPlaceholderForDialect(activeDialect, 'source');
+  const targetPlaceholder = jdbcUrlPlaceholderForDialect(activeDialect, 'target');
 
   return (
     <StudioDrawer
@@ -71,15 +76,31 @@ export function CopyMaskConnectionDrawer({
               Test Source
             </Button>
           ) : needsJdbc ? (
-            <Button
-              size="xs"
-              variant="default"
-              leftSection={<PlugZap size={13} aria-hidden="true" />}
-              loading={testingTarget}
-              onClick={() => onTestConnection('target')}
-            >
-              Test Target
-            </Button>
+            <Group gap="xs" wrap="wrap">
+              <Button
+                size="xs"
+                variant="default"
+                leftSection={<PlugZap size={13} aria-hidden="true" />}
+                loading={testingTarget}
+                onClick={() => onTestConnection('target')}
+              >
+                Test Target
+              </Button>
+              {creds.targetUrl.trim() && onOpenProvisionModal && (
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  color="indigo"
+                  leftSection={<Database size={13} aria-hidden="true" />}
+                  onClick={() => {
+                    onClose();
+                    onOpenProvisionModal();
+                  }}
+                >
+                  Provision Schema
+                </Button>
+              )}
+            </Group>
           ) : (
             <span />
           )}
@@ -117,7 +138,7 @@ export function CopyMaskConnectionDrawer({
           <TextInput
             size="xs"
             label="Source JDBC URL"
-            placeholder="jdbc:postgresql://host:5432/source_db"
+            placeholder={sourcePlaceholder}
             value={creds.sourceUrl}
             onChange={(e) => onUpdateCreds({ sourceUrl: e.currentTarget.value })}
           />
@@ -173,7 +194,7 @@ export function CopyMaskConnectionDrawer({
               <TextInput
                 size="xs"
                 label="Target Dev/QA JDBC URL"
-                placeholder="jdbc:postgresql://qa-host:5432/target_db"
+                placeholder={targetPlaceholder}
                 value={creds.targetUrl}
                 onChange={(e) => onUpdateCreds({ targetUrl: e.currentTarget.value })}
               />

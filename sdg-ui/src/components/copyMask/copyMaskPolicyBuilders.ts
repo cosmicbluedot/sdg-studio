@@ -1,4 +1,5 @@
 import type { api } from '../../api';
+import type { PiiPolicyReport } from '../../api/runsApi';
 import {
   type DataSourceConfig,
   type ExportFormat,
@@ -306,7 +307,8 @@ export function buildStartMigrationRequest({
 
 export function validateMigrationLaunch(
   creds: SessionCreds,
-  formats: ExportFormat[]
+  formats: ExportFormat[],
+  policyReport?: PiiPolicyReport | null
 ): { title: string; message: string } | null {
   if (!creds.sourceUrl.trim()) {
     return { title: 'Source JDBC URL required', message: 'Enter a Source JDBC URL in Step 1.' };
@@ -317,12 +319,26 @@ export function validateMigrationLaunch(
   if (formats.includes('JDBC') && !creds.targetUrl.trim()) {
     return { title: 'Target JDBC URL required', message: 'Enter a Target Dev/QA JDBC URL in Step 1.' };
   }
+  const unmaskedBlockers = policyReport?.unmaskedBlockers ?? 0;
+  if (unmaskedBlockers > 0) {
+    return {
+      title: 'PII Policy Gate blocked launch',
+      message: `Mask or exempt ${unmaskedBlockers} detected PII column${unmaskedBlockers === 1 ? '' : 's'} to unlock launch.`,
+    };
+  }
   return null;
 }
 
 export function formatMigrationTerminalNotice(
   update: RunStatusResponse
-): { title: string; message: string; color: 'teal' | 'red' } | null {
+): { title: string; message: string; color: 'teal' | 'red' | 'gray' } | null {
+  if (update.status === 'CANCELLED') {
+    return {
+      title: 'Migration Cancelled',
+      message: `Run ${update.runId} was cancelled.`,
+      color: 'gray',
+    };
+  }
   if (update.status !== 'COMPLETED' && update.status !== 'FAILED') return null;
   return {
     title: update.status === 'COMPLETED' ? 'Migration Complete' : 'Migration Failed',

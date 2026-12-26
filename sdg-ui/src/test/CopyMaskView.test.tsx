@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import { CopyMaskView } from '../components/CopyMaskView';
+import { CopyMaskPreFlightBar } from '../components/copyMask/CopyMaskPreFlightBar';
 import type {
   CopyMaskDryRunPreview,
   DataSourceConfig,
@@ -261,9 +262,9 @@ describe('CopyMaskView', () => {
 
     render(<Harness />);
 
-    // Connections & Scope tab is active by default alongside docked Pre-Flight rail
+    // Connections & Scope tab is active by default alongside full-width Pre-Flight & Launch bar
     expect(screen.getByRole('tab', { name: /Connections & Scope/i })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('complementary', { name: /Migration pre-flight and launch rail/i })).toBeVisible();
+    expect(screen.getByRole('region', { name: /Migration pre-flight and launch/i })).toBeVisible();
 
     // Open Target Configure Drawer (Option A 2-row strip + 480px StudioDrawer)
     fireEvent.click(screen.getByRole('button', { name: /Configure Target Destination/i }));
@@ -373,7 +374,7 @@ describe('CopyMaskView', () => {
     await waitFor(() => expect(applySpy).toHaveBeenCalledTimes(1));
 
     // Select CUSTOMERS table and configure FPE options popover
-    fireEvent.click(screen.getByText('CORE.CUSTOMERS'));
+    fireEvent.click(screen.getAllByText('CORE.CUSTOMERS')[0]);
     const fpeBtn = await screen.findByRole('button', { name: /Configure FPE options for CARD_NUM/i });
     fireEvent.click(fpeBtn);
     const tweakInput = await screen.findByLabelText('Shared Tweak / Domain');
@@ -470,9 +471,9 @@ describe('CopyMaskView', () => {
     });
     fireEvent.click(within(targetDrawer).getByRole('button', { name: 'Done' }));
 
-    // Trigger Dry-Run Preview Drawer directly from docked Pre-Flight rail
-    const rail = screen.getByRole('complementary', { name: /Migration pre-flight and launch rail/i });
-    fireEvent.click(within(rail).getByRole('button', { name: /^Dry-Run Preview$/i }));
+    // Trigger Dry-Run Preview Drawer directly from full-width Pre-Flight & Launch bar
+    const bar = screen.getByRole('region', { name: /Migration pre-flight and launch/i });
+    fireEvent.click(within(bar).getByRole('button', { name: /^Dry-Run Preview$/i }));
     await waitFor(() => expect(previewSpy).toHaveBeenCalledTimes(1));
 
     const dryRunDialog = await screen.findByRole('dialog');
@@ -483,9 +484,9 @@ describe('CopyMaskView', () => {
     expect(within(dryRunDialog).getByText('MASKED')).toBeVisible();
     fireEvent.click(within(dryRunDialog).getByRole('button', { name: 'Done' }));
 
-    // Rail shows Warnings badge and always-reachable Start Migration button
-    expect(within(rail).getByText('Warnings')).toBeVisible();
-    fireEvent.click(within(rail).getByRole('button', { name: /Start Migration/i }));
+    // Bar shows Warnings pill and always-reachable Start Migration button
+    expect(within(bar).getByText('Warnings')).toBeVisible();
+    fireEvent.click(within(bar).getByRole('button', { name: /Start Migration/i }));
     await waitFor(() => expect(startSpy).toHaveBeenCalledTimes(1));
     expect((await screen.findAllByText(/Copying & masking CORE\.CUSTOMERS/)).length).toBeGreaterThanOrEqual(1);
 
@@ -504,12 +505,128 @@ describe('CopyMaskView', () => {
     fireEvent.click(within(inspectDialog).getByRole('button', { name: 'Close drawer' }));
 
     // Rollback Target DB requires explicit StudioConfirmModal confirmation
-    fireEvent.click(within(rail).getByRole('button', { name: /Rollback Target DB/i }));
+    const activeStrip = screen.getByRole('region', { name: /Active migration run status/i });
+    fireEvent.click(within(activeStrip).getByRole('button', { name: /Rollback Target DB/i }));
     const confirmDialog = await screen.findByRole('dialog');
     expect(within(confirmDialog).getByText('Confirm Target DB Rollback')).toBeVisible();
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Rollback Target DB' }));
     await waitFor(() => expect(rollbackSpy).toHaveBeenCalledWith('run-cm-1', expect.any(Object)));
     expect((await screen.findAllByText('Rolled Back')).length).toBeGreaterThanOrEqual(1);
     expect(onRunCreated).toHaveBeenCalled();
+  });
+
+  it('disables launch and shows blocker alert in CopyMaskPreFlightBar when unmaskedBlockers > 0', () => {
+    render(
+      <MantineProvider env="test">
+        <CopyMaskPreFlightBar
+          sourceUrl="jdbc:postgresql://src:5432/app"
+          targetUrl="jdbc:postgresql://dst:5432/dev"
+          needsTargetJdbc
+          targetLoadMode="APPEND"
+          scopedTableCount={2}
+          maskedColumnCount={0}
+          policyReport={{
+            detectedPiiColumns: 3,
+            maskedColumns: 0,
+            exemptedColumns: 0,
+            unmaskedBlockers: 3,
+            fkDriftWarnings: 0,
+            totalTablesEvaluated: 2,
+            passed: false,
+            passedStrict: false,
+            findings: [],
+          }}
+          previewData={null}
+          previewLoading={false}
+          isDirty={false}
+          canEditPolicy
+          canRun
+          launching={false}
+          activeRun={null}
+          cliSnippet="sdg-cli copy-mask"
+          onJumpToTab={vi.fn()}
+          onOpenDryRun={vi.fn()}
+          onRequestStartMigration={vi.fn()}
+        />
+      </MantineProvider>
+    );
+    expect(screen.getByRole('button', { name: /Start Migration/i })).toBeDisabled();
+    expect(screen.getByText(/Mask or exempt 3 detected PII columns to unlock launch/i)).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: /3 unmasked/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Source: Ready/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Target: Append/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Not run/i }));
+  });
+
+  it('exercises Pre-Flight Bar CLI and Recent runs popovers plus readiness pills', async () => {
+    const onJumpToTab = vi.fn();
+    const onConfigureConnection = vi.fn();
+    const onSelectRecentRun = vi.fn();
+    const onOpenDryRun = vi.fn();
+    const onRequestStartMigration = vi.fn();
+
+    render(
+      <MantineProvider env="test">
+        <CopyMaskPreFlightBar
+          sourceUrl="jdbc:postgresql://src:5432/app"
+          targetUrl=""
+          needsTargetJdbc={false}
+          targetLoadMode="APPEND"
+          scopedTableCount={4}
+          maskedColumnCount={2}
+          policyReport={null}
+          previewData={{
+            zeroPiiLeakVerified: true,
+            fkMode: 'FK_COHERENT',
+            targetChecked: false,
+            plannedFkStatements: [],
+            tables: [],
+          }}
+          previewLoading={false}
+          isDirty
+          canEditPolicy
+          canRun
+          launching={false}
+          activeRun={null}
+          recentRuns={[
+            {
+              runId: 'run-recent-123456',
+              workspace: 'ws',
+              status: 'COMPLETED',
+              startedAt: '2026-01-01T00:00:00Z',
+              finishedAt: '2026-01-01T00:00:10Z',
+              formats: ['SQL'],
+              currentTable: null,
+              rowsEmitted: 1200,
+              exportedFiles: [],
+              hasManifest: false,
+              qualityReport: null,
+              error: null,
+            },
+          ]}
+          cliSnippet="java -jar sdg-cli.jar copy-mask -p ws/sdg-project.yaml"
+          onJumpToTab={onJumpToTab}
+          onConfigureConnection={onConfigureConnection}
+          onSelectRecentRun={onSelectRecentRun}
+          onOpenDryRun={onOpenDryRun}
+          onRequestStartMigration={onRequestStartMigration}
+        />
+      </MantineProvider>
+    );
+
+    expect(screen.getByRole('button', { name: /Target: Files only/i })).toBeVisible();
+    expect(screen.getByRole('button', { name: /0 Leaks/i })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Source: Ready/i }));
+    expect(onConfigureConnection).toHaveBeenCalledWith('source');
+
+    fireEvent.click(screen.getByRole('button', { name: /Recent \(1\)/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'View Audit' }));
+    expect(onSelectRecentRun).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /^CLI$/i }));
+    expect(await screen.findByText('CI / CLI Command')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Save & Run Migration/i }));
+    expect(onRequestStartMigration).toHaveBeenCalledTimes(1);
   });
 });

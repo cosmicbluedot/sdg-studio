@@ -5,7 +5,6 @@ import {
   Group,
   MultiSelect,
   NumberInput,
-  Paper,
   ScrollArea,
   SegmentedControl,
   Select,
@@ -15,7 +14,6 @@ import {
   Table,
   Text,
   TextInput,
-  ThemeIcon,
 } from '@mantine/core';
 import { AlertTriangle, Calculator, GitFork, ShieldCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -32,6 +30,7 @@ import {
 } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { RuleExamplePopover } from '../RuleExamplePopover';
+import { StudioDisclosureBand } from '../ui';
 
 const DEFAULT_SUBSET: SubsetConfig = {
   enabled: false,
@@ -102,6 +101,7 @@ export function SmartSubsetPanel({
   const [plan, setPlan] = useState<StaticSubsetPlan | null>(null);
   const [estimate, setEstimate] = useState<SubsetEstimate | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(Boolean(subset?.enabled));
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -203,37 +203,26 @@ export function SmartSubsetPanel({
   const mode: SubsetSampleMode = effective.mode ?? 'PERCENT';
 
   return (
-    <Paper
-      withBorder
-      p="md"
-      radius="md"
-      style={effective.enabled ? { borderColor: 'var(--mantine-color-indigo-5)' } : undefined}
-    >
-      <Stack gap="sm">
-        <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
-          <Group gap="xs" align="flex-start" style={{ flex: 1, minWidth: 0 }}>
-            <ThemeIcon size="sm" color="indigo" variant="light" mt={2}>
-              <GitFork size={14} />
-            </ThemeIcon>
-            <div style={{ minWidth: 0 }}>
-              <Group gap={6}>
-                <Text size="sm" fw={700}>
-                  Smart Relational Subsetting (Anchor Slice)
-                </Text>
-                <RuleExamplePopover ruleId="smart-subset" />
-                {effective.enabled && effective.anchorTable && (
-                  <Badge size="xs" color="indigo" variant="light">
-                    Active · {effective.anchorTable}
-                  </Badge>
-                )}
-              </Group>
-              <Text size="xs" c="dimmed">
-                Slice from one anchor table (e.g. 5% of orders or a single tenant), pull related child rows downward,
-                and transitively close all required parent FKs upward (including self-referencing hierarchies) without
-                expanding into unrelated rows.
-              </Text>
-            </div>
-          </Group>
+    <StudioDisclosureBand
+      title="Smart Relational Subsetting (Anchor Slice)"
+      icon={<GitFork size={14} opacity={0.75} aria-hidden="true" />}
+      opened={effective.enabled || expanded}
+      onToggle={setExpanded}
+      badge={
+        effective.enabled && effective.anchorTable ? (
+          <Badge size="xs" color="indigo" variant="light">
+            Active · {effective.anchorTable}
+          </Badge>
+        ) : undefined
+      }
+      summary={
+        effective.enabled && effective.anchorTable
+          ? `Overrides manual per-table row caps · ${mode}`
+          : 'Slice from an anchor table with full FK closure'
+      }
+      rightActions={
+        <Group gap="xs" wrap="nowrap">
+          <RuleExamplePopover ruleId="smart-subset" />
           <Switch
             size="sm"
             color="indigo"
@@ -241,6 +230,7 @@ export function SmartSubsetPanel({
             checked={effective.enabled}
             onChange={(e) => {
               const on = e.currentTarget.checked;
+              setExpanded(on);
               patch({
                 enabled: on,
                 anchorTable: on && !effective.anchorTable ? (tableOptions[0]?.value ?? null) : effective.anchorTable,
@@ -248,7 +238,14 @@ export function SmartSubsetPanel({
             }}
           />
         </Group>
-
+      }
+    >
+      <Stack gap="sm">
+        <Text size="xs" c="dimmed">
+          Slice from one anchor table (e.g. 5% of orders or a single tenant), pull related child rows downward, and
+          transitively close all required parent FKs upward (including self-referencing hierarchies) without expanding
+          into unrelated rows.
+        </Text>
         {effective.enabled && (
           <Stack gap="sm">
             <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
@@ -532,6 +529,6 @@ export function SmartSubsetPanel({
           </Stack>
         )}
       </Stack>
-    </Paper>
+    </StudioDisclosureBand>
   );
 }
