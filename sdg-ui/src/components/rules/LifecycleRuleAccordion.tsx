@@ -1,6 +1,4 @@
-import { useState } from 'react';
 import {
-  Accordion,
   ActionIcon,
   Badge,
   Button,
@@ -18,19 +16,21 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2, Workflow, X } from 'lucide-react';
+import { useState } from 'react';
 import type { LifecycleChainConfig, LifecycleStepConfig, TableConfig } from '../../types';
-import { RuleExamplePopover } from '../RuleExamplePopover';
 import { withStableKeys } from '../../utils/listKeys';
-import { formatSpelToPlainEnglish, VisualConditionBuilder, type ParentColumnSource } from '../VisualConditionBuilder';
+import { RuleExamplePopover } from '../RuleExamplePopover';
+import { formatSpelToPlainEnglish, type ParentColumnSource, VisualConditionBuilder } from '../VisualConditionBuilder';
 import {
   DAY_GAP_CURVE_OPTIONS,
   parseAnchorParentCol,
-  RuleAccordionHeader,
-  useEscapeToCancel,
+  RuleSectionFrame,
   type UndoDeleteNotifier,
+  useEscapeToCancel,
 } from './ruleAccordionShared';
 
 interface LifecycleRuleAccordionProps {
+  frameless?: boolean;
   lifecycle?: LifecycleChainConfig;
   canEdit: boolean;
   parentTableOptions: string[];
@@ -45,6 +45,7 @@ interface LifecycleRuleAccordionProps {
 }
 
 export function LifecycleRuleAccordion({
+  frameless,
   lifecycle,
   canEdit,
   parentTableOptions,
@@ -175,337 +176,345 @@ export function LifecycleRuleAccordion({
       : null;
 
   return (
-    <Accordion.Item value="lifecycle">
-      <RuleAccordionHeader
-        icon={<Workflow size={16} />}
-        ruleId="lifecycle"
-        badge={
-          (lifecycle?.steps?.length ?? 0) > 0 ? (
-            <Badge size="xs" variant="light" color="indigo">
-              {lifecycle!.steps.length} steps
-            </Badge>
-          ) : undefined
-        }
-      />
-      <Accordion.Panel>
-        <Stack gap="sm">
-          {/* Top: Lifecycle Chain Settings in its own clear bordered card */}
-          <Card withBorder p="xs" radius="sm">
-            <Stack gap="xs">
-              <Group justify="space-between">
-                <Text size="xs" fw={600} c="dimmed">
-                  1. Lifecycle Timeline Settings
-                </Text>
-                {canEdit && lifecycle && (
-                  <Popover
-                    opened={confirmRemoveLifecycle}
-                    onChange={setConfirmRemoveLifecycle}
-                    position="bottom-end"
-                    withArrow
-                    shadow="md"
-                  >
-                    <Popover.Target>
-                      <Button
-                        size="compact-xs"
-                        variant="light"
-                        color="red"
-                        leftSection={<Trash2 size={11} />}
-                        onClick={() => setConfirmRemoveLifecycle(true)}
-                      >
-                        Remove Entire Lifecycle
-                      </Button>
-                    </Popover.Target>
-                    <Popover.Dropdown p="xs">
-                      <Stack gap={6}>
-                        <Text size="xs" fw={600}>
-                          Remove all {lifecycle.steps.length} lifecycle step{lifecycle.steps.length === 1 ? '' : 's'}?
-                        </Text>
-                        <Group justify="flex-end" gap={6}>
-                          <Button size="compact-xs" variant="default" onClick={() => setConfirmRemoveLifecycle(false)}>
-                            Cancel
-                          </Button>
-                          <Button
-                            size="compact-xs"
-                            color="red"
-                            onClick={() => {
-                              const prev = lifecycle;
-                              setConfirmRemoveLifecycle(false);
-                              onUpdateTableConfig({ lifecycleChain: undefined });
-                              onShowUndoDelete(`Removed Ordered Lifecycle (${prev.steps.length} steps)`, {
-                                lifecycleChain: prev,
-                              });
-                            }}
-                          >
-                            Delete All
-                          </Button>
-                        </Group>
-                      </Stack>
-                    </Popover.Dropdown>
-                  </Popover>
-                )}
-              </Group>
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
-                <Select
-                  size="xs"
-                  label="Parent Table"
-                  disabled={!canEdit}
-                  data={parentTableOptions}
-                  value={lifecycle?.parentTable || drivingParentKey}
-                  onChange={(v) => updateLifecycle({ parentTable: v || undefined })}
-                />
-                <Select
-                  size="xs"
-                  label="Sequence # Column"
-                  clearable
-                  disabled={!canEdit}
-                  data={columnOptions}
-                  value={lifecycle?.sequenceColumn ?? null}
-                  onChange={(v) => updateLifecycle({ sequenceColumn: v || undefined })}
-                />
-                <Select
-                  size="xs"
-                  label="Increasing Event Date Column"
-                  clearable
-                  disabled={!canEdit}
-                  data={dateColumnOptions}
-                  value={lifecycle?.dateColumn ?? null}
-                  onChange={(v) => updateLifecycle({ dateColumn: v || undefined })}
-                />
-                <Select
-                  size="xs"
-                  label="Start Event Dates From"
-                  description="Step 1 begins on or after this date"
-                  disabled={!canEdit}
-                  data={anchorDropdownData}
-                  value={anchorDropdownValue}
-                  placeholder={lifecycle?.anchorDateExpression || 'Pick parent date column'}
-                  onChange={(v) => {
-                    if (!v || v === '__NONE__') {
-                      updateLifecycle({ anchorDateExpression: undefined });
-                    } else if (v.startsWith('col::')) {
-                      updateLifecycle({ anchorDateExpression: `#parent['${v.slice(5)}']` });
-                    }
-                  }}
-                />
-              </SimpleGrid>
-              <Switch
-                size="xs"
-                label="Snap lifecycle dates to business days (Mon–Fri)"
-                disabled={!canEdit}
-                checked={Boolean(lifecycle?.businessDaysOnly)}
-                onChange={(e) => updateLifecycle({ businessDaysOnly: e.currentTarget.checked })}
-              />
-            </Stack>
-          </Card>
-
-          {/* Middle: Ordered Steps Table with Up/Down, Edit, Delete */}
-          <div>
-            <Text size="xs" fw={600} c="dimmed" mb={6}>
-              2. Ordered Steps (Executed Top-to-Bottom per Parent)
-            </Text>
-            {(lifecycle?.steps?.length ?? 0) === 0 ? (
-              <Text size="xs" c="dimmed" fs="italic">
-                No steps defined yet. Add Step 1 below (e.g. CREATED).
+    <RuleSectionFrame
+      frameless={frameless}
+      value="lifecycle"
+      icon={<Workflow size={16} />}
+      ruleId="lifecycle"
+      badge={
+        (lifecycle?.steps?.length ?? 0) > 0 ? (
+          <Badge size="xs" variant="light" color="indigo">
+            {lifecycle!.steps.length} steps
+          </Badge>
+        ) : undefined
+      }
+    >
+      <Stack gap="sm">
+        {/* Top: Lifecycle Chain Settings in its own clear bordered card */}
+        <Card withBorder p="xs" radius="sm">
+          <Stack gap="xs">
+            <Group justify="space-between">
+              <Text size="xs" fw={600} c="dimmed">
+                1. Lifecycle Timeline Settings
               </Text>
-            ) : (
-              <Table withTableBorder fz="xs">
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Order &amp; Step</Table.Th>
-                    <Table.Th>Only When</Table.Th>
-                    <Table.Th>Count</Table.Th>
-                    <Table.Th>Day Gap</Table.Th>
-                    <Table.Th>Column Values</Table.Th>
-                    {canEdit && <Table.Th w={116} />}
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {withStableKeys(
-                    lifecycle!.steps,
-                    (s) => `${s.name ?? ''}|${s.when ?? ''}|${s.minCount}-${s.maxCount}`
-                  ).map(({ item: s, key, index: idx }) => (
-                    <Table.Tr key={key} bg={editingStepIdx === idx ? 'var(--mantine-color-indigo-light)' : undefined}>
-                      <Table.Td fw={600}>
-                        <Badge size="xs" variant="light" color="indigo" mr={6}>
-                          {idx + 1}
-                        </Badge>
-                        {s.name || `Step ${idx + 1}`}
-                      </Table.Td>
-                      <Table.Td>{formatSpelToPlainEnglish(s.when)}</Table.Td>
-                      <Table.Td>
-                        {s.minCount}–{s.maxCount}
-                        {s.probability != null ? ` (${Math.round(s.probability * 100)}%)` : ''}
-                      </Table.Td>
-                      <Table.Td>
-                        +{s.dayGapMin ?? 0}..{s.dayGapMax ?? 30}d
-                      </Table.Td>
-                      <Table.Td>
-                        {s.columnOverrides
-                          ? Object.entries(s.columnOverrides)
-                              .map(([k, v]) => `${k}=${v.constantValue ?? v.type}`)
-                              .join(', ')
-                          : '—'}
-                      </Table.Td>
-                      {canEdit && (
-                        <Table.Td>
-                          <Group gap={2} wrap="nowrap">
-                            <Tooltip label="Move step up">
-                              <ActionIcon
-                                size="xs"
-                                variant="subtle"
-                                color="gray"
-                                disabled={idx === 0}
-                                onClick={() => moveLifecycleStep(idx, -1)}
-                              >
-                                <ArrowUp size={11} />
-                              </ActionIcon>
-                            </Tooltip>
-                            <Tooltip label="Move step down">
-                              <ActionIcon
-                                size="xs"
-                                variant="subtle"
-                                color="gray"
-                                disabled={idx === lifecycle!.steps.length - 1}
-                                onClick={() => moveLifecycleStep(idx, 1)}
-                              >
-                                <ArrowDown size={11} />
-                              </ActionIcon>
-                            </Tooltip>
-                            <Tooltip label="Edit step">
-                              <ActionIcon size="xs" variant="subtle" color="indigo" onClick={() => startEditStep(idx)}>
-                                <Pencil size={11} />
-                              </ActionIcon>
-                            </Tooltip>
-                            <Tooltip label="Delete step">
-                              <ActionIcon
-                                className="sdg-danger-hover"
-                                size="xs"
-                                variant="subtle"
-                                color="gray"
-                                onClick={() => removeLifecycleStep(idx)}
-                              >
-                                <Trash2 size={11} />
-                              </ActionIcon>
-                            </Tooltip>
-                          </Group>
-                        </Table.Td>
-                      )}
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            )}
-          </div>
-
-          {/* Bottom: Add / Edit Step Form */}
-          {canEdit && (
-            <Card withBorder p="xs" radius="sm">
-              <Stack gap="xs">
-                <Group justify="space-between">
-                  <Text size="xs" fw={600} c={editingStepIdx != null ? 'teal' : 'dimmed'}>
-                    {editingStepIdx != null ? `Editing Step #${editingStepIdx + 1}` : '3. Add a New Lifecycle Step'}
-                  </Text>
-                  {editingStepIdx != null && (
+              {canEdit && lifecycle && (
+                <Popover
+                  opened={confirmRemoveLifecycle}
+                  onChange={setConfirmRemoveLifecycle}
+                  position="bottom-end"
+                  withArrow
+                  shadow="md"
+                >
+                  <Popover.Target>
                     <Button
                       size="compact-xs"
                       variant="light"
                       color="red"
-                      leftSection={<X size={11} />}
-                      onClick={resetStepForm}
+                      leftSection={<Trash2 size={11} />}
+                      onClick={() => setConfirmRemoveLifecycle(true)}
                     >
-                      Cancel Edit
+                      Remove Entire Lifecycle
                     </Button>
-                  )}
-                </Group>
-                <VisualConditionBuilder
-                  variable="parent"
-                  columns={parentColumnOptions}
-                  parentSources={parentSources}
-                  value={stepWhen}
-                  onChange={setStepWhen}
-                  label="Optional parent condition (leave blank to run for every parent)"
-                  placeholderValue="e.g. CHURNED"
-                />
-                <SimpleGrid cols={{ base: 1, sm: 6 }} spacing="xs" style={{ alignItems: 'end' }}>
-                  <TextInput
-                    size="xs"
-                    label="Step Name"
-                    placeholder="Account Created"
-                    value={stepName}
-                    onChange={(e) => setStepName(e.currentTarget.value)}
-                  />
-                  <NumberInput size="xs" label="Min Count" min={0} value={stepMin} onChange={setStepMin} />
-                  <NumberInput size="xs" label="Max Count" min={0} value={stepMax} onChange={setStepMax} />
-                  <NumberInput
-                    size="xs"
-                    label="Min Days After Prev"
-                    min={0}
-                    value={stepGapMin}
-                    onChange={setStepGapMin}
-                  />
-                  <NumberInput
-                    size="xs"
-                    label="Max Days After Prev"
-                    min={0}
-                    value={stepGapMax}
-                    onChange={setStepGapMax}
-                  />
-                  <Select
-                    size="xs"
-                    label={
-                      <Group gap={4} display="inline-flex" wrap="nowrap">
-                        <span>Gap Curve</span>
-                        <RuleExamplePopover ruleId="date-lag-curve" />
+                  </Popover.Target>
+                  <Popover.Dropdown p="xs">
+                    <Stack gap={6}>
+                      <Text size="xs" fw={600}>
+                        Remove all {lifecycle.steps.length} lifecycle step{lifecycle.steps.length === 1 ? '' : 's'}?
+                      </Text>
+                      <Group justify="flex-end" gap={6}>
+                        <Button size="compact-xs" variant="default" onClick={() => setConfirmRemoveLifecycle(false)}>
+                          Cancel
+                        </Button>
+                        <Button
+                          size="compact-xs"
+                          color="red"
+                          onClick={() => {
+                            const prev = lifecycle;
+                            setConfirmRemoveLifecycle(false);
+                            onUpdateTableConfig({ lifecycleChain: undefined });
+                            onShowUndoDelete(`Removed Ordered Lifecycle (${prev.steps.length} steps)`, {
+                              lifecycleChain: prev,
+                            });
+                          }}
+                        >
+                          Delete All
+                        </Button>
                       </Group>
-                    }
-                    data={DAY_GAP_CURVE_OPTIONS}
-                    value={stepGapDist}
-                    onChange={(v) => setStepGapDist(v ?? 'UNIFORM')}
-                  />
-                </SimpleGrid>
-                <Group align="flex-end" gap="xs">
-                  <NumberInput
-                    size="xs"
-                    label="Chance to Occur (%, opt)"
-                    placeholder="100"
-                    w={160}
-                    min={0}
-                    max={100}
-                    suffix="%"
-                    value={stepProb}
-                    onChange={setStepProb}
-                  />
-                  <Select
-                    size="xs"
-                    label="Set Column"
-                    clearable
-                    data={columnOptions}
-                    value={stepOvCol}
-                    onChange={setStepOvCol}
-                    style={{ flex: 1 }}
-                  />
-                  <TextInput
-                    size="xs"
-                    label="To Value"
-                    placeholder="CREATED"
-                    value={stepOvVal}
-                    onChange={(e) => setStepOvVal(e.currentTarget.value)}
-                    style={{ flex: 1 }}
-                  />
-                  <Button
-                    size="xs"
-                    color={editingStepIdx != null ? 'teal' : undefined}
-                    leftSection={editingStepIdx != null ? <Check size={13} /> : <Plus size={13} />}
-                    onClick={saveLifecycleStep}
-                  >
-                    {editingStepIdx != null ? 'Update Step' : 'Add Step'}
-                  </Button>
-                </Group>
-              </Stack>
-            </Card>
+                    </Stack>
+                  </Popover.Dropdown>
+                </Popover>
+              )}
+            </Group>
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
+              <Select
+                size="xs"
+                label="Parent Table"
+                disabled={!canEdit}
+                data={parentTableOptions}
+                value={lifecycle?.parentTable || drivingParentKey}
+                onChange={(v) => updateLifecycle({ parentTable: v || undefined })}
+              />
+              <Select
+                size="xs"
+                label="Sequence # Column"
+                clearable
+                disabled={!canEdit}
+                data={columnOptions}
+                value={lifecycle?.sequenceColumn ?? null}
+                onChange={(v) => updateLifecycle({ sequenceColumn: v || undefined })}
+              />
+              <Select
+                size="xs"
+                label="Increasing Event Date Column"
+                clearable
+                disabled={!canEdit}
+                data={dateColumnOptions}
+                value={lifecycle?.dateColumn ?? null}
+                onChange={(v) => updateLifecycle({ dateColumn: v || undefined })}
+              />
+              <Select
+                size="xs"
+                label="Start Event Dates From"
+                description="Step 1 begins on or after this date"
+                disabled={!canEdit}
+                data={anchorDropdownData}
+                value={anchorDropdownValue}
+                placeholder={lifecycle?.anchorDateExpression || 'Pick parent date column'}
+                onChange={(v) => {
+                  if (!v || v === '__NONE__') {
+                    updateLifecycle({ anchorDateExpression: undefined });
+                  } else if (v.startsWith('col::')) {
+                    updateLifecycle({ anchorDateExpression: `#parent['${v.slice(5)}']` });
+                  }
+                }}
+              />
+            </SimpleGrid>
+            <Switch
+              size="xs"
+              label="Snap lifecycle dates to business days (Mon–Fri)"
+              disabled={!canEdit}
+              checked={Boolean(lifecycle?.businessDaysOnly)}
+              onChange={(e) => updateLifecycle({ businessDaysOnly: e.currentTarget.checked })}
+            />
+          </Stack>
+        </Card>
+
+        {/* Middle: Ordered Steps Table with Up/Down, Edit, Delete */}
+        <div>
+          <Text size="xs" fw={600} c="dimmed" mb={6}>
+            2. Ordered Steps (Executed Top-to-Bottom per Parent)
+          </Text>
+          {(lifecycle?.steps?.length ?? 0) === 0 ? (
+            <Text size="xs" c="dimmed" fs="italic">
+              No steps defined yet. Add Step 1 below (e.g. CREATED).
+            </Text>
+          ) : (
+            <Table withTableBorder fz="xs">
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Order &amp; Step</Table.Th>
+                  <Table.Th>Only When</Table.Th>
+                  <Table.Th>Count</Table.Th>
+                  <Table.Th>Day Gap</Table.Th>
+                  <Table.Th>Column Values</Table.Th>
+                  {canEdit && <Table.Th w={116} />}
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {withStableKeys(
+                  lifecycle!.steps,
+                  (s) => `${s.name ?? ''}|${s.when ?? ''}|${s.minCount}-${s.maxCount}`
+                ).map(({ item: s, key, index: idx }) => (
+                  <Table.Tr key={key} bg={editingStepIdx === idx ? 'var(--mantine-color-indigo-light)' : undefined}>
+                    <Table.Td fw={600}>
+                      <Badge size="xs" variant="light" color="indigo" mr={6}>
+                        {idx + 1}
+                      </Badge>
+                      {s.name || `Step ${idx + 1}`}
+                    </Table.Td>
+                    <Table.Td>{formatSpelToPlainEnglish(s.when)}</Table.Td>
+                    <Table.Td>
+                      {s.minCount}–{s.maxCount}
+                      {s.probability != null ? ` (${Math.round(s.probability * 100)}%)` : ''}
+                    </Table.Td>
+                    <Table.Td>
+                      +{s.dayGapMin ?? 0}..{s.dayGapMax ?? 30}d
+                    </Table.Td>
+                    <Table.Td>
+                      {s.columnOverrides
+                        ? Object.entries(s.columnOverrides)
+                            .map(([k, v]) => `${k}=${v.constantValue ?? v.type}`)
+                            .join(', ')
+                        : '—'}
+                    </Table.Td>
+                    {canEdit && (
+                      <Table.Td>
+                        <Group gap={2} wrap="nowrap">
+                          <Tooltip label="Move step up">
+                            <ActionIcon
+                              size="sm"
+                              variant="subtle"
+                              color="gray"
+                              aria-label="Move step up"
+                              disabled={idx === 0}
+                              onClick={() => moveLifecycleStep(idx, -1)}
+                            >
+                              <ArrowUp size={11} />
+                            </ActionIcon>
+                          </Tooltip>
+                          <Tooltip label="Move step down">
+                            <ActionIcon
+                              size="sm"
+                              variant="subtle"
+                              color="gray"
+                              aria-label="Move step down"
+                              disabled={idx === lifecycle!.steps.length - 1}
+                              onClick={() => moveLifecycleStep(idx, 1)}
+                            >
+                              <ArrowDown size={11} />
+                            </ActionIcon>
+                          </Tooltip>
+                          <Tooltip label="Edit step">
+                            <ActionIcon
+                              size="sm"
+                              variant="subtle"
+                              color="indigo"
+                              aria-label="Edit step"
+                              onClick={() => startEditStep(idx)}
+                            >
+                              <Pencil size={11} />
+                            </ActionIcon>
+                          </Tooltip>
+                          <Tooltip label="Delete step">
+                            <ActionIcon
+                              className="sdg-danger-hover"
+                              size="sm"
+                              variant="subtle"
+                              color="gray"
+                              aria-label="Delete step"
+                              onClick={() => removeLifecycleStep(idx)}
+                            >
+                              <Trash2 size={11} />
+                            </ActionIcon>
+                          </Tooltip>
+                        </Group>
+                      </Table.Td>
+                    )}
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
           )}
-        </Stack>
-      </Accordion.Panel>
-    </Accordion.Item>
+        </div>
+
+        {/* Bottom: Add / Edit Step Form */}
+        {canEdit && (
+          <Card withBorder p="xs" radius="sm">
+            <Stack gap="xs">
+              <Group justify="space-between">
+                <Text size="xs" fw={600} c={editingStepIdx != null ? 'teal' : 'dimmed'}>
+                  {editingStepIdx != null ? `Editing Step #${editingStepIdx + 1}` : '3. Add a New Lifecycle Step'}
+                </Text>
+                {editingStepIdx != null && (
+                  <Button
+                    size="compact-xs"
+                    variant="light"
+                    color="red"
+                    leftSection={<X size={11} />}
+                    onClick={resetStepForm}
+                  >
+                    Cancel Edit
+                  </Button>
+                )}
+              </Group>
+              <VisualConditionBuilder
+                variable="parent"
+                columns={parentColumnOptions}
+                parentSources={parentSources}
+                value={stepWhen}
+                onChange={setStepWhen}
+                label="Optional parent condition (leave blank to run for every parent)"
+                placeholderValue="e.g. CHURNED"
+              />
+              <SimpleGrid cols={{ base: 1, sm: 6 }} spacing="xs" style={{ alignItems: 'end' }}>
+                <TextInput
+                  size="xs"
+                  label="Step Name"
+                  placeholder="Account Created"
+                  value={stepName}
+                  onChange={(e) => setStepName(e.currentTarget.value)}
+                />
+                <NumberInput size="xs" label="Min Count" min={0} value={stepMin} onChange={setStepMin} />
+                <NumberInput size="xs" label="Max Count" min={0} value={stepMax} onChange={setStepMax} />
+                <NumberInput
+                  size="xs"
+                  label="Min Days After Prev"
+                  min={0}
+                  value={stepGapMin}
+                  onChange={setStepGapMin}
+                />
+                <NumberInput
+                  size="xs"
+                  label="Max Days After Prev"
+                  min={0}
+                  value={stepGapMax}
+                  onChange={setStepGapMax}
+                />
+                <Select
+                  size="xs"
+                  label={
+                    <Group gap={4} display="inline-flex" wrap="nowrap">
+                      <span>Gap Curve</span>
+                      <RuleExamplePopover ruleId="date-lag-curve" />
+                    </Group>
+                  }
+                  data={DAY_GAP_CURVE_OPTIONS}
+                  value={stepGapDist}
+                  onChange={(v) => setStepGapDist(v ?? 'UNIFORM')}
+                />
+              </SimpleGrid>
+              <Group align="flex-end" gap="xs">
+                <NumberInput
+                  size="xs"
+                  label="Chance to Occur (%, opt)"
+                  placeholder="100"
+                  w={160}
+                  min={0}
+                  max={100}
+                  suffix="%"
+                  value={stepProb}
+                  onChange={setStepProb}
+                />
+                <Select
+                  size="xs"
+                  label="Set Column"
+                  clearable
+                  data={columnOptions}
+                  value={stepOvCol}
+                  onChange={setStepOvCol}
+                  style={{ flex: 1 }}
+                />
+                <TextInput
+                  size="xs"
+                  label="To Value"
+                  placeholder="CREATED"
+                  value={stepOvVal}
+                  onChange={(e) => setStepOvVal(e.currentTarget.value)}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  size="xs"
+                  color={editingStepIdx != null ? 'teal' : undefined}
+                  leftSection={editingStepIdx != null ? <Check size={13} /> : <Plus size={13} />}
+                  onClick={saveLifecycleStep}
+                >
+                  {editingStepIdx != null ? 'Update Step' : 'Add Step'}
+                </Button>
+              </Group>
+            </Stack>
+          </Card>
+        )}
+      </Stack>
+    </RuleSectionFrame>
   );
 }

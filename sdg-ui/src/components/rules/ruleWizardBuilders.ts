@@ -1,7 +1,7 @@
 import {
-  formatTableId,
   type BusinessInvariantConfig,
   type ForeignKeyDef,
+  formatTableId,
   type ProjectConfig,
   type ScopedFkFallbackPolicy,
   type TableConfig,

@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { Accordion, MantineProvider } from '@mantine/core';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CardinalityRuleAccordion,
@@ -10,10 +10,10 @@ import {
 import { LifecycleRuleAccordion } from '../components/rules/LifecycleRuleAccordion';
 import { RulePatternCatalog } from '../components/rules/RulePatternCatalog';
 import { RuleWizardModal } from '../components/rules/RuleWizardModal';
+import type { WizardRuleKind } from '../components/rules/ruleOverviewSummaries';
 import { SplitsAndIntervalsAccordions } from '../components/rules/SplitsAndIntervalsAccordions';
 import { StateMachineRuleAccordion } from '../components/rules/StateMachineRuleAccordion';
-import type { WizardRuleKind } from '../components/rules/ruleOverviewSummaries';
-import { formatTableId, type ColumnDef, type ProjectConfig, type TableConfig, type TableDef } from '../types';
+import { type ColumnDef, formatTableId, type ProjectConfig, type TableConfig, type TableDef } from '../types';
 
 function makeCol(name: string, logicalType: ColumnDef['logicalType'] = 'VARCHAR', nullable = true): ColumnDef {
   return {

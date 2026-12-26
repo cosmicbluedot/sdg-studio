@@ -1,6 +1,6 @@
-import { type ReactNode, useEffect, useRef } from 'react';
-import { Accordion, ActionIcon, Button, Group, Text, Tooltip } from '@mantine/core';
+import { Accordion, ActionIcon, Button, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { Pencil, Trash2, X } from 'lucide-react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import type { TableConfig } from '../../types';
 import { RULE_GUIDE_META, RuleExamplePopover, type RuleGuideId } from '../RuleExamplePopover';
 
@@ -25,6 +25,44 @@ export function RuleAccordionHeader({
       </Accordion.Control>
       <RuleExamplePopover ruleId={ruleId} />
     </Group>
+  );
+}
+
+export function RuleSectionFrame({
+  frameless,
+  value,
+  icon,
+  ruleId,
+  badge,
+  children,
+}: {
+  frameless?: boolean;
+  value: string;
+  icon: ReactNode;
+  ruleId: RuleGuideId;
+  badge?: ReactNode;
+  children: ReactNode;
+}) {
+  if (frameless) {
+    return (
+      <Stack gap="sm">
+        <Group gap="xs" wrap="wrap" align="center">
+          {icon}
+          <Text fw={700} size="sm">
+            {RULE_GUIDE_META[ruleId].title}
+          </Text>
+          {badge}
+          <RuleExamplePopover ruleId={ruleId} size="sm" />
+        </Group>
+        {children}
+      </Stack>
+    );
+  }
+  return (
+    <Accordion.Item value={value}>
+      <RuleAccordionHeader icon={icon} ruleId={ruleId} badge={badge} />
+      <Accordion.Panel>{children}</Accordion.Panel>
+    </Accordion.Item>
   );
 }
 
@@ -96,12 +134,19 @@ export function RuleRowActions({
   return (
     <Group gap={gap} wrap={nowrap ? 'nowrap' : undefined}>
       <Tooltip label={editLabel}>
-        <ActionIcon size="xs" color={editColor} variant="subtle" onClick={onEdit}>
+        <ActionIcon size="sm" color={editColor} variant="subtle" aria-label={editLabel} onClick={onEdit}>
           <Pencil size={iconSize} />
         </ActionIcon>
       </Tooltip>
       <Tooltip label={deleteLabel}>
-        <ActionIcon className="sdg-danger-hover" size="xs" color="gray" variant="subtle" onClick={onDelete}>
+        <ActionIcon
+          className="sdg-danger-hover"
+          size="sm"
+          color="gray"
+          variant="subtle"
+          aria-label={deleteLabel}
+          onClick={onDelete}
+        >
           <Trash2 size={iconSize} />
         </ActionIcon>
       </Tooltip>
