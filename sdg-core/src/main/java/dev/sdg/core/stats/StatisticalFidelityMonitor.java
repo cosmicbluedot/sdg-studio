@@ -18,20 +18,26 @@ public final class StatisticalFidelityMonitor {
     static final int RESERVOIR_CAP = 2048;
 
     public record ColumnFidelity(
-            String table,
-            String column,
-            String distribution,
-            long sampleCount,
-            double targetMedian,
-            double observedMedian,
-            double targetP10,
-            double observedP10,
-            double targetP90,
-            double observedP90,
-            double ksDistance,
-            double fidelityScorePct,
-            String status // PASS, DRIFT, LOW_SAMPLE
-    ) {}
+            String table, String column, String distribution, long sampleCount,
+            double targetMedian, double observedMedian, double targetP10, double observedP10,
+            double targetP90, double observedP90, double ksDistance, double fidelityScorePct,
+            String status, Double binMin, Double binMax, List<Double> targetBins, List<Double> observedBins
+    ) {
+        public ColumnFidelity {
+            targetBins = targetBins == null ? null : List.copyOf(targetBins);
+            observedBins = observedBins == null ? null : List.copyOf(observedBins);
+        }
+
+        public ColumnFidelity(
+                String table, String column, String distribution, long sampleCount,
+                double targetMedian, double observedMedian, double targetP10, double observedP10,
+                double targetP90, double observedP90, double ksDistance, double fidelityScorePct, String status
+        ) {
+            this(table, column, distribution, sampleCount, targetMedian, observedMedian,
+                    targetP10, observedP10, targetP90, observedP90, ksDistance, fidelityScorePct, status,
+                    null, null, null, null);
+        }
+    }
 
     public record CorrelationFidelity(
             String table,
@@ -54,16 +60,25 @@ public final class StatisticalFidelityMonitor {
         }
     }
 
+    public record CategoryShare(String label, double expectedPct, double observedPct) {}
+
     public record CategoricalFidelity(
-            String table,
-            String column,
-            long sampleCount,
-            double totalVariationDistance,
-            double fidelityScorePct,
-            String status, // PASS, DRIFT, LOW_SAMPLE
-            String topExpected,
-            String topObserved
-    ) {}
+            String table, String column, long sampleCount, double totalVariationDistance,
+            double fidelityScorePct, String status, String topExpected, String topObserved,
+            List<CategoryShare> shares
+    ) {
+        public CategoricalFidelity {
+            shares = shares == null ? List.of() : List.copyOf(shares);
+        }
+
+        public CategoricalFidelity(
+                String table, String column, long sampleCount, double totalVariationDistance,
+                double fidelityScorePct, String status, String topExpected, String topObserved
+        ) {
+            this(table, column, sampleCount, totalVariationDistance, fidelityScorePct, status,
+                    topExpected, topObserved, List.of());
+        }
+    }
 
     public record SeasonalFidelity(
             String table,

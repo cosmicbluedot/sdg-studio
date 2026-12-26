@@ -105,6 +105,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Download verified release JARs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-dist
+          path: release-dist
+
       - name: Resolve GHCR owner, image tags & SemVer pre-release check
         id: meta
         shell: bash
@@ -163,11 +169,11 @@ jobs:
         with:
           context: .
           file: Containerfile
-          target: server
+          target: server-prebuilt
           load: true
           tags: sdg-server:release-gate
           build-args: |
-            SKIP_CONTAINER_TESTS=true
+            PREBUILT_SERVER_JAR=release-dist/sdg-server.jar
           cache-from: type=gha,scope=sdg-server
           cache-to: type=gha,scope=sdg-server,mode=max
 
@@ -185,12 +191,12 @@ jobs:
         with:
           context: .
           file: Containerfile
-          target: server
+          target: server-prebuilt
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.server_tags }}
           build-args: |
-            SKIP_CONTAINER_TESTS=true
+            PREBUILT_SERVER_JAR=release-dist/sdg-server.jar
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ github.ref_name }}
@@ -219,12 +225,12 @@ jobs:
         with:
           context: .
           file: Containerfile
-          target: cli
+          target: cli-prebuilt
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.cli_tags }}
           build-args: |
-            SKIP_CONTAINER_TESTS=true
+            PREBUILT_CLI_JAR=release-dist/sdg-cli.jar
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ github.ref_name }}

@@ -68,6 +68,7 @@ test.describe('Project Lifecycle, Schema Hub & Revision History', () => {
 
       const inspector = page.locator('aside.sdg-studio-inspector');
       await expect(inspector).toBeVisible();
+      await expect(inspector.getByText('Before → After')).toBeVisible({ timeout: 15_000 });
       await inspector.getByLabel('Value Generator').click();
       await page.getByRole('option', { name: /Fixed Value/i }).click();
 
@@ -94,6 +95,14 @@ test.describe('Project Lifecycle, Schema Hub & Revision History', () => {
         k.toLowerCase().includes('customers')
       )?.[1];
       expect(savedCustomerCfg?.columns?.tier?.type).toBe('PATTERN');
+
+      // 6. Verify calm Table Studio + Capability menu reveals a hidden capability tab
+      const capabilityBtn = page.getByRole('button', { name: /^Capability$/i });
+      await expect(capabilityBtn).toBeVisible();
+      await capabilityBtn.click();
+      await page.getByRole('menuitem', { name: /^Rollups$/i }).click();
+      await expect(page.getByRole('tab', { name: /^Rollups/i })).toHaveAttribute('aria-selected', 'true');
+      await page.getByRole('tab', { name: /^Columns/i }).click();
 
       errors.assertZeroErrors();
     } finally {

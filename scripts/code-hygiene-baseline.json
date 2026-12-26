@@ -35,15 +35,9 @@
     "sdg-sdk-ts/src/index.ts": 565,
     "sdg-server/src/main/java/dev/sdg/server/storage/JdbcWorkspaceStore.java": 788,
     "sdg-server/src/main/java/dev/sdg/server/webhooks/WebhookService.java": 667,
-    "sdg-ui/src/components/AdvancedStatsRulesEditors.tsx": 880,
-    "sdg-ui/src/components/ColumnRulesEditor.tsx": 581,
-    "sdg-ui/src/components/CurvePreviewChart.tsx": 760,
-    "sdg-ui/src/components/StatisticalRangeEditor.tsx": 840,
     "sdg-ui/src/components/rules/ConstraintsAndHierarchyAccordions.tsx": 827,
-    "sdg-ui/src/components/rules/RuleWizardModal.tsx": 657,
     "sdg-ui/src/components/rules/SplitsAndIntervalsAccordions.tsx": 811,
-    "sdg-ui/src/components/rules/StateMachineRuleAccordion.tsx": 593,
-    "sdg-ui/src/components/tables/ColumnGeneratorControls.tsx": 863
+    "sdg-ui/src/components/rules/StateMachineRuleAccordion.tsx": 589
   },
   "allowedGlobalSpotBugsPatterns": [
     "EI_EXPOSE_REP",

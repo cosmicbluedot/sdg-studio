@@ -1,4 +1,17 @@
-import { Badge, Button, Group, Loader, Paper, Select, Stack, Table, Text, TextInput, Tooltip } from '@mantine/core';
+import {
+  Badge,
+  Button,
+  Group,
+  Loader,
+  Paper,
+  Select,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+  Tooltip,
+  UnstyledButton,
+} from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { ChevronRight, Search } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -224,43 +237,38 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
                       const isSelf = u.userId === currentUserId;
                       const isDevPersona = u.issuer === 'dev-switcher';
                       return (
-                        <Table.Tr
-                          key={u.userId}
-                          tabIndex={0}
-                          style={{ cursor: 'pointer' }}
-                          onClick={() => void openUserDrawer(u.userId)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              void openUserDrawer(u.userId);
-                            }
-                          }}
-                        >
+                        <Table.Tr key={u.userId}>
                           <Table.Td>
-                            <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-                              <Text size="xs" fw={600} truncate>
-                                {u.displayName}
+                            <UnstyledButton
+                              type="button"
+                              onClick={() => void openUserDrawer(u.userId)}
+                              style={{ width: '100%', textAlign: 'left' }}
+                            >
+                              <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                                <Text size="xs" fw={600} truncate>
+                                  {u.displayName}
+                                </Text>
+                                <Tooltip label={u.issuer} withArrow>
+                                  <Badge
+                                    size="xs"
+                                    variant="outline"
+                                    color={isDevPersona ? 'orange' : 'indigo'}
+                                    style={{ flexShrink: 0 }}
+                                    tt="none"
+                                  >
+                                    {isDevPersona ? 'Dev Persona' : 'OIDC'}
+                                  </Badge>
+                                </Tooltip>
+                                {isSelf && (
+                                  <Badge size="xs" variant="dot" color="teal" style={{ flexShrink: 0 }}>
+                                    You
+                                  </Badge>
+                                )}
+                              </Group>
+                              <Text size="11px" ff="monospace" c="dimmed" truncate>
+                                {u.email}
                               </Text>
-                              <Tooltip label={u.issuer} withArrow>
-                                <Badge
-                                  size="xs"
-                                  variant="outline"
-                                  color={isDevPersona ? 'orange' : 'indigo'}
-                                  style={{ flexShrink: 0 }}
-                                  tt="none"
-                                >
-                                  {isDevPersona ? 'Dev Persona' : 'OIDC'}
-                                </Badge>
-                              </Tooltip>
-                              {isSelf && (
-                                <Badge size="xs" variant="dot" color="teal" style={{ flexShrink: 0 }}>
-                                  You
-                                </Badge>
-                              )}
-                            </Group>
-                            <Text size="11px" ff="monospace" c="dimmed" truncate>
-                              {u.email}
-                            </Text>
+                            </UnstyledButton>
                           </Table.Td>
                           <Table.Td>
                             {u.teamCount > 0 ? (
@@ -302,7 +310,7 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
                           <Table.Td c="dimmed" style={{ whiteSpace: 'nowrap' }}>
                             {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : '—'}
                           </Table.Td>
-                          <Table.Td ta="right" onClick={(e) => e.stopPropagation()}>
+                          <Table.Td ta="right">
                             <Button
                               size="compact-xs"
                               variant="light"

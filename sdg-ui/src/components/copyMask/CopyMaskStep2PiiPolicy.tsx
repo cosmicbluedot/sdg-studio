@@ -17,6 +17,7 @@ import {
 import { KeyRound, Lock, Search, Sparkles, Table2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { PiiPolicyReport } from '../../api/runsApi';
+import { useVirtualRows } from '../../hooks/useVirtualRows';
 import { type FpeColumnConfig, formatTableId, type MaskingConfig, type MaskStrategy, type TableDef } from '../../types';
 import { formatSqlType } from '../../utils/sqlTypeFormat';
 import { RuleExamplePopover } from '../RuleExamplePopover';
@@ -89,6 +90,18 @@ export function CopyMaskStep2PiiPolicy({
   const [testerOpen, setTesterOpen] = useState(false);
   const [testerStrategy, setTesterStrategy] = useState<MaskStrategy>('FPE_FORMAT');
   const [testerCfg, setTesterCfg] = useState<FpeColumnConfig | null>(null);
+
+  const selectedColumns = useMemo(() => selectedTableDef?.columns ?? [], [selectedTableDef]);
+  const { containerRef, virtualItems, topSpacerHeight, bottomSpacerHeight, isVirtualized, onScroll } = useVirtualRows<
+    TableDef['columns'][number],
+    HTMLElement
+  >({
+    items: selectedColumns,
+    itemHeight: 46,
+    containerHeight: 460,
+    overscan: 6,
+    threshold: 60,
+  });
 
   const knownTableFqs = useMemo(() => scopedTablesForSource.map((t) => formatTableId(t.id)), [scopedTablesForSource]);
   const hasMultiDs = useMemo(() => {
@@ -303,6 +316,8 @@ export function CopyMaskStep2PiiPolicy({
               </Group>
 
               <section
+                ref={containerRef}
+                onScroll={onScroll}
                 // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable overflow data region (WCAG 2.1.1)
                 tabIndex={0}
                 aria-label={`PII masking columns for ${formatCleanTableTitle(selectedTableDef.id)}`}
@@ -325,7 +340,15 @@ export function CopyMaskStep2PiiPolicy({
                     </Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
-                    {selectedTableDef.columns.map((col) => {
+                    {isVirtualized && topSpacerHeight > 0 && (
+                      <Table.Tr aria-hidden="true" role="presentation">
+                        <Table.Td
+                          colSpan={4}
+                          style={{ height: topSpacerHeight, padding: 0, border: 0, lineHeight: 0 }}
+                        />
+                      </Table.Tr>
+                    )}
+                    {virtualItems.map(({ item: col }) => {
                       const fq = formatTableId(selectedTableDef.id);
                       const activeStrategy = masking.tables?.[fq]?.[col.name] ?? null;
                       const isPk = selectedTableDef.primaryKeyColumns.some(
@@ -427,6 +450,14 @@ export function CopyMaskStep2PiiPolicy({
                         </Table.Tr>
                       );
                     })}
+                    {isVirtualized && bottomSpacerHeight > 0 && (
+                      <Table.Tr aria-hidden="true" role="presentation">
+                        <Table.Td
+                          colSpan={4}
+                          style={{ height: bottomSpacerHeight, padding: 0, border: 0, lineHeight: 0 }}
+                        />
+                      </Table.Tr>
+                    )}
                   </Table.Tbody>
                 </Table>
               </section>

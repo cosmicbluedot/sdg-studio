@@ -27,6 +27,7 @@ import { type ErCanvasEdgesHandle, ErCanvasEdgesLayer, type ErViewport } from '.
 import { ErCanvasMinimap, type ErCanvasMinimapHandle } from './diagram/ErCanvasMinimap';
 import { ErEmptyState, ErHoveredEdgeHud } from './diagram/ErEmptyState';
 import { ErDiagramOverlays } from './diagram/ErInspectorDrawer';
+import { ErRelationshipsTable } from './diagram/ErRelationshipsTable';
 import { ErSchemaGroupNode } from './diagram/ErSchemaGroupNode';
 import { ErSpatialHudBar } from './diagram/ErSpatialHudBar';
 import { ErTableNode, type ErZoomTier, ErZoomTierContext } from './diagram/ErTableNode';
@@ -39,7 +40,17 @@ import {
   ER_CARD_WIDTH,
   resolveTableConfig,
 } from './diagram/erLayoutAndExport';
-import { computeUnionBounds, useErCanvasInteractions, useErSpotlightShortcut } from './diagram/useErCanvasState';
+import {
+  applyErCanvasHover,
+  computeIncomingRelationships,
+  computeUnionBounds,
+  createErCanvasEdgePointerHandlers,
+  nextErZoomTier,
+  useErAutoCollapseLargeSchema,
+  useErCanvasInteractions,
+  useErCanvasKeyboardNav,
+  useErSpotlightShortcut,
+} from './diagram/useErCanvasState';
 import { useErDiagramLayout } from './diagram/useErDiagramLayout';
 import { useErLinkMapping } from './diagram/useErLinkMapping';
 import { StudioPageHeader } from './ui';
@@ -61,17 +72,8 @@ interface ErDiagramProps {
   onOpenLiveDb?: () => void;
 }
 
-const NODE_TYPES: NodeTypes = {
-  dbTable: ErTableNode,
-  erSchemaGroup: ErSchemaGroupNode,
-};
+const NODE_TYPES: NodeTypes = { dbTable: ErTableNode, erSchemaGroup: ErSchemaGroupNode };
 const EMPTY_EDGES: Edge<EdgeMeta>[] = [];
-
-function nextZoomTierWithHysteresis(current: ErZoomTier, zoom: number): ErZoomTier {
-  if (current === 'macro') return zoom >= 0.49 ? (zoom >= 0.89 ? 'full' : 'keys') : 'macro';
-  if (current === 'keys') return zoom < 0.41 ? 'macro' : zoom >= 0.89 ? 'full' : 'keys';
-  return zoom < 0.81 ? (zoom < 0.41 ? 'macro' : 'keys') : 'full';
-}
 
 function ErDiagramCanvas({
   workspace,
@@ -132,21 +134,13 @@ function ErDiagramCanvas({
     else fitView({ padding: 0.08, maxZoom: 1.25, duration: animMs(220) });
   }, [fitBounds, fitView, animMs]);
 
-  const handleFitAllShortcut = handleFitAllBounds;
-
   const coneAnchorCandidate = inspectTableId ?? focusTableValue ?? selectedTable;
   const handleToggleConeShortcut = useCallback(() => {
-    if (view.lineageCone) {
-      view.setLineageCone(null);
-    } else if (coneAnchorCandidate) {
-      view.setLineageCone({ anchorId: coneAnchorCandidate, hops: 1 });
-    }
+    if (view.lineageCone) view.setLineageCone(null);
+    else if (coneAnchorCandidate) view.setLineageCone({ anchorId: coneAnchorCandidate, hops: 1 });
   }, [view.lineageCone, view.setLineageCone, coneAnchorCandidate]);
 
-  useErSpotlightShortcut(focusInputRef, {
-    onFitAll: handleFitAllShortcut,
-    onToggleCone: handleToggleConeShortcut,
-  });
+  useErSpotlightShortcut(focusInputRef, { onFitAll: handleFitAllBounds, onToggleCone: handleToggleConeShortcut });
 
   const resetViewState = view.resetViewState;
   const setBackTrailId = view.setBackTrailId;
@@ -181,6 +175,21 @@ function ErDiagramCanvas({
   const effectiveZoomTier: ErZoomTier = useCanvasEdges ? zoomTier : 'full';
 
   const linkMapping = useErLinkMapping({ workspace, tableById, onMappingCreated });
+  const kbNav = useErCanvasKeyboardNav({
+    tables: schema.tables,
+    config,
+    visibleTableIdSet,
+    neighborsByTable,
+    tableById,
+    onInspectTable: (id) => {
+      setInspectEdgeMeta(null);
+      setInspectTableId(id);
+    },
+    onInspectEdge: (meta) => {
+      setInspectTableId(null);
+      setInspectEdgeMeta(meta);
+    },
+  });
 
   const handleColumnClick = useCallback(
     (nodeId: string, colName: string) => onSelectTable(nodeId, undefined, colName),
@@ -207,6 +216,9 @@ function ErDiagramCanvas({
     [fitBounds, animMs]
   );
 
+  const activeInspectEdge = inspectEdgeMeta ?? kbNav.activeCycleEdge;
+  const effectiveSelectedNodeId = inspectTableId ?? kbNav.focusedNodeId;
+
   const {
     nodes,
     edges,
@@ -222,7 +234,7 @@ function ErDiagramCanvas({
     visibleTableIdSet,
     visibleTableCount,
     selectedTable,
-    inspectTableId,
+    inspectTableId: effectiveSelectedNodeId,
     isMultiDs,
     dsIndexMap,
     isDark,
@@ -232,7 +244,7 @@ function ErDiagramCanvas({
     useCanvasEdges,
     hoveredNodeId,
     hoveredEdgeId,
-    inspectEdgeMeta,
+    inspectEdgeMeta: activeInspectEdge,
     handleFitGroup,
     handlePortalJump,
     handleColumnClick,
@@ -241,28 +253,13 @@ function ErDiagramCanvas({
   });
   groupBoundsRef.current = layoutBoundsRef.current;
 
-  const applyImperativeHover = useCallback(
-    (nodeId: string | null) => {
-      const wrap = canvasWrapRef.current;
-      if (!wrap) return;
-      const prev = activeHoverRef.current;
-      if (prev) {
-        for (const nb of neighborsByTable.get(prev) ?? [prev]) {
-          wrap.querySelector(`[data-node-id="${CSS.escape(nb)}"]`)?.classList.remove('sdg-er-node--active');
-        }
-      }
-      activeHoverRef.current = nodeId;
-      if (nodeId) {
-        wrap.setAttribute('data-has-hover', 'true');
-        for (const nb of neighborsByTable.get(nodeId) ?? [nodeId]) {
-          wrap.querySelector(`[data-node-id="${CSS.escape(nb)}"]`)?.classList.add('sdg-er-node--active');
-        }
-      } else {
-        wrap.removeAttribute('data-has-hover');
-      }
-    },
-    [neighborsByTable]
-  );
+  const resetAutoCollapse = useErAutoCollapseLargeSchema({
+    workspace,
+    scopeFilter,
+    visibleTableCount,
+    groupKeys,
+    setCollapsedGroups: view.setCollapsedGroups,
+  });
 
   const handleViewportMove = useCallback(
     (_: unknown, vp: ErViewport) => {
@@ -270,9 +267,7 @@ function ErDiagramCanvas({
       edgesCanvasRef.current?.redraw(vp);
       const wrap = canvasWrapRef.current;
       minimapRef.current?.redraw(vp, wrap?.clientWidth ?? 1200, wrap?.clientHeight ?? 700);
-      if (useCanvasEdges) {
-        setZoomTier((cur) => nextZoomTierWithHysteresis(cur, vp.zoom));
-      }
+      if (useCanvasEdges) setZoomTier((cur) => nextErZoomTier(cur, vp.zoom));
     },
     [useCanvasEdges]
   );
@@ -280,6 +275,7 @@ function ErDiagramCanvas({
   const handleFocusTable = (fq: string | null) => {
     setFocusTableValue(fq);
     if (!fq) return;
+    kbNav.setFocusedNodeId(fq);
     const node = getNode(fq);
     if (node) {
       if (inspectTableId && inspectTableId !== fq) view.setBackTrailId(inspectTableId);
@@ -290,22 +286,29 @@ function ErDiagramCanvas({
   };
 
   const handleResetLayout = () => {
+    resetAutoCollapse();
     view.resetViewState();
     window.setTimeout(handleFitAllBounds, 70);
   };
 
   const allGroupsCollapsed = groupKeys.length > 0 && groupKeys.every((k) => view.collapsedGroups.has(k));
   const toggleAllGroups = () => view.setCollapsedGroups(allGroupsCollapsed ? new Set() : new Set(groupKeys));
-
   const inspectTable = inspectTableId ? (tableById.get(inspectTableId) ?? null) : null;
-  const inspectIncoming = useMemo(() => {
-    if (!inspectTableId) return [];
-    return schema.tables.flatMap((t) =>
-      t.foreignKeys
-        .filter((fk) => formatTableId(fk.targetTable) === inspectTableId)
-        .map((fk) => ({ child: formatTableId(t.id), fk }))
-    );
-  }, [schema.tables, inspectTableId]);
+  const inspectIncoming = useMemo(
+    () => computeIncomingRelationships(schema.tables, inspectTableId),
+    [schema.tables, inspectTableId]
+  );
+
+  const canvasEdgeHandlers = createErCanvasEdgePointerHandlers({
+    useCanvasEdges,
+    screenToFlowPosition,
+    edgesCanvasRef,
+    viewportRef,
+    setHoveredEdgeId,
+    setHoveredEdgeMeta,
+    setInspectTableId,
+    setInspectEdgeMeta,
+  });
 
   if (schema.tables.length === 0) {
     return (
@@ -354,154 +357,157 @@ function ErDiagramCanvas({
         onToggleAllGroups={toggleAllGroups}
         direction={view.direction}
         onDirectionChange={view.setDirection}
+        viewMode={view.viewMode}
+        onViewModeChange={view.setViewMode}
         onExportSvg={() => downloadErDiagramSvg(workspace, getNodes(), edges, view.direction)}
         onResetLayout={handleResetLayout}
       />
 
-      <Box
-        ref={canvasWrapRef}
-        className="sdg-er-canvas-wrap"
-        pos="relative"
-        h="calc(100vh - 180px)"
-        mih={560}
-        onPointerMove={
-          useCanvasEdges
-            ? (e) => {
-                if ((e.target as HTMLElement).closest('.sdg-er-node, .sdg-er-schema-frame-head, .sdg-er-schema-super'))
-                  return;
-                const world = screenToFlowPosition({ x: e.clientX, y: e.clientY });
-                const hit = edgesCanvasRef.current?.hitTest(world.x, world.y, viewportRef.current.zoom) ?? null;
-                setHoveredEdgeId(hit?.id ?? null);
-                setHoveredEdgeMeta(hit?.data ?? null);
-              }
-            : undefined
-        }
-        onClick={
-          useCanvasEdges
-            ? (e) => {
-                if (
-                  (e.target as HTMLElement).closest(
-                    '.sdg-er-node, .sdg-er-schema-frame-head, .sdg-er-schema-super, .sdg-er-hud-bar'
-                  )
-                )
-                  return;
-                const world = screenToFlowPosition({ x: e.clientX, y: e.clientY });
-                const hit = edgesCanvasRef.current?.hitTest(world.x, world.y, viewportRef.current.zoom) ?? null;
-                if (hit?.data && !hit.data.isMetaEdge) {
-                  setInspectTableId(null);
-                  setInspectEdgeMeta(hit.data);
-                }
-              }
-            : undefined
-        }
-        style={{
-          border: '1px solid var(--sdg-border)',
-          borderRadius: 12,
-          background: 'var(--sdg-surface-bg)',
-          overflow: 'hidden',
-          boxShadow: 'var(--sdg-shadow-sm)',
-        }}
-      >
-        <ErZoomTierContext.Provider value={effectiveZoomTier}>
-          {useCanvasEdges && (
-            <ErCanvasEdgesLayer
-              ref={edgesCanvasRef}
-              edges={edges}
-              isDark={isDark}
-              activeNodeId={hoveredNodeId ?? inspectTableId}
-              activeEdgeId={hoveredEdgeId}
-              showColumnLabels={view.showColumnLabels}
-              initialViewport={viewportRef.current}
-            />
-          )}
-          <ReactFlow
-            nodes={nodes}
-            edges={useCanvasEdges ? EMPTY_EDGES : edges}
-            nodeTypes={NODE_TYPES}
-            connectionMode={ConnectionMode.Loose}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={canEditSchema ? linkMapping.handleConnect : undefined}
-            onlyRenderVisibleElements={nodes.length > 40}
-            panOnScroll
-            panOnScrollSpeed={1.15}
-            zoomOnPinch
-            elevateEdgesOnSelect
-            minZoom={0.08}
-            maxZoom={1.75}
-            fitView
-            fitViewOptions={{ padding: 0.08, maxZoom: 1.25 }}
-            onMoveStart={() => canvasWrapRef.current?.setAttribute('data-panning', 'true')}
-            onMove={handleViewportMove}
-            onMoveEnd={() => canvasWrapRef.current?.removeAttribute('data-panning')}
-            onNodeMouseEnter={(_, node) => {
-              if (node.type === 'erSchemaGroup') return;
-              setHoveredNodeId(node.id);
-              if (useCanvasEdges) applyImperativeHover(node.id);
-            }}
-            onNodeMouseLeave={() => {
-              setHoveredNodeId(null);
-              if (useCanvasEdges) applyImperativeHover(null);
-            }}
-            onEdgeMouseEnter={(_, edge) => {
-              setHoveredEdgeId(edge.id);
-              setHoveredEdgeMeta(edge.data ?? null);
-            }}
-            onEdgeMouseLeave={() => {
-              setHoveredEdgeId(null);
-              setHoveredEdgeMeta(null);
-            }}
-            onEdgeClick={(_, edge) => {
-              setInspectTableId(null);
-              if (edge.data && !edge.data.isMetaEdge) setInspectEdgeMeta(edge.data);
-            }}
-            onNodeClick={(_, node) => {
-              if (node.type === 'erSchemaGroup') return;
-              setInspectEdgeMeta(null);
-              setInspectTableId(node.id);
+      {view.viewMode === 'table' ? (
+        <ErRelationshipsTable
+          tables={schema.tables}
+          config={config}
+          visibleTableIdSet={visibleTableIdSet}
+          onInspectEdge={(meta) => {
+            setInspectTableId(null);
+            setInspectEdgeMeta(meta);
+          }}
+          onSelectTable={onSelectTable}
+        />
+      ) : (
+        <Box
+          ref={canvasWrapRef}
+          component="section"
+          tabIndex={0}
+          aria-label="Entity-Relationship diagram canvas. Use arrow keys to step tables, E to cycle relationships, Enter to inspect."
+          onKeyDown={kbNav.handleCanvasKeyDown}
+          className="sdg-er-canvas-wrap"
+          pos="relative"
+          h="calc(100vh - 180px)"
+          mih={560}
+          {...canvasEdgeHandlers}
+          style={{
+            border: '1px solid var(--sdg-border)',
+            borderRadius: 12,
+            background: 'var(--sdg-surface-bg)',
+            overflow: 'hidden',
+            boxShadow: 'var(--sdg-shadow-sm)',
+          }}
+        >
+          <div
+            aria-live="polite"
+            aria-atomic="true"
+            style={{
+              position: 'absolute',
+              width: 1,
+              height: 1,
+              overflow: 'hidden',
+              clip: 'rect(0 0 0 0)',
+              whiteSpace: 'nowrap',
             }}
           >
-            <Background gap={18} size={1} />
-            <Controls onFitView={handleFitAllBounds} />
-            {nodes.length <= 48 && (
-              <MiniMap
-                zoomable
-                pannable
-                maskColor={isDark ? 'rgba(14, 17, 23, 0.65)' : 'rgba(241, 245, 249, 0.7)'}
-                style={{ width: 150, height: 100 }}
+            {kbNav.liveAnnouncement}
+          </div>
+          <ErZoomTierContext.Provider value={effectiveZoomTier}>
+            {useCanvasEdges && (
+              <ErCanvasEdgesLayer
+                ref={edgesCanvasRef}
+                edges={edges}
+                isDark={isDark}
+                activeNodeId={hoveredNodeId ?? effectiveSelectedNodeId}
+                activeEdgeId={hoveredEdgeId}
+                showColumnLabels={view.showColumnLabels}
+                initialViewport={viewportRef.current}
               />
             )}
-          </ReactFlow>
-        </ErZoomTierContext.Provider>
-
-        {nodes.length > 48 && (
-          <ErCanvasMinimap
-            ref={minimapRef}
-            nodes={nodes}
-            isDark={isDark}
-            onJumpToWorld={(wx, wy) =>
-              setCenter(wx, wy, { zoom: Math.max(0.45, viewportRef.current.zoom), duration: animMs(220) })
-            }
+            <ReactFlow
+              nodes={nodes}
+              edges={useCanvasEdges ? EMPTY_EDGES : edges}
+              nodeTypes={NODE_TYPES}
+              connectionMode={ConnectionMode.Loose}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onConnect={canEditSchema ? linkMapping.handleConnect : undefined}
+              onlyRenderVisibleElements={nodes.length > 40}
+              panOnScroll
+              panOnScrollSpeed={1.15}
+              zoomOnPinch
+              elevateEdgesOnSelect
+              minZoom={0.08}
+              maxZoom={1.75}
+              fitView
+              fitViewOptions={{ padding: 0.08, maxZoom: 1.25 }}
+              onMoveStart={() => canvasWrapRef.current?.setAttribute('data-panning', 'true')}
+              onMove={handleViewportMove}
+              onMoveEnd={() => canvasWrapRef.current?.removeAttribute('data-panning')}
+              onNodeMouseEnter={(_, node) => {
+                if (node.type === 'erSchemaGroup') return;
+                setHoveredNodeId(node.id);
+                if (useCanvasEdges)
+                  applyErCanvasHover(canvasWrapRef.current, activeHoverRef, neighborsByTable, node.id);
+              }}
+              onNodeMouseLeave={() => {
+                setHoveredNodeId(null);
+                if (useCanvasEdges) applyErCanvasHover(canvasWrapRef.current, activeHoverRef, neighborsByTable, null);
+              }}
+              onEdgeMouseEnter={(_, edge) => {
+                setHoveredEdgeId(edge.id);
+                setHoveredEdgeMeta(edge.data ?? null);
+              }}
+              onEdgeMouseLeave={() => {
+                setHoveredEdgeId(null);
+                setHoveredEdgeMeta(null);
+              }}
+              onEdgeClick={(_, edge) => {
+                setInspectTableId(null);
+                if (edge.data && !edge.data.isMetaEdge) setInspectEdgeMeta(edge.data);
+              }}
+              onNodeClick={(_, node) => {
+                if (node.type === 'erSchemaGroup') return;
+                kbNav.setFocusedNodeId(node.id);
+                setInspectEdgeMeta(null);
+                setInspectTableId(node.id);
+              }}
+            >
+              <Background gap={18} size={1} />
+              <Controls onFitView={handleFitAllBounds} />
+              {nodes.length <= 48 && (
+                <MiniMap
+                  zoomable
+                  pannable
+                  maskColor={isDark ? 'rgba(14, 17, 23, 0.65)' : 'rgba(241, 245, 249, 0.7)'}
+                  style={{ width: 150, height: 100 }}
+                />
+              )}
+            </ReactFlow>
+          </ErZoomTierContext.Provider>
+          {nodes.length > 48 && (
+            <ErCanvasMinimap
+              ref={minimapRef}
+              nodes={nodes}
+              isDark={isDark}
+              onJumpToWorld={(wx, wy) =>
+                setCenter(wx, wy, { zoom: Math.max(0.45, viewportRef.current.zoom), duration: animMs(220) })
+              }
+            />
+          )}
+          <ErSpatialHudBar
+            backTrailId={view.backTrailId}
+            lineageCone={view.lineageCone}
+            visibleTableIds={visibleTableIdSet}
+            tableById={tableById}
+            canEdit={canEdit}
+            onUpdateProjectScope={onUpdateProjectScope}
+            onJumpBack={(prev) => {
+              view.setBackTrailId(null);
+              handleFocusTable(prev);
+            }}
+            onSetConeHops={(hops) => view.lineageCone && view.setLineageCone({ ...view.lineageCone, hops })}
+            onClearCone={() => view.setLineageCone(null)}
           />
-        )}
-
-        <ErSpatialHudBar
-          backTrailId={view.backTrailId}
-          lineageCone={view.lineageCone}
-          visibleTableIds={visibleTableIdSet}
-          tableById={tableById}
-          canEdit={canEdit}
-          onUpdateProjectScope={onUpdateProjectScope}
-          onJumpBack={(prev) => {
-            view.setBackTrailId(null);
-            handleFocusTable(prev);
-          }}
-          onSetConeHops={(hops) => view.lineageCone && view.setLineageCone({ ...view.lineageCone, hops })}
-          onClearCone={() => view.setLineageCone(null)}
-        />
-
-        {hoveredEdgeMeta && <ErHoveredEdgeHud meta={hoveredEdgeMeta} />}
-      </Box>
+          {hoveredEdgeMeta && <ErHoveredEdgeHud meta={hoveredEdgeMeta} />}
+        </Box>
+      )}
 
       <ErDiagramOverlays
         workspace={workspace}

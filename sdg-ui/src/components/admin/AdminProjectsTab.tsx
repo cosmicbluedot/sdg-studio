@@ -11,6 +11,7 @@ import {
   Text,
   TextInput,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { ChevronRight, Edit3, Search, Trash2 } from 'lucide-react';
@@ -215,22 +216,24 @@ export function AdminProjectsTab({
                       const accessText = parts.length > 0 ? parts.join(' · ') : 'Private (APP_ADMIN only)';
 
                       return (
-                        <Table.Tr
-                          key={p.name}
-                          style={{ cursor: 'pointer' }}
-                          onClick={() => onOpenProjectAccess(p.name)}
-                        >
+                        <Table.Tr key={p.name}>
                           <Table.Td>
-                            <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-                              <Text size="xs" fw={700} ff="monospace" truncate>
-                                {p.name}
-                              </Text>
-                              {p.sample && (
-                                <Badge size="xs" color="gray" variant="light" style={{ flexShrink: 0 }}>
-                                  Sample
-                                </Badge>
-                              )}
-                            </Group>
+                            <UnstyledButton
+                              type="button"
+                              onClick={() => onOpenProjectAccess(p.name)}
+                              style={{ width: '100%', textAlign: 'left' }}
+                            >
+                              <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                                <Text size="xs" fw={700} ff="monospace" truncate>
+                                  {p.name}
+                                </Text>
+                                {p.sample && (
+                                  <Badge size="xs" color="gray" variant="light" style={{ flexShrink: 0 }}>
+                                    Sample
+                                  </Badge>
+                                )}
+                              </Group>
+                            </UnstyledButton>
                           </Table.Td>
                           <Table.Td c="dimmed">{p.dialect}</Table.Td>
                           <Table.Td>
@@ -248,7 +251,7 @@ export function AdminProjectsTab({
                               {accessText}
                             </Badge>
                           </Table.Td>
-                          <Table.Td ta="right" onClick={(e) => e.stopPropagation()}>
+                          <Table.Td ta="right">
                             <Group gap={4} justify="flex-end" wrap="nowrap">
                               <Button
                                 size="compact-xs"

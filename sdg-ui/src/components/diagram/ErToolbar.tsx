@@ -44,6 +44,8 @@ export interface ErToolbarProps {
   onToggleAllGroups?: () => void;
   direction: LayoutDirection;
   onDirectionChange: (dir: LayoutDirection) => void;
+  viewMode?: 'graph' | 'table';
+  onViewModeChange?: (mode: 'graph' | 'table') => void;
   onExportSvg: () => void;
   onResetLayout: () => void;
 }
@@ -70,6 +72,8 @@ export function ErToolbar({
   onToggleAllGroups,
   direction,
   onDirectionChange,
+  viewMode = 'graph',
+  onViewModeChange,
   onExportSvg,
   onResetLayout,
 }: ErToolbarProps) {
@@ -90,6 +94,18 @@ export function ErToolbar({
       </Group>
 
       <Group gap={6} wrap="wrap" style={{ flex: '0 1 auto', minWidth: 0, maxWidth: '100%' }}>
+        {onViewModeChange && (
+          <SegmentedControl
+            size="xs"
+            aria-label="ER view mode"
+            value={viewMode}
+            onChange={(v) => onViewModeChange(v as 'graph' | 'table')}
+            data={[
+              { label: 'Graph', value: 'graph' },
+              { label: 'Table', value: 'table' },
+            ]}
+          />
+        )}
         {projectScope.hasScope && (
           <SegmentedControl
             size="xs"

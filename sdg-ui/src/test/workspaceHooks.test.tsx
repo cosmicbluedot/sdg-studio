@@ -373,6 +373,84 @@ describe('useRunStream', () => {
     unmount();
     expect(es4.closed).toBe(true);
   });
+
+  it('coalesces SSE bursts at <= 4 Hz (leading + trailing >= 250 ms), records 120-tick Float64Array ring buffer, and closes on CANCELLED/INTERRUPTED/COMPLETED', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      const onUpdate = vi.fn();
+      const onTerminal = vi.fn();
+      const onThroughputSample = vi.fn();
+
+      const { result } = renderHook(() => useRunStream('ws-burst'));
+      expect(result.current.throughputHistoryRef.current).toBeInstanceOf(Float64Array);
+      expect(result.current.throughputHistoryRef.current.length).toBe(120);
+
+      act(() => {
+        result.current.subscribe('run-burst', { onUpdate, onTerminal, onThroughputSample });
+      });
+      const es = FakeEventSource.instances[0];
+
+      // Leading edge fires immediately
+      act(() => {
+        es.emit('status', JSON.stringify({ ...BASE_RUN, rowsEmitted: 100 }));
+      });
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ rowsEmitted: 100 }));
+
+      // Burst of 3 updates within 100 ms should buffer and flush trailing at 250 ms
+      act(() => {
+        vi.advanceTimersByTime(50);
+        es.emit('status', JSON.stringify({ ...BASE_RUN, rowsEmitted: 250 }));
+        vi.advanceTimersByTime(50);
+        es.emit('status', JSON.stringify({ ...BASE_RUN, rowsEmitted: 500 }));
+        vi.advanceTimersByTime(50);
+        es.emit('status', JSON.stringify({ ...BASE_RUN, rowsEmitted: 900 }));
+      });
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expect(onThroughputSample).toHaveBeenCalledTimes(3);
+
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(onUpdate).toHaveBeenCalledTimes(2);
+      expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ rowsEmitted: 900 }));
+
+      // Fill ring buffer beyond 120 samples to verify wraparound
+      act(() => {
+        for (let i = 1; i <= 125; i++) {
+          vi.advanceTimersByTime(300);
+          es.emit('status', JSON.stringify({ ...BASE_RUN, rowsEmitted: 900 + i * 300 }));
+        }
+      });
+      expect(result.current.throughputLengthRef.current).toBe(120);
+      const samples = result.current.getThroughputSamples();
+      expect(samples).toHaveLength(120);
+      expect(samples[samples.length - 1]).toBeCloseTo(1000, 1);
+
+      // CANCELLED flushes immediately and closes EventSource
+      act(() => {
+        vi.advanceTimersByTime(10);
+        es.emit('status', JSON.stringify({ ...BASE_RUN, status: 'CANCELLED', rowsEmitted: 99999 }));
+      });
+      expect(es.closed).toBe(true);
+      expect(onTerminal).toHaveBeenCalledWith(expect.objectContaining({ status: 'CANCELLED' }));
+
+      // INTERRUPTED & COMPLETED also close immediately
+      for (const termStatus of ['INTERRUPTED', 'COMPLETED'] as const) {
+        act(() => {
+          result.current.subscribe(`run-${termStatus}`, { onUpdate, onTerminal });
+        });
+        const nextEs = FakeEventSource.instances[FakeEventSource.instances.length - 1];
+        act(() => {
+          nextEs.emit('status', JSON.stringify({ ...BASE_RUN, status: termStatus }));
+        });
+        expect(nextEs.closed).toBe(true);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('useLiveDbModal', () => {

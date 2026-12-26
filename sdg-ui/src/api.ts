@@ -1,4 +1,15 @@
 export { ApiConflictError, buildApiPath } from './api/http';
+export type { ParquetColumnSchema, ParquetPreviewResponse } from './api/runsApi';
+export type {
+  MicroPreviewRequest,
+  MicroPreviewResult,
+  PlanShardsRequest,
+  PreviewViolation,
+  ShardAllocation,
+  ShardMode,
+  ShardPhase,
+  ShardPlanResponse,
+} from './api/studioFeaturesApi';
 export type { WebhookRecord, WebhookTestResult } from './api/vendingAndWebhooksApi';
 
 import { projectsApi } from './api/projectsApi';

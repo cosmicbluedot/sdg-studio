@@ -60,6 +60,12 @@ public interface RunStore {
 
     Path resolveArtifact(String runId, String relativeFile);
 
+    default ArtifactStore.ArtifactMetadata statArtifact(String runId, String relativeFile) throws IOException {
+        try (ArtifactStore.ArtifactStream s = openArtifact(runId, relativeFile)) {
+            return new ArtifactStore.ArtifactMetadata(s.filename(), s.totalLength());
+        }
+    }
+
     default ArtifactStore.ArtifactStream openArtifact(String runId, String relativeFile) throws IOException {
         Path file = resolveArtifact(runId, relativeFile);
         return new ArtifactStore.ArtifactStream(

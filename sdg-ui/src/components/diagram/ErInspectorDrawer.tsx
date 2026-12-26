@@ -1,4 +1,16 @@
-import { Badge, Button, Divider, Group, MultiSelect, ScrollArea, Stack, Table, Text, TextInput } from '@mantine/core';
+import {
+  Badge,
+  Button,
+  Divider,
+  Group,
+  MultiSelect,
+  ScrollArea,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+  UnstyledButton,
+} from '@mantine/core';
 import { ArrowLeftRight, ArrowRight, GitBranch, Link2, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import {
@@ -165,20 +177,30 @@ export function ErTableInspectorDrawer({
                   );
                   const clickable = canEdit && !c.systemManaged && !isFk;
                   return (
-                    <Table.Tr
-                      key={c.name}
-                      style={{ cursor: clickable ? 'pointer' : 'default' }}
-                      onClick={
-                        clickable
-                          ? () => {
+                    <Table.Tr key={c.name}>
+                      <Table.Td fw={600}>
+                        {clickable ? (
+                          <UnstyledButton
+                            type="button"
+                            onClick={() => {
                               const target = inspectTableId;
                               onClose();
                               onSelectTable(target, undefined, c.name);
-                            }
-                          : undefined
-                      }
-                    >
-                      <Table.Td fw={600}>{c.name}</Table.Td>
+                            }}
+                            style={{
+                              fontWeight: 600,
+                              fontSize: 'inherit',
+                              width: '100%',
+                              textAlign: 'left',
+                              minHeight: 24,
+                            }}
+                          >
+                            {c.name}
+                          </UnstyledButton>
+                        ) : (
+                          c.name
+                        )}
+                      </Table.Td>
                       <Table.Td ff="monospace">{formatSqlType(c)}</Table.Td>
                       <Table.Td>
                         <Group gap={4}>
@@ -448,82 +470,57 @@ export function ErLinkMappingModal({
 }
 
 export function ErDiagramOverlays(props: ErDiagramModalsProps) {
-  const {
-    workspace,
-    schema,
-    config,
-    isDirty,
-    canEdit,
-    visibleTableIdSet,
-    inspectTable,
-    inspectTableId,
-    inspectIncoming,
-    inspectEdgeMeta,
-    rulesDrawerTableKey,
-    dsIndexMap,
-    tableById,
-    linkMapping,
-    onCloseInspectTable,
-    onCloseInspectEdge,
-    onOpenRulesDrawer,
-    onCloseRulesDrawer,
-    onSelectRulesDrawerTable,
-    onIsolateCone,
-    onSelectTable,
-    onConfigChange,
-    onSaveConfig,
-  } = props;
   return (
     <>
       <ErTableInspectorDrawer
-        inspectTable={inspectTable}
-        inspectTableId={inspectTableId}
-        inspectIncoming={inspectIncoming}
-        dsIndexMap={dsIndexMap}
-        canEdit={canEdit}
-        onClose={onCloseInspectTable}
-        onSelectTable={onSelectTable}
-        onOpenRulesDrawer={onConfigChange ? onOpenRulesDrawer : undefined}
-        onIsolateCone={onIsolateCone}
+        inspectTable={props.inspectTable}
+        inspectTableId={props.inspectTableId}
+        inspectIncoming={props.inspectIncoming}
+        dsIndexMap={props.dsIndexMap}
+        canEdit={props.canEdit}
+        onClose={props.onCloseInspectTable}
+        onSelectTable={props.onSelectTable}
+        onOpenRulesDrawer={props.onConfigChange ? props.onOpenRulesDrawer : undefined}
+        onIsolateCone={props.onIsolateCone}
       />
       <ErRelationshipInspectorDrawer
-        inspectEdgeMeta={inspectEdgeMeta}
-        onClose={onCloseInspectEdge}
-        onSelectTable={onSelectTable}
+        inspectEdgeMeta={props.inspectEdgeMeta}
+        onClose={props.onCloseInspectEdge}
+        onSelectTable={props.onSelectTable}
       />
       <ErLinkMappingModal
-        linkDraft={linkMapping.linkDraft}
-        linkName={linkMapping.linkName}
-        linkParentCols={linkMapping.linkParentCols}
-        linkChildCols={linkMapping.linkChildCols}
-        linkSaving={linkMapping.linkSaving}
-        tableById={tableById}
-        onClose={() => linkMapping.setLinkDraft(null)}
-        onSwapDirection={linkMapping.handleSwapLinkDirection}
-        onLinkNameChange={linkMapping.setLinkName}
-        onLinkParentColsChange={linkMapping.setLinkParentCols}
-        onLinkChildColsChange={linkMapping.setLinkChildCols}
-        onSave={linkMapping.handleSaveDraggedLink}
+        linkDraft={props.linkMapping.linkDraft}
+        linkName={props.linkMapping.linkName}
+        linkParentCols={props.linkMapping.linkParentCols}
+        linkChildCols={props.linkMapping.linkChildCols}
+        linkSaving={props.linkMapping.linkSaving}
+        tableById={props.tableById}
+        onClose={() => props.linkMapping.setLinkDraft(null)}
+        onSwapDirection={props.linkMapping.handleSwapLinkDirection}
+        onLinkNameChange={props.linkMapping.setLinkName}
+        onLinkParentColsChange={props.linkMapping.setLinkParentCols}
+        onLinkChildColsChange={props.linkMapping.setLinkChildCols}
+        onSave={props.linkMapping.handleSaveDraggedLink}
       />
-      {rulesDrawerTableKey && onConfigChange && (
+      {props.rulesDrawerTableKey && props.onConfigChange && (
         <Suspense fallback={null}>
           <WorkspaceTableRulesDrawer
             opened
-            workspace={workspace}
-            tables={schema.tables.filter((t) => visibleTableIdSet.has(formatTableId(t.id)))}
-            allTables={schema.tables}
-            activeTableKey={rulesDrawerTableKey}
-            config={config}
-            isDirty={isDirty}
-            canEdit={canEdit}
-            onSelectActiveTable={onSelectRulesDrawerTable}
-            onConfigChange={onConfigChange}
-            onSaveConfig={onSaveConfig}
+            workspace={props.workspace}
+            tables={props.schema.tables.filter((t) => props.visibleTableIdSet.has(formatTableId(t.id)))}
+            allTables={props.schema.tables}
+            activeTableKey={props.rulesDrawerTableKey}
+            config={props.config}
+            isDirty={props.isDirty}
+            canEdit={props.canEdit}
+            onSelectActiveTable={props.onSelectRulesDrawerTable}
+            onConfigChange={props.onConfigChange}
+            onSaveConfig={props.onSaveConfig}
             onOpenFullTable={(fq, sec) => {
-              onCloseRulesDrawer();
-              onSelectTable(fq, sec ?? undefined);
+              props.onCloseRulesDrawer();
+              props.onSelectTable(fq, sec ?? undefined);
             }}
-            onClose={onCloseRulesDrawer}
+            onClose={props.onCloseRulesDrawer}
           />
         </Suspense>
       )}

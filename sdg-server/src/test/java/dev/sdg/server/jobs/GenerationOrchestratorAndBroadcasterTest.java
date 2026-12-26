@@ -179,6 +179,12 @@ class GenerationOrchestratorAndBroadcasterTest {
         assertThat(record.error()).isNull();
         assertThat(record.finishedAt()).isNotNull();
         assertThat(record.rowsEmitted().get()).isEqualTo(24L); // 4 tables x 6 rows
+        assertThat(record.estimatedTargetRows()).isEqualTo(24L);
+        assertThat(record.totalTables()).isEqualTo(4);
+        assertThat(record.completedTables()).isEqualTo(4);
+        assertThat(record.toResponse().estimatedTargetRows()).isEqualTo(24L);
+        assertThat(record.toResponse().completedTables()).isEqualTo(4);
+        assertThat(record.toResponse().totalTables()).isEqualTo(4);
         assertThat(record.qualityReport()).isNotNull();
         assertThat(Files.isRegularFile(record.outputDir().resolve("quality-report.json"))).isTrue();
         assertThat(Files.isRegularFile(record.outputDir().resolve("quality-report.md"))).isTrue();
@@ -224,6 +230,9 @@ class GenerationOrchestratorAndBroadcasterTest {
         assertThat(record.status()).isEqualTo("COMPLETED");
         // Only DEPARTMENTS (parent) and EMPLOYEES (requested); PAYROLL and AUDIT_ARCHIVE excluded
         assertThat(record.rowsEmitted().get()).isEqualTo(12L);
+        assertThat(record.totalTables()).isEqualTo(2);
+        assertThat(record.completedTables()).isEqualTo(2);
+        assertThat(record.estimatedTargetRows()).isEqualTo(12L);
         assertThat(record.exportedFiles())
                 .contains("csv/DEPARTMENTS.csv", "csv/EMPLOYEES.csv")
                 .doesNotContain("csv/PAYROLL.csv", "csv/AUDIT_ARCHIVE.csv");

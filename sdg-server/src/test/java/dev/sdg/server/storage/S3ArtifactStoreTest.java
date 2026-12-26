@@ -62,6 +62,17 @@ class S3ArtifactStoreTest {
                 exchange.close();
                 return;
             }
+            if ("HEAD".equals(method)) {
+                byte[] data = objects.get(key);
+                if (data == null) {
+                    exchange.sendResponseHeaders(404, -1);
+                } else {
+                    exchange.getResponseHeaders().set("Content-Length", String.valueOf(data.length));
+                    exchange.sendResponseHeaders(200, -1);
+                }
+                exchange.close();
+                return;
+            }
             if ("PUT".equals(method)) {
                 byte[] body = exchange.getRequestBody().readAllBytes();
                 objects.put(key, body);
@@ -330,5 +341,25 @@ class S3ArtifactStoreTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> store.openArtifactRange("acme", "run-rng", missingDir, "big.sql", 10L, 5L))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void statArtifactUsesHttpHeadAndHandlesLocalStagingAnd404() throws IOException {
+        byte[] payload = "PAR1_MOCK_BYTES_PAR1".getBytes(StandardCharsets.UTF_8);
+        objects.put("artifacts/acme/run-stat/data.parquet", payload);
+        Path missingDir = tempDir.resolve("no-local-stat-dir");
+
+        ArtifactStore.ArtifactMetadata remoteMeta = store.statArtifact("acme", "run-stat", missingDir, "data.parquet");
+        assertThat(remoteMeta.filename()).isEqualTo("data.parquet");
+        assertThat(remoteMeta.totalLength()).isEqualTo(payload.length);
+
+        assertThatThrownBy(() -> store.statArtifact("acme", "run-stat", missingDir, "missing.parquet"))
+                .isInstanceOf(NoSuchElementException.class);
+
+        Path localDir = store.allocateOutputDir("acme", "run-stat-local");
+        Files.write(localDir.resolve("local.parquet"), payload);
+        ArtifactStore.ArtifactMetadata localMeta = store.statArtifact("acme", "run-stat-local", localDir, "local.parquet");
+        assertThat(localMeta.filename()).isEqualTo("local.parquet");
+        assertThat(localMeta.totalLength()).isEqualTo(payload.length);
     }
 }

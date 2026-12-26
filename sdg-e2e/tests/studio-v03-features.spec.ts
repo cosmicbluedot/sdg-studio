@@ -192,7 +192,7 @@ test.describe('SDG Studio v0.3.0 Studio Features (Live Preview, SQL View Synthes
       !(await firstProjectAuditRow.innerText()).includes('No matching audit events') &&
       !(await firstProjectAuditRow.innerText()).includes('No audit events recorded')
     ) {
-      await firstProjectAuditRow.click();
+      await firstProjectAuditRow.getByRole('button').first().click();
       const projDetailModal = page.getByRole('dialog');
       await expect(projDetailModal.getByText('Audit Event Details')).toBeVisible();
       expect(await collectBlockingWcag22Violations(page, 'Project Audit Event Details Modal')).toEqual([]);
@@ -211,7 +211,7 @@ test.describe('SDG Studio v0.3.0 Studio Features (Live Preview, SQL View Synthes
 
     const firstDataRow = auditRegion.locator('tbody tr').first();
     if ((await firstDataRow.count()) > 0 && !(await firstDataRow.innerText()).includes('No matching audit events')) {
-      await firstDataRow.click();
+      await firstDataRow.getByRole('button').first().click();
       const detailModal = page.getByRole('dialog');
       await expect(detailModal.getByText('Audit Event Details')).toBeVisible();
       expect(await collectBlockingWcag22Violations(page, 'Audit Event Details Modal')).toEqual([]);

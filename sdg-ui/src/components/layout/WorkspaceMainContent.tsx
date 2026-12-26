@@ -1,15 +1,16 @@
 import { Button, Center, Loader, Stack, Text } from '@mantine/core';
 import { Plus } from 'lucide-react';
 import { lazy, Suspense } from 'react';
-import type {
-  AuthMeResponse,
-  DialectType,
-  ProjectConfig,
-  SchemaResponse,
-  TableDef,
-  ValidationIssue,
-  ValidationQuickFix,
-  WorkspaceSummary,
+import {
+  type AuthMeResponse,
+  type DialectType,
+  formatTableId,
+  type ProjectConfig,
+  type SchemaResponse,
+  type TableDef,
+  type ValidationIssue,
+  type ValidationQuickFix,
+  type WorkspaceSummary,
 } from '../../types';
 import type { NavSection } from '../../utils/routing';
 import type { BusinessRuleSectionId } from '../BusinessRulesPanel';
@@ -312,6 +313,22 @@ export function WorkspaceMainContent({
               validationIssues={liveValidationIssues}
               onApplyFix={onApplyValidationFix}
               onPreviewContextChange={onRunPreviewContextChange}
+              onOpenColumnInspector={(tbl, col) => {
+                const match = schema.tables.find((t) => {
+                  const fq = formatTableId(t.id);
+                  const sql = t.id.schema ? `${t.id.schema}.${t.id.name}` : t.id.name;
+                  return (
+                    fq.toLowerCase() === tbl.toLowerCase() ||
+                    sql.toLowerCase() === tbl.toLowerCase() ||
+                    t.id.name.toLowerCase() === tbl.toLowerCase()
+                  );
+                });
+                onNavigateTo('rules', {
+                  table: match ? formatTableId(match.id) : tbl,
+                  focusColumn: col,
+                  pushHistory: true,
+                });
+              }}
             />
           )}
 

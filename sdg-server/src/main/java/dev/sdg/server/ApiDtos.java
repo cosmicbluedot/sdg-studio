@@ -402,6 +402,47 @@ public final class ApiDtos {
             Map<String, Long> postLoadCounts,
             CopyMaskAudit copyMaskAudit,
             BulkLoadReport bulkLoadReport,
-            String error
+            String error,
+            long estimatedTargetRows,
+            int completedTables,
+            int totalTables
+    ) {
+        public RunStatusResponse(
+                String runId,
+                String workspace,
+                String triggeredBy,
+                String status,
+                Instant startedAt,
+                Instant finishedAt,
+                List<ExportFormat> formats,
+                String currentTable,
+                long rowsEmitted,
+                boolean hasManifest,
+                List<String> manifestDataSources,
+                List<String> exportedFiles,
+                List<ExportedFileInfo> fileDetails,
+                QualityReport qualityReport,
+                Map<String, Long> postLoadCounts,
+                CopyMaskAudit copyMaskAudit,
+                BulkLoadReport bulkLoadReport,
+                String error
+        ) {
+            this(runId, workspace, triggeredBy, status, startedAt, finishedAt, formats,
+                    currentTable, rowsEmitted, hasManifest, manifestDataSources,
+                    exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit,
+                    bulkLoadReport, error, 0L, 0, 0);
+        }
+    }
+
+    public record ParquetColumnSchema(String name, String type, boolean nullable) {}
+
+    public record ParquetPreviewResponse(
+            String runId,
+            String file,
+            long totalRows,
+            int rowGroupCount,
+            String codec,
+            List<ParquetColumnSchema> schema,
+            List<Map<String, Object>> rows
     ) {}
 }

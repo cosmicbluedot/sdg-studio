@@ -14,7 +14,8 @@ import {
 } from '@mantine/core';
 import { Check, Copy, Download, Eye, FileArchive, RotateCcw, ShieldCheck } from 'lucide-react';
 import { useRef } from 'react';
-import { formatBytes, type RunStatusResponse } from '../../types';
+import { formatBytes, type ParquetPreviewResponse, type RunStatusResponse } from '../../types';
+import { PreviewDataTable } from '../preview/PreviewDataTable';
 import { StudioDrawer } from '../ui';
 
 const CATEGORY_ORDER: Record<string, number> = {
@@ -45,6 +46,7 @@ export interface ArtifactPreviewFile {
   serverTruncated?: boolean;
   totalBytes?: number | null;
   shownLines?: number;
+  parquetPreview?: ParquetPreviewResponse | null;
 }
 
 export function RunHeaderActionButtons({ run }: { run: RunStatusResponse }) {
@@ -120,7 +122,7 @@ export function RunDownloadsPanel({ run, previewLoadingPath, onInspectArtifact }
           </Table.Thead>
           <Table.Tbody>
             {sortedFiles.map((file) => {
-              const canInspect = file.category !== 'PARQUET';
+              const canInspect = true;
               return (
                 <Table.Tr key={file.path}>
                   <Table.Td>
@@ -210,6 +212,9 @@ export function ArtifactPreviewModal({ previewFile, onClose }: ArtifactPreviewMo
   const lastPreviewRef = useRef<ArtifactPreviewFile | null>(null);
   if (previewFile) lastPreviewRef.current = previewFile;
   const shownFile = previewFile ?? lastPreviewRef.current;
+  const pq = shownFile?.parquetPreview ?? null;
+  const pqColumns = pq ? (pq.schema.length > 0 ? pq.schema.map((c) => c.name) : Object.keys(pq.rows[0] ?? {})) : [];
+  const copyPayload = pq ? JSON.stringify(pq.rows, null, 2) : (shownFile?.content ?? '');
 
   return (
     <StudioDrawer
@@ -227,7 +232,17 @@ export function ArtifactPreviewModal({ previewFile, onClose }: ArtifactPreviewMo
         )
       }
       badge={
-        shownFile?.truncated ? (
+        pq ? (
+          <Group gap={4} wrap="nowrap">
+            <Badge size="xs" color="indigo" variant="light">
+              {pq.codec}
+            </Badge>
+            <Badge size="xs" color="gray" variant="light" className="sdg-num">
+              {pq.totalRows.toLocaleString()} rows · {pq.rowGroupCount} row{' '}
+              {pq.rowGroupCount === 1 ? 'group' : 'groups'}
+            </Badge>
+          </Group>
+        ) : shownFile?.truncated ? (
           <Badge size="xs" color="gray" variant="light">
             {shownFile.serverTruncated && shownFile.totalBytes
               ? `Preview · first 64 KB of ${formatBytes(shownFile.totalBytes)}`
@@ -239,7 +254,7 @@ export function ArtifactPreviewModal({ previewFile, onClose }: ArtifactPreviewMo
       }
       headerActions={
         shownFile ? (
-          <CopyButton value={shownFile.content}>
+          <CopyButton value={copyPayload}>
             {({ copied, copy }) => (
               <Button
                 size="compact-xs"
@@ -255,11 +270,41 @@ export function ArtifactPreviewModal({ previewFile, onClose }: ArtifactPreviewMo
         ) : null
       }
     >
-      {shownFile && (
-        <Code block className="sdg-code-editor" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-          {shownFile.content}
-        </Code>
-      )}
+      {shownFile &&
+        (pq ? (
+          <Stack gap="sm" style={{ flex: 1, minHeight: 0 }}>
+            {pq.totalRows > pq.rows.length && (
+              <Text size="xs" c="dimmed" className="sdg-num">
+                Showing first {pq.rows.length.toLocaleString()} of {pq.totalRows.toLocaleString()} rows.
+              </Text>
+            )}
+            {pq.schema.length > 0 && (
+              <Group gap={6} wrap="wrap" aria-label="Parquet logical schema">
+                <Text size="11px" fw={700} tt="uppercase" c="dimmed">
+                  Schema ({pq.schema.length}):
+                </Text>
+                {pq.schema.map((col) => (
+                  <Badge key={col.name} size="xs" variant="outline" color="gray" tt="none" ff="monospace">
+                    {col.name}: {col.type}
+                    {col.nullable ? '?' : ''}
+                  </Badge>
+                ))}
+              </Group>
+            )}
+            <PreviewDataTable
+              ariaLabel={`Parquet preview for ${shownFile.path}`}
+              columns={pqColumns}
+              rows={pq.rows}
+              maxHeight={440}
+              showCopyActions
+              emptyMessage="Parquet file contains 0 rows."
+            />
+          </Stack>
+        ) : (
+          <Code block className="sdg-code-editor" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+            {shownFile.content}
+          </Code>
+        ))}
     </StudioDrawer>
   );
 }

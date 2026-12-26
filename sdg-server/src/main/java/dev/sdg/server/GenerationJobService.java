@@ -17,24 +17,16 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
-import org.slf4j.MDC;
-import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -46,15 +38,12 @@ import java.util.concurrent.*;
 @Service
 public class GenerationJobService {
 
-    private static final DateTimeFormatter RUN_ID_TIME =
-            DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
-    private static final Duration RUN_IDEMPOTENCY_TTL = Duration.ofHours(24);
-
     private final WorkspaceService workspaceService;
     private final RunStore runStore;
     private final AuditStore auditStore;
     private final IdempotencyStore idempotencyStore;
     private final AuthorizationService authz;
+    private final RunArtifactAccessHelper artifactAccess;
     private final RunEventBroadcaster broadcaster;
     private final GenerationOrchestrator generationOrchestrator;
     private final CopyMaskOrchestrator copyMaskOrchestrator;
@@ -94,6 +83,8 @@ public class GenerationJobService {
         this.copyMaskOrchestrator = copyMaskOrchestrator;
         this.props = props;
         this.runSlots = new Semaphore(props.effectiveMaxConcurrentRuns());
+        this.artifactAccess = new RunArtifactAccessHelper(
+                runStore, authz, idempotencyStore, props, mapper, runSlots);
 
         this.runsStarted = Counter.builder("sdg.runs.started").description("Total generation and copy-mask runs started").register(meters);
         this.runsCompleted = Counter.builder("sdg.runs.completed").description("Total runs completed successfully").register(meters);
@@ -138,9 +129,9 @@ public class GenerationJobService {
 
         String cleanKey = IdempotencyStore.normalizeKey(idempotencyKey);
         String idemScope = "gen:" + safeWs;
-        String reqHash = cleanKey != null ? hashRequest(effectiveReq) : null;
+        String reqHash = cleanKey != null ? artifactAccess.hashRequest(effectiveReq) : null;
         if (cleanKey != null) {
-            Optional<ApiDtos.RunStatusResponse> replay = lookupIdempotentRun(idemScope, cleanKey, reqHash);
+            Optional<ApiDtos.RunStatusResponse> replay = artifactAccess.lookupIdempotentRun(idemScope, cleanKey, reqHash);
             if (replay.isPresent()) return replay.get();
         }
 
@@ -151,20 +142,20 @@ public class GenerationJobService {
             cfg.setSubsetTables(List.copyOf(effectiveReq.subsetTables()));
             if (effectiveReq.includeChildTables() != null) cfg.setIncludeChildTables(effectiveReq.includeChildTables());
         }
-        List<ExportFormat> formats = effectiveFormats(effectiveReq.formats());
+        List<ExportFormat> formats = RunArtifactAccessHelper.effectiveFormats(effectiveReq.formats());
 
-        acquireRunSlot();
+        artifactAccess.acquireRunSlot();
         String registeredRunId = null;
         try {
             RunRecord record = registerRun("run", safeWs, formats, caller);
             registeredRunId = record.runId();
             ApiDtos.RunStatusResponse initial = record.toResponse();
-            saveIdempotentRun(idemScope, cleanKey, reqHash, initial);
+            artifactAccess.saveIdempotentRun(idemScope, cleanKey, reqHash, initial);
             auditStore.record(caller.userId(), caller.email(), "RUN_GENERATE_START", safeWs, null,
                     Map.of("runId", registeredRunId, "formats", formats.toString()));
 
-            String reqId = MDC.get(RequestIdFilter.MDC_KEY);
-            virtualExecutor.submit(() -> runWithRequestId(reqId, () -> {
+            String reqId = org.slf4j.MDC.get(RequestIdFilter.MDC_KEY);
+            virtualExecutor.submit(() -> RunArtifactAccessHelper.runWithRequestId(reqId, () -> {
                 try {
                     generationOrchestrator.execute(record, cfg, effectiveReq);
                     recordTerminalMetrics(record);
@@ -306,29 +297,25 @@ public class GenerationJobService {
     }
 
     public Path resolveArtifact(String runId, String relativeFile) {
-        RunRecord record = requireRun(runId);
-        authz.requirePermission(record.workspace(), Permission.RUN_READ);
-        return runStore.resolveArtifact(runId, relativeFile);
+        return artifactAccess.resolveArtifact(runId, relativeFile);
+    }
+
+    public ArtifactStore.ArtifactMetadata statArtifact(String runId, String relativeFile) throws IOException {
+        return artifactAccess.statArtifact(runId, relativeFile);
     }
 
     public ArtifactStore.ArtifactStream openArtifact(String runId, String relativeFile) throws IOException {
-        RunRecord record = requireRun(runId);
-        authz.requirePermission(record.workspace(), Permission.RUN_READ);
-        return runStore.openArtifact(runId, relativeFile);
+        return artifactAccess.openArtifact(runId, relativeFile);
     }
 
     public ArtifactStore.ArtifactStream openArtifactRange(
             String runId, String relativeFile, long startInclusive, long endInclusive
     ) throws IOException {
-        RunRecord record = requireRun(runId);
-        authz.requirePermission(record.workspace(), Permission.RUN_READ);
-        return runStore.openArtifactRange(runId, relativeFile, startInclusive, endInclusive);
+        return artifactAccess.openArtifactRange(runId, relativeFile, startInclusive, endInclusive);
     }
 
     public void streamRunZip(String runId, OutputStream out) throws IOException {
-        RunRecord record = requireRun(runId);
-        authz.requirePermission(record.workspace(), Permission.RUN_READ);
-        runStore.streamRunZip(runId, out);
+        artifactAccess.streamRunZip(runId, out);
     }
 
     public JdbcRunRollback.RollbackResult rollbackRun(String runId, ApiDtos.RollbackRequest req) throws Exception {
@@ -375,26 +362,26 @@ public class GenerationJobService {
 
         String cleanKey = IdempotencyStore.normalizeKey(idempotencyKey);
         String idemScope = "mask:" + safeWs;
-        String reqHash = cleanKey != null ? hashRequest(req) : null;
+        String reqHash = cleanKey != null ? artifactAccess.hashRequest(req) : null;
         if (cleanKey != null) {
-            Optional<ApiDtos.RunStatusResponse> replay = lookupIdempotentRun(idemScope, cleanKey, reqHash);
+            Optional<ApiDtos.RunStatusResponse> replay = artifactAccess.lookupIdempotentRun(idemScope, cleanKey, reqHash);
             if (replay.isPresent()) return replay.get();
         }
 
-        List<ExportFormat> formats = effectiveFormats(req.formats());
-        acquireRunSlot();
+        List<ExportFormat> formats = RunArtifactAccessHelper.effectiveFormats(req.formats());
+        artifactAccess.acquireRunSlot();
         String registeredRunId = null;
         try {
             RunRecord record = registerRun("mask", safeWs, formats, caller);
             registeredRunId = record.runId();
             ApiDtos.RunStatusResponse initial = record.toResponse();
-            saveIdempotentRun(idemScope, cleanKey, reqHash, initial);
+            artifactAccess.saveIdempotentRun(idemScope, cleanKey, reqHash, initial);
             auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_START", safeWs, null, Map.of(
                     "runId", registeredRunId,
                     "fkMode", req.fkMode() != null ? req.fkMode().name() : "FK_COHERENT"));
 
-            String reqId = MDC.get(RequestIdFilter.MDC_KEY);
-            virtualExecutor.submit(() -> runWithRequestId(reqId, () -> {
+            String reqId = org.slf4j.MDC.get(RequestIdFilter.MDC_KEY);
+            virtualExecutor.submit(() -> RunArtifactAccessHelper.runWithRequestId(reqId, () -> {
                 try {
                     JdbcCopyAndMaskRunner.CopyMaskSummary summary = copyMaskOrchestrator.execute(record, cfg, req);
                     recordTerminalMetrics(record);
@@ -439,8 +426,8 @@ public class GenerationJobService {
         SdgPrincipal caller = authz.currentPrincipal();
         copyMaskOrchestrator.validateRequest(req);
 
-        List<ExportFormat> formats = effectiveFormats(req.formats());
-        acquireRunSlot();
+        List<ExportFormat> formats = RunArtifactAccessHelper.effectiveFormats(req.formats());
+        artifactAccess.acquireRunSlot();
         RunRecord record = null;
         try {
             record = registerRun("mask", safeWs, formats, caller);
@@ -459,7 +446,7 @@ public class GenerationJobService {
     }
 
     private RunRecord registerRun(String prefix, String safeWs, List<ExportFormat> formats, SdgPrincipal caller) throws IOException {
-        String runId = generateReadableRunId(prefix);
+        String runId = RunArtifactAccessHelper.generateReadableRunId(prefix);
         RunRecord record = new RunRecord(runId, safeWs, formats, runStore.allocateOutputDir(safeWs, runId));
         record.setTriggeredBy(caller.actorLabel());
         runStore.register(record);
@@ -468,52 +455,10 @@ public class GenerationJobService {
         return record;
     }
 
-    private void saveIdempotentRun(String scope, String cleanKey, String reqHash, ApiDtos.RunStatusResponse initial) {
-        if (cleanKey != null) {
-            idempotencyStore.save(scope, cleanKey, reqHash, 200, mapper.writeValueAsString(initial), RUN_IDEMPOTENCY_TTL);
-        }
-    }
-
     private void auditCopyMaskCompleted(SdgPrincipal caller, String safeWs, String runId, JdbcCopyAndMaskRunner.CopyMaskSummary s) {
         auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_COMPLETED", safeWs, null, Map.of(
                 "runId", runId, "rowsCopied", s.totalRowsCopied(),
                 "valuesMasked", s.totalValuesMasked(), "piiLeaksFailed", s.piiLeakChecksFailed()));
-    }
-
-    private static List<ExportFormat> effectiveFormats(List<ExportFormat> formats) {
-        return (formats == null || formats.isEmpty()) ? List.of(ExportFormat.SQL) : List.copyOf(formats);
-    }
-
-    private void acquireRunSlot() {
-        if (!runSlots.tryAcquire()) {
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
-                    "Maximum concurrent runs (" + props.effectiveMaxConcurrentRuns() + ") reached. Retry once an active run finishes.");
-        }
-    }
-
-    private Optional<ApiDtos.RunStatusResponse> lookupIdempotentRun(String scope, String key, String reqHash) {
-        Optional<IdempotencyStore.StoredResponse> found = idempotencyStore.find(scope, key);
-        if (found.isEmpty()) return Optional.empty();
-        IdempotencyStore.StoredResponse stored = found.get();
-        if (!MessageDigest.isEqual(stored.requestHash().getBytes(StandardCharsets.UTF_8), reqHash.getBytes(StandardCharsets.UTF_8))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Idempotency-Key '" + key + "' was already used with a different request payload.");
-        }
-        try {
-            ApiDtos.RunStatusResponse cached = mapper.readValue(stored.responseJson(), ApiDtos.RunStatusResponse.class);
-            // Return latest authoritative run record if it still exists in the store
-            return Optional.of(runStore.findById(cached.runId()).map(RunRecord::toResponse).orElse(cached));
-        } catch (Exception e) {
-            return Optional.empty();
-        }
-    }
-
-    private String hashRequest(Object req) {
-        try {
-            return ContentHashing.sha256Hex(mapper.writeValueAsString(req));
-        } catch (Exception e) {
-            return ContentHashing.sha256Hex(String.valueOf(req));
-        }
     }
 
     private void recordTerminalMetrics(RunRecord record) {
@@ -527,17 +472,7 @@ public class GenerationJobService {
         }
     }
 
-    private static String generateReadableRunId(String prefix) {
-        return prefix + "-" + RUN_ID_TIME.format(Instant.now()) + "-" + UUID.randomUUID().toString().substring(0, 4);
-    }
-
-    private static void runWithRequestId(String reqId, Runnable task) {
-        if (reqId != null && !reqId.isBlank()) MDC.put(RequestIdFilter.MDC_KEY, reqId);
-        try { task.run(); } finally { MDC.remove(RequestIdFilter.MDC_KEY); }
-    }
-
     private RunRecord requireRun(String runId) {
-        return runStore.findById(runId)
-                .orElseThrow(() -> new NoSuchElementException("Run not found: " + runId));
+        return artifactAccess.requireRun(runId);
     }
 }

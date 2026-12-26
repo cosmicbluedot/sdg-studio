@@ -8,8 +8,7 @@ import {
   SelfRefHierarchyAccordion,
 } from '../components/rules/ConstraintsAndHierarchyAccordions';
 import { LifecycleRuleAccordion } from '../components/rules/LifecycleRuleAccordion';
-import { RulePatternCatalog } from '../components/rules/RulePatternCatalog';
-import { RuleWizardModal } from '../components/rules/RuleWizardModal';
+import { RuleWizardForm } from '../components/rules/RuleWizardModal';
 import type { WizardRuleKind } from '../components/rules/ruleOverviewSummaries';
 import { SplitsAndIntervalsAccordions } from '../components/rules/SplitsAndIntervalsAccordions';
 import { StateMachineRuleAccordion } from '../components/rules/StateMachineRuleAccordion';
@@ -94,24 +93,7 @@ const ANCHOR_OPTS = [
   { value: 'col::OPENED_AT', label: 'ACCOUNTS.OPENED_AT' },
 ];
 
-describe('Business Rules Accordions, Pattern Catalog & Wizard', () => {
-  it('triggers all 12 cards on RulePatternCatalog', () => {
-    const onOpenWizard = vi.fn();
-    const onOpenDrawer = vi.fn();
-    render(
-      <MantineProvider env="test">
-        <RulePatternCatalog tables={ALL_TABLES} onOpenWizard={onOpenWizard} onOpenDrawer={onOpenDrawer} />
-      </MantineProvider>
-    );
-
-    // Click all 8 wizard cards + 4 drawer cards
-    const cards = document.querySelectorAll('.mantine-Card-root');
-    expect(cards.length).toBe(12);
-    for (const c of cards) fireEvent.click(c);
-    expect(onOpenWizard).toHaveBeenCalledTimes(8);
-    expect(onOpenDrawer).toHaveBeenCalledTimes(4);
-  });
-
+describe('Business Rules Accordions & RuleWizardForm', () => {
   it('exercises CardinalityRuleAccordion, RowConstraintsAccordions (XOR, Unique, Row Rules), and SelfRefHierarchyAccordion', () => {
     const onAddInv = vi.fn();
     const onUndo = vi.fn();
@@ -407,7 +389,7 @@ describe('Business Rules Accordions, Pattern Catalog & Wizard', () => {
     expect(onUndo).toHaveBeenCalled();
   });
 
-  it('renders RuleWizardModal across all 8 wizard kinds', () => {
+  it('renders RuleWizardForm across all 8 wizard kinds', () => {
     const kinds: WizardRuleKind[] = [
       'cardinality',
       'lifecycle',
@@ -434,10 +416,9 @@ describe('Business Rules Accordions, Pattern Catalog & Wizard', () => {
 
     const { rerender } = render(
       <MantineProvider env="test">
-        <RuleWizardModal
-          opened
+        <RuleWizardForm
+          key="cardinality-1"
           wizardKind="cardinality"
-          sessionKey={1}
           tables={ALL_TABLES}
           tableByKey={TABLE_BY_KEY}
           config={config}
@@ -450,10 +431,9 @@ describe('Business Rules Accordions, Pattern Catalog & Wizard', () => {
     kinds.forEach((kind, i) => {
       rerender(
         <MantineProvider env="test">
-          <RuleWizardModal
-            opened
+          <RuleWizardForm
+            key={`${kind}-${i + 1}`}
             wizardKind={kind}
-            sessionKey={i + 1}
             tables={ALL_TABLES}
             tableByKey={TABLE_BY_KEY}
             config={config}
@@ -468,10 +448,9 @@ describe('Business Rules Accordions, Pattern Catalog & Wizard', () => {
     // Save on lifecycle (has defaults populated)
     rerender(
       <MantineProvider env="test">
-        <RuleWizardModal
-          opened
+        <RuleWizardForm
+          key="lifecycle-99"
           wizardKind="lifecycle"
-          sessionKey={99}
           tables={ALL_TABLES}
           tableByKey={TABLE_BY_KEY}
           config={config}

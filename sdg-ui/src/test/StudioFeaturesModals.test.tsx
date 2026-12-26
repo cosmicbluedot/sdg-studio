@@ -365,6 +365,125 @@ describe('LivePreviewDrawer', () => {
     expect(screen.getByRole('region', { name: 'Parent-to-child preview rows for CORE.CUSTOMERS' })).toBeVisible();
     expect(screen.getByRole('region', { name: 'Parent-to-child preview rows for CORE.ORDERS' })).toBeVisible();
   });
+
+  it('supports clickable violation & FK-lineage debugger, Jump to Rule, and Save Slice as Vending Scenario', async () => {
+    vi.spyOn(api, 'livePreview').mockResolvedValue({
+      seed: 42,
+      durationMs: 18,
+      timedOut: false,
+      warnings: [],
+      totalInvariantsChecked: 2,
+      totalInvariantViolations: 1,
+      assertions: [
+        { name: 'Positive amount', table: 'CORE.ORDERS', column: 'AMOUNT', passed: false, detail: 'Row 1 < 0' },
+      ],
+      violations: [
+        {
+          table: 'CORE.ORDERS',
+          rowIndex: 0,
+          column: 'AMOUNT',
+          ruleId: 'Positive amount',
+          ruleKind: 'ROW_INVARIANT',
+          message: 'AMOUNT must be positive',
+          fkParentTable: 'CORE.CUSTOMERS',
+          fkParentRowIndex: 0,
+        },
+      ],
+      tables: [
+        {
+          table: 'CORE.CUSTOMERS',
+          mode: 'GENERATE',
+          columns: ['ID', 'TIER'],
+          columnHighlights: [],
+          rows: [{ ID: 10, TIER: 'GOLD' }],
+          totalGenerated: 1,
+          truncated: false,
+        },
+        {
+          table: 'CORE.ORDERS',
+          mode: 'GENERATE',
+          columns: ['ORDER_ID', 'CUSTOMER_ID', 'AMOUNT'],
+          columnHighlights: [],
+          rows: [{ ORDER_ID: 101, CUSTOMER_ID: 10, AMOUNT: -5 }],
+          totalGenerated: 1,
+          truncated: false,
+        },
+      ],
+    });
+    const createScenarioSpy = vi.spyOn(api, 'createVendScenario').mockResolvedValue({
+      scenario: {
+        scenarioId: 'sc-1',
+        projectName: 'shop',
+        slug: 'bad-order-slice',
+        displayName: 'bad-order-slice',
+        subsetTables: ['CORE.ORDERS', 'CORE.CUSTOMERS'],
+        includeChildren: true,
+        rowsPerTable: 25,
+        outputFormat: 'JSON',
+        seedMode: 'FIXED',
+        fixedSeed: 42,
+        nextSeedSeq: 1,
+        defaultTtlSeconds: 900,
+        burnAfterUse: false,
+        poolTargetSize: 0,
+        autoReplenish: true,
+        createdAt: '2026-12-26T00:00:00Z',
+        updatedAt: '2026-12-26T00:00:00Z',
+      },
+      counts: { available: 0, checkedOut: 0, consumed: 0, expiredPendingRollback: 0 },
+    });
+    const onJumpToRule = vi.fn();
+
+    render(
+      <MantineProvider env="test">
+        <LivePreviewDrawer
+          opened
+          workspace="shop"
+          config={CONFIG}
+          isConfigDirty={false}
+          focusTable={null}
+          layout="flow"
+          onJumpToRule={onJumpToRule}
+          onClose={vi.fn()}
+        />
+      </MantineProvider>
+    );
+
+    // Interactive failed invariant + failed assertion buttons
+    const failedInvariantBtn = await screen.findByRole('button', { name: /2 invariants · 1 violation/i });
+    expect(failedInvariantBtn).toBeVisible();
+    expect(screen.getByRole('button', { name: /✗ Positive amount/i })).toBeVisible();
+
+    // Clicking violation spotlights both child row + FK parent row and opens debugger strip
+    fireEvent.click(screen.getByRole('button', { name: /CORE\.ORDERS #1\.AMOUNT/i }));
+    expect(screen.getByText('AMOUNT must be positive')).toBeVisible();
+    expect(screen.getByRole('button', { name: /Parent FK: CORE\.CUSTOMERS #1/i })).toBeVisible();
+
+    const childRegion = screen.getByRole('region', { name: 'Parent-to-child preview rows for CORE.ORDERS' });
+    expect(childRegion.querySelector('td[aria-invalid="true"]')).not.toBeNull();
+    expect(childRegion.querySelector('tr[data-row-highlighted="true"]')).not.toBeNull();
+    const parentRegion = screen.getByRole('region', { name: 'Parent-to-child preview rows for CORE.CUSTOMERS' });
+    expect(parentRegion.querySelector('tr[data-row-highlighted="true"]')).not.toBeNull();
+
+    // Jump to Rule
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to Rule' }));
+    expect(onJumpToRule).toHaveBeenCalledWith(expect.objectContaining({ table: 'CORE.ORDERS', column: 'AMOUNT' }));
+
+    // Save Slice as Vending Scenario
+    fireEvent.click(screen.getByRole('button', { name: 'Save Slice as Vending Scenario' }));
+    fireEvent.change(screen.getByLabelText('Vending scenario name'), { target: { value: 'bad-order-slice' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Scenario' }));
+    await waitFor(() =>
+      expect(createScenarioSpy).toHaveBeenCalledWith(
+        'shop',
+        expect.objectContaining({
+          displayName: 'bad-order-slice',
+          subsetTables: ['CORE.ORDERS', 'CORE.CUSTOMERS'],
+          fixedSeed: 42,
+        })
+      )
+    );
+  });
 });
 
 describe('TargetSchemaProvisionModal', () => {

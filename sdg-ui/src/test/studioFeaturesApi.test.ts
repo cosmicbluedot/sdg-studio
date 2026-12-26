@@ -164,6 +164,58 @@ describe('studioFeaturesApi', () => {
       'Protected host blocked'
     );
   });
+
+  it('calls POST /preview/micro, POST /runs/plan-shards, and GET /runs/{runId}/parquet-preview', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        focusTable: 'CORE.ORDERS',
+        seed: 42,
+        durationMs: 12,
+        columns: ['ID', 'AMOUNT'],
+        columnHighlights: [],
+        beforeRows: [{ ID: 1, AMOUNT: 10 }],
+        afterRows: [{ ID: 1, AMOUNT: 99 }],
+        changedColumns: ['AMOUNT'],
+        violations: [],
+        assertions: [],
+        warnings: [],
+      })
+    );
+    const micro = await api.microPreview('shop', { focusTable: 'CORE.ORDERS', rows: 5 });
+    expect(micro.changedColumns).toEqual(['AMOUNT']);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/projects/shop/preview/micro');
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        mode: 'COMPONENT',
+        shardCount: 4,
+        phase: 'ALL',
+        totalEstimatedRows: 1000,
+        skewRatio: 1.15,
+        shards: [{ shardIndex: 0, tableCount: 2, estimatedRows: 300, weightPct: 30, assignedTables: ['A', 'B'] }],
+        helmValuesYaml: 'shardedJob:\n  shardCount: 4\n',
+        warnings: [],
+      })
+    );
+    const plan = await api.planShards('shop', { shardCount: 4, mode: 'COMPONENT', phase: 'ALL' });
+    expect(plan.skewRatio).toBe(1.15);
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/projects/shop/runs/plan-shards');
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        runId: 'run-1',
+        file: 'orders.parquet',
+        totalRows: 500,
+        rowGroupCount: 1,
+        codec: 'SNAPPY',
+        schema: [{ name: 'ID', type: 'INT64', nullable: false }],
+        rows: [{ ID: 1 }],
+      })
+    );
+    const pq = await api.previewParquetArtifact('run-1', 'orders.parquet', 100);
+    expect(pq.codec).toBe('SNAPPY');
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/v1/runs/run-1/parquet-preview?file=orders.parquet&limit=100');
+  });
 });
 
 describe('previewTableHelpers & viewSynthesisHelpers', () => {

@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -24,6 +25,9 @@ public final class RunRecord {
     private final List<ExportFormat> formats;
     private final Path outputDir;
     private final AtomicLong rowsEmitted = new AtomicLong();
+    private volatile long estimatedTargetRows;
+    private final AtomicInteger completedTables = new AtomicInteger();
+    private volatile int totalTables;
     private final AtomicBoolean cancelRequested = new AtomicBoolean(false);
 
     private volatile String triggeredBy = "local-user";
@@ -105,6 +109,14 @@ public final class RunRecord {
     public String error() { return error; }
     public void setError(String error) { this.error = error; }
 
+    public long estimatedTargetRows() { return estimatedTargetRows; }
+    public void setEstimatedTargetRows(long v) { this.estimatedTargetRows = Math.max(0L, v); }
+    public int completedTables() { return completedTables.get(); }
+    public void setCompletedTables(int v) { completedTables.set(Math.max(0, v)); }
+    public int incrementCompletedTables() { return completedTables.incrementAndGet(); }
+    public int totalTables() { return totalTables; }
+    public void setTotalTables(int v) { this.totalTables = Math.max(0, v); }
+
     public boolean isTerminal() {
         return !"RUNNING".equals(status) && !"PENDING".equals(status) && !"CANCELLING".equals(status);
     }
@@ -114,7 +126,8 @@ public final class RunRecord {
         return new ApiDtos.RunStatusResponse(
                 runId, workspace, triggeredBy, status, startedAt, finishedAt, formats,
                 currentTable, rowsEmitted.get(), !manifestSources.isEmpty(), manifestSources,
-                exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit, bulkLoadReport, error
+                exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit, bulkLoadReport, error,
+                estimatedTargetRows, completedTables.get(), totalTables
         );
     }
 }

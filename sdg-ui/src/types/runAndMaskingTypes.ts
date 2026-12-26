@@ -139,6 +139,10 @@ export interface ColumnFidelity {
   ksDistance: number;
   fidelityScorePct: number;
   status: 'PASS' | 'DRIFT' | 'LOW_SAMPLE';
+  binMin?: number | null;
+  binMax?: number | null;
+  targetBins?: number[] | null;
+  observedBins?: number[] | null;
 }
 
 export interface CorrelationFidelity {
@@ -155,6 +159,12 @@ export interface CorrelationFidelity {
   observedJointTailPct?: number | null;
 }
 
+export interface CategoryShare {
+  label: string;
+  expectedPct: number;
+  observedPct: number;
+}
+
 export interface CategoricalFidelity {
   table: string;
   column: string;
@@ -164,6 +174,7 @@ export interface CategoricalFidelity {
   status: 'PASS' | 'DRIFT' | 'LOW_SAMPLE';
   topExpected: string;
   topObserved: string;
+  shares?: CategoryShare[];
 }
 
 export interface SeasonalFidelity {
@@ -288,6 +299,9 @@ export interface RunStatusResponse {
   formats: ExportFormat[];
   currentTable: string | null;
   rowsEmitted: number;
+  estimatedTargetRows?: number;
+  completedTables?: number;
+  totalTables?: number;
   hasManifest: boolean;
   manifestDataSources?: string[];
   exportedFiles: string[];

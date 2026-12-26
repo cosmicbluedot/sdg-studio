@@ -5,7 +5,6 @@ import {
   Button,
   Divider,
   Group,
-  ScrollArea,
   SegmentedControl,
   Stack,
   Switch,
@@ -18,6 +17,7 @@ import { notifications } from '@mantine/notifications';
 import { ClipboardPaste, GitBranch, Network, Search, Sparkles, Table2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { api } from '../api';
+import { useVirtualRows } from '../hooks/useVirtualRows';
 import type { DialectType } from '../types';
 import { TableScopeRow } from './tableScope/TableScopeRow';
 import { matchesWildcardOrSubstr, matchPastedTableNames } from './tableScope/tableScopeMatching';
@@ -35,8 +35,6 @@ interface TableScopePickerProps {
   schemas: string[];
 }
 
-const PAGE_SIZE = 100;
-
 export function TableScopePicker({
   discoveredTables,
   selectedTables,
@@ -52,7 +50,6 @@ export function TableScopePicker({
   const [tab, setTab] = useState<'browse' | 'paste'>('browse');
   const [search, setSearch] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(false);
-  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const [pasteText, setPasteText] = useState('');
 
   // Dependency auto-expansion tracking
@@ -79,6 +76,17 @@ export function TableScopePicker({
       return matchesWildcardOrSubstr(t, search);
     });
   }, [allTables, search, selectedOnly, selectedUpper]);
+
+  const { containerRef, virtualItems, topSpacerHeight, bottomSpacerHeight, isVirtualized, onScroll } = useVirtualRows<
+    string,
+    HTMLElement
+  >({
+    items: filteredTables,
+    itemHeight: 30,
+    containerHeight: 220,
+    overscan: 6,
+    threshold: 40,
+  });
 
   // Bulk paste matcher: matches both SCHEMA.TABLE and bare TABLE names case-insensitively
   const pastePreview = useMemo(() => matchPastedTableNames(pasteText, allTables), [pasteText, allTables]);
@@ -263,10 +271,7 @@ export function TableScopePicker({
               placeholder="Search or wildcard (e.g. CORP.EMP*, *_ORDER*, Claim)..."
               leftSection={<Search size={13} />}
               value={search}
-              onChange={(e) => {
-                setSearch(e.currentTarget.value);
-                setVisibleLimit(PAGE_SIZE);
-              }}
+              onChange={(e) => setSearch(e.currentTarget.value)}
             />
             <Switch
               size="xs"
@@ -300,14 +305,24 @@ export function TableScopePicker({
               </Text>
             </Box>
           ) : (
-            <ScrollArea
-              h={220}
-              offsetScrollbars
-              type="auto"
-              style={{ border: '1px solid var(--sdg-border)', borderRadius: 8, background: 'var(--sdg-surface-bg)' }}
+            <section
+              ref={containerRef}
+              onScroll={onScroll}
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable virtualized table list (WCAG 2.1.1)
+              tabIndex={0}
+              aria-label="Discoverable tables"
+              style={{
+                height: 220,
+                overflow: 'auto',
+                padding: 4,
+                border: '1px solid var(--sdg-border)',
+                borderRadius: 8,
+                background: 'var(--sdg-surface-bg)',
+              }}
             >
-              <Stack gap={0} p={4}>
-                {filteredTables.slice(0, visibleLimit).map((tbl) => {
+              {isVirtualized && topSpacerHeight > 0 && <div aria-hidden="true" style={{ height: topSpacerHeight }} />}
+              <Stack gap={0}>
+                {virtualItems.map(({ item: tbl }) => {
                   const upper = tbl.toUpperCase();
                   const reason = reasons[tbl] ?? Object.entries(reasons).find(([k]) => k.toUpperCase() === upper)?.[1];
                   return (
@@ -322,19 +337,11 @@ export function TableScopePicker({
                     />
                   );
                 })}
-                {filteredTables.length > visibleLimit && (
-                  <Button
-                    size="compact-xs"
-                    variant="subtle"
-                    mt={4}
-                    onClick={() => setVisibleLimit((v) => v + PAGE_SIZE)}
-                  >
-                    Show {Math.min(PAGE_SIZE, filteredTables.length - visibleLimit)} more (
-                    {filteredTables.length - visibleLimit} remaining)
-                  </Button>
-                )}
               </Stack>
-            </ScrollArea>
+              {isVirtualized && bottomSpacerHeight > 0 && (
+                <div aria-hidden="true" style={{ height: bottomSpacerHeight }} />
+              )}
+            </section>
           )}
         </Stack>
       ) : (

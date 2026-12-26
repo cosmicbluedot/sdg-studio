@@ -26,6 +26,9 @@ test.describe('SDG Studio End-to-End Smoke Suite', () => {
     expect(spec.paths['/api/v1/projects/{project}/vend']).toBeTruthy();
     expect(spec.paths['/api/v1/projects/{project}/webhooks']).toBeTruthy();
     expect(spec.paths['/api/v1/projects/{project}/copy-mask']).toBeTruthy();
+    expect(spec.paths['/api/v1/projects/{project}/preview/micro']).toBeTruthy();
+    expect(spec.paths['/api/v1/projects/{project}/runs/plan-shards']).toBeTruthy();
+    expect(spec.paths['/api/v1/runs/{runId}/parquet-preview']).toBeTruthy();
 
     const docsRes = await request.get('/api/v1/docs');
     expect(docsRes.status()).toBe(200);

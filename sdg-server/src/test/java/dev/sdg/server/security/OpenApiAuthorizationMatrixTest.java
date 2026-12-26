@@ -463,6 +463,22 @@ class OpenApiAuthorizationMatrixTest {
                             () -> post("/api/v1/projects/" + SEEDED_PROJECT + "/views/analyze")
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content("{\"viewSql\":\"SELECT plan_id, plan_code FROM service_plans\",\"previewRows\":5}")
+                    ),
+                    new RoleMatrixRow(
+                            "POST /api/v1/projects/{project}/preview/micro (all 5 roles)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200,
+                                    AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200),
+                            () -> post("/api/v1/projects/" + SEEDED_PROJECT + "/preview/micro")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"focusTable\":\"public.service_plans\",\"rows\":3,\"seed\":42}")
+                    ),
+                    new RoleMatrixRow(
+                            "POST /api/v1/projects/{project}/runs/plan-shards (all 5 roles)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200,
+                                    AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200),
+                            () -> post("/api/v1/projects/" + SEEDED_PROJECT + "/runs/plan-shards")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"mode\":\"COMPONENT\",\"shardCount\":2}")
                     )
             );
 
@@ -567,6 +583,35 @@ class OpenApiAuthorizationMatrixTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(cleanPayload))
                     .andExpect(status().isBadRequest());
+
+            // 7. Verify GET /api/v1/runs/{runId}/parquet-preview allows all 5 roles with RUN_READ
+            MvcResult parquetStart = mvc.perform(post("/api/v1/projects/" + SEEDED_PROJECT + "/runs")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(Persona.APP_ADMIN))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"formats\":[\"PARQUET\"],\"subsetTables\":[\"public.service_plans\"],\"includeChildTables\":false}"))
+                    .andExpect(status().isAccepted())
+                    .andReturn();
+            String pqRunId = MAPPER.readTree(parquetStart.getResponse().getContentAsString()).get("runId").asString();
+            createdRunIds.add(pqRunId);
+            awaitRunTerminal(pqRunId, "Bearer " + bearerTokens.get(Persona.APP_ADMIN));
+            String pqRunJson = mvc.perform(get("/api/v1/runs/" + pqRunId)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(Persona.APP_ADMIN)))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            String pqFile = null;
+            for (JsonNode fn : MAPPER.readTree(pqRunJson).path("exportedFiles")) {
+                if (fn.asString().endsWith(".parquet")) { pqFile = fn.asString(); break; }
+            }
+            assertThat(pqFile).isNotBlank();
+            for (Persona persona : Persona.values()) {
+                mvc.perform(get("/api/v1/runs/" + pqRunId + "/parquet-preview")
+                                .param("file", pqFile)
+                                .param("limit", "5")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(persona)))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.runId").value(pqRunId))
+                        .andExpect(jsonPath("$.schema").isArray());
+            }
         } finally {
             // Clean up created webhooks and wait for async generation runs to settle before @TempDir cleanup
             String adminBearer = "Bearer " + bearerTokens.get(Persona.APP_ADMIN);

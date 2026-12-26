@@ -43,6 +43,7 @@ interface RunPanelProps {
   onApplyFix?: (fix: ValidationQuickFix) => Promise<void>;
   onRunCountChange?: (count: number) => void;
   onPreviewContextChange?: (ctx: LivePreviewLaunchContext | null) => void;
+  onOpenColumnInspector?: (table: string, column: string) => void;
 }
 
 export function RunPanel({
@@ -59,6 +60,7 @@ export function RunPanel({
   onApplyFix,
   onRunCountChange,
   onPreviewContextChange,
+  onOpenColumnInspector,
 }: RunPanelProps) {
   const queryClient = useQueryClient();
   const runsQuery = useProjectRunsQuery(workspace);
@@ -98,11 +100,12 @@ export function RunPanel({
   const [testingDs, setTestingDs] = useState<string | null>(null);
 
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [streamingRunId, setStreamingRunId] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
   const [confirmCleanOpen, setConfirmCleanOpen] = useState(false);
   const [pendingRollbackRun, setPendingRollbackRun] = useState<RunStatusResponse | null>(null);
-  const { subscribe } = useRunStream(workspace);
+  const { subscribe, throughputHistoryRef, getThroughputSamples } = useRunStream(workspace);
 
   // In-browser artifact file preview modal
   const [previewFile, setPreviewFile] = useState<ArtifactPreviewFile | null>(null);
@@ -124,6 +127,7 @@ export function RunPanel({
       setTargets(buildInitialTargets(workspace, dataSourcesRef.current));
       setTestResults({});
       setSelectedRunId(null);
+      setStreamingRunId(null);
     }
   }, [workspace, defaultSeed, dataSourcesKey]);
 
@@ -228,7 +232,17 @@ export function RunPanel({
   async function handleInspectArtifact(runId: string, path: string) {
     setPreviewLoadingPath(path);
     try {
-      setPreviewFile(await fetchRunArtifactPreview(runId, path));
+      if (path.toLowerCase().endsWith('.parquet')) {
+        const parquetPreview = await api.previewParquetArtifact(runId, path, 100);
+        setPreviewFile({
+          path,
+          content: '',
+          truncated: parquetPreview.totalRows > parquetPreview.rows.length,
+          parquetPreview,
+        });
+      } else {
+        setPreviewFile(await fetchRunArtifactPreview(runId, path));
+      }
     } catch (e) {
       notifications.show({ title: 'Preview failed', message: String(e), color: 'red' });
     } finally {
@@ -327,6 +341,7 @@ export function RunPanel({
         ...prev.filter((r) => r.runId !== created.runId),
       ]);
       setSelectedRunId(created.runId);
+      setStreamingRunId(created.runId);
 
       subscribe(created.runId, {
         onUpdate: (update) => {
@@ -335,6 +350,7 @@ export function RunPanel({
           );
         },
         onTerminal: (update) => {
+          setStreamingRunId((prev) => (prev === update.runId ? null : prev));
           void queryClient.invalidateQueries({ queryKey: queryKeys.projectRuns(workspace) });
           if (update.status === 'COMPLETED' || update.status === 'FAILED') {
             notifications.show({
@@ -472,9 +488,12 @@ export function RunPanel({
             canRun={canRun}
             previewLoadingPath={previewLoadingPath}
             rollingBack={rollingBack}
+            throughputHistoryRef={selectedRun?.runId === streamingRunId ? throughputHistoryRef : undefined}
+            getThroughputSamples={selectedRun?.runId === streamingRunId ? getThroughputSamples : undefined}
             onCancelRun={(runId) => void handleCancelRun(runId)}
             onInspectArtifact={(runId, path) => void handleInspectArtifact(runId, path)}
             onRollback={(r) => setPendingRollbackRun(r)}
+            onOpenColumnInspector={onOpenColumnInspector}
           />
         </Grid.Col>
       </Grid>

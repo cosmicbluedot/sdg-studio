@@ -99,8 +99,36 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
+  changes:
+    name: Detect Container-Impacting Changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      container: ${{ steps.filter.outputs.container }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - id: filter
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="false"
+          while IFS= read -r file; do
+            case "$file" in
+              Containerfile|.dockerignore|.containerignore|pom.xml|*/pom.xml|package-lock.json|*/package-lock.json|.trivyignore.yaml|.github/workflows/security.yml)
+                container="true"
+                break
+                ;;
+            esac
+          done < <(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}")
+          echo "container=${container}" >> "$GITHUB_OUTPUT"
+
   trivy-container:
     name: Trivy Container Image Scan (server & cli)
+    needs: [changes]
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (needs.changes.result == 'success' && needs.changes.outputs.container == 'true')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -127,6 +127,32 @@ public class StudioFeaturesService {
         return previewRunner.preview(ctx.schema(), ctx.effectiveConfig(), opts, wsDir);
     }
 
+    /** Executes a single-table sub-50 ms Before -> After micro-preview diff. */
+    public InMemoryPreviewRunner.MicroPreviewResult microPreview(
+            String project, MicroPreviewRequest req
+    ) throws IOException {
+        if (req == null || req.focusTable() == null || req.focusTable().isBlank()) {
+            throw new IllegalArgumentException("focusTable must not be blank");
+        }
+        WorkspaceService.WorkspaceContext ctx = workspaceService.loadWorkspaceContext(
+                project, req.draftConfig(), Permission.PROJECT_READ);
+        int rows = req.rows() != null ? req.rows() : 5;
+        boolean includeBaseline = req.includeSavedBaseline() == null || req.includeSavedBaseline();
+        InMemoryPreviewRunner.MicroPreviewOptions opts = new InMemoryPreviewRunner.MicroPreviewOptions(
+                req.focusTable(), req.tableConfigOverride(), includeBaseline,
+                req.seed(), rows, DEFAULT_PREVIEW_TIMEOUT_MS);
+        Path wsDir = workspaceService.resolveWorkspaceDir(ctx.safeName());
+        return previewRunner.microPreview(ctx.schema(), ctx.effectiveConfig(), opts, wsDir);
+    }
+
+    /** Computes dry-run horizontal shard allocations and a Helm {@code shardedJob} snippet. */
+    public ShardPlanResponse planShards(String project, PlanShardsRequest req) throws IOException {
+        ProjectConfig draft = req != null ? req.draftConfig() : null;
+        WorkspaceService.WorkspaceContext ctx = workspaceService.loadWorkspaceContext(
+                project, draft, Permission.PROJECT_READ);
+        return ShardPlanHelper.plan(ctx.schema(), ctx.effectiveConfig(), req, dependencyPlanner);
+    }
+
     /** Analyzes a SQL view/SELECT definition and compiles non-destructive synthesis rules + preview rows. */
     public ViewAnalyzeResponse analyzeView(String project, ViewAnalyzeRequest req) throws IOException {
         if (req == null || req.viewSql() == null || req.viewSql().isBlank()) {

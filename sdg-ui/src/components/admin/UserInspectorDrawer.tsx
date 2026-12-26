@@ -125,15 +125,16 @@ export function UserInspectorDrawer({
                     variant="light"
                     color="gray"
                     tt="none"
+                    styles={{ root: { minHeight: 24, paddingInlineEnd: 2 } }}
                     rightSection={
                       <ActionIcon
-                        size="sm"
+                        size={24}
                         variant="transparent"
                         color="gray"
                         aria-label={`Remove from team ${tn}`}
                         onClick={() => onRemoveFromTeam(tn)}
                       >
-                        <X size={10} aria-hidden="true" />
+                        <X size={11} aria-hidden="true" />
                       </ActionIcon>
                     }
                   >

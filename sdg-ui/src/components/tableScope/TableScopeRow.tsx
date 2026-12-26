@@ -1,4 +1,4 @@
-import { Badge, Checkbox, Group, Text, Tooltip } from '@mantine/core';
+import { Badge, Checkbox, Group, Text, Tooltip, UnstyledButton } from '@mantine/core';
 
 interface TableScopeRowProps {
   tableName: string;
@@ -11,20 +11,35 @@ interface TableScopeRowProps {
 
 export function TableScopeRow({ tableName, checked, isParent, isChild, reason, onToggle }: TableScopeRowProps) {
   return (
-    <Group
-      justify="space-between"
-      wrap="nowrap"
-      px={8}
-      py={4}
+    <UnstyledButton
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={tableName}
+      onClick={() => onToggle(tableName)}
       style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+        width: '100%',
+        minHeight: 30,
+        paddingInline: 8,
+        paddingBlock: 4,
         borderRadius: 6,
-        cursor: 'pointer',
+        textAlign: 'left',
         background: checked ? 'var(--mantine-color-indigo-light)' : undefined,
       }}
-      onClick={() => onToggle(tableName)}
     >
       <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
-        <Checkbox size="xs" checked={checked} onChange={() => {}} style={{ pointerEvents: 'none' }} />
+        <Checkbox
+          size="xs"
+          checked={checked}
+          tabIndex={-1}
+          aria-hidden="true"
+          readOnly
+          style={{ pointerEvents: 'none' }}
+        />
         <Text size="xs" ff="monospace" fw={checked ? 600 : 400} truncate>
           {tableName}
         </Text>
@@ -48,6 +63,6 @@ export function TableScopeRow({ tableName, checked, isParent, isChild, reason, o
           </Badge>
         )}
       </Group>
-    </Group>
+    </UnstyledButton>
   );
 }

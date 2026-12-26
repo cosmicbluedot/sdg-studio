@@ -822,4 +822,49 @@ class CopulaAndFidelityBehaviorTest {
         paretoDef.setDistribution("PARETO");
         assertThat(DistributionFactory.fromRule(paretoDef, 1, 1000)).isInstanceOf(ParetoDistribution.class);
     }
+
+    @Test
+    void statisticalFidelityMonitorEmitsHistogramsAndCategoricalShares() {
+        ColumnRuleConfig numRule = new ColumnRuleConfig();
+        numRule.setDistribution("NORMAL");
+        numRule.setMin(BigDecimal.ZERO);
+        numRule.setMax(BigDecimal.valueOf(100));
+        numRule.setMean(BigDecimal.valueOf(50));
+        numRule.setStdDev(BigDecimal.valueOf(15));
+
+        Map<String, Double> catWeights = new LinkedHashMap<>();
+        for (int i = 1; i <= 15; i++) {
+            catWeights.put("CAT_" + i, (double) (16 - i));
+        }
+
+        StatisticalFidelityMonitor monitor = new StatisticalFidelityMonitor(1_000);
+        var dist = DistributionFactory.fromRule(numRule, 0.0, 100.0);
+        monitor.registerColumn("public.orders", "amount", dist);
+        monitor.registerCategorical("public.orders", "category", catWeights);
+
+        SplittableRandom rnd = new SplittableRandom(77L);
+        List<String> cats = new ArrayList<>(catWeights.keySet());
+        for (int i = 0; i < 400; i++) {
+            double v = dist.sampleFromUniform(rnd.nextDouble(0.001, 0.999));
+            monitor.recordColumnValue("public.orders", "amount", v);
+            monitor.recordCategoricalAndSeasonal("public.orders", Map.of("category", cats.get(i % cats.size())));
+        }
+
+        var report = monitor.summarize();
+        assertThat(report.columnCurves()).hasSize(1);
+        var col = report.columnCurves().getFirst();
+        assertThat(col.targetBins()).hasSize(32);
+        assertThat(col.observedBins()).hasSize(32);
+        assertThat(col.binMax()).isGreaterThan(col.binMin());
+        assertThat(col.targetBins().stream().mapToDouble(Double::doubleValue).sum()).isGreaterThan(0.99);
+        assertThat(col.observedBins().stream().mapToDouble(Double::doubleValue).sum()).isGreaterThan(0.99);
+
+        assertThat(report.categoricals()).hasSize(1);
+        var cat = report.categoricals().getFirst();
+        // Top 12 + __OTHER__ = 13 buckets
+        assertThat(cat.shares()).hasSize(13);
+        assertThat(cat.shares().getLast().label()).isEqualTo("__OTHER__");
+        assertThat(cat.shares().stream().mapToDouble(StatisticalFidelityMonitor.CategoryShare::expectedPct).sum())
+                .isCloseTo(100.0, org.assertj.core.data.Offset.offset(0.5));
+    }
 }

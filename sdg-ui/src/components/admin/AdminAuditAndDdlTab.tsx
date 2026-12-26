@@ -12,6 +12,7 @@ import {
   Text,
   TextInput,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Download, Search } from 'lucide-react';
@@ -184,20 +185,16 @@ export function AdminAuditAndDdlTab({ active, refreshKey }: AdminAuditAndDdlTabP
                       const projectText = ev.projectName || '—';
                       const actorText = ev.actorEmail || ev.actorId || 'system';
                       return (
-                        <Table.Tr
-                          key={ev.eventId}
-                          tabIndex={0}
-                          style={{ cursor: 'pointer' }}
-                          onClick={() => setSelectedEvent(ev)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setSelectedEvent(ev);
-                            }
-                          }}
-                        >
+                        <Table.Tr key={ev.eventId}>
                           <Table.Td c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-                            {new Date(ev.occurredAt).toLocaleString()}
+                            <UnstyledButton
+                              type="button"
+                              onClick={() => setSelectedEvent(ev)}
+                              aria-label={`Inspect audit event ${ev.action} at ${new Date(ev.occurredAt).toLocaleString()}`}
+                              style={{ font: 'inherit', color: 'inherit', textAlign: 'left', width: '100%' }}
+                            >
+                              {new Date(ev.occurredAt).toLocaleString()}
+                            </UnstyledButton>
                           </Table.Td>
                           <Table.Td>
                             <Badge size="xs" variant="light" color={auditEventBadgeColor(ev.action, 'teal')}>
@@ -206,7 +203,14 @@ export function AdminAuditAndDdlTab({ active, refreshKey }: AdminAuditAndDdlTabP
                           </Table.Td>
                           <Table.Td ff="monospace">
                             <Tooltip label={projectText} openDelay={250} disabled={!ev.projectName}>
-                              <span className="sdg-cell-ellipsis">{projectText}</span>
+                              <UnstyledButton
+                                type="button"
+                                tabIndex={-1}
+                                onClick={() => setSelectedEvent(ev)}
+                                style={{ font: 'inherit', color: 'inherit', textAlign: 'left', width: '100%' }}
+                              >
+                                <span className="sdg-cell-ellipsis">{projectText}</span>
+                              </UnstyledButton>
                             </Tooltip>
                           </Table.Td>
                           <Table.Td ff="monospace" c="dimmed">
@@ -222,7 +226,14 @@ export function AdminAuditAndDdlTab({ active, refreshKey }: AdminAuditAndDdlTabP
                               openDelay={250}
                               disabled={summaryText === '—'}
                             >
-                              <span className="sdg-cell-ellipsis">{summaryText}</span>
+                              <UnstyledButton
+                                type="button"
+                                tabIndex={-1}
+                                onClick={() => setSelectedEvent(ev)}
+                                style={{ font: 'inherit', color: 'inherit', textAlign: 'left', width: '100%' }}
+                              >
+                                <span className="sdg-cell-ellipsis">{summaryText}</span>
+                              </UnstyledButton>
                             </Tooltip>
                           </Table.Td>
                         </Table.Tr>

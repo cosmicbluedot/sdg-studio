@@ -679,6 +679,137 @@ class StudioFeaturesV1ControllerTest {
                 .contains("INFORMATION_SCHEMA.VIEWS");
     }
 
+    @Test
+    void executesMicroPreviewShardPlanningAcrossModesAndParquetRangePreview() throws Exception {
+        // 1. Micro-preview Before -> After diff
+        String microBody = """
+                {
+                  "focusTable": "studio_app.orders",
+                  "rows": 3,
+                  "seed": 77,
+                  "includeSavedBaseline": true,
+                  "tableConfigOverride": {
+                    "columns": {
+                      "status": { "type": "CONSTANT", "constantValue": "CANCELLED" }
+                    }
+                  }
+                }
+                """;
+        mvc.perform(post("/api/v1/projects/" + PROJECT + "/preview/micro")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(microBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.focusTable").value("studio_app.orders"))
+                .andExpect(jsonPath("$.changedColumns", hasItem("status")))
+                .andExpect(jsonPath("$.beforeRows.length()").value(3))
+                .andExpect(jsonPath("$.afterRows.length()").value(3))
+                .andExpect(jsonPath("$.afterRows[0].status").value("CANCELLED"));
+
+        // 2. Plan-shards COMPONENT & FACT_RANGE & ROOT_RANGE & 0-row safety guard
+        mvc.perform(post("/api/v1/projects/" + PROJECT + "/runs/plan-shards")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"COMPONENT\",\"shardCount\":2}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("COMPONENT"))
+                .andExpect(jsonPath("$.shardCount").value(2))
+                .andExpect(jsonPath("$.helmValuesYaml", containsString("shardedJob:")))
+                .andExpect(jsonPath("$.totalEstimatedRows", greaterThan(0)));
+
+        mvc.perform(post("/api/v1/projects/" + PROJECT + "/runs/plan-shards")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"FACT_RANGE\",\"shardCount\":4,\"phase\":\"SHARDED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("FACT_RANGE"))
+                .andExpect(jsonPath("$.shards.length()").value(4));
+
+        mvc.perform(post("/api/v1/projects/" + PROJECT + "/runs/plan-shards")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"ROOT_RANGE\",\"shardCount\":3,\"rootTable\":\"studio_app.customers\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("ROOT_RANGE"))
+                .andExpect(jsonPath("$.totalEstimatedRows", greaterThan(0)));
+
+        mvc.perform(post("/api/v1/projects/" + PROJECT + "/runs/plan-shards")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"COMPONENT\",\"shardCount\":256}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.shardCount").value(256))
+                .andExpect(jsonPath("$.shards.length()").value(256));
+
+        mvc.perform(post("/api/v1/projects/" + PROJECT + "/runs/plan-shards")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"COMPONENT\",\"shardCount\":2,\"draftConfig\":{\"defaultRows\":0}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalEstimatedRows").value(0))
+                .andExpect(jsonPath("$.skewRatio").value(1.0));
+
+        // 3. Parquet range preview + error cases (400 non-parquet, 400 corrupt PAR1, 404 missing)
+        String runStartResp = mvc.perform(post("/api/v1/projects/" + PROJECT + "/runs")
+                        .header(DevPersonaFilter.HEADER_NAME, RUNNER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"formats\":[\"PARQUET\"]}"))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+        String runId = MAPPER.readTree(runStartResp).get("runId").asString();
+        String parquetFile = null;
+        long deadline = System.currentTimeMillis() + 15_000L;
+        while (System.currentTimeMillis() < deadline) {
+            String poll = mvc.perform(get("/api/v1/runs/" + runId)
+                            .header(DevPersonaFilter.HEADER_NAME, VIEWER))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            JsonNode node = MAPPER.readTree(poll);
+            if ("COMPLETED".equals(node.get("status").asString())) {
+                for (JsonNode fn : node.path("exportedFiles")) {
+                    if (fn.asString().endsWith(".parquet")) {
+                        parquetFile = fn.asString();
+                        break;
+                    }
+                }
+                break;
+            }
+            Thread.sleep(40L);
+        }
+        assertThat(parquetFile).isNotBlank();
+        mvc.perform(get("/api/v1/runs/" + runId + "/parquet-preview")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .param("file", parquetFile)
+                        .param("limit", "3"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.runId").value(runId))
+                .andExpect(jsonPath("$.totalRows", greaterThan(0)))
+                .andExpect(jsonPath("$.rowGroupCount", greaterThan(0)))
+                .andExpect(jsonPath("$.rows.length()").value(3));
+
+        Files.writeString(runStore.findById(runId).orElseThrow().outputDir().resolve("corrupt.parquet"), "NOT_PARQUET_CONTENT");
+        mvc.perform(get("/api/v1/runs/" + runId + "/parquet-preview")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .param("file", "corrupt.parquet"))
+                .andExpect(status().isBadRequest());
+
+        Files.writeString(runStore.findById(runId).orElseThrow().outputDir().resolve("corrupt_magic.parquet"), "PAR1_CORRUPT_PAR1");
+        mvc.perform(get("/api/v1/runs/" + runId + "/parquet-preview")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .param("file", "corrupt_magic.parquet"))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(get("/api/v1/runs/" + runId + "/parquet-preview")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .param("file", "not_parquet.csv"))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(get("/api/v1/runs/" + runId + "/parquet-preview")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .param("file", "missing.parquet"))
+                .andExpect(status().isNotFound());
+    }
+
     private static String freshDbName(String tag) {
         return "h2studio_" + tag + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     }

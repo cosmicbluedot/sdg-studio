@@ -54,7 +54,10 @@ public class RunEventBroadcaster {
             String status,
             String currentTable,
             long rowsEmitted,
-            boolean terminal
+            boolean terminal,
+            long estimatedTargetRows,
+            int completedTables,
+            int totalTables
     ) {}
 
     private final RunStore runStore;
@@ -226,7 +229,10 @@ public class RunEventBroadcaster {
                     record.status(),
                     record.currentTable(),
                     record.rowsEmitted().get(),
-                    terminal
+                    terminal,
+                    record.estimatedTargetRows(),
+                    record.completedTables(),
+                    record.totalTables()
             ));
             if (redisRelay != null) {
                 redisRelay.publish(json);
@@ -281,6 +287,9 @@ public class RunEventBroadcaster {
                     rec.setStatus(env.status());
                     rec.setCurrentTable(env.currentTable());
                     rec.rowsEmitted().set(env.rowsEmitted());
+                    rec.setEstimatedTargetRows(env.estimatedTargetRows());
+                    rec.setCompletedTables(env.completedTables());
+                    rec.setTotalTables(env.totalTables());
                 }
                 deliverLocal(env.runId(), rec.toResponse(), env.terminal() || rec.isTerminal());
             });

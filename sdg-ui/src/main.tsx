@@ -62,7 +62,7 @@ const indigoAccent: MantineColorsTuple = [
   '#312e81',
 ];
 
-// Semantic Success / Verified / Live: Emerald (shade 6 #047857 gives 4.78:1 light badge & 5.48:1 filled)
+// Semantic Success / Verified / Live: Emerald (shade 6 #065f46 gives >= 6.1:1 light badge & 7.68:1 filled)
 const emerald: MantineColorsTuple = [
   '#ecfdf5',
   '#d1fae5',
@@ -70,10 +70,10 @@ const emerald: MantineColorsTuple = [
   '#6ee7b7',
   '#34d399',
   '#059669',
-  '#047857',
   '#065f46',
   '#064e3b',
   '#022c22',
+  '#011f18',
 ];
 
 // Semantic Warning / Draft / PII / Pending: Amber (shade 6 #a14908 gives 5.23:1 light badge & 6.05:1 filled)

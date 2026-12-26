@@ -77,6 +77,17 @@ public class FilesystemArtifactStore implements ArtifactStore {
     }
 
     @Override
+    public ArtifactMetadata statArtifact(
+            String safeWorkspace,
+            String runId,
+            Path runOutputDir,
+            String relativeFile
+    ) throws IOException {
+        Path file = resolveArtifact(runOutputDir, relativeFile);
+        return new ArtifactMetadata(Objects.requireNonNull(file.getFileName()).toString(), Files.size(file));
+    }
+
+    @Override
     public ArtifactStream openArtifactRange(
             String safeWorkspace,
             String runId,

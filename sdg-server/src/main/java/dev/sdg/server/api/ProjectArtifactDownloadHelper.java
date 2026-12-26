@@ -1,5 +1,8 @@
 package dev.sdg.server.api;
 
+import dev.sdg.exporters.parquet.ByteRangeSource;
+import dev.sdg.exporters.parquet.ParquetPreviewReader;
+import dev.sdg.server.ApiDtos;
 import dev.sdg.server.GenerationJobService;
 import dev.sdg.server.storage.ArtifactStore;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -76,6 +80,39 @@ final class ProjectArtifactDownloadHelper {
             }
             throw ex;
         }
+    }
+
+    static ApiDtos.ParquetPreviewResponse previewParquet(
+            GenerationJobService jobService,
+            String runId,
+            String file,
+            int limit
+    ) throws IOException {
+        if (file == null || file.isBlank()) {
+            throw new IllegalArgumentException("Parquet file path must not be blank");
+        }
+        String normalized = file.trim();
+        if (!normalized.toLowerCase(Locale.ROOT).endsWith(".parquet")) {
+            throw new IllegalArgumentException("Artifact is not a .parquet file: " + normalized);
+        }
+        ArtifactStore.ArtifactMetadata meta = jobService.statArtifact(runId, normalized);
+        ByteRangeSource source = new ByteRangeSource() {
+            @Override
+            public long length() {
+                return meta.totalLength();
+            }
+
+            @Override
+            public InputStream openRange(long startInclusive, long endInclusive) throws IOException {
+                return jobService.openArtifactRange(runId, normalized, startInclusive, endInclusive).inputStream();
+            }
+        };
+        ParquetPreviewReader.ParquetPreviewData data = ParquetPreviewReader.readPreview(source, normalized, limit);
+        List<ApiDtos.ParquetColumnSchema> cols = data.schema().stream()
+                .map(c -> new ApiDtos.ParquetColumnSchema(c.name(), c.type(), c.nullable()))
+                .toList();
+        return new ApiDtos.ParquetPreviewResponse(
+                runId, data.path(), data.totalRows(), data.rowGroupCount(), data.codec(), cols, data.rows());
     }
 
     static MediaType resolveArtifactMediaType(String filename) {

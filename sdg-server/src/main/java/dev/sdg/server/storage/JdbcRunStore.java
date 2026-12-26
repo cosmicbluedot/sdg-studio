@@ -189,6 +189,18 @@ public class JdbcRunStore implements RunStore {
     }
 
     @Override
+    public ArtifactStore.ArtifactMetadata statArtifact(String runId, String relativeFile) throws IOException {
+        RunRecord record = findById(runId)
+                .orElseThrow(() -> new NoSuchElementException("Run not found: " + runId));
+        return artifactStore.statArtifact(
+                WorkspaceService.sanitizeWorkspaceName(record.workspace()),
+                record.runId(),
+                record.outputDir(),
+                relativeFile
+        );
+    }
+
+    @Override
     public ArtifactStore.ArtifactStream openArtifact(String runId, String relativeFile) throws IOException {
         RunRecord record = findById(runId)
                 .orElseThrow(() -> new NoSuchElementException("Run not found: " + runId));
