@@ -126,6 +126,7 @@ export function DataSourceCardsSection({
     <>
       <Stack gap="xs">
         <SourcesHeaderSection
+          workspace={workspace}
           tables={tables}
           tablesWithRulesCount={tablesWithRulesCount}
           projectScope={projectScope}

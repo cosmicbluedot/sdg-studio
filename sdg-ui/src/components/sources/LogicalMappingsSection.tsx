@@ -12,11 +12,11 @@ import {
   TextInput,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { ArrowRight, Link2, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowRight, Link2, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../api';
 import { formatTableId, type LogicalForeignKeyConfig, type TableDef } from '../../types';
-import { StudioDrawer } from '../ui';
+import { StudioDrawer, StudioLedgerTable } from '../ui';
 import type { SuggestedCrossMapping } from './sourceHelpers';
 
 interface LogicalMappingsSectionProps {
@@ -37,6 +37,7 @@ export function LogicalMappingsSection({
   onRefresh,
 }: LogicalMappingsSectionProps) {
   const [mapOpen, setMapOpen] = useState(false);
+  const [editingMappingName, setEditingMappingName] = useState<string | null>(null);
   const [mapName, setMapName] = useState('');
   const [srcTable, setSrcTable] = useState<string | null>(null);
   const [srcCols, setSrcCols] = useState<string[]>([]);
@@ -75,7 +76,27 @@ export function LogicalMappingsSection({
     }
   }
 
-  async function handleAddMapping() {
+  function openNewMapping() {
+    setEditingMappingName(null);
+    setMapName('');
+    setSrcTable(null);
+    setSrcCols([]);
+    setTgtTable(null);
+    setTgtCols([]);
+    setMapOpen(true);
+  }
+
+  function openEditMapping(m: LogicalForeignKeyConfig) {
+    setEditingMappingName(m.name);
+    setMapName(m.name);
+    setSrcTable(m.sourceTable);
+    setSrcCols([...m.sourceColumns]);
+    setTgtTable(m.targetTable);
+    setTgtCols([...m.targetColumns]);
+    setMapOpen(true);
+  }
+
+  async function handleSaveMapping() {
     if (!srcTable || !tgtTable || srcCols.length === 0 || srcCols.length !== tgtCols.length) {
       notifications.show({
         title: 'Invalid mapping',
@@ -84,24 +105,29 @@ export function LogicalMappingsSection({
       });
       return;
     }
+    const nextName = mapName.trim() || `MAP_${Date.now()}`;
     setBusy(true);
     try {
+      if (editingMappingName) {
+        await api.removeMapping(workspace, editingMappingName);
+      }
       await api.addMapping(workspace, {
-        name: mapName.trim() || `MAP_${Date.now()}`,
+        name: nextName,
         sourceTable: srcTable,
         sourceColumns: srcCols,
         targetTable: tgtTable,
         targetColumns: tgtCols,
       });
       setMapOpen(false);
+      setEditingMappingName(null);
       setMapName('');
       setSrcTable(null);
       setSrcCols([]);
       setTgtTable(null);
       setTgtCols([]);
       notifications.show({
-        title: 'Mapping saved',
-        message: 'Cross-table relationship added to dependency graph.',
+        title: editingMappingName ? 'Mapping updated' : 'Mapping saved',
+        message: 'Cross-table relationship updated in dependency graph.',
         color: 'teal',
       });
       await onRefresh();
@@ -134,8 +160,8 @@ export function LogicalMappingsSection({
             <Button
               size="xs"
               variant="light"
-              leftSection={<Plus size={14} />}
-              onClick={() => setMapOpen(true)}
+              leftSection={<Plus size={14} aria-hidden="true" />}
+              onClick={openNewMapping}
               disabled={tables.length < 2}
             >
               Add Mapping
@@ -170,64 +196,105 @@ export function LogicalMappingsSection({
           </Alert>
         )}
 
-        {mappings.length === 0 ? (
-          <Text size="xs" c="dimmed" py="sm">
-            No custom cross-database or logical mappings configured yet.
-          </Text>
-        ) : (
-          <Table striped highlightOnHover withTableBorder fz="xs">
+        <StudioLedgerTable
+          ariaLabel="Cross-database and logical mappings"
+          isEmpty={mappings.length === 0}
+          emptyContent={
+            <Text size="xs" c="dimmed" py={4}>
+              No custom cross-database or logical mappings configured yet.
+            </Text>
+          }
+        >
+          <Table striped highlightOnHover fz="xs" className="sdg-fixed-table">
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>Mapping Name</Table.Th>
-                <Table.Th>Child Table &amp; Columns</Table.Th>
-                <Table.Th w={32} />
-                <Table.Th>Parent Table &amp; Columns</Table.Th>
-                <Table.Th w={50} />
+                <Table.Th scope="col" w="22%">
+                  Mapping Name
+                </Table.Th>
+                <Table.Th scope="col" w="31%">
+                  Child Table &amp; Columns
+                </Table.Th>
+                <Table.Th scope="col" w={36} />
+                <Table.Th scope="col" w="31%">
+                  Parent Table &amp; Columns
+                </Table.Th>
+                <Table.Th scope="col" w={88} ta="right">
+                  Actions
+                </Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
               {mappings.map((m) => (
                 <Table.Tr key={m.name}>
-                  <Table.Td fw={600}>{m.name}</Table.Td>
-                  <Table.Td ff="monospace">
-                    {m.sourceTable} ({m.sourceColumns.join(', ')})
-                  </Table.Td>
-                  <Table.Td>
-                    <ArrowRight size={14} />
+                  <Table.Td fw={600}>
+                    <div className="sdg-cell-ellipsis">{m.name}</div>
                   </Table.Td>
                   <Table.Td ff="monospace">
-                    {m.targetTable} ({m.targetColumns.join(', ')})
+                    <div className="sdg-cell-ellipsis">
+                      {m.sourceTable} ({m.sourceColumns.join(', ')})
+                    </div>
                   </Table.Td>
                   <Table.Td>
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </Table.Td>
+                  <Table.Td ff="monospace">
+                    <div className="sdg-cell-ellipsis">
+                      {m.targetTable} ({m.targetColumns.join(', ')})
+                    </div>
+                  </Table.Td>
+                  <Table.Td ta="right">
                     {canEdit && (
-                      <ActionIcon
-                        className="sdg-danger-hover"
-                        variant="subtle"
-                        color="gray"
-                        size="sm"
-                        aria-label="Remove mapping"
-                        onClick={() => handleRemoveMapping(m.name)}
-                      >
-                        <Trash2 size={14} />
-                      </ActionIcon>
+                      <Group gap={4} justify="flex-end" wrap="nowrap">
+                        <ActionIcon
+                          variant="subtle"
+                          color="indigo"
+                          size="sm"
+                          aria-label={`Edit mapping ${m.name}`}
+                          onClick={() => openEditMapping(m)}
+                        >
+                          <Pencil size={13} />
+                        </ActionIcon>
+                        <ActionIcon
+                          className="sdg-danger-hover"
+                          variant="subtle"
+                          color="gray"
+                          size="sm"
+                          aria-label={`Remove mapping ${m.name}`}
+                          onClick={() => handleRemoveMapping(m.name)}
+                        >
+                          <Trash2 size={14} />
+                        </ActionIcon>
+                      </Group>
                     )}
                   </Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>
           </Table>
-        )}
+        </StudioLedgerTable>
       </Stack>
 
       <StudioDrawer
         opened={mapOpen}
-        onClose={() => setMapOpen(false)}
+        onClose={() => {
+          setMapOpen(false);
+          setEditingMappingName(null);
+        }}
         tier="medium"
-        title="Create Cross-DataSource / Logical Mapping"
+        title={
+          editingMappingName ? `Edit Mapping — ${editingMappingName}` : 'Create Cross-DataSource / Logical Mapping'
+        }
         icon={<Link2 size={16} aria-hidden="true" />}
         footer={
           <>
-            <Button size="xs" variant="default" onClick={() => setMapOpen(false)}>
+            <Button
+              size="xs"
+              variant="default"
+              onClick={() => {
+                setMapOpen(false);
+                setEditingMappingName(null);
+              }}
+            >
               Cancel
             </Button>
             <Button
@@ -235,9 +302,9 @@ export function LogicalMappingsSection({
               color="indigo"
               loading={busy}
               disabled={!srcTable || !tgtTable || srcCols.length === 0 || srcCols.length !== tgtCols.length}
-              onClick={handleAddMapping}
+              onClick={() => void handleSaveMapping()}
             >
-              Save Mapping
+              {editingMappingName ? 'Update Mapping' : 'Save Mapping'}
             </Button>
           </>
         }

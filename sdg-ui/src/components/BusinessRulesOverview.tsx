@@ -1,20 +1,14 @@
-import { Badge, Button, Group, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Badge, Button, Group, SegmentedControl, Stack, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { ArrowRight, Plus, RotateCcw, Save, Search, ShieldCheck, Sparkles } from 'lucide-react';
+import { Plus, RotateCcw, Save, Search, ShieldCheck, Sparkles } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
-import {
-  formatSqlTableName,
-  formatTableId,
-  type ProjectConfig,
-  type SchemaResponse,
-  type TableConfig,
-  type TableDef,
-} from '../types';
-import { BusinessRulesPanel, type BusinessRuleSectionId } from './BusinessRulesPanel';
+import { formatTableId, type ProjectConfig, type SchemaResponse, type TableDef } from '../types';
+import type { BusinessRuleSectionId } from './BusinessRulesPanel';
 import { BusinessRuleComposerDrawer, type ComposerPatternId } from './rules/BusinessRuleComposerDrawer';
 import { BusinessRulesLedgerRows } from './rules/BusinessRulesLedgerRows';
-import { buildRuleSummaries, resolveTableConfigKey } from './rules/ruleOverviewSummaries';
-import { StudioDrawer, StudioLedgerTable, StudioPageHeader } from './ui';
+import { buildRuleSummaries } from './rules/ruleOverviewSummaries';
+import { WorkspaceTableRulesDrawer } from './rules/WorkspaceTableRulesDrawer';
+import { StudioLedgerTable, StudioPageHeader } from './ui';
 
 interface BusinessRulesOverviewProps {
   workspace: string;
@@ -22,6 +16,7 @@ interface BusinessRulesOverviewProps {
   config: ProjectConfig;
   isDirty: boolean;
   canEdit?: boolean;
+  compactHeader?: boolean;
   hideInlineSaveActions?: boolean;
   onConfigChange: (updated: ProjectConfig) => void;
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
@@ -63,6 +58,7 @@ export function BusinessRulesOverview({
   config,
   isDirty,
   canEdit = true,
+  compactHeader = false,
   hideInlineSaveActions = false,
   onConfigChange,
   onSaveConfig,
@@ -151,77 +147,76 @@ export function BusinessRulesOverview({
     setComposerOpen(true);
   }
 
-  async function handleSave() {
+  const handleSave = async () => {
     setSaving(true);
     try {
       await onSaveConfig(config);
     } finally {
       setSaving(false);
     }
-  }
-
-  const drawerTableDef = drawerTarget ? (tableByKey.get(drawerTarget.tableKey) ?? null) : null;
-  const drawerLabel = drawerTableDef ? formatSqlTableName(drawerTableDef.id) : '';
-  const drawerConfigKey =
-    drawerTableDef && drawerTarget
-      ? resolveTableConfigKey(config, drawerTarget.tableKey, drawerLabel, drawerTableDef.id.name)
-      : '';
-  const drawerTableCfg: TableConfig = (drawerConfigKey ? config.tables?.[drawerConfigKey] : undefined) ?? {
-    mode: 'GENERATE',
-    columns: {},
   };
+
+  const headerBadges = (
+    <Group gap={6} wrap="nowrap">
+      <Badge variant="light" color="indigo">
+        {summaries.length} active rule{summaries.length === 1 ? '' : 's'}
+      </Badge>
+      {(config.invariants?.length ?? 0) > 0 && (
+        <Badge variant="light" color="teal">
+          {config.invariants!.length} CI checks
+        </Badge>
+      )}
+    </Group>
+  );
+
+  const headerActions = canEdit ? (
+    <>
+      <Button
+        size="xs"
+        color="indigo"
+        leftSection={<Plus size={13} aria-hidden="true" />}
+        onClick={() => openComposer('cardinality')}
+      >
+        New Business Rule
+      </Button>
+      {!hideInlineSaveActions && (
+        <>
+          {isDirty && (
+            <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} onClick={onRevertConfig}>
+              Revert
+            </Button>
+          )}
+          <Button size="xs" leftSection={<Save size={13} />} loading={saving} disabled={!isDirty} onClick={handleSave}>
+            Save Changes
+          </Button>
+        </>
+      )}
+    </>
+  ) : null;
 
   return (
     <Stack gap="md">
-      <StudioPageHeader
-        title="Cross-Table Rules & Lifecycles"
-        subtitle="Define real-world invariants that don't exist in SQL DDL — SDG generates 100% legal data on the first pass and auto-verifies 0 violations."
-        icon={<ShieldCheck size={16} aria-hidden="true" />}
-        badges={
-          <Group gap={6} wrap="nowrap">
-            <Badge variant="light" color="indigo">
-              {summaries.length} active rule{summaries.length === 1 ? '' : 's'}
-            </Badge>
-            {(config.invariants?.length ?? 0) > 0 && (
-              <Badge variant="light" color="teal">
-                {config.invariants!.length} CI checks
-              </Badge>
-            )}
+      {compactHeader ? (
+        <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+          <Group gap="xs" wrap="wrap">
+            <Title order={5} fz="sm" fw={600}>
+              Cross-Table Rules &amp; Lifecycles
+            </Title>
+            {headerBadges}
           </Group>
-        }
-        actions={
-          canEdit ? (
-            <>
-              <Button
-                size="xs"
-                color="indigo"
-                leftSection={<Plus size={13} aria-hidden="true" />}
-                onClick={() => openComposer('cardinality')}
-              >
-                New Business Rule
-              </Button>
-              {!hideInlineSaveActions && (
-                <>
-                  {isDirty && (
-                    <Button size="xs" variant="default" leftSection={<RotateCcw size={13} />} onClick={onRevertConfig}>
-                      Revert
-                    </Button>
-                  )}
-                  <Button
-                    size="xs"
-                    leftSection={<Save size={13} />}
-                    loading={saving}
-                    disabled={!isDirty}
-                    onClick={handleSave}
-                  >
-                    Save Changes
-                  </Button>
-                </>
-              )}
-            </>
-          ) : null
-        }
-      />
+          <Group gap="xs" wrap="nowrap">
+            {headerActions}
+          </Group>
+        </Group>
+      ) : (
+        <StudioPageHeader
+          title="Cross-Table Rules & Lifecycles"
+          subtitle="Define real-world invariants that don't exist in SQL DDL — SDG generates 100% legal data on the first pass and auto-verifies 0 violations."
+          icon={<ShieldCheck size={16} aria-hidden="true" />}
+          badges={headerBadges}
+          actions={headerActions}
+        />
+      )}
 
       <StudioLedgerTable
         ariaLabel="Configured cross-table business rules"
@@ -300,84 +295,28 @@ export function BusinessRulesOverview({
         onClose={() => setComposerOpen(false)}
       />
 
-      {/* Slide-Over Table Rule Editor Drawer (860px) */}
-      <StudioDrawer
-        opened={Boolean(drawerTarget && drawerTableDef)}
+      {/* Shared Slide-Over Table Rule Editor Drawer (860px) with grouped table switcher & ↑/↓ stepper */}
+      <WorkspaceTableRulesDrawer
+        opened={Boolean(drawerTarget)}
+        workspace={workspace}
+        tables={schema.tables}
+        allTables={schema.tables}
+        activeTableKey={drawerTarget?.tableKey ?? null}
+        initialSection={drawerTarget?.sectionId ?? null}
+        config={config}
+        isDirty={isDirty}
+        canEdit={canEdit}
+        onSelectActiveTable={(nextKey) =>
+          setDrawerTarget({ tableKey: nextKey, sectionId: drawerTarget?.sectionId ?? 'cardinality' })
+        }
+        onConfigChange={onConfigChange}
+        onSaveConfig={onSaveConfig}
+        onOpenFullTable={(fq, sec) => {
+          setDrawerTarget(null);
+          onJumpToTable(fq, sec ?? undefined);
+        }}
         onClose={() => setDrawerTarget(null)}
-        tier="wide"
-        title={
-          drawerTableDef ? (
-            drawerTarget &&
-            ['linked-columns', 'null-groups', 'time-series', 'cat-deps'].includes(drawerTarget.sectionId) ? (
-              <Select
-                size="xs"
-                w={220}
-                aria-label="Target table"
-                data={schema.tables.map((t) => ({
-                  value: formatTableId(t.id),
-                  label: formatSqlTableName(t.id),
-                }))}
-                value={drawerTarget.tableKey}
-                onChange={(v) => v && setDrawerTarget({ tableKey: v, sectionId: drawerTarget.sectionId })}
-                searchable
-              />
-            ) : (
-              drawerLabel
-            )
-          ) : (
-            'Business Rules'
-          )
-        }
-        icon={<ShieldCheck size={15} aria-hidden="true" />}
-        badge={
-          <Badge size="xs" variant="light" color="indigo">
-            Business Rules
-          </Badge>
-        }
-        headerActions={
-          drawerTarget ? (
-            <Button
-              size="compact-xs"
-              variant="subtle"
-              color="indigo"
-              rightSection={<ArrowRight size={12} aria-hidden="true" />}
-              onClick={() => {
-                const target = drawerTarget;
-                setDrawerTarget(null);
-                onJumpToTable(target.tableKey, target.sectionId);
-              }}
-            >
-              Open Full Table
-            </Button>
-          ) : null
-        }
-      >
-        {drawerTableDef && drawerTarget && (
-          <BusinessRulesPanel
-            key={`${drawerTarget.tableKey}::${drawerTarget.sectionId}`}
-            workspace={workspace}
-            projectConfig={config}
-            table={drawerTableDef}
-            allTables={schema.tables}
-            tableConfig={drawerTableCfg}
-            canEdit={canEdit}
-            focusSection={drawerTarget.sectionId}
-            onUpdateTableConfig={(patch) => {
-              onConfigChange({
-                ...config,
-                tables: {
-                  ...(config.tables ?? {}),
-                  [drawerConfigKey]: { ...drawerTableCfg, ...patch },
-                },
-              });
-            }}
-            onAddInvariant={(inv) => onConfigChange({ ...config, invariants: [...(config.invariants ?? []), inv] })}
-            onJumpToTable={(targetKey) => {
-              setDrawerTarget({ tableKey: targetKey, sectionId: 'cardinality' });
-            }}
-          />
-        )}
-      </StudioDrawer>
+      />
     </Stack>
   );
 }

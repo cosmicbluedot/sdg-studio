@@ -1,6 +1,6 @@
 import { Badge, Group, Stack, Tabs } from '@mantine/core';
 import { Link2, Table2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type DialectType,
   formatTableId,
@@ -21,6 +21,10 @@ import {
 import { TableExplorerSection, TableExplorerViewToggle } from './sources/TableExplorerSection';
 import { extractDistinctSchemas, matchesTablePattern } from './sources/tableScopeMatch';
 
+const WorkspaceTableRulesDrawer = lazy(() =>
+  import('./rules/WorkspaceTableRulesDrawer').then((m) => ({ default: m.WorkspaceTableRulesDrawer }))
+);
+
 export { dataSourceColor } from './sources/sourceHelpers';
 
 type SourcesExplorerTab = 'tables' | 'mappings';
@@ -30,6 +34,7 @@ interface DataSourcesViewProps {
   workspace: string;
   schema: SchemaResponse;
   config: ProjectConfig;
+  isDirty?: boolean;
   canEdit?: boolean;
   onRefresh: () => Promise<void>;
   onOpenUploadDdl: (dataSourceId?: string) => void;
@@ -40,6 +45,8 @@ interface DataSourcesViewProps {
   onOpenViewSynthesis?: () => void;
   onOpenScopeModal?: () => void;
   onUpdateProjectScope?: (nextProjectTables: string[]) => Promise<void> | void;
+  onConfigChange?: (updated: ProjectConfig) => void;
+  onSaveConfig?: (updated: ProjectConfig) => Promise<void>;
   onSelectTable: (tableKey: string, focusSection?: BusinessRuleSectionId) => void;
 }
 
@@ -47,6 +54,7 @@ export function DataSourcesView({
   workspace,
   schema,
   config,
+  isDirty = false,
   canEdit = true,
   onRefresh,
   onOpenUploadDdl,
@@ -57,6 +65,8 @@ export function DataSourcesView({
   onOpenViewSynthesis,
   onOpenScopeModal,
   onUpdateProjectScope,
+  onConfigChange,
+  onSaveConfig,
   onSelectTable,
 }: DataSourcesViewProps) {
   const tables = useMemo(() => schema.tables ?? [], [schema.tables]);
@@ -76,6 +86,10 @@ export function DataSourcesView({
   const [pageSize, setPageSize] = useState(25);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const [smartStripDismissed, setSmartStripDismissed] = useState(false);
+  const [rulesDrawerState, setRulesDrawerState] = useState<{
+    tableKey: string;
+    section: BusinessRuleSectionId | null;
+  } | null>(null);
 
   const initialScopeRef = useRef(projectScope.hasScope);
   initialScopeRef.current = projectScope.hasScope;
@@ -91,6 +105,7 @@ export function DataSourcesView({
     setDsFilter('ALL');
     setRoleFilter('all');
     setSmartStripDismissed(false);
+    setRulesDrawerState(null);
   }, [workspace]);
 
   const effectiveScopeView: ScopeViewMode = projectScope.hasScope ? scopeView : 'all';
@@ -333,6 +348,9 @@ export function DataSourcesView({
               onBulkRemoveScope={onUpdateProjectScope ? handleBulkRemoveScope : undefined}
               onToggleTableScope={onUpdateProjectScope ? handleToggleTableScope : undefined}
               onSelectTable={onSelectTable}
+              onOpenTableRules={
+                onConfigChange ? (fq, sec) => setRulesDrawerState({ tableKey: fq, section: sec ?? null }) : undefined
+              }
             />
           </Tabs.Panel>
 
@@ -347,6 +365,34 @@ export function DataSourcesView({
             />
           </Tabs.Panel>
         </Tabs>
+      )}
+
+      {rulesDrawerState && onConfigChange && (
+        <Suspense fallback={null}>
+          <WorkspaceTableRulesDrawer
+            opened
+            workspace={workspace}
+            tables={filteredTables}
+            allTables={tables}
+            activeTableKey={rulesDrawerState.tableKey}
+            initialSection={rulesDrawerState.section}
+            config={config}
+            isDirty={isDirty}
+            canEdit={canEdit}
+            onSelectActiveTable={(nextKey) => {
+              setRulesDrawerState({ tableKey: nextKey, section: null });
+              const idx = filteredTables.findIndex((t) => formatTableId(t.id) === nextKey);
+              if (idx >= 0) setPage(Math.floor(idx / pageSize) + 1);
+            }}
+            onConfigChange={onConfigChange}
+            onSaveConfig={onSaveConfig}
+            onOpenFullTable={(fq, sec) => {
+              setRulesDrawerState(null);
+              onSelectTable(fq, sec ?? undefined);
+            }}
+            onClose={() => setRulesDrawerState(null)}
+          />
+        </Suspense>
       )}
     </Stack>
   );

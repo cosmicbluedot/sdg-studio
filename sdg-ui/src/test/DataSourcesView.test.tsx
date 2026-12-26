@@ -126,6 +126,7 @@ describe('DataSourcesView & Sources Sections', () => {
           onOpenViewSynthesis={onOpenViewSynthesis}
           onOpenScopeModal={onOpenScope}
           onUpdateProjectScope={onUpdateScope}
+          onConfigChange={vi.fn()}
           onSelectTable={onSelectTable}
         />
       </MantineProvider>
@@ -172,16 +173,27 @@ describe('DataSourcesView & Sources Sections', () => {
     fireEvent.click(fkSwitch);
     expect(screen.queryByText('ACCOUNTS')).not.toBeInTheDocument();
 
-    // Switch inline scope view to All (2) -> click rule badge, inline pin ACCOUNTS into scope
+    // Switch inline scope view to All (2) -> click rule chip opens in-place Rules drawer (not navigation)
     fireEvent.click(screen.getByText('All (2)'));
-    fireEvent.click(screen.getByText('Row Check (1)'));
-    expect(onSelectTable).toHaveBeenCalledWith('ora::FIN.LEDGER', 'row-rules');
+    fireEvent.click(screen.getByRole('button', { name: 'Row Check (1)' }));
+    const rulesDialog = await screen.findByRole('dialog', undefined, { timeout: 8000 });
+    expect(within(rulesDialog).getByText(/Table Business Rules/i)).toBeVisible();
+    expect(within(rulesDialog).getByText('Active on Table')).toBeVisible();
+    // Stepping via Next table switches to ACCOUNTS right inside the drawer
+    fireEvent.click(within(rulesDialog).getByRole('button', { name: 'Next table' }));
+    expect(await within(rulesDialog).findByText(/CORE\.ACCOUNTS/i)).toBeVisible();
+    // Open Full Table navigates to Table Studio
+    fireEvent.click(within(rulesDialog).getByRole('button', { name: /Open Full Table/i }));
+    expect(onSelectTable).toHaveBeenCalledWith('pg::CORE.ACCOUNTS', undefined);
 
     fireEvent.click(screen.getByRole('button', { name: /Pin pg::CORE\.ACCOUNTS to project scope/i }));
     expect(onUpdateScope).toHaveBeenCalledWith(['ora::FIN.LEDGER', 'pg::CORE.ACCOUNTS']);
 
+    // Rules button opens in-place drawer cleanly
     fireEvent.click(screen.getAllByRole('button', { name: 'Rules' })[0]);
-    expect(onSelectTable).toHaveBeenCalled();
+    const rulesDialog2 = await screen.findByRole('dialog');
+    expect(within(rulesDialog2).getByText(/Table Business Rules/i)).toBeVisible();
+    fireEvent.click(within(rulesDialog2).getByRole('button', { name: 'Done' }));
 
     // Select all rows on page and bulk-add to Project Scope
     fireEvent.click(screen.getByLabelText('Select all tables on this page'));
@@ -202,7 +214,7 @@ describe('DataSourcesView & Sources Sections', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Link' }));
     await waitFor(() => expect(addMapSpy).toHaveBeenCalledTimes(1));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove mapping' }));
+    fireEvent.click(screen.getByRole('button', { name: /Remove mapping MAP_EXISTING/i }));
     await waitFor(() => expect(removeMapSpy).toHaveBeenCalledWith('finance', 'MAP_EXISTING'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Add Mapping' }));
@@ -333,5 +345,53 @@ describe('DataSourcesView & Sources Sections', () => {
 
     fireEvent.click(within(strip).getByRole('button', { name: 'Dismiss setup strip' }));
     expect(screen.queryByTestId('post-import-strip')).not.toBeInTheDocument();
+  });
+
+  it('switches to Cards view and supports clicking rule pills, pin scope, and Columns action', async () => {
+    const onSelectTable = vi.fn();
+    const onUpdateScope = vi.fn();
+
+    render(
+      <MantineProvider env="test">
+        <DataSourcesView
+          workspace="finance"
+          schema={SCHEMA}
+          config={CONFIG}
+          canEdit
+          onRefresh={vi.fn().mockResolvedValue(undefined)}
+          onOpenUploadDdl={vi.fn()}
+          onOpenLiveDb={vi.fn()}
+          onSelectTable={onSelectTable}
+          onConfigChange={vi.fn()}
+          onUpdateProjectScope={onUpdateScope}
+        />
+      </MantineProvider>
+    );
+
+    fireEvent.click(screen.getByText('All (2)'));
+    fireEvent.click(screen.getByText('Cards'));
+    expect(screen.getByText('LEDGER')).toBeVisible();
+    expect(screen.getByText('ACCOUNTS')).toBeVisible();
+
+    const ledgerCard = screen.getByText('LEDGER').closest('.mantine-Paper-root');
+    if (ledgerCard) {
+      fireEvent.mouseEnter(ledgerCard);
+      fireEvent.mouseLeave(ledgerCard);
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: /Add pg::CORE\.ACCOUNTS to scope/i }));
+    expect(onUpdateScope).toHaveBeenCalledWith(['ora::FIN.LEDGER', 'pg::CORE.ACCOUNTS']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Row Check (1)' }));
+    const rulesDialog = await screen.findByRole('dialog', undefined, { timeout: 8000 });
+    expect(within(rulesDialog).getByText(/Table Business Rules/i)).toBeVisible();
+    fireEvent.click(within(rulesDialog).getByRole('button', { name: 'Done' }));
+
+    fireEvent.click(screen.getAllByRole('button', { name: /^Rules/i })[0]);
+    const rulesDialog2 = await screen.findByRole('dialog', undefined, { timeout: 8000 });
+    fireEvent.click(within(rulesDialog2).getByRole('button', { name: 'Done' }));
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Columns/i })[0]);
+    expect(onSelectTable).toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-import { Button, Card, Center, Loader, Stack, Text } from '@mantine/core';
+import { Button, Center, Loader, Stack, Text } from '@mantine/core';
 import { Plus } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import type {
@@ -36,6 +36,7 @@ interface WorkspaceMainContentProps {
   rulesTab: RulesAndGatesTab;
   activeWs: string | null;
   workspaces: WorkspaceSummary[];
+  workspacesLoading?: boolean;
   schema: SchemaResponse | null;
   config: ProjectConfig | null;
   savedConfig: ProjectConfig | null;
@@ -102,6 +103,7 @@ export function WorkspaceMainContent({
   rulesTab,
   activeWs,
   workspaces,
+  workspacesLoading = false,
   schema,
   config,
   savedConfig,
@@ -180,6 +182,7 @@ export function WorkspaceMainContent({
               workspace={activeWs}
               schema={schema}
               config={config}
+              isDirty={isConfigDirty}
               canEdit={canEditActive}
               onRefresh={onRefreshActiveProject}
               onOpenUploadDdl={onOpenUploadDdl}
@@ -190,6 +193,8 @@ export function WorkspaceMainContent({
               onOpenViewSynthesis={onOpenViewSynthesis}
               onOpenScopeModal={onOpenScopeModal}
               onUpdateProjectScope={onUpdateProjectScope}
+              onConfigChange={onConfigDraftChange}
+              onSaveConfig={onSaveConfig}
               onSelectTable={(fq, focusSec) =>
                 onNavigateTo('rules', { table: fq, focusSection: focusSec ?? null, pushHistory: true })
               }
@@ -202,7 +207,11 @@ export function WorkspaceMainContent({
               schema={schema}
               config={config}
               selectedTable={selectedTable}
+              isDirty={isConfigDirty}
               canEdit={canEditActive}
+              onConfigChange={onConfigDraftChange}
+              onSaveConfig={onSaveConfig}
+              onUpdateProjectScope={onUpdateProjectScope}
               onSelectTable={(fq, focusSec, focusCol) =>
                 onNavigateTo('rules', {
                   table: fq,
@@ -213,6 +222,8 @@ export function WorkspaceMainContent({
               }
               onMappingCreated={onRefreshActiveProject}
               onOpenScopeModal={onOpenScopeModal}
+              onOpenUploadDdl={onOpenUploadDdl}
+              onOpenLiveDb={onOpenLiveDb}
             />
           )}
 
@@ -262,14 +273,7 @@ export function WorkspaceMainContent({
             ))}
 
           {section === 'vending' && (
-            <Card withBorder shadow="xs" padding="md">
-              <DataVendingTab
-                workspace={activeWs}
-                tables={schema.tables}
-                canEdit={canEditActive}
-                canRun={canRunActive}
-              />
-            </Card>
+            <DataVendingTab workspace={activeWs} tables={schema.tables} canEdit={canEditActive} canRun={canRunActive} />
           )}
 
           {section === 'yaml' && (
@@ -360,20 +364,29 @@ export function WorkspaceMainContent({
         </>
       ) : (
         <Stack align="center" justify="center" mih={340} gap="sm" ta="center">
-          <Text fw={600} size="sm">
-            {workspaces.length === 0 ? 'No projects assigned to your account yet' : 'Loading project...'}
-          </Text>
-          {workspaces.length === 0 && (
-            <Text size="xs" c="dimmed" maw={460}>
-              {authMe?.user
-                ? `Signed in as ${authMe.user.email}. Ask your Project Admin or Platform Admin to grant your user or OIDC group access to a project${canCreateProjects ? ', or create a new project below' : ''}.`
-                : 'Create your first project to get started.'}
-            </Text>
-          )}
-          {workspaces.length === 0 && canCreateProjects && (
-            <Button leftSection={<Plus size={15} />} onClick={onOpenNewProject}>
-              Create Your First Project
-            </Button>
+          {workspacesLoading || workspaces.length > 0 ? (
+            <>
+              <Loader size="sm" color="indigo" />
+              <Text fw={600} size="sm" c="dimmed">
+                {workspacesLoading ? 'Loading workspace…' : 'Loading project…'}
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text fw={600} size="sm">
+                No projects assigned to your account yet
+              </Text>
+              <Text size="xs" c="dimmed" maw={460}>
+                {authMe?.user
+                  ? `Signed in as ${authMe.user.email}. Ask your Project Admin or Platform Admin to grant your user or OIDC group access to a project${canCreateProjects ? ', or create a new project below' : ''}.`
+                  : 'Create your first project to get started.'}
+              </Text>
+              {canCreateProjects && (
+                <Button leftSection={<Plus size={15} />} onClick={onOpenNewProject}>
+                  Create Your First Project
+                </Button>
+              )}
+            </>
           )}
         </Stack>
       )}

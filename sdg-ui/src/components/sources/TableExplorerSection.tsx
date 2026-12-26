@@ -119,6 +119,7 @@ interface TableExplorerSectionProps {
   onBulkRemoveScope?: (ids: string[]) => void;
   onToggleTableScope?: (tableKey: string) => void;
   onSelectTable: (tableKey: string, focusSection?: BusinessRuleSectionId) => void;
+  onOpenTableRules?: (tableKey: string, focusSection?: BusinessRuleSectionId | null) => void;
 }
 
 export function TableExplorerSection({
@@ -157,6 +158,7 @@ export function TableExplorerSection({
   onBulkRemoveScope,
   onToggleTableScope,
   onSelectTable,
+  onOpenTableRules,
 }: TableExplorerSectionProps) {
   const dsIndexById = useMemo(() => {
     const map = new Map<string, number>();
@@ -255,7 +257,7 @@ export function TableExplorerSection({
                 />
               )}
 
-              <Menu position="bottom-start" shadow="md" width={200}>
+              <Menu position="bottom-start" shadow="md" width={210}>
                 <Menu.Target>
                   <Button
                     size="xs"
@@ -270,7 +272,7 @@ export function TableExplorerSection({
                 <Menu.Dropdown>
                   <Menu.Label>Filter Tables</Menu.Label>
                   <Menu.Item
-                    rightSection={roleFilter === 'all' ? <Check size={12} /> : null}
+                    rightSection={roleFilter === 'all' ? <Check size={12} aria-hidden="true" /> : null}
                     onClick={() => onRoleFilterChange('all')}
                   >
                     All tables
@@ -278,9 +280,12 @@ export function TableExplorerSection({
                   {projectScope.hasScope && (
                     <Menu.Item
                       rightSection={
-                        <Badge size="xs" variant="light" color="indigo">
-                          {projectScope.coreIds.size}
-                        </Badge>
+                        <Group gap={6} wrap="nowrap">
+                          <Badge size="xs" variant="light" color="indigo">
+                            {projectScope.coreIds.size}
+                          </Badge>
+                          {roleFilter === 'in_scope' && <Check size={12} aria-hidden="true" />}
+                        </Group>
                       }
                       onClick={() => onRoleFilterChange('in_scope')}
                     >
@@ -289,22 +294,25 @@ export function TableExplorerSection({
                   )}
                   <Menu.Item
                     rightSection={
-                      <Badge size="xs" variant="light" color="teal">
-                        {tablesWithRulesCount}
-                      </Badge>
+                      <Group gap={6} wrap="nowrap">
+                        <Badge size="xs" variant="light" color="teal">
+                          {tablesWithRulesCount}
+                        </Badge>
+                        {roleFilter === 'rules' && <Check size={12} aria-hidden="true" />}
+                      </Group>
                     }
                     onClick={() => onRoleFilterChange('rules')}
                   >
                     With rules
                   </Menu.Item>
                   <Menu.Item
-                    rightSection={roleFilter === 'roots' ? <Check size={12} /> : null}
+                    rightSection={roleFilter === 'roots' ? <Check size={12} aria-hidden="true" /> : null}
                     onClick={() => onRoleFilterChange('roots')}
                   >
                     Root tables
                   </Menu.Item>
                   <Menu.Item
-                    rightSection={roleFilter === 'children' ? <Check size={12} /> : null}
+                    rightSection={roleFilter === 'children' ? <Check size={12} aria-hidden="true" /> : null}
                     onClick={() => onRoleFilterChange('children')}
                   >
                     Child tables
@@ -413,9 +421,33 @@ export function TableExplorerSection({
 
           {filteredTables.length === 0 ? (
             <Paper px="sm" py="md" radius="md" className="sdg-ledger-empty">
-              <Text size="xs" c="dimmed" ta="center">
-                No tables match the current filter. Try clearing the search box or switching filters.
-              </Text>
+              <Stack gap="xs" align="center">
+                {scopeView === 'scoped' &&
+                projectScope.hasScope &&
+                totalTableCount > projectScope.coreIds.size &&
+                onScopeViewChange ? (
+                  <>
+                    <Text size="xs" c="dimmed" ta="center">
+                      {tableSearch.trim()
+                        ? `No matches for "${tableSearch.trim()}" in your Project Scope.`
+                        : 'No tables in your Project Scope match the active filters.'}
+                    </Text>
+                    <Button
+                      size="compact-xs"
+                      variant="light"
+                      color="indigo"
+                      leftSection={<Search size={12} aria-hidden="true" />}
+                      onClick={() => onScopeViewChange('all')}
+                    >
+                      0 matches in Project Scope — Search All ({totalTableCount.toLocaleString()}) Tables
+                    </Button>
+                  </>
+                ) : (
+                  <Text size="xs" c="dimmed" ta="center">
+                    No tables match the current filter. Try clearing the search box or switching filters.
+                  </Text>
+                )}
+              </Stack>
             </Paper>
           ) : viewMode === 'cards' ? (
             <Stack gap="sm">
@@ -427,6 +459,7 @@ export function TableExplorerSection({
                 projectScope={projectScope}
                 canEdit={canEdit}
                 onSelectTable={onSelectTable}
+                onOpenTableRules={onOpenTableRules}
                 onToggleTableScope={onToggleTableScope}
               />
               {filteredTables.length > pageSize && (
@@ -454,6 +487,7 @@ export function TableExplorerSection({
                 onToggleCheck={onToggleCheck}
                 onTogglePageChecks={handleTogglePageChecks}
                 onSelectTable={onSelectTable}
+                onOpenTableRules={onOpenTableRules}
                 onToggleTableScope={onToggleTableScope}
               />
               <TableExplorerPaginationBar
