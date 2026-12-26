@@ -17,4 +17,8 @@ interface ParentRowPool extends List<Map<String, Object>> {
     int[] mapLayoutIndices(TableColumnLayout layout);
 
     void addProjected(IndexedRow row, int[] layoutIndices);
+
+    void addProjected(IndexedRow row, int[] layoutIndices, long lineageUid);
+
+    long getLineageUid(int rowIndex);
 }

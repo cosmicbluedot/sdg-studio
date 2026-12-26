@@ -51,7 +51,10 @@ final class NullGroupEnforcer {
         List<CompiledGroup> uncond = new ArrayList<>();
         List<CompiledGroup> cond = new ArrayList<>();
         for (NullGroupConfig ng : groups) {
-            if (ng == null || ng.getColumns().size() < 2) continue;
+            if (ng == null) continue;
+            String when = ng.getWhen() != null ? ng.getWhen().trim() : "";
+            int minCols = when.isEmpty() ? 2 : 1;
+            if (ng.getColumns().size() < minCols) continue;
             List<ColumnDef> cols = new ArrayList<>();
             List<String> uppers = new ArrayList<>();
             Set<String> seen = new HashSet<>();
@@ -65,8 +68,7 @@ final class NullGroupEnforcer {
                     }
                 }
             }
-            if (cols.size() < 2) continue;
-            String when = ng.getWhen() != null ? ng.getWhen().trim() : "";
+            if (cols.size() < minCols) continue;
             double effRate = ng.getNullRate() != null
                     ? Math.clamp(ng.getNullRate(), 0.0, 1.0)
                     : (when.isEmpty() ? 0.30 : 1.0);

@@ -4,6 +4,7 @@ import { useVirtualRows } from '../../hooks/useVirtualRows';
 import { formatDurationSeconds, type RunStatusResponse } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import { BulkLoadReportCard } from '../BulkLoadReportCard';
+import { ChaosManifestCard } from './ChaosManifestCard';
 import { RunQualityCopyMaskSection } from './RunQualityCopyMaskSection';
 import { RunQualityFidelitySection } from './RunQualityFidelitySection';
 
@@ -27,6 +28,7 @@ export function RunQualityReport({ run, onOpenColumnInspector }: RunQualityRepor
 
   if (run.qualityReport) {
     const qr = run.qualityReport;
+    const chaosManifest = run.chaosManifest ?? qr.chaosManifest ?? null;
     const hasLiveCounts = Boolean(run.postLoadCounts && Object.keys(run.postLoadCounts).length > 0);
     const colSpan = hasLiveCounts ? 6 : 5;
 
@@ -153,6 +155,8 @@ export function RunQualityReport({ run, onOpenColumnInspector }: RunQualityRepor
         )}
 
         <BulkLoadReportCard report={run.bulkLoadReport} />
+
+        {chaosManifest && <ChaosManifestCard manifest={chaosManifest} />}
 
         {hasLiveCounts && run.postLoadCounts && (
           <Alert color="teal" variant="light" py={8} icon={<CheckCircle2 size={16} />}>

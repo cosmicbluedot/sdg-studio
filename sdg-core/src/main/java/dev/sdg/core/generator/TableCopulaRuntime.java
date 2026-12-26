@@ -36,7 +36,10 @@ final class TableCopulaRuntime {
             List<CompiledChild> children,
             List<String> parentRefs,
             ForeignKeyDef drivingFk,
-            int groupIndex
+            int drivingFkIndex,
+            ParentRowPool drivingParentPool,
+            int groupIndex,
+            List<LinkedColumnsConfig.OrderConstraint> orderConstraints
     ) {}
 
     private record CompiledRelDateLag(
@@ -52,6 +55,12 @@ final class TableCopulaRuntime {
     private final Set<String> trackedParentRefs;
     private final List<CompiledRelDateLag> relDateLags;
     private final Map<String, ConditionalGaussianCopula.MarginalAdapter> explicitMarginalsLower;
+    private final int[] trackedNumericIndices;
+    private final String[] trackedNumericColsLower;
+    private final int[] trackedCatSeasIndices;
+    private final String[] trackedCatSeasNames;
+    private final Map<String, Object> reusableCatSeasMap;
+    private final boolean monitorTracksTable;
 
     private TableCopulaRuntime(
             String tableName,
@@ -59,7 +68,12 @@ final class TableCopulaRuntime {
             Set<String> trackedLocalColsLower,
             Set<String> trackedParentRefs,
             List<CompiledRelDateLag> relDateLags,
-            Map<String, ConditionalGaussianCopula.MarginalAdapter> explicitMarginalsLower
+            Map<String, ConditionalGaussianCopula.MarginalAdapter> explicitMarginalsLower,
+            int[] trackedNumericIndices,
+            String[] trackedNumericColsLower,
+            int[] trackedCatSeasIndices,
+            String[] trackedCatSeasNames,
+            boolean monitorTracksTable
     ) {
         this.tableName = tableName;
         this.copulas = copulas;
@@ -67,6 +81,12 @@ final class TableCopulaRuntime {
         this.trackedParentRefs = trackedParentRefs;
         this.relDateLags = relDateLags;
         this.explicitMarginalsLower = explicitMarginalsLower;
+        this.trackedNumericIndices = trackedNumericIndices;
+        this.trackedNumericColsLower = trackedNumericColsLower;
+        this.trackedCatSeasIndices = trackedCatSeasIndices;
+        this.trackedCatSeasNames = trackedCatSeasNames;
+        this.reusableCatSeasMap = trackedCatSeasNames.length > 0 ? LinkedHashMap.newLinkedHashMap(trackedCatSeasNames.length) : null;
+        this.monitorTracksTable = monitorTracksTable;
     }
 
     static TableCopulaRuntime build(
@@ -78,6 +98,19 @@ final class TableCopulaRuntime {
             Map<TableId, Map<String, ConditionalGaussianCopula.MarginalAdapter>> marginalsByTable,
             StatisticalFidelityMonitor monitor
     ) {
+        return build(tp, tc, config, refTime, parentPools, marginalsByTable, monitor, HolidayCalendarBitset.EMPTY);
+    }
+
+    static TableCopulaRuntime build(
+            TablePlan tp,
+            TableConfig tc,
+            ProjectConfig config,
+            LocalDateTime refTime,
+            Map<TableId, List<Map<String, Object>>> parentPools,
+            Map<TableId, Map<String, ConditionalGaussianCopula.MarginalAdapter>> marginalsByTable,
+            StatisticalFidelityMonitor monitor,
+            HolidayCalendarBitset holidayCalendar
+    ) {
         TableDef table = tp.table();
         String tableName = table.id().qualifiedName();
         LocalDate refDate = refTime.toLocalDate();
@@ -88,6 +121,7 @@ final class TableCopulaRuntime {
         Set<String> trackedLocalLower = new HashSet<>();
         Set<String> trackedParentRefs = new LinkedHashSet<>();
         List<CompiledRelDateLag> relDateLags = new ArrayList<>();
+        List<String> trackedCatSeasColNames = new ArrayList<>();
 
         // 1. Register explicit single-column statistical curves, CODE_SETs, and seasonal dates for fidelity monitoring
         for (ColumnDef col : table.generatableColumns()) {
@@ -106,6 +140,7 @@ final class TableCopulaRuntime {
                 }
                 if (weights.size() >= 2) {
                     monitor.registerCategorical(tableName, col.name(), weights);
+                    trackedCatSeasColNames.add(col.name());
                 }
                 continue;
             }
@@ -138,7 +173,7 @@ final class TableCopulaRuntime {
                     trackedLocalLower.add(col.name().toLowerCase(Locale.ROOT));
                 }
             } else if (DistributionFactory.isTemporalType(col.logicalType())) {
-                TableCopulaMetadataHelper.TemporalInfo ti = TableCopulaMetadataHelper.resolveTemporal(rule, refDate);
+                TableCopulaMetadataHelper.TemporalInfo ti = TableCopulaMetadataHelper.resolveTemporal(rule, refDate, holidayCalendar);
                 if (ti != null) {
                     ownMarginals.put(col.name().toLowerCase(Locale.ROOT), ti.adapter());
                     boolean hasStaticBounds = (rule.getStartDate() == null || !rule.getStartDate().contains("#"))
@@ -151,6 +186,7 @@ final class TableCopulaRuntime {
                             for (int i = 0; i < pts.size(); i++) probs[i] = pts.get(i).density();
                             monitor.registerSeasonal(tableName, col.name(), "SEASONAL",
                                     Math.round(ti.startEpoch()), Math.round(ti.endEpoch()), probs);
+                            trackedCatSeasColNames.add(col.name());
                         } else if ("RECENT_WEIGHTED".equals(d)) {
                             double[] probs = new double[12];
                             for (int i = 0; i < 12; i++) {
@@ -160,6 +196,7 @@ final class TableCopulaRuntime {
                             }
                             monitor.registerSeasonal(tableName, col.name(), "RECENT_WEIGHTED",
                                     Math.round(ti.startEpoch()), Math.round(ti.endEpoch()), probs);
+                            trackedCatSeasColNames.add(col.name());
                         }
                     }
                 }
@@ -169,6 +206,9 @@ final class TableCopulaRuntime {
         // 2. Compile LinkedColumnsConfig groups into ConditionalGaussianCopula instances
         List<CompiledCopula> compiled = new ArrayList<>();
         ForeignKeyDef drivingFk = ParentProjectionAnalyzer.resolveDrivingFk(tp, tc);
+        int drivingFkIdx = drivingFk != null ? tp.activeForeignKeys().indexOf(drivingFk) : -1;
+        ParentRowPool drivingParentPool = (drivingFk != null
+                && parentPools.get(drivingFk.targetTable()) instanceof ParentRowPool prp) ? prp : null;
         List<LinkedColumnsConfig> groups = tc != null ? tc.getLinkedColumns() : List.of();
 
         for (int gi = 0; gi < groups.size(); gi++) {
@@ -177,6 +217,7 @@ final class TableCopulaRuntime {
 
             List<String> childNames = new ArrayList<>();
             List<ConditionalGaussianCopula.MarginalAdapter> childAdapters = new ArrayList<>();
+            List<ConditionalGaussianCopula.ChildBounds> childBounds = new ArrayList<>();
             List<CompiledChild> compiledChildren = new ArrayList<>();
 
             for (String rawCol : g.getColumns()) {
@@ -189,10 +230,11 @@ final class TableCopulaRuntime {
                         || rule.getType() == GeneratorType.SEQUENCE));
 
                 if (DistributionFactory.isTemporalType(col.logicalType())) {
-                    TableCopulaMetadataHelper.TemporalInfo ti = TableCopulaMetadataHelper.resolveTemporal(rule, refDate);
+                    TableCopulaMetadataHelper.TemporalInfo ti = TableCopulaMetadataHelper.resolveTemporal(rule, refDate, holidayCalendar);
                     if (ti == null) continue;
                     childNames.add(col.name());
                     childAdapters.add(ti.adapter());
+                    childBounds.add(TableCopulaMetadataHelper.buildChildBounds(col, rule, ti.startEpoch(), ti.endEpoch()));
                     compiledChildren.add(new CompiledChild(
                             col, rule, ti.startEpoch(), ti.endEpoch(),
                             true, col.logicalType() == LogicalType.TIMESTAMP, ti.seasonal(), hardOwned));
@@ -201,6 +243,7 @@ final class TableCopulaRuntime {
                     UnivariateDistribution dist = DistributionFactory.fromRule(rule, bounds[0], bounds[1]);
                     childNames.add(col.name());
                     childAdapters.add(ConditionalGaussianCopula.ofDistribution(dist));
+                    childBounds.add(TableCopulaMetadataHelper.buildChildBounds(col, rule, bounds[0], bounds[1]));
                     compiledChildren.add(new CompiledChild(
                             col, rule, bounds[0], bounds[1], false, false, null, hardOwned));
                 }
@@ -208,6 +251,8 @@ final class TableCopulaRuntime {
             }
             if (childNames.isEmpty()) continue;
 
+            List<LinkedColumnsConfig.OrderConstraint> orderConstraints =
+                    TableCopulaMetadataHelper.resolveOrderConstraints(table, childNames, g.getOrderConstraints());
             List<String> parentRefs = g.effectiveParentColumns();
             List<ConditionalGaussianCopula.MarginalAdapter> parentAdapters = new ArrayList<>(parentRefs.size());
             for (String pRef : parentRefs) {
@@ -224,8 +269,11 @@ final class TableCopulaRuntime {
             double rho = g.getWithinParentConsistency() != null ? g.getWithinParentConsistency() : 0.0;
 
             ConditionalGaussianCopula copula = new ConditionalGaussianCopula(
-                    childNames, childAdapters, parentRefs, parentAdapters, rawMatrix, rho, g.getTailDegreesOfFreedom());
-            compiled.add(new CompiledCopula(copula, compiledChildren, parentRefs, drivingFk, gi));
+                    childNames, childAdapters, parentRefs, parentAdapters, rawMatrix, rho,
+                    g.getTailDegreesOfFreedom(), orderConstraints, childBounds);
+            compiled.add(new CompiledCopula(
+                    copula, compiledChildren, parentRefs, drivingFk, drivingFkIdx,
+                    drivingParentPool, gi, orderConstraints));
 
             for (LinkedColumnsConfig.CorrelationPair pair : g.getCorrelations()) {
                 if (pair == null || pair.getColumnA() == null || pair.getColumnB() == null) continue;
@@ -234,8 +282,34 @@ final class TableCopulaRuntime {
             }
         }
 
+        TableColumnLayout layout = TableColumnLayout.forTable(table);
+        int[] numIndices = new int[trackedLocalLower.size()];
+        String[] numLowers = new String[trackedLocalLower.size()];
+        int numCount = 0;
+        for (String lower : trackedLocalLower) {
+            int idx = layout.indexOf(lower);
+            if (idx >= 0) {
+                numIndices[numCount] = idx;
+                numLowers[numCount] = lower;
+                numCount++;
+            }
+        }
+        int[] catIndices = new int[trackedCatSeasColNames.size()];
+        String[] catNames = new String[trackedCatSeasColNames.size()];
+        int catCount = 0;
+        for (String colName : trackedCatSeasColNames) {
+            int idx = layout.indexOf(colName);
+            if (idx >= 0) {
+                catIndices[catCount] = idx;
+                catNames[catCount] = colName;
+                catCount++;
+            }
+        }
         return new TableCopulaRuntime(tableName, compiled, trackedLocalLower, trackedParentRefs,
-                List.copyOf(relDateLags), ownMarginals);
+                List.copyOf(relDateLags), ownMarginals,
+                Arrays.copyOf(numIndices, numCount), Arrays.copyOf(numLowers, numCount),
+                Arrays.copyOf(catIndices, catCount), Arrays.copyOf(catNames, catCount),
+                monitor != null && monitor.tracksTable(tableName));
     }
 
     Map<String, ConditionalGaussianCopula.MarginalAdapter> explicitMarginals() {
@@ -256,7 +330,22 @@ final class TableCopulaRuntime {
             long tableSeed,
             RandomGenerator rng
     ) {
+        populateRow(rowValues, parentCtx, assignment, activeScenario, xorSelection, fkBoundCols, tableSeed, rng, null);
+    }
+
+    void populateRow(
+            Map<String, Object> rowValues,
+            ParentContext parentCtx,
+            RowAssignmentPlanner.RowAssignment assignment,
+            TableConfig.ScenarioConfig activeScenario,
+            ExclusiveGroupEnforcer.Selection xorSelection,
+            Set<String> fkBoundCols,
+            long tableSeed,
+            RandomGenerator rng,
+            int[] pickedParentOrdinals
+    ) {
         if (copulas.isEmpty()) return;
+        CounterRng counterRng = (rng instanceof CounterRng cr) ? cr : null;
         for (CompiledCopula cc : copulas) {
             Double[] observed = null;
             if (!cc.parentRefs().isEmpty() && parentCtx != null && !parentCtx.isEmpty()) {
@@ -267,8 +356,10 @@ final class TableCopulaRuntime {
                     observed[i] = Double.isFinite(num) ? num : null;
                 }
             }
-            Long parentEntitySeed = computeParentEntitySeed(cc, parentCtx, tableSeed);
-            double[] sampled = cc.copula().sampleRow(observed, parentEntitySeed, rng);
+            Long parentEntitySeed = computeParentEntitySeed(cc, parentCtx, assignment, pickedParentOrdinals, tableSeed);
+            double[] sampled = counterRng != null
+                    ? cc.copula().sampleRow(observed, parentEntitySeed, counterRng)
+                    : cc.copula().sampleRow(observed, parentEntitySeed, rng);
 
             for (int i = 0; i < cc.children().size(); i++) {
                 CompiledChild ch = cc.children().get(i);
@@ -289,6 +380,19 @@ final class TableCopulaRuntime {
                 }
                 rowValues.put(col.name(), toTypedValue(ch, sampled[i], rng));
             }
+            if (!cc.orderConstraints().isEmpty()) {
+                for (LinkedColumnsConfig.OrderConstraint oc : cc.orderConstraints()) {
+                    Object loV = rowValues.get(oc.getLowerColumn());
+                    Object hiV = rowValues.get(oc.getUpperColumn());
+                    if (loV instanceof LocalDateTime loDt && hiV instanceof LocalDateTime hiDt) {
+                        if (oc.isStrict() && !loDt.isBefore(hiDt)) {
+                            rowValues.put(oc.getUpperColumn(), loDt.plusSeconds(1));
+                        } else if (!oc.isStrict() && loDt.isAfter(hiDt)) {
+                            rowValues.put(oc.getUpperColumn(), loDt);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -306,7 +410,19 @@ final class TableCopulaRuntime {
                 }
             }
         }
-        if (!monitor.tracksTable(tableName)) return;
+        if (!monitorTracksTable) return;
+        if (copulas.isEmpty() && trackedParentRefs.isEmpty() && rowValues instanceof IndexedRow ir) {
+            for (int i = 0; i < trackedNumericIndices.length; i++) {
+                monitor.recordColumnValue(tableName, trackedNumericColsLower[i], ir.getByIndex(trackedNumericIndices[i]));
+            }
+            if (reusableCatSeasMap != null) {
+                for (int i = 0; i < trackedCatSeasIndices.length; i++) {
+                    reusableCatSeasMap.put(trackedCatSeasNames[i], ir.getByIndex(trackedCatSeasIndices[i]));
+                }
+                monitor.recordCategoricalAndSeasonal(tableName, reusableCatSeasMap);
+            }
+            return;
+        }
         if (!trackedLocalColsLower.isEmpty() || !trackedParentRefs.isEmpty()) {
             Map<String, Double> vals = new HashMap<>((trackedLocalColsLower.size() + trackedParentRefs.size()) * 2 + 2);
             for (Map.Entry<String, Object> e : rowValues.entrySet()) {
@@ -364,8 +480,27 @@ final class TableCopulaRuntime {
         };
     }
 
-    private static Long computeParentEntitySeed(CompiledCopula cc, ParentContext parentCtx, long tableSeed) {
-        if (cc.drivingFk() == null || parentCtx == null || parentCtx.isEmpty()) return null;
+    private static Long computeParentEntitySeed(
+            CompiledCopula cc,
+            ParentContext parentCtx,
+            RowAssignmentPlanner.RowAssignment assignment,
+            int[] pickedParentOrdinals,
+            long tableSeed
+    ) {
+        if (cc.drivingFk() == null) return null;
+        int parentOrd = -1;
+        if (assignment != null && assignment.drivingFk() != null
+                && assignment.drivingFk().equals(cc.drivingFk()) && assignment.drivingParentOrdinal() >= 0) {
+            parentOrd = assignment.drivingParentOrdinal();
+        } else if (pickedParentOrdinals != null && cc.drivingFkIndex() >= 0
+                && cc.drivingFkIndex() < pickedParentOrdinals.length) {
+            parentOrd = pickedParentOrdinals[cc.drivingFkIndex()];
+        }
+        if (cc.drivingParentPool() != null && parentOrd >= 0 && parentOrd < cc.drivingParentPool().size()) {
+            long parentUid = cc.drivingParentPool().getLineageUid(parentOrd);
+            return CounterRng.mix64(tableSeed ^ ((cc.groupIndex() + 1L) * 0x9E3779B97F4A7C15L) ^ parentUid);
+        }
+        if (parentCtx == null || parentCtx.isEmpty()) return null;
         Map<String, Object> parentRow = parentCtx.fkParentRow(cc.drivingFk().sourceColumns().getFirst());
         if (parentRow == null) parentRow = parentCtx.fkParentRow(cc.drivingFk().targetTable().qualifiedName());
         if (parentRow == null) parentRow = parentCtx.drivingParent();

@@ -2,6 +2,7 @@ import { Divider, Stack } from '@mantine/core';
 import { useState } from 'react';
 import type { ProjectConfig, SchemaResponse } from '../types';
 import { ColumnTemplatesSection } from './templates/ColumnTemplatesSection';
+import { DomainPacksSection } from './templates/DomainPacksSection';
 import { QualityGatesSection } from './templates/QualityGatesSection';
 
 interface TemplatesViewProps {
@@ -14,6 +15,7 @@ interface TemplatesViewProps {
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
   onRevertConfig: () => void;
   onOpenBusinessRules?: () => void;
+  onRefreshProject?: () => Promise<void>;
 }
 
 export function TemplatesView({
@@ -26,6 +28,7 @@ export function TemplatesView({
   onSaveConfig,
   onRevertConfig,
   onOpenBusinessRules,
+  onRefreshProject,
 }: TemplatesViewProps) {
   const [saving, setSaving] = useState(false);
 
@@ -40,6 +43,15 @@ export function TemplatesView({
 
   return (
     <Stack gap="lg">
+      <DomainPacksSection
+        workspace={config.name || schema.workspace}
+        canEdit={canEdit}
+        onConfigChange={onConfigChange}
+        onRefreshProject={onRefreshProject}
+      />
+
+      <Divider />
+
       <ColumnTemplatesSection
         config={config}
         isDirty={isDirty}

@@ -9,6 +9,8 @@ interface PresetsTabProps extends BaseTabProps {
   onSwitchToLookups: () => void;
 }
 
+type PresetGroupType = 'PERSON_EMAIL' | 'US_ADDRESS' | 'LOCALE_IDENTITY';
+
 export function PresetsTab({
   tableCfg,
   allColNames,
@@ -17,7 +19,7 @@ export function PresetsTab({
   onSwitchToLookups,
 }: PresetsTabProps) {
   const [showAddGroupForm, setShowAddGroupForm] = useState(false);
-  const [newGroupType, setNewGroupType] = useState<'PERSON_EMAIL' | 'US_ADDRESS'>('PERSON_EMAIL');
+  const [newGroupType, setNewGroupType] = useState<PresetGroupType>('PERSON_EMAIL');
   const [grpFirst, setGrpFirst] = useState<string | null>(null);
   const [grpLast, setGrpLast] = useState<string | null>(null);
   const [grpEmail, setGrpEmail] = useState<string | null>(null);
@@ -25,6 +27,28 @@ export function PresetsTab({
   const [grpCity, setGrpCity] = useState<string | null>(null);
   const [grpState, setGrpState] = useState<string | null>(null);
   const [grpZip, setGrpZip] = useState<string | null>(null);
+  const [grpCountry, setGrpCountry] = useState<string | null>(null);
+  const [grpCurrency, setGrpCurrency] = useState<string | null>(null);
+  const [grpPhone, setGrpPhone] = useState<string | null>(null);
+  const [grpPostal, setGrpPostal] = useState<string | null>(null);
+  const [grpTimezone, setGrpTimezone] = useState<string | null>(null);
+  const [grpIban, setGrpIban] = useState<string | null>(null);
+
+  function resetFields() {
+    setGrpFirst(null);
+    setGrpLast(null);
+    setGrpEmail(null);
+    setGrpStreet(null);
+    setGrpCity(null);
+    setGrpState(null);
+    setGrpZip(null);
+    setGrpCountry(null);
+    setGrpCurrency(null);
+    setGrpPhone(null);
+    setGrpPostal(null);
+    setGrpTimezone(null);
+    setGrpIban(null);
+  }
 
   function handleAddCorrelatedGroup() {
     const cols: Record<string, string> = {};
@@ -32,11 +56,20 @@ export function PresetsTab({
       if (grpFirst) cols.firstName = grpFirst;
       if (grpLast) cols.lastName = grpLast;
       if (grpEmail) cols.email = grpEmail;
-    } else {
+    } else if (newGroupType === 'US_ADDRESS') {
       if (grpStreet) cols.street = grpStreet;
       if (grpCity) cols.city = grpCity;
       if (grpState) cols.state = grpState;
       if (grpZip) cols.zip = grpZip;
+    } else {
+      if (grpCountry) cols.country = grpCountry;
+      if (grpCurrency) cols.currency = grpCurrency;
+      if (grpPhone) cols.phone = grpPhone;
+      if (grpPostal) cols.postalCode = grpPostal;
+      if (grpTimezone) cols.timezone = grpTimezone;
+      if (grpState) cols.state = grpState;
+      if (grpCity) cols.city = grpCity;
+      if (grpIban) cols.iban = grpIban;
     }
     if (Object.keys(cols).length < 2) {
       notifications.show({
@@ -49,13 +82,7 @@ export function PresetsTab({
     onUpdateTableConfig({
       correlatedGroups: [...(tableCfg.correlatedGroups ?? []), { type: newGroupType, columns: cols }],
     });
-    setGrpFirst(null);
-    setGrpLast(null);
-    setGrpEmail(null);
-    setGrpStreet(null);
-    setGrpCity(null);
-    setGrpState(null);
-    setGrpZip(null);
+    resetFields();
     setShowAddGroupForm(false);
   }
 
@@ -65,8 +92,9 @@ export function PresetsTab({
     <Stack gap="sm">
       <Group justify="space-between" align="center" wrap="wrap" gap="xs">
         <Text size="xs" c="dimmed" style={{ flex: 1, minWidth: 240 }}>
-          Built-in smart tuple generators: matching person names + emails (<code>PERSON_EMAIL</code>) or state-accurate
-          US cities &amp; ZIP codes (<code>US_ADDRESS</code>). Need your own custom domain columns?
+          Built-in smart tuple generators: matching person names + emails (<code>PERSON_EMAIL</code>), US addresses (
+          <code>US_ADDRESS</code>), or 40-country locale identities with ISO currency, phone, postal, timezone &amp;
+          IBAN (<code>LOCALE_IDENTITY</code>). Need custom domain columns?
         </Text>
         <Button
           size="compact-xs"
@@ -134,15 +162,16 @@ export function PresetsTab({
           <Select
             size="xs"
             label="Built-in Preset"
-            w={190}
+            w={220}
             data={[
               { value: 'PERSON_EMAIL', label: 'Person + Email' },
               { value: 'US_ADDRESS', label: 'US City / State / ZIP' },
+              { value: 'LOCALE_IDENTITY', label: 'Locale Identity (40 Countries)' },
             ]}
             value={newGroupType}
-            onChange={(v) => setNewGroupType((v as 'PERSON_EMAIL' | 'US_ADDRESS') ?? 'PERSON_EMAIL')}
+            onChange={(v) => setNewGroupType((v as PresetGroupType) ?? 'PERSON_EMAIL')}
           />
-          {newGroupType === 'PERSON_EMAIL' ? (
+          {newGroupType === 'PERSON_EMAIL' && (
             <>
               <Select
                 size="xs"
@@ -172,7 +201,8 @@ export function PresetsTab({
                 onChange={setGrpEmail}
               />
             </>
-          ) : (
+          )}
+          {newGroupType === 'US_ADDRESS' && (
             <>
               <Select
                 size="xs"
@@ -202,6 +232,82 @@ export function PresetsTab({
                 onChange={setGrpState}
               />
               <Select size="xs" label="ZIP" w={130} clearable data={allColNames} value={grpZip} onChange={setGrpZip} />
+            </>
+          )}
+          {newGroupType === 'LOCALE_IDENTITY' && (
+            <>
+              <Select
+                size="xs"
+                label="Country"
+                w={130}
+                clearable
+                data={allColNames}
+                value={grpCountry}
+                onChange={setGrpCountry}
+              />
+              <Select
+                size="xs"
+                label="Currency"
+                w={130}
+                clearable
+                data={allColNames}
+                value={grpCurrency}
+                onChange={setGrpCurrency}
+              />
+              <Select
+                size="xs"
+                label="Phone"
+                w={130}
+                clearable
+                data={allColNames}
+                value={grpPhone}
+                onChange={setGrpPhone}
+              />
+              <Select
+                size="xs"
+                label="Postal Code"
+                w={130}
+                clearable
+                data={allColNames}
+                value={grpPostal}
+                onChange={setGrpPostal}
+              />
+              <Select
+                size="xs"
+                label="Timezone"
+                w={130}
+                clearable
+                data={allColNames}
+                value={grpTimezone}
+                onChange={setGrpTimezone}
+              />
+              <Select
+                size="xs"
+                label="State / Region"
+                w={130}
+                clearable
+                data={allColNames}
+                value={grpState}
+                onChange={setGrpState}
+              />
+              <Select
+                size="xs"
+                label="City"
+                w={130}
+                clearable
+                data={allColNames}
+                value={grpCity}
+                onChange={setGrpCity}
+              />
+              <Select
+                size="xs"
+                label="IBAN"
+                w={130}
+                clearable
+                data={allColNames}
+                value={grpIban}
+                onChange={setGrpIban}
+              />
             </>
           )}
           <Button size="xs" variant="light" leftSection={<Plus size={13} />} onClick={handleAddCorrelatedGroup}>

@@ -17,6 +17,7 @@ export type GeneratorType =
   | 'CONDITIONAL'
   | 'WEIGHTED_MIX'
   | 'COMPUTED'
+  | 'TIERED_BRACKET'
   | 'CONSTANT';
 
 export type ExportFormat = 'JDBC' | 'SQL' | 'CSV' | 'JSON' | 'NDJSON' | 'PARQUET';

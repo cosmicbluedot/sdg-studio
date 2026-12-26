@@ -16,6 +16,7 @@ import { notifications } from '@mantine/notifications';
 import { Globe, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ProjectConfig } from '../../types';
+import { HolidayCalendarSection } from './HolidayCalendarSection';
 
 const LOCALE_OPTIONS = [
   { value: 'en-US', label: 'English (US) · en-US' },
@@ -206,6 +207,14 @@ export function ProjectGeneralTab({
               }}
             />
           </SimpleGrid>
+
+          <Divider my="xs" />
+
+          <HolidayCalendarSection
+            value={config.holidayCalendar}
+            disabled={!canEdit}
+            onChange={(holidayCalendar) => onConfigChange({ ...config, holidayCalendar })}
+          />
         </Stack>
       </fieldset>
 

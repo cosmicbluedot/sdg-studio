@@ -6,10 +6,7 @@ import dev.sdg.core.schema.ForeignKeyDef;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.random.RandomGenerator;
 
 /**
@@ -31,9 +28,81 @@ final class ForeignKeyRowPopulator {
         Map<ForeignKeyDef, List<Map<String, Object>>> map = new HashMap<>(tp.activeForeignKeys().size() * 2);
         for (ForeignKeyDef fk : tp.activeForeignKeys()) {
             List<Map<String, Object>> full = parentPools.getOrDefault(fk.targetTable(), List.of());
-            map.put(fk, RowAssignmentPlanner.filterParentPool(fk, tc, full));
+            map.put(fk, filterParentPool(fk, tc, full));
         }
         return map;
+    }
+
+    static List<Map<String, Object>> filterParentPool(
+            ForeignKeyDef fk, TableConfig tc, List<Map<String, Object>> fullPool
+    ) {
+        if (tc == null || tc.getFilteredForeignKeys().isEmpty() || fullPool.isEmpty()) return fullPool;
+        for (TableConfig.FilteredForeignKeyConfig ffk : tc.getFilteredForeignKeys()) {
+            if (matchesColumns(fk.sourceColumns(), ffk.getFkColumns())) {
+                Set<String> allowed = new HashSet<>();
+                for (String v : ffk.getParentAllowedValues()) allowed.add(v.toUpperCase(Locale.ROOT));
+                if (fullPool instanceof ParentRowPool prp) {
+                    int colIdx = prp.columnIndex(ffk.getParentFilterColumn());
+                    int n = prp.size();
+                    int[] matched = new int[n];
+                    int m = 0;
+                    for (int i = 0; i < n; i++) {
+                        Object val = colIdx >= 0
+                                ? prp.getValue(i, colIdx)
+                                : CaseInsensitiveRowView.getCI(prp.get(i), ffk.getParentFilterColumn());
+                        if (val != null && allowed.contains(val.toString().toUpperCase(Locale.ROOT))) {
+                            matched[m++] = i;
+                        }
+                    }
+                    if (m > 0) {
+                        return new FilteredParentRowPool(prp, Arrays.copyOf(matched, m));
+                    }
+                } else {
+                    List<Map<String, Object>> filtered = fullPool.stream()
+                            .filter(row -> {
+                                Object val = CaseInsensitiveRowView.getCI(row, ffk.getParentFilterColumn());
+                                return val != null && allowed.contains(val.toString().toUpperCase(Locale.ROOT));
+                            })
+                            .toList();
+                    if (!filtered.isEmpty()) return filtered;
+                }
+            }
+        }
+        return fullPool;
+    }
+
+    static int originalOrdinal(List<Map<String, Object>> parentPool, int p) {
+        return (parentPool instanceof FilteredParentRowPool fp) ? fp.originalIndex(p) : p;
+    }
+
+    private static boolean matchesColumns(List<String> a, List<String> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            if (!a.get(i).equalsIgnoreCase(b.get(i))) return false;
+        }
+        return true;
+    }
+
+    static final class FilteredParentRowPool extends AbstractList<Map<String, Object>>
+            implements RandomAccess, ParentRowPool {
+        private final ParentRowPool delegate;
+        private final int[] originalIndices;
+
+        FilteredParentRowPool(ParentRowPool delegate, int[] originalIndices) {
+            this.delegate = delegate;
+            this.originalIndices = originalIndices;
+        }
+
+        int originalIndex(int index) { return originalIndices[index]; }
+
+        @Override public int size() { return originalIndices.length; }
+        @Override public Map<String, Object> get(int index) { return delegate.get(originalIndices[index]); }
+        @Override public int columnIndex(String name) { return delegate.columnIndex(name); }
+        @Override public Object getValue(int rowIndex, int colIndex) { return delegate.getValue(originalIndices[rowIndex], colIndex); }
+        @Override public int[] mapLayoutIndices(TableColumnLayout layout) { return delegate.mapLayoutIndices(layout); }
+        @Override public long getLineageUid(int rowIndex) { return delegate.getLineageUid(originalIndices[rowIndex]); }
+        @Override public void addProjected(IndexedRow row, int[] layoutIndices) { throw new UnsupportedOperationException(); }
+        @Override public void addProjected(IndexedRow row, int[] layoutIndices, long lineageUid) { throw new UnsupportedOperationException(); }
     }
 
     static Map<String, Object> populateForeignKey(
@@ -77,10 +146,47 @@ final class ForeignKeyRowPopulator {
         return chosenParent;
     }
 
+    static int populateScopedFk(
+            TableExecutionContext ctx,
+            TableExecutionContext.CompiledFkPlan plan,
+            IndexedRow rowValues,
+            ParentContext interimCtx,
+            ParentContext.Builder parentCtxBuilder
+    ) {
+        ScopedForeignKeyIndex.ScopedPick picked = ctx.scopedFkIndex.resolveScopedParentWithOrdinal(
+                ctx.table, plan.fk, ctx.tc, rowValues, interimCtx, ctx.rowRng);
+        if (picked == null) {
+            clearFkColumns(plan, rowValues);
+            return -1;
+        }
+        Map<String, Object> chosenParent = picked.row();
+        for (int c = 0; c < plan.srcColIndices.length; c++) {
+            Object val = CaseInsensitiveRowView.getCI(chosenParent, plan.targetColNames[c]);
+            if (plan.srcColIndices[c] >= 0) rowValues.putByIndex(plan.srcColIndices[c], val);
+            else rowValues.put(plan.srcColNames[c], val);
+        }
+        if (parentCtxBuilder != null) {
+            parentCtxBuilder.registerFkParent(plan.fk, chosenParent);
+        }
+        return picked.ordinal();
+    }
+
     static void populatePolymorphicFk(
             TableDef table,
             TableConfig.PolymorphicForeignKeyConfig pfk,
             Map<TableId, List<Map<String, Object>>> parentPools,
+            RandomGenerator rng,
+            Map<String, Object> rowValues
+    ) {
+        populatePolymorphicFk(table, pfk, parentPools, PolymorphicFkIndex.EMPTY, ParentContext.EMPTY, rng, rowValues);
+    }
+
+    static void populatePolymorphicFk(
+            TableDef table,
+            TableConfig.PolymorphicForeignKeyConfig pfk,
+            Map<TableId, List<Map<String, Object>>> parentPools,
+            PolymorphicFkIndex polyIndex,
+            ParentContext parentCtx,
             RandomGenerator rng,
             Map<String, Object> rowValues
     ) {
@@ -93,14 +199,87 @@ final class ForeignKeyRowPopulator {
         }
         if (available.isEmpty()) return;
 
-        Map.Entry<String, TableConfig.PolymorphicTarget> chosen = available.get(rng.nextInt(available.size()));
+        String discCol = TableGenerationPlanner.canonicalName(table, pfk.getDiscriminatorColumn());
+        String tgtCol = TableGenerationPlanner.canonicalName(table, pfk.getTargetColumn());
+        Object existingDisc = CaseInsensitiveRowView.getCI(rowValues, discCol);
+        Map.Entry<String, TableConfig.PolymorphicTarget> chosen = null;
+        if (existingDisc != null) {
+            String discStr = existingDisc.toString().trim();
+            for (Map.Entry<String, TableConfig.PolymorphicTarget> e : available) {
+                if (e.getKey().equalsIgnoreCase(discStr)) {
+                    chosen = e;
+                    break;
+                }
+            }
+        }
+        if (chosen == null) {
+            chosen = pickWeightedTarget(available, pfk.getWeights(), rng);
+        }
+
         TableId targetId = TableId.parse(chosen.getValue().getTable(), table.id().dataSource(), table.id().schema());
         List<Map<String, Object>> pool = parentPools.get(targetId);
-        Map<String, Object> parentRow = pool.get(rng.nextInt(pool.size()));
 
-        rowValues.put(TableGenerationPlanner.canonicalName(table, pfk.getDiscriminatorColumn()), chosen.getKey());
-        rowValues.put(TableGenerationPlanner.canonicalName(table, pfk.getTargetColumn()),
-                CaseInsensitiveRowView.getCI(parentRow, chosen.getValue().getColumn()));
+        Map<String, Object> parentRow = null;
+        if (pfk.getMatchColumn() != null && !pfk.getMatchColumn().isBlank()
+                && pfk.getLocalColumn() != null && !pfk.getLocalColumn().isBlank()
+                && polyIndex != null && !polyIndex.isEmpty()) {
+            String localRef = pfk.getLocalColumn().trim();
+            Object localOwner = (localRef.toLowerCase(Locale.ROOT).startsWith("parent.")
+                    || localRef.toLowerCase(Locale.ROOT).startsWith("fk."))
+                    ? (parentCtx != null ? parentCtx.resolvePath(localRef) : null)
+                    : CaseInsensitiveRowView.getCI(rowValues, localRef);
+            int[] matching = polyIndex.matchingIndices(targetId, pfk.getMatchColumn(), localOwner);
+            if (matching != null && matching.length > 0) {
+                parentRow = pool.get(matching[rng.nextInt(matching.length)]);
+            } else if (table.findColumn(tgtCol).map(c -> c.nullable()).orElse(false)) {
+                rowValues.put(discCol, chosen.getKey());
+                rowValues.put(tgtCol, null);
+                return;
+            }
+        }
+        if (parentRow == null) {
+            parentRow = pool.get(rng.nextInt(pool.size()));
+        }
+
+        rowValues.put(discCol, chosen.getKey());
+        rowValues.put(tgtCol, CaseInsensitiveRowView.getCI(parentRow, chosen.getValue().getColumn()));
+    }
+
+    private static Map.Entry<String, TableConfig.PolymorphicTarget> pickWeightedTarget(
+            List<Map.Entry<String, TableConfig.PolymorphicTarget>> available,
+            Map<String, Integer> weights,
+            RandomGenerator rng
+    ) {
+        if (weights == null || weights.isEmpty() || available.size() == 1) {
+            return available.get(rng.nextInt(available.size()));
+        }
+        int[] effWeights = new int[available.size()];
+        int total = 0;
+        for (int i = 0; i < available.size(); i++) {
+            String key = available.get(i).getKey();
+            Integer w = weights.get(key);
+            if (w == null) {
+                for (Map.Entry<String, Integer> we : weights.entrySet()) {
+                    if (we.getKey() != null && we.getKey().equalsIgnoreCase(key)) {
+                        w = we.getValue();
+                        break;
+                    }
+                }
+            }
+            int v = (w != null && w > 0) ? w : 0;
+            effWeights[i] = v;
+            total += v;
+        }
+        if (total <= 0) {
+            return available.get(rng.nextInt(available.size()));
+        }
+        int roll = rng.nextInt(total);
+        int running = 0;
+        for (int i = 0; i < available.size(); i++) {
+            running += effWeights[i];
+            if (roll < running) return available.get(i);
+        }
+        return available.getFirst();
     }
 
     static int populateSelfRefFk(
@@ -130,13 +309,24 @@ final class ForeignKeyRowPopulator {
         return parentIdx;
     }
 
-    static Map<String, Object> populateCompiledFk(
+    static void populateAllFast(
+            TableExecutionContext ctx,
+            RowAssignmentPlanner.RowAssignment assignment,
+            CounterRng rng,
+            IndexedRow rowValues
+    ) {
+        TableExecutionContext.CompiledFkPlan[] plans = ctx.activeFkPlans;
+        for (int i = 0; i < plans.length; i++) {
+            populateCompiledFkOrdinal(ctx.table, plans[i], assignment, rng, rowValues);
+        }
+    }
+
+    static int populateCompiledFkOrdinal(
             TableDef table,
             TableExecutionContext.CompiledFkPlan plan,
             RowAssignmentPlanner.RowAssignment assignment,
-            RandomGenerator rng,
-            IndexedRow rowValues,
-            boolean needParentRowObject
+            CounterRng rng,
+            IndexedRow rowValues
     ) {
         if (assignment != null && assignment.drivingFk() != null
                 && assignment.drivingFk().equals(plan.fk) && assignment.drivingParentRow() != null) {
@@ -146,14 +336,14 @@ final class ForeignKeyRowPopulator {
                 if (plan.srcColIndices[i] >= 0) rowValues.putByIndex(plan.srcColIndices[i], val);
                 else rowValues.put(plan.srcColNames[i], val);
             }
-            return driving;
+            return assignment.drivingParentOrdinal();
         }
         List<Map<String, Object>> pool = plan.targetPool;
         int poolSize = pool.size();
         if (poolSize == 0) {
             if (plan.nullable) {
                 clearFkColumns(plan, rowValues);
-                return null;
+                return -1;
             }
             throw new IllegalStateException("Parent pool empty for FK " + plan.fk.name()
                     + " (" + table.id() + " -> " + plan.fk.targetTable() + ")");
@@ -162,13 +352,13 @@ final class ForeignKeyRowPopulator {
                 ? Math.min(poolSize - 1, (int) Math.floor(Math.pow(rng.nextDouble(), 2.2) * poolSize))
                 : rng.nextInt(poolSize);
 
-        if (!needParentRowObject && plan.columnarPool != null) {
+        if (plan.columnarPool != null) {
             for (int i = 0; i < plan.srcColIndices.length; i++) {
                 Object val = plan.columnarPool.getValue(pickedIdx, plan.columnarTargetIndices[i]);
                 if (plan.srcColIndices[i] >= 0) rowValues.putByIndex(plan.srcColIndices[i], val);
                 else rowValues.put(plan.srcColNames[i], val);
             }
-            return null;
+            return pickedIdx;
         }
         Map<String, Object> chosenParent = pool.get(pickedIdx);
         for (int i = 0; i < plan.srcColIndices.length; i++) {
@@ -176,7 +366,27 @@ final class ForeignKeyRowPopulator {
             if (plan.srcColIndices[i] >= 0) rowValues.putByIndex(plan.srcColIndices[i], val);
             else rowValues.put(plan.srcColNames[i], val);
         }
-        return chosenParent;
+        return pickedIdx;
+    }
+
+    static Map<String, Object> populateCompiledFk(
+            TableDef table,
+            TableExecutionContext.CompiledFkPlan plan,
+            RowAssignmentPlanner.RowAssignment assignment,
+            RandomGenerator rng,
+            IndexedRow rowValues,
+            boolean needParentRowObject
+    ) {
+        if (rng instanceof CounterRng cr) {
+            int pickedIdx = populateCompiledFkOrdinal(table, plan, assignment, cr, rowValues);
+            if (!needParentRowObject || pickedIdx < 0) return null;
+            if (assignment != null && assignment.drivingFk() != null
+                    && assignment.drivingFk().equals(plan.fk) && assignment.drivingParentRow() != null) {
+                return assignment.drivingParentRow();
+            }
+            return pickedIdx < plan.targetPool.size() ? plan.targetPool.get(pickedIdx) : null;
+        }
+        return populateForeignKey(table, plan.fk, null, assignment, Map.of(), Map.of(plan.fk, plan.targetPool), rng, rowValues);
     }
 
     static void clearFkColumns(TableExecutionContext.CompiledFkPlan plan, IndexedRow rowValues) {

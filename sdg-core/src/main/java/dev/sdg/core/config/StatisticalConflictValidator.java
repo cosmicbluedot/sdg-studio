@@ -188,6 +188,60 @@ final class StatisticalConflictValidator {
                 }
             }
 
+            // Validate orderConstraints (truncated-copula lower <= upper inequalities)
+            List<LinkedColumnsConfig.OrderConstraint> orderConstraints = g.getOrderConstraints();
+            if (!orderConstraints.isEmpty()) {
+                Set<String> localVarsLower = new HashSet<>();
+                for (String c : localCols) {
+                    if (c != null && !c.isBlank()) localVarsLower.add(c.trim().toLowerCase(Locale.ROOT));
+                }
+                Map<String, List<String>> adj = new HashMap<>();
+                Map<String, Integer> indeg = new HashMap<>();
+                boolean orderStructError = false;
+                for (LinkedColumnsConfig.OrderConstraint oc : orderConstraints) {
+                    if (oc == null) continue;
+                    String lo = oc.getLowerColumn() == null ? "" : oc.getLowerColumn().trim();
+                    String hi = oc.getUpperColumn() == null ? "" : oc.getUpperColumn().trim();
+                    String loL = lo.toLowerCase(Locale.ROOT);
+                    String hiL = hi.toLowerCase(Locale.ROOT);
+                    if (loL.isEmpty() || hiL.isEmpty() || loL.equals(hiL)
+                            || !localVarsLower.contains(loL) || !localVarsLower.contains(hiL)) {
+                        issues.add(ValidationIssue.error(
+                                "LINKED_ORDER_INVALID_COL", tableLabel, lo, "LINKED_COLUMNS",
+                                "Linked Columns '" + label + "' orderConstraint (" + lo + " <= " + hi
+                                        + ") must reference two distinct local columns in this group."
+                        ));
+                        orderStructError = true;
+                        continue;
+                    }
+                    adj.computeIfAbsent(loL, _ -> new ArrayList<>()).add(hiL);
+                    indeg.putIfAbsent(loL, 0);
+                    indeg.merge(hiL, 1, Integer::sum);
+                }
+                if (!orderStructError && !indeg.isEmpty()) {
+                    Deque<String> q = new ArrayDeque<>();
+                    for (Map.Entry<String, Integer> e : indeg.entrySet()) {
+                        if (e.getValue() == 0) q.add(e.getKey());
+                    }
+                    int visited = 0;
+                    while (!q.isEmpty()) {
+                        String u = q.poll();
+                        visited++;
+                        for (String v : adj.getOrDefault(u, List.of())) {
+                            int next = indeg.get(v) - 1;
+                            indeg.put(v, next);
+                            if (next == 0) q.add(v);
+                        }
+                    }
+                    if (visited < indeg.size()) {
+                        issues.add(ValidationIssue.error(
+                                "LINKED_ORDER_CYCLE", tableLabel, null, "LINKED_COLUMNS",
+                                "Linked Columns '" + label + "' orderConstraints contain a contradictory cycle."
+                        ));
+                    }
+                }
+            }
+
             // PSD check on correlation matrix
             if (!hasPairError && orderedVars.size() >= 3 && !g.getCorrelations().isEmpty()) {
                 double[][] raw = ConditionalGaussianCopula.buildRawMatrix(orderedVars, g.getCorrelations());

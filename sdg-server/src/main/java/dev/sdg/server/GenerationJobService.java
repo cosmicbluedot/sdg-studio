@@ -142,6 +142,9 @@ public class GenerationJobService {
             cfg.setSubsetTables(List.copyOf(effectiveReq.subsetTables()));
             if (effectiveReq.includeChildTables() != null) cfg.setIncludeChildTables(effectiveReq.includeChildTables());
         }
+        if (effectiveReq.chaosConfig() != null) {
+            cfg.setChaos(effectiveReq.chaosConfig());
+        }
         List<ExportFormat> formats = RunArtifactAccessHelper.effectiveFormats(effectiveReq.formats());
 
         artifactAccess.acquireRunSlot();

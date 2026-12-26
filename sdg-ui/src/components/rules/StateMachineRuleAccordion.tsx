@@ -1,21 +1,5 @@
-import {
-  ActionIcon,
-  Badge,
-  Button,
-  Card,
-  Group,
-  NumberInput,
-  Popover,
-  Select,
-  SimpleGrid,
-  Stack,
-  Switch,
-  Table,
-  Text,
-  TextInput,
-  Tooltip,
-} from '@mantine/core';
-import { Check, GitFork, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { ActionIcon, Badge, Group, Stack, Table, Text, Tooltip } from '@mantine/core';
+import { GitFork, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type {
   BusinessInvariantConfig,
@@ -25,15 +9,9 @@ import type {
   TableConfig,
 } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
-import { RuleExamplePopover } from '../RuleExamplePopover';
-import { formatSpelToPlainEnglish, type ParentColumnSource, VisualConditionBuilder } from '../VisualConditionBuilder';
-import {
-  DAY_GAP_CURVE_OPTIONS,
-  parseAnchorParentCol,
-  RuleSectionFrame,
-  type UndoDeleteNotifier,
-  useEscapeToCancel,
-} from './ruleAccordionShared';
+import { formatSpelToPlainEnglish, type ParentColumnSource } from '../VisualConditionBuilder';
+import { RuleSectionFrame, type UndoDeleteNotifier, useEscapeToCancel } from './ruleAccordionShared';
+import { StateMachineSettingsCard, StateMachineStateForm } from './StateMachineStateForm';
 
 interface StateMachineRuleAccordionProps {
   frameless?: boolean;
@@ -72,9 +50,6 @@ export function StateMachineRuleAccordion({
   onAddInvariant,
   onShowUndoDelete,
 }: StateMachineRuleAccordionProps) {
-  const [confirmRemoveStateMachine, setConfirmRemoveStateMachine] = useState(false);
-
-  // Branching State Machine state form + edit index
   const [editingSmStateIdx, setEditingSmStateIdx] = useState<number | null>(null);
   const [smStateName, setSmStateName] = useState('');
   const [smTerminal, setSmTerminal] = useState(false);
@@ -200,14 +175,12 @@ export function StateMachineRuleAccordion({
 
   function handleRemoveAllStates() {
     const prev = stateMachine;
-    setConfirmRemoveStateMachine(false);
     onUpdateTableConfig({ stateMachine: undefined });
     resetSmStateForm();
     onShowUndoDelete(`Removed State Machine (${prev?.states.length ?? 0} states)`, { stateMachine: prev });
   }
 
   const smStates = stateMachine?.states ?? [];
-  const smAnchorCol = parseAnchorParentCol(stateMachine?.anchorDateExpression);
 
   return (
     <RuleSectionFrame
@@ -229,133 +202,18 @@ export function StateMachineRuleAccordion({
           retry loops (e.g. <code>SUBMITTED → IN_REVIEW → APPROVED / REJECTED → APPEALED → IN_REVIEW</code>).
         </Text>
 
-        <Card withBorder p="xs" radius="sm">
-          <Stack gap="xs">
-            <Group justify="space-between">
-              <Text size="xs" fw={600} c="dimmed">
-                1. State Machine Settings
-              </Text>
-              {canEdit && smStates.length > 0 && (
-                <Popover
-                  opened={confirmRemoveStateMachine}
-                  onChange={setConfirmRemoveStateMachine}
-                  position="bottom-end"
-                  withArrow
-                  shadow="md"
-                >
-                  <Popover.Target>
-                    <Button
-                      size="compact-xs"
-                      variant="light"
-                      color="red"
-                      leftSection={<Trash2 size={11} />}
-                      onClick={() => setConfirmRemoveStateMachine(true)}
-                    >
-                      Remove State Machine
-                    </Button>
-                  </Popover.Target>
-                  <Popover.Dropdown p="xs">
-                    <Stack gap={6}>
-                      <Text size="xs" fw={600}>
-                        Remove all {smStates.length} states from {tableName}?
-                      </Text>
-                      <Group justify="flex-end" gap={6}>
-                        <Button size="compact-xs" variant="default" onClick={() => setConfirmRemoveStateMachine(false)}>
-                          Cancel
-                        </Button>
-                        <Button size="compact-xs" color="red" onClick={handleRemoveAllStates}>
-                          Remove
-                        </Button>
-                      </Group>
-                    </Stack>
-                  </Popover.Dropdown>
-                </Popover>
-              )}
-            </Group>
-            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
-              <Select
-                size="xs"
-                label="Parent Table"
-                disabled={!canEdit}
-                data={parentTableOptions}
-                value={stateMachine?.parentTable ?? drivingParentKey}
-                onChange={(v) => updateStateMachine({ parentTable: v || undefined })}
-              />
-              <Select
-                size="xs"
-                label="State / Status Column"
-                disabled={!canEdit}
-                data={columnOptions}
-                value={stateMachine?.stateColumn ?? null}
-                onChange={(v) => updateStateMachine({ stateColumn: v || '' })}
-              />
-              <Select
-                size="xs"
-                label="Sequence # Column (opt)"
-                clearable
-                disabled={!canEdit}
-                data={columnOptions}
-                value={stateMachine?.sequenceColumn ?? null}
-                onChange={(v) => updateStateMachine({ sequenceColumn: v || undefined })}
-              />
-              <Select
-                size="xs"
-                label="Event Date Column (opt)"
-                clearable
-                disabled={!canEdit}
-                data={dateColumnOptions}
-                value={stateMachine?.dateColumn ?? null}
-                onChange={(v) => updateStateMachine({ dateColumn: v || undefined })}
-              />
-              <Select
-                size="xs"
-                label="Starting Status"
-                disabled={!canEdit}
-                data={smStates.map((s) => s.name)}
-                placeholder="Add statuses below first"
-                value={stateMachine?.initialState || null}
-                onChange={(v) => updateStateMachine({ initialState: v || '' })}
-              />
-              <Select
-                size="xs"
-                label="Start Dates From"
-                disabled={!canEdit}
-                data={anchorDropdownData}
-                value={smAnchorCol ? `col::${smAnchorCol}` : !stateMachine?.anchorDateExpression ? '__NONE__' : null}
-                onChange={(v) => {
-                  if (!v || v === '__NONE__') updateStateMachine({ anchorDateExpression: undefined });
-                  else if (v.startsWith('col::'))
-                    updateStateMachine({ anchorDateExpression: `#parent['${v.slice(5)}']` });
-                }}
-              />
-              <NumberInput
-                size="xs"
-                label="Max Events per Parent"
-                min={1}
-                max={100}
-                disabled={!canEdit}
-                value={stateMachine?.maxTransitions ?? 12}
-                onChange={(v) => updateStateMachine({ maxTransitions: Math.max(1, Number(v) || 12) })}
-              />
-              <NumberInput
-                size="xs"
-                label="Max Repeats per Status"
-                min={1}
-                max={20}
-                disabled={!canEdit}
-                value={stateMachine?.maxVisitsPerState ?? 2}
-                onChange={(v) => updateStateMachine({ maxVisitsPerState: Math.max(1, Number(v) || 2) })}
-              />
-            </SimpleGrid>
-            <Switch
-              size="xs"
-              label="Snap event dates to business days (Mon–Fri)"
-              disabled={!canEdit}
-              checked={Boolean(stateMachine?.businessDaysOnly)}
-              onChange={(e) => updateStateMachine({ businessDaysOnly: e.currentTarget.checked })}
-            />
-          </Stack>
-        </Card>
+        <StateMachineSettingsCard
+          tableName={tableName}
+          stateMachine={stateMachine}
+          canEdit={canEdit}
+          parentTableOptions={parentTableOptions}
+          drivingParentKey={drivingParentKey}
+          columnOptions={columnOptions}
+          dateColumnOptions={dateColumnOptions}
+          anchorDropdownData={anchorDropdownData}
+          onUpdate={updateStateMachine}
+          onRemoveAll={handleRemoveAllStates}
+        />
 
         <div>
           <Text size="xs" fw={600} c="dimmed" mb={6}>
@@ -452,136 +310,32 @@ export function StateMachineRuleAccordion({
         </div>
 
         {canEdit && (
-          <Card withBorder p="xs" radius="sm">
-            <Stack gap="xs">
-              <Group justify="space-between">
-                <Text size="xs" fw={600} c={editingSmStateIdx != null ? 'lime.8' : 'dimmed'}>
-                  {editingSmStateIdx != null
-                    ? `Editing State "${smStateName}"`
-                    : '3. Add a State & Outgoing Transitions'}
-                </Text>
-                {editingSmStateIdx != null && (
-                  <Button
-                    size="compact-xs"
-                    variant="light"
-                    color="red"
-                    leftSection={<X size={11} />}
-                    onClick={resetSmStateForm}
-                  >
-                    Cancel Edit
-                  </Button>
-                )}
-              </Group>
-              <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs" style={{ alignItems: 'end' }}>
-                <TextInput
-                  size="xs"
-                  label="State Name"
-                  placeholder="IN_REVIEW"
-                  value={smStateName}
-                  onChange={(e) => setSmStateName(e.currentTarget.value)}
-                />
-                <NumberInput size="xs" label="Min Days After Prev" min={0} value={smGapMin} onChange={setSmGapMin} />
-                <NumberInput size="xs" label="Max Days After Prev" min={0} value={smGapMax} onChange={setSmGapMax} />
-                <Select
-                  size="xs"
-                  label={
-                    <Group gap={4} display="inline-flex" wrap="nowrap">
-                      <span>Gap Curve</span>
-                      <RuleExamplePopover ruleId="date-lag-curve" />
-                    </Group>
-                  }
-                  data={DAY_GAP_CURVE_OPTIONS}
-                  value={smGapDist}
-                  onChange={(v) => setSmGapDist(v ?? 'UNIFORM')}
-                />
-                <Switch
-                  size="xs"
-                  label="Terminal (End State)"
-                  mb={6}
-                  checked={smTerminal}
-                  onChange={(e) => setSmTerminal(e.currentTarget.checked)}
-                />
-              </SimpleGrid>
-
-              {!smTerminal && (
-                <Stack gap={6} p="xs" style={{ border: '1px dashed var(--sdg-border)', borderRadius: 6 }}>
-                  <Text size="xs" fw={600} c="dimmed">
-                    Outgoing Transitions from {smStateName || 'this state'}
-                  </Text>
-                  {smTransitions.length > 0 && (
-                    <Group gap={6} wrap="wrap">
-                      {withStableKeys(smTransitions, (tr) => `${tr.to}|${tr.weight ?? 1}|${tr.when ?? ''}`).map(
-                        ({ item: tr, key: trKey, index: ti }) => (
-                          <Badge
-                            key={trKey}
-                            size="sm"
-                            variant="light"
-                            color="gray"
-                            styles={{ root: { minHeight: 24, paddingInlineEnd: 2 } }}
-                            rightSection={
-                              <ActionIcon
-                                size={24}
-                                variant="transparent"
-                                color="red"
-                                aria-label={`Remove transition to ${tr.to}`}
-                                onClick={() => setSmTransitions((prev) => prev.filter((_, i) => i !== ti))}
-                              >
-                                <X size={11} aria-hidden="true" />
-                              </ActionIcon>
-                            }
-                          >
-                            → {tr.to} (wt {tr.weight ?? 1}){tr.when ? ` when ${formatSpelToPlainEnglish(tr.when)}` : ''}
-                          </Badge>
-                        )
-                      )}
-                    </Group>
-                  )}
-                  <Group align="flex-end" gap="xs" wrap="wrap">
-                    <TextInput
-                      size="xs"
-                      label="Target State"
-                      placeholder="APPROVED"
-                      w={160}
-                      value={smTrTo}
-                      onChange={(e) => setSmTrTo(e.currentTarget.value)}
-                    />
-                    <NumberInput size="xs" label="Weight" min={1} w={90} value={smTrWeight} onChange={setSmTrWeight} />
-                    <Button
-                      size="xs"
-                      variant="light"
-                      color="gray"
-                      leftSection={<Plus size={12} />}
-                      disabled={!smTrTo.trim()}
-                      onClick={addDraftTransition}
-                    >
-                      Add Branch
-                    </Button>
-                  </Group>
-                  <VisualConditionBuilder
-                    variable="parent"
-                    columns={parentColumnOptions}
-                    parentSources={parentSources}
-                    value={smTrWhen}
-                    onChange={setSmTrWhen}
-                    label="Optional guard condition for this branch (leave blank for always eligible)"
-                    placeholderValue="e.g. 10000"
-                  />
-                </Stack>
-              )}
-
-              <Group justify="flex-end">
-                <Button
-                  size="xs"
-                  color={editingSmStateIdx != null ? 'gray' : undefined}
-                  leftSection={editingSmStateIdx != null ? <Check size={13} /> : <Plus size={13} />}
-                  disabled={!smStateName.trim()}
-                  onClick={saveSmState}
-                >
-                  {editingSmStateIdx != null ? 'Update State' : 'Add State'}
-                </Button>
-              </Group>
-            </Stack>
-          </Card>
+          <StateMachineStateForm
+            editingIdx={editingSmStateIdx}
+            stateName={smStateName}
+            onStateNameChange={setSmStateName}
+            terminal={smTerminal}
+            onTerminalChange={setSmTerminal}
+            gapMin={smGapMin}
+            onGapMinChange={setSmGapMin}
+            gapMax={smGapMax}
+            onGapMaxChange={setSmGapMax}
+            gapDist={smGapDist}
+            onGapDistChange={setSmGapDist}
+            transitions={smTransitions}
+            onRemoveTransition={(ti) => setSmTransitions((prev) => prev.filter((_, i) => i !== ti))}
+            trTo={smTrTo}
+            onTrToChange={setSmTrTo}
+            trWeight={smTrWeight}
+            onTrWeightChange={setSmTrWeight}
+            trWhen={smTrWhen}
+            onTrWhenChange={setSmTrWhen}
+            parentColumnOptions={parentColumnOptions}
+            parentSources={parentSources}
+            onAddBranch={addDraftTransition}
+            onCancelEdit={resetSmStateForm}
+            onSaveState={saveSmState}
+          />
         )}
       </Stack>
     </RuleSectionFrame>

@@ -1,0 +1,99 @@
+id: HEALTHCARE_CLAIMS
+name: Healthcare Claims & Adjudication
+domain: Healthcare
+description: >
+  Healthcare payer/provider pack featuring ordered claim adjudication lifecycles,
+  TIERED_BRACKET deductible/copay slabs, non-overlapping member coverage intervals,
+  and soft-delete nullability cascades.
+highlights:
+  - Tiered out-of-pocket / copay slab calculation via GeneratorType.TIERED_BRACKET
+  - Ordered claim adjudication steps (SUBMITTED -> ADJUDICATED -> PAID)
+  - Non-overlapping member coverage windows
+  - Conditional soft-delete cascades via COALESCE(parent.deleted_at, TODAY)
+tables:
+  members:
+    rows: 250
+    correlatedGroups:
+      - type: PERSON_EMAIL
+        columns:
+          firstName: first_name
+          lastName: last_name
+          email: email
+      - type: LOCALE_IDENTITY
+        columns:
+          country: country
+          postalCode: postal_code
+          phone: phone
+  coverages:
+    parentTable: members
+    minPerParent: 1
+    maxPerParent: 3
+    nonOverlappingRanges:
+      - name: member_coverage_windows
+        partitionColumns:
+          - member_id
+        startColumn: effective_date
+        endColumn: termination_date
+        minDurationDays: 90
+        maxDurationDays: 365
+        maxConcurrent: 1
+        maxEndDateExpression: COALESCE(parent.deleted_at, TODAY+365d)
+  claims:
+    parentTable: members
+    minPerParent: 2
+    maxPerParent: 6
+    columns:
+      billed_amount:
+        type: RANGE
+        min: 75.00
+        max: 15000.00
+        scale: 2
+        distribution: LOG_NORMAL
+      patient_responsibility:
+        type: TIERED_BRACKET
+        inputColumn: billed_amount
+        scale: 2
+        brackets:
+          - upTo: 500
+            rate: 0.20
+            flatFee: 25.00
+          - upTo: 2500
+            rate: 0.15
+            flatFee: 0.00
+          - rate: 0.10
+      service_date:
+        type: RANGE
+        startDate: parent.enrolled_at
+        endDate: COALESCE(parent.deleted_at, TODAY)
+      deleted_at:
+        type: RANGE
+        startDate: parent.enrolled_at
+        endDate: COALESCE(parent.deleted_at, TODAY)
+    nullGroups:
+      - name: member_soft_delete_cascade
+        columns:
+          - deleted_at
+        when: "#parent['deleted_at'] == null"
+        nullRate: 0.90
+        inverseWhenFalse: true
+    lifecycleChain:
+      parentTable: members
+      sequenceColumn: claim_seq
+      dateColumn: updated_at
+      steps:
+        - name: SUBMITTED
+          minCount: 1
+          maxCount: 1
+          dayGapMin: 0
+          dayGapMax: 2
+        - name: ADJUDICATED
+          minCount: 1
+          maxCount: 1
+          dayGapMin: 3
+          dayGapMax: 14
+        - name: SETTLED
+          minCount: 0
+          maxCount: 1
+          probability: 0.85
+          dayGapMin: 2
+          dayGapMax: 10

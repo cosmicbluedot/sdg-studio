@@ -6,6 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
+### Added & Changed
+- **Counter-Based PRNG, `lineageUid` Multi-Shard Determinism & C2 Fast-Path Split (`sdg-core`):**
+  - Replaced sequential stateful PRNG calls on the generation hot path with zero-allocation `CounterRng` (SplitMix64 + Stafford Mix13), `ReseedableCounterRandom` for Datafaker, and constant `TableExecutionContext.RETRY_STRIDE`, eliminating `RandomGenerator` interface megamorphism in `UnivariateDistribution`, `CompiledColumnPlan`, and `ConditionalGaussianCopula`.
+  - Propagated deterministic 64-bit `long lineageUid` values across `ParentRowPool`, `ColumnarRowPool`, `VirtualSequencePool`, `RowAssignment`, `RowAssignmentStream`, `RowAssignmentPlanner`, and `TableCopulaRuntime.computeParentEntitySeed`, preserving `S=1 == S=N` parity for `COMPONENT` and `FACT_RANGE` runs and bit-exact root/per-parent subtrees for `ROOT_RANGE` runs.
+  - Split `RowGenerationPipeline` into a `<200B` bytecode `generateStatelessRow` fast path (`featureMask == 0L`, pre-filtered `nonFkCompiledCols`) and an active-stage `RowStage[]` dispatcher (`RowStageExecutor`), added `pickedParentOrdinal` indexing with unboxed `long` minor-unit state arithmetic in `LedgerAccumulatorEngine` and `SiblingSplitPlanner`, and added `PoolMemoryEstimator` plus four `ShardPlanner` pre-flight guards (`UNIQUE` FD validation on sharded tables, single-root diamond lineage checks, stateful/`dagEdges` partition alignment, and the `2 GB` replicated pool RAM cap).
+- **15 Constructive Universal Invariants (`schemaVersion: "0.8"`, `sdg-core`, `sdg-exporters`, `sdg-exporter-parquet`):**
+  - Upgraded `ProjectConfig.CURRENT_SCHEMA_VERSION` to `"0.8"` (preserving backward compatibility with `"0.5"` and `"0.6"` configs via `ProjectConfigMigrator`), updated `sdg-project.schema.json` and GraalVM `reflect-config.json`, and added:
+    1. Temporal FK containment with dynamic `RANGE` bounds (`Mode.RANGE_DATE_DYNAMIC_BOUNDS`, `COALESCE(...)`, `9999-12-31` open-end clamping, and `NonOverlappingRangeConfig.maxEndDateExpression`).
+    2. `RunningBalance` `stateAccumulators` (`LedgerAccumulatorConfig` / `LedgerAccumulatorEngine`) with constructive delta sign-flip/clamping, unboxed `long` minor-unit indexing, and `BigDecimal`/composite-key fallback.
+    3. Dotted `m`-hop `ScopedForeignKeyConfig` paths (`MultiHopPathResolver`, `ParentProjectionAnalyzer`, `ScopedForeignKeyIndex`) and PostgreSQL `EXCLUDE USING gist` extraction (`ExclusionConstraintExtractor`, `ExclusionConstraintDef` on `TableDef`, `DdlSchemaParser`, `SmartRuleSuggester`).
+    4. 40-country `LOCALE_IDENTITY` and `GLOBAL_ADDRESS` correlated groups (`LocaleIdentityCatalog`, `CorrelatedGroupGenerator`) with ISO-7064 mod-97 IBAN generation and non-IBAN country handling.
+    5. Conditional `when` top-down `SiblingSplitConfig` (`SiblingSplitApplier`) and `FX_BALANCED_PAIRS` exact minor-unit FX partitioning with constructive rate micro-adjustment.
+    6. `GeneratorType.TIERED_BRACKET` (`ColumnPlanCompiler` `Mode.TIERED_BRACKET`, `ColumnValueGenerator`, and topological dependency ordering in `TableGenerationPlanner`).
+    7. 2.4 KB `ProjectConfig.holidayCalendar` epoch-day bitset (`HolidayCalendarBitset`) with `SEASONAL_CACHE` fingerprint isolation across all `businessDaysOnly` generators and planners.
+    8. Outer-loop `ChaosInjectorRowSink` (`ChaosConfig`, Vitter geometric skip-counter, parallel component fork/merge, `QualityReport.chaosManifest`, `BAD_DATE_FORMAT` string resilience in `ParquetExporter`/`GeneratedRowWriteSupport` and `SqlScriptExporter`/`DatabaseDialect`, and `JdbcChaosGuard`).
+    9. `{{#repeat split=...}}` payload line splitting in `PayloadTemplateRenderer` backed by `SiblingSplitPlanner.partitionExact`.
+    10. Acyclic `dagEdges` (`DagEdgeConfig`, `DagEdgeEnforcer` with retry-safe `previewForRow`/`commit`, scoped to `COMPONENT`/unsharded execution).
+    11. Soft-delete cascades (`SmartRuleSuggester`, `COALESCE(parent.deleted_at, TODAY)`, and 1-column conditional `NullGroupConfig` support in `BusinessRuleConflictValidator` and `NullGroupEnforcer`).
+    12. Weighted and tenant-scoped polymorphic FKs (`PolymorphicForeignKeyConfig` `weights`/`matchColumn`/`localColumn`, `PolymorphicFkIndex`, and pre-populated `discriminatorColumn` execution).
+    13. `O(1)` truncated-copula `colA <= colB` bounds (`LinkedColumnsConfig.orderConstraints`, `CheckConstraintDef` inequality inference, topological ordering, discrete step `Delta`, Student-*t* `tScale` bounding, and cycle rejection in `StatisticalConflictValidator`).
+    14. Auto-fitted Student-*t* tail degrees of freedom (`tailDegreesOfFreedom` on `CorrelationEstimate`, `TailDependenceEstimator` / `MultivariateDependencyEstimator` with DP `rho` budget splitting, and `ProfileMultivariateApplier`).
+    15. Five composable Domain YAML Packs (`BANKING_LEDGER`, `HEALTHCARE_CLAIMS`, `INSURANCE_POLICY`, `RETAIL_INVENTORY`, `TELCO_CDR`) via `DomainPackRegistry` and `DomainPackApplier`.
+- **Domain Packs CLI, Platform API v1 & Studio Invariant UX (`sdg-cli`, `sdg-server`, `sdg-ui`):**
+  - Added `sdg init --pack <PACK_ID>` (`InitCommand`) and `sdg apply-pack` (`ApplyPackCommand`), plus `GET /api/v1/packs` and `POST /api/v1/projects/{project}/packs/apply` (`DomainPackV1Controller`) and opt-in `chaosConfig` run overrides on `GenerateRequest` with full RBAC enforcement (`OpenApiAuthorizationMatrixTest`).
+  - Added `DomainPackPickerDrawer`, `HolidayCalendarSection`, `ChaosControlsBand`, `ChaosManifestCard`, `TieredBracketControls`, `StateAccumulatorsEditor`, `DagEdgesEditor`, `PolymorphicFkEditor`, `LOCALE_IDENTITY` presets, and updated `SiblingSplitsAccordion` and `NonOverlappingIntervalsAccordion` while keeping all new and edited UI modules within the 550-LOC hygiene ceiling.
+- **Code Hygiene Ratchet (`13 → 8`) & `0.8.0` Version Sync (`scripts`):**
+  - Graduated `RowAssignmentPlanner.java`, `ProfileApplier.java`, `ConstraintsAndHierarchyAccordions.tsx`, `SplitsAndIntervalsAccordions.tsx`, and `StateMachineRuleAccordion.tsx` out of `scripts/code-hygiene-baseline.json` (`13 → 8` entries, leaving `0` UI ratcheted files remaining) and synchronized all 16 release manifests to `0.8.0`.
+
 ## [0.7.0] - 2026-12-26
 
 ### Added & Changed
@@ -205,7 +235,8 @@ Initial open-source SemVer baseline of **SDG Studio** (Apache License 2.0) — a
 - **Sandboxed SpEL, SQL & Vault Guards:** Bounded 1,024-entry SpEL compilation cache inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; `SqlSafetyGuard` blocks `\'`, `$$`, `#`, and `SELECT` subqueries; `SecretReferenceResolver` confines `file:` via `toRealPath()`, allowlists `env:` prefixes, and rejects encoded traversal/query tokens in Vault paths.
 - **Static Analysis, Coverage & Supply-Chain Gates:** `maven-enforcer-plugin`, `spotbugs-maven-plugin`, script-only Maven Wrapper (`./mvnw`), ArchUnit bytecode boundary rules, per-module & per-package JaCoCo Line+Branch gates, optional PITest mutation profile (`-Pmutation`), strict Biome & TypeScript checks, full-UI Vitest coverage, least-privilege SHA-pinned GitHub Actions, Trivy `CRITICAL` image gates, CodeQL SAST, CycloneDX SBOMs, and keyless Sigstore provenance & SBOM attestations.
 
-[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.4.0...v0.5.0

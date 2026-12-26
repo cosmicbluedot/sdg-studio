@@ -18,8 +18,20 @@ public record TableDef(
         List<String> primaryKeyColumns,
         List<UniqueConstraintDef> uniqueConstraints,
         List<ForeignKeyDef> foreignKeys,
-        List<CheckConstraintDef> checkConstraints
+        List<CheckConstraintDef> checkConstraints,
+        List<ExclusionConstraintDef> exclusionConstraints
 ) {
+    public TableDef(
+            TableId id,
+            List<ColumnDef> columns,
+            List<String> primaryKeyColumns,
+            List<UniqueConstraintDef> uniqueConstraints,
+            List<ForeignKeyDef> foreignKeys,
+            List<CheckConstraintDef> checkConstraints
+    ) {
+        this(id, columns, primaryKeyColumns, uniqueConstraints, foreignKeys, checkConstraints, List.of());
+    }
+
     public TableDef {
         Objects.requireNonNull(id, "id must not be null");
         columns = List.copyOf(Objects.requireNonNull(columns, "columns must not be null"));
@@ -27,6 +39,7 @@ public record TableDef(
         uniqueConstraints = uniqueConstraints == null ? List.of() : List.copyOf(uniqueConstraints);
         foreignKeys = foreignKeys == null ? List.of() : List.copyOf(foreignKeys);
         checkConstraints = checkConstraints == null ? List.of() : List.copyOf(checkConstraints);
+        exclusionConstraints = exclusionConstraints == null ? List.of() : List.copyOf(exclusionConstraints);
     }
 
     public Optional<ColumnDef> findColumn(String columnName) {
@@ -108,6 +121,6 @@ public record TableDef(
     public TableDef withAdditionalForeignKey(ForeignKeyDef fk) {
         List<ForeignKeyDef> updated = new ArrayList<>(foreignKeys);
         updated.add(fk);
-        return new TableDef(id, columns, primaryKeyColumns, uniqueConstraints, updated, checkConstraints);
+        return new TableDef(id, columns, primaryKeyColumns, uniqueConstraints, updated, checkConstraints, exclusionConstraints);
     }
 }

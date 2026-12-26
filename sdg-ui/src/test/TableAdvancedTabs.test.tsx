@@ -243,6 +243,19 @@ describe('TableAdvancedTabs', () => {
     expect(screen.getByLabelText('Lookup CSV File')).toBeVisible();
   });
 
+  it('adds a LOCALE_IDENTITY 40-country correlated preset', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await pickSelectOption(user, 'Built-in Preset', 'Locale Identity (40 Countries)');
+    await pickSelectOption(user, 'Country', 'TIER');
+    await pickSelectOption(user, 'Currency', 'EMAIL');
+    await user.click(screen.getByRole('button', { name: 'Add Preset' }));
+
+    expect(await screen.findByText(/country → TIER · currency → EMAIL/)).toBeVisible();
+    expect(screen.getAllByText('LOCALE_IDENTITY').length).toBeGreaterThanOrEqual(2);
+  });
+
   it('uploads a lookup CSV, maps columns, saves, and removes a lookup group', async () => {
     const user = userEvent.setup();
     vi.spyOn(api, 'uploadSeedFile').mockResolvedValue({

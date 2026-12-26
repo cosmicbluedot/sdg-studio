@@ -26,7 +26,8 @@ public record QualityReport(
         List<TableQualityStats> tables,
         List<AssertionResult> assertions,
         boolean allAssertionsPassed,
-        StatisticalFidelityMonitor.FidelitySummary statisticalFidelity
+        StatisticalFidelityMonitor.FidelitySummary statisticalFidelity,
+        ChaosManifest chaosManifest
 ) {
     public QualityReport(
             String projectName,
@@ -39,7 +40,7 @@ public record QualityReport(
             List<TableQualityStats> tables
     ) {
         this(projectName, seed, startedAt, durationMs, totalRowsGenerated, rowsPerSecond,
-                allForeignKeysVerified, tables, List.of(), true, null);
+                allForeignKeysVerified, tables, List.of(), true, null, null);
     }
 
     public QualityReport(
@@ -55,12 +56,54 @@ public record QualityReport(
             boolean allAssertionsPassed
     ) {
         this(projectName, seed, startedAt, durationMs, totalRowsGenerated, rowsPerSecond,
-                allForeignKeysVerified, tables, assertions, allAssertionsPassed, null);
+                allForeignKeysVerified, tables, assertions, allAssertionsPassed, null, null);
+    }
+
+    public QualityReport(
+            String projectName,
+            long seed,
+            Instant startedAt,
+            long durationMs,
+            long totalRowsGenerated,
+            double rowsPerSecond,
+            boolean allForeignKeysVerified,
+            List<TableQualityStats> tables,
+            List<AssertionResult> assertions,
+            boolean allAssertionsPassed,
+            StatisticalFidelityMonitor.FidelitySummary statisticalFidelity
+    ) {
+        this(projectName, seed, startedAt, durationMs, totalRowsGenerated, rowsPerSecond,
+                allForeignKeysVerified, tables, assertions, allAssertionsPassed, statisticalFidelity, null);
     }
 
     public QualityReport {
         tables = tables == null ? List.of() : List.copyOf(tables);
         assertions = assertions == null ? List.of() : List.copyOf(assertions);
+    }
+
+    public record ChaosInjectionRecord(
+            String table,
+            long rowIndex,
+            String column,
+            String mode,
+            String originalValue,
+            String injectedValue
+    ) {}
+
+    public record ChaosManifest(
+            boolean enabled,
+            double configuredRate,
+            long totalRowsObserved,
+            long totalInjections,
+            Map<String, Long> countsByMode,
+            Map<String, Long> countsByTable,
+            List<ChaosInjectionRecord> injections
+    ) {
+        public ChaosManifest {
+            countsByMode = countsByMode == null ? Map.of() : Map.copyOf(countsByMode);
+            countsByTable = countsByTable == null ? Map.of() : Map.copyOf(countsByTable);
+            injections = injections == null ? List.of() : List.copyOf(injections);
+        }
     }
 
     public record AssertionResult(
@@ -223,28 +266,41 @@ public record QualityReport(
         void bindLayout(TableColumnLayout layout) {
             if (layout != null && boundLayout == null) {
                 this.boundLayout = layout;
-                this.layoutColumns = new ColAcc[layout.size()];
+                int size = layout.size();
+                ColAcc[] arr = new ColAcc[size];
+                for (int i = 0; i < size; i++) {
+                    arr[i] = new ColAcc();
+                }
+                this.layoutColumns = arr;
             }
         }
 
         void recordFrozenRow(GeneratedRow row, FrozenIndexedRow frozen, long edgeMask, Set<String> overflowEdgeCols) {
             rows++;
-            if (row.scenarioName() != null) {
-                scenarioCounts.merge(row.scenarioName(), 1L, Long::sum);
+            String scen = row.scenarioName();
+            if (scen != null) {
+                scenarioCounts.merge(scen, 1L, Long::sum);
             }
             ColAcc[] cols = this.layoutColumns;
-            int n = frozen.slotCount();
-            for (int i = 0; i < n; i++) {
-                if (!frozen.isSet(i)) continue;
-                ColAcc acc = cols[i];
-                if (acc == null) {
-                    acc = new ColAcc();
-                    cols[i] = acc;
+            Object[] slots = frozen.rawSlots();
+            Object unset = IndexedRow.UNSET;
+            int n = slots.length;
+            if (edgeMask == 0L && overflowEdgeCols == null) {
+                for (int i = 0; i < n; i++) {
+                    Object v = slots[i];
+                    if (v != unset) {
+                        cols[i].recordFast(v);
+                    }
                 }
-                boolean isEdge = i < 64
-                        ? ((edgeMask & (1L << i)) != 0L)
-                        : (overflowEdgeCols != null && overflowEdgeCols.contains(boundLayout.nameAt(i)));
-                acc.record(frozen.getByIndex(i), isEdge);
+            } else {
+                for (int i = 0; i < n; i++) {
+                    Object v = slots[i];
+                    if (v == unset) continue;
+                    boolean isEdge = i < 64
+                            ? ((edgeMask & (1L << i)) != 0L)
+                            : (overflowEdgeCols != null && overflowEdgeCols.contains(boundLayout.nameAt(i)));
+                    cols[i].record(v, isEdge);
+                }
             }
             Map<String, Object> overflow = frozen.overflow();
             if (overflow != null && !overflow.isEmpty()) {
@@ -280,10 +336,11 @@ public record QualityReport(
                     (layoutColumns != null ? layoutColumns.length : 0) + columns.size());
             if (layoutColumns != null) {
                 for (int i = 0; i < layoutColumns.length; i++) {
-                    if (layoutColumns[i] != null) {
-                        colStats.add(layoutColumns[i].build(boundLayout.nameAt(i)));
-                        layoutColumns[i] = null;
+                    ColAcc acc = layoutColumns[i];
+                    if (acc != null && (acc.nonNull > 0L || acc.nulls > 0L)) {
+                        colStats.add(acc.build(boundLayout.nameAt(i)));
                     }
+                    layoutColumns[i] = null;
                 }
                 layoutColumns = null;
             }
@@ -320,7 +377,23 @@ public record QualityReport(
             String minStr;
             String maxStr;
 
-            @SuppressWarnings("unchecked")
+            void recordFast(Object val) {
+                if (val == null) {
+                    nulls++;
+                    return;
+                }
+                nonNull++;
+                if (!capped) {
+                    if (distinct.size() < DISTINCT_CAP) {
+                        distinct.add(val);
+                    } else {
+                        capped = true;
+                        distinct = null;
+                    }
+                }
+                updateMinMax(val);
+            }
+
             void record(Object val, boolean isEdge) {
                 if (isEdge) edgeCases++;
                 if (val == null) {
@@ -336,6 +409,11 @@ public record QualityReport(
                         distinct = null; // release 50k-entry distinct buffer immediately once capped
                     }
                 }
+                updateMinMax(val);
+            }
+
+            @SuppressWarnings("unchecked")
+            private void updateMinMax(Object val) {
                 if (val instanceof Comparable<?> c) {
                     try {
                         Comparable<Object> comp = (Comparable<Object>) c;

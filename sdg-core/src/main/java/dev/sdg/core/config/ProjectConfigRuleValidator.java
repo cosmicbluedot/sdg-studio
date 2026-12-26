@@ -31,6 +31,19 @@ final class ProjectConfigRuleValidator {
             issues.add("Invalid project referenceDate '" + config.getReferenceDate()
                     + "' (use ISO YYYY-MM-DD or dynamic expression like TODAY-1d)");
         }
+        if (config.getHolidayCalendar() != null) {
+            validateHolidayDates(config.getHolidayCalendar().getCustomDates(), "holidayCalendar.customDates", issues);
+            validateHolidayDates(config.getHolidayCalendar().getExcludeDates(), "holidayCalendar.excludeDates", issues);
+        }
+        if (config.getChaos() != null) {
+            ChaosConfig ch = config.getChaos();
+            if (!Double.isFinite(ch.getRate()) || ch.getRate() < 0.0 || ch.getRate() > 0.5) {
+                issues.add("chaos.rate must be in [0.0, 0.5] (got " + ch.getRate() + ")");
+            }
+            if (ch.getMaxInjections() != null && ch.getMaxInjections() < 1) {
+                issues.add("chaos.maxInjections must be >= 1");
+            }
+        }
         for (Map.Entry<String, TableConfig> entry : config.getTables().entrySet()) {
             Optional<TableDef> maybeTable = schema.findTable(entry.getKey());
             if (maybeTable.isEmpty()) {
@@ -43,7 +56,7 @@ final class ProjectConfigRuleValidator {
 
             validateColumnRules(config, table, tc, issues);
             validateRollups(schema, table, tc, issues);
-            TableBusinessRuleValidator.validate(schema, table, tc, issues);
+            TableBusinessRuleValidator.validate(schema, config, table, tc, issues);
         }
 
         validateProjectInvariants(schema, config, issues);
@@ -94,17 +107,34 @@ final class ProjectConfigRuleValidator {
                 if (rule.getStartDate() != null && !rule.getStartDate().isBlank()) {
                     if (SpelExpressionEvaluator.looksLikeSpel(rule.getStartDate())) {
                         validateSpel(rule.getStartDate(), "startDate on " + table.id() + "." + col.name(), issues);
-                    } else if (!DynamicDateParser.isValid(rule.getStartDate())) {
+                    } else if (!DynamicDateParser.isValidDateExpressionOrRef(rule.getStartDate())) {
                         issues.add("Invalid startDate '" + rule.getStartDate() + "' on " + table.id() + "." + col.name()
-                                + " (expected YYYY-MM-DD, expression like TODAY-5m, or #parent['col'])");
+                                + " (expected YYYY-MM-DD, expression like TODAY-5m, COALESCE(...), or parent.col)");
                     }
                 }
                 if (rule.getEndDate() != null && !rule.getEndDate().isBlank()) {
                     if (SpelExpressionEvaluator.looksLikeSpel(rule.getEndDate())) {
                         validateSpel(rule.getEndDate(), "endDate on " + table.id() + "." + col.name(), issues);
-                    } else if (!DynamicDateParser.isValid(rule.getEndDate())) {
+                    } else if (!DynamicDateParser.isValidDateExpressionOrRef(rule.getEndDate())) {
                         issues.add("Invalid endDate '" + rule.getEndDate() + "' on " + table.id() + "." + col.name()
-                                + " (expected YYYY-MM-DD, expression like TODAY+30d, or #parent['col'])");
+                                + " (expected YYYY-MM-DD, expression like TODAY+30d, COALESCE(...), or parent.col)");
+                    }
+                }
+            }
+            if (rule.getType() == GeneratorType.TIERED_BRACKET) {
+                if (rule.getInputColumn() == null || rule.getInputColumn().isBlank()
+                        || table.findColumn(rule.getInputColumn()).isEmpty()) {
+                    issues.add("TIERED_BRACKET inputColumn not found: "
+                            + table.id() + "." + rule.getInputColumn() + " (for " + col.name() + ")");
+                }
+                if (rule.getBrackets().isEmpty()) {
+                    issues.add("TIERED_BRACKET on " + table.id() + "." + col.name() + " must define at least one bracket");
+                }
+                for (int bi = 0; bi < rule.getBrackets().size(); bi++) {
+                    ColumnRuleConfig.BracketTier bt = rule.getBrackets().get(bi);
+                    if (bt != null && bt.getUpTo() != null && bt.getUpTo().signum() < 0) {
+                        issues.add("TIERED_BRACKET tier #" + (bi + 1) + " on " + table.id() + "." + col.name()
+                                + " has negative upTo threshold");
                     }
                 }
             }
@@ -289,5 +319,17 @@ final class ProjectConfigRuleValidator {
     static void validateSpel(String expression, String contextLabel, List<String> issues) {
         SpelExpressionEvaluator.SHARED.validateSyntax(expression)
                 .ifPresent(err -> issues.add(contextLabel + ": " + err));
+    }
+
+    private static void validateHolidayDates(List<String> dates, String fieldName, List<String> issues) {
+        if (dates == null) return;
+        for (String d : dates) {
+            if (d == null || d.isBlank()) continue;
+            try {
+                java.time.LocalDate.parse(d.trim());
+            } catch (Exception ex) {
+                issues.add(fieldName + " invalid ISO date (expected YYYY-MM-DD): " + d);
+            }
+        }
     }
 }

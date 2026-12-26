@@ -1,6 +1,7 @@
 package dev.sdg.cli;
 
 import dev.sdg.core.config.*;
+import dev.sdg.core.packs.*;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -60,7 +61,13 @@ class NativeReflectConfigCoverageTest {
                 NullGroupConfig.class,
                 TimeSeriesDriftConfig.class,
                 CategoricalDependencyConfig.class,
-                SeasonalPatternConfig.class
+                SeasonalPatternConfig.class,
+                HolidayCalendarConfig.class,
+                ChaosConfig.class,
+                LedgerAccumulatorConfig.class,
+                DagEdgeConfig.class,
+                DomainPack.class,
+                DomainPackId.class
         );
 
         List<String> missing = new ArrayList<>();

@@ -2,6 +2,7 @@ import type { ApiSchemas } from '../generated/openapi-types';
 import type {
   AutoPiiResponse,
   BulkLoadMode,
+  ChaosConfig,
   ColumnRuleConfig,
   CopyMaskDryRunPreview,
   CorrelationPairConfig,
@@ -164,6 +165,7 @@ export const runsApi = {
       parquetCompression?: ParquetCompressionCodec;
       parquetLogicalTypes?: boolean;
       noManifest?: boolean;
+      chaosConfig?: ChaosConfig;
     }
   ) =>
     request<RunStatusResponse>(projectPath(name, '/runs'), {

@@ -1,3 +1,4 @@
+import type { ChaosConfig, HolidayCalendarConfig } from './chaosAndPackTypes';
 import type { MaskingConfig } from './runAndMaskingTypes';
 import type {
   DataSourceConfig,
@@ -82,6 +83,12 @@ export interface CategoricalDependencyConfig {
   distributions: Record<string, WeightedValue[]>;
 }
 
+export interface OrderConstraintConfig {
+  lowerColumn: string;
+  upperColumn: string;
+  strict?: boolean;
+}
+
 export interface LinkedColumnsConfig {
   name?: string;
   columns: string[];
@@ -90,6 +97,13 @@ export interface LinkedColumnsConfig {
   withinParentConsistency?: number;
   tailDegreesOfFreedom?: number;
   autoRepairMatrix?: boolean;
+  orderConstraints?: OrderConstraintConfig[];
+}
+
+export interface BracketTier {
+  upTo?: number | null;
+  rate?: number;
+  flatFee?: number;
 }
 
 export interface ConditionalBranchConfig {
@@ -161,6 +175,8 @@ export interface ColumnRuleConfig {
   cases?: ConditionalBranchConfig[];
   elseRule?: ColumnRuleConfig;
   variants?: WeightedVariantConfig[];
+  inputColumn?: string;
+  brackets?: BracketTier[];
   constantValue?: string;
 }
 
@@ -235,10 +251,15 @@ export interface SiblingSplitConfig {
   targetTotalExpression?: string;
   scale?: number;
   minShare?: number;
-  mode?: 'PARTITION' | 'BALANCED_PAIRS';
+  mode?: 'PARTITION' | 'BALANCED_PAIRS' | 'FX_BALANCED_PAIRS';
+  when?: string;
   debitCreditColumn?: string;
   debitValue?: string;
   creditValue?: string;
+  foreignAmountColumn?: string;
+  fxRateColumn?: string;
+  currencyColumn?: string;
+  baseCurrency?: string;
 }
 
 export interface ExclusiveGroupConfig {
@@ -314,6 +335,7 @@ export interface NonOverlappingRangeConfig {
   startColumn: string;
   endColumn: string;
   anchorDateExpression?: string;
+  maxEndDateExpression?: string;
   minDurationDays?: number;
   maxDurationDays?: number;
   minGapDays?: number;
@@ -388,6 +410,48 @@ export interface AssertionConfig {
   minDistinct?: number;
 }
 
+export interface LedgerAccumulatorConfig {
+  name?: string;
+  parentTable?: string;
+  partitionColumns?: string[];
+  deltaColumn: string;
+  balanceBeforeColumn?: string;
+  balanceAfterColumn: string;
+  initialBalance?: number;
+  initialBalanceExpression?: string;
+  minBalance?: number;
+  minBalanceExpression?: string;
+  maxBalance?: number;
+  maxBalanceExpression?: string;
+  scale?: number;
+  deltaMin?: number;
+  deltaMax?: number;
+}
+
+export interface DagEdgeConfig {
+  name?: string;
+  sourceColumn: string;
+  targetColumn: string;
+  enforceAcyclic?: boolean;
+  allowDuplicateEdges?: boolean;
+  maxInDegree?: number;
+  maxOutDegree?: number;
+}
+
+export interface PolymorphicTargetConfig {
+  table: string;
+  column: string;
+}
+
+export interface PolymorphicForeignKeyConfig {
+  discriminatorColumn: string;
+  targetColumn: string;
+  matchColumn?: string;
+  localColumn?: string;
+  weights?: Record<string, number>;
+  targets: Record<string, PolymorphicTargetConfig>;
+}
+
 export interface TableConfig {
   mode?: TableMode;
   rows?: number;
@@ -418,10 +482,14 @@ export interface TableConfig {
   nullGroups?: NullGroupConfig[];
   timeSeriesDrifts?: TimeSeriesDriftConfig[];
   categoricalDependencies?: CategoricalDependencyConfig[];
+  polymorphicForeignKeys?: PolymorphicForeignKeyConfig[];
+  stateAccumulators?: LedgerAccumulatorConfig[];
+  dagEdges?: DagEdgeConfig[];
   columns?: Record<string, ColumnRuleConfig>;
 }
 
 export interface ProjectConfig {
+  schemaVersion?: string;
   name: string;
   dialect: DialectType;
   locale?: string;
@@ -441,6 +509,8 @@ export interface ProjectConfig {
   assertions?: AssertionConfig[];
   invariants?: BusinessInvariantConfig[];
   masking?: MaskingConfig;
+  holidayCalendar?: HolidayCalendarConfig;
+  chaos?: ChaosConfig;
   tables: Record<string, TableConfig>;
 }
 

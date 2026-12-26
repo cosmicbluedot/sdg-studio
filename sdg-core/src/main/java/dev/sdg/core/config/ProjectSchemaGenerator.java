@@ -326,6 +326,14 @@ public final class ProjectSchemaGenerator {
             } else if ("shardCount".equals(fieldName)) {
                 schema.put("minimum", 1);
             }
+        } else if (owner == ChaosConfig.class) {
+            if ("rate".equals(fieldName)) {
+                schema.put("minimum", 0);
+                schema.put("maximum", 0.5);
+                schema.put("default", 0.01);
+            } else if ("maxInjections".equals(fieldName)) {
+                schema.put("minimum", 1);
+            }
         }
     }
 }

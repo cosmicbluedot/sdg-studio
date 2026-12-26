@@ -28,7 +28,7 @@ class SchemaEvolutionAndMigrationTest {
 
         assertThat(cfg.getSchemaVersion()).isNull();
         assertThat(cfg.effectiveSchemaVersion()).isEqualTo("0.5");
-        assertThat(ProjectConfig.CURRENT_SCHEMA_VERSION).isEqualTo("0.6");
+        assertThat(ProjectConfig.CURRENT_SCHEMA_VERSION).isEqualTo("0.8");
     }
 
     @Test
@@ -48,11 +48,19 @@ class SchemaEvolutionAndMigrationTest {
                 """);
         assertThat(v06.getSchemaVersion()).isEqualTo("0.6");
         assertThat(v06.effectiveSchemaVersion()).isEqualTo("0.6");
+
+        ProjectConfig v08 = loader.parseYaml("""
+                schemaVersion: "0.8"
+                name: v08-proj
+                dialect: POSTGRESQL
+                """);
+        assertThat(v08.getSchemaVersion()).isEqualTo("0.8");
+        assertThat(v08.effectiveSchemaVersion()).isEqualTo("0.8");
     }
 
     @Test
     void newerOrInvalidSchemaVersionFailsFastOnLoadAndValidateDetailed(@TempDir Path tempDir) throws Exception {
-        for (String newer : List.of("0.7", "0.10", "1.0", "2.1")) {
+        for (String newer : List.of("0.9", "0.10", "1.0", "2.1")) {
             String yaml = "schemaVersion: \"" + newer + "\"\nname: future-proj\ndialect: POSTGRESQL\n";
             assertThatThrownBy(() -> loader.parseYaml(yaml))
                     .isInstanceOf(IllegalArgumentException.class)
@@ -81,7 +89,7 @@ class SchemaEvolutionAndMigrationTest {
         SchemaModel emptySchema = new SchemaModel(DialectType.POSTGRESQL, List.of());
 
         ProjectConfig newerCfg = new ProjectConfig();
-        newerCfg.setSchemaVersion("0.7");
+        newerCfg.setSchemaVersion("0.9");
         List<ValidationIssue> newerIssues = loader.validateDetailed(emptySchema, newerCfg);
         assertThat(newerIssues)
                 .anySatisfy(i -> {
@@ -126,7 +134,7 @@ class SchemaEvolutionAndMigrationTest {
         ProjectConfigMigrator.MigrationResult result = migrator.migrate(raw);
 
         assertThat(result.fromVersion()).isEqualTo("0.5");
-        assertThat(result.toVersion()).isEqualTo("0.6");
+        assertThat(result.toVersion()).isEqualTo("0.8");
         assertThat(result.changed()).isTrue();
         assertThat(result.notes()).isNotEmpty();
         assertThat(result.updatedYaml()).isEqualTo("""
@@ -135,7 +143,7 @@ class SchemaEvolutionAndMigrationTest {
                 ---
                 # Top-level config
 
-                schemaVersion: "0.6"
+                schemaVersion: "0.8"
                 name: billing-demo # keep inline comment
                 dialect: POSTGRESQL
                 seed: 42
@@ -148,8 +156,8 @@ class SchemaEvolutionAndMigrationTest {
         // Second migration is an idempotent no-op
         ProjectConfigMigrator.MigrationResult second = migrator.migrate(result.updatedYaml());
         assertThat(second.changed()).isFalse();
-        assertThat(second.fromVersion()).isEqualTo("0.6");
-        assertThat(second.toVersion()).isEqualTo("0.6");
+        assertThat(second.fromVersion()).isEqualTo("0.8");
+        assertThat(second.toVersion()).isEqualTo("0.8");
         assertThat(second.updatedYaml()).isEqualTo(result.updatedYaml());
     }
 
@@ -161,9 +169,9 @@ class SchemaEvolutionAndMigrationTest {
 
         assertThat(result.changed()).isTrue();
         assertThat(result.fromVersion()).isEqualTo("0.5");
-        assertThat(result.toVersion()).isEqualTo("0.6");
+        assertThat(result.toVersion()).isEqualTo("0.8");
         assertThat(result.updatedYaml())
-                .isEqualTo("# Header\r\nschemaVersion: \"0.6\" # pinned for v0.5\r\nname: win-proj\r\ndialect: SQL_SERVER\r\n");
+                .isEqualTo("# Header\r\nschemaVersion: \"0.8\" # pinned for v0.5\r\nname: win-proj\r\ndialect: SQL_SERVER\r\n");
     }
 
     @Test
@@ -181,7 +189,7 @@ class SchemaEvolutionAndMigrationTest {
         ProjectConfigMigrator.MigrationResult written = migrator.migrateFile(yamlPath, true);
         assertThat(written.changed()).isTrue();
         assertThat(Files.readString(yamlPath, StandardCharsets.UTF_8))
-                .startsWith("schemaVersion: \"0.6\"\nname: disk-proj\n");
+                .startsWith("schemaVersion: \"0.8\"\nname: disk-proj\n");
 
         // Rejects blank, missing file, and future schemaVersion
         assertThatThrownBy(() -> migrator.migrate("   ")).isInstanceOf(IllegalArgumentException.class);

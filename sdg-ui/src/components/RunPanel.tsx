@@ -8,6 +8,7 @@ import { useProjectRunsQuery } from '../hooks/useProjectQueries';
 import { useRunStream } from '../hooks/useRunStream';
 import { queryKeys } from '../queryClient';
 import {
+  type ChaosConfig,
   type DataSourceConfig,
   type ExportFormat,
   type JdbcTargetSpec,
@@ -19,6 +20,7 @@ import {
 } from '../types';
 import { fetchRunArtifactPreview } from './copyMask/copyMaskPolicyBuilders';
 import type { LivePreviewLaunchContext } from './preview/LivePreviewDrawer';
+import { DEFAULT_CHAOS_CONFIG } from './runs/ChaosControlsBand';
 import { type ArtifactPreviewFile, ArtifactPreviewModal } from './runs/RunArtifactsAndModals';
 import { RunDetailInspectorCard } from './runs/RunDetailInspectorCard';
 import { RunHistoryList } from './runs/RunHistoryList';
@@ -77,6 +79,7 @@ export function RunPanel({
   const [subsetTables, setSubsetTables] = useState<string[]>([]);
   const [includeChildTables, setIncludeChildTables] = useState(false);
   const [executionOptions, setExecutionOptions] = useState<RunExecutionOptions>(DEFAULT_RUN_EXECUTION_OPTIONS);
+  const [chaosConfig, setChaosConfig] = useState<ChaosConfig>(DEFAULT_CHAOS_CONFIG);
 
   const prevWorkspaceRef = useRef(workspace);
   useEffect(() => {
@@ -334,6 +337,7 @@ export function RunPanel({
           executionOptions.parquetCompression !== 'UNCOMPRESSED' ? executionOptions.parquetCompression : undefined,
         parquetLogicalTypes: executionOptions.parquetLogicalTypes ? true : undefined,
         noManifest: executionOptions.noManifest ? true : undefined,
+        chaosConfig: chaosConfig.enabled ? chaosConfig : undefined,
       });
 
       queryClient.setQueryData<RunStatusResponse[]>(queryKeys.projectRuns(workspace), (prev = []) => [
@@ -459,6 +463,8 @@ export function RunPanel({
         onIncludeChildTablesChange={setIncludeChildTables}
         executionOptions={executionOptions}
         onExecutionOptionsChange={(patch) => setExecutionOptions((prev) => ({ ...prev, ...patch }))}
+        chaosConfig={chaosConfig}
+        onChaosConfigChange={setChaosConfig}
         effectiveSources={effectiveSources}
         targets={targets}
         onUpdateTarget={updateTarget}

@@ -21,6 +21,7 @@ public class NonOverlappingRangeConfig {
     private String startColumn;
     private String endColumn;
     private String anchorDateExpression;
+    private String maxEndDateExpression;
     private Integer minDurationDays;
     private Integer maxDurationDays;
     private Integer minGapDays;
@@ -71,6 +72,9 @@ public class NonOverlappingRangeConfig {
 
     public String getAnchorDateExpression() { return anchorDateExpression; }
     public void setAnchorDateExpression(String anchorDateExpression) { this.anchorDateExpression = anchorDateExpression; }
+
+    public String getMaxEndDateExpression() { return maxEndDateExpression; }
+    public void setMaxEndDateExpression(String maxEndDateExpression) { this.maxEndDateExpression = maxEndDateExpression; }
 
     public int getMinDurationDays() { return minDurationDays == null ? 1 : Math.max(0, minDurationDays); }
     public void setMinDurationDays(Integer minDurationDays) { this.minDurationDays = minDurationDays; }

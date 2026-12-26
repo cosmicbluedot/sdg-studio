@@ -278,11 +278,26 @@ public record StatisticalProfile(
             String columnB,
             double r,
             long pairCount,
-            boolean crossTable
+            boolean crossTable,
+            Double tailDegreesOfFreedom
     ) {
+        public CorrelationEstimate(
+                String columnA,
+                String columnB,
+                double r,
+                long pairCount,
+                boolean crossTable
+        ) {
+            this(columnA, columnB, r, pairCount, crossTable, null);
+        }
+
         public CorrelationEstimate {
             r = Math.round(Math.clamp(Double.isFinite(r) ? r : 0.0, -0.99, 0.99) * 1000.0) / 1000.0;
             pairCount = Math.max(0L, pairCount);
+            if (tailDegreesOfFreedom != null && (!Double.isFinite(tailDegreesOfFreedom)
+                    || tailDegreesOfFreedom <= 2.0 || tailDegreesOfFreedom > 200.0)) {
+                tailDegreesOfFreedom = null;
+            }
         }
     }
 

@@ -615,6 +615,10 @@ class ConfigValidationAndConflictFixTest {
         TableConfig tc = new TableConfig();
         tc.setExclusiveGroups(List.of(ExclusiveGroupConfig.of("xor1", List.of("txt1", "txt2"), true)));
 
+        NullGroupConfig ng0 = new NullGroupConfig();
+        ng0.setName("ng0");
+        ng0.setColumns(List.of("txt2"));
+
         NullGroupConfig ng1 = new NullGroupConfig();
         ng1.setName("ng1");
         ng1.setColumns(List.of("txt1"));
@@ -625,7 +629,7 @@ class ConfigValidationAndConflictFixTest {
         ng2.setColumns(List.of("txt1", "missing_ng", "req_col"));
         ng2.setNullRate(0.2);
 
-        tc.setNullGroups(List.of(ng1, ng2));
+        tc.setNullGroups(List.of(ng0, ng1, ng2));
 
         assertThat(analyzeCodes(schema, configWith("APP.CHILD_T", tc))).contains(
                 "NULL_GROUP_TOO_FEW_COLS", "NULL_GROUP_INVALID_RATE", "NULL_GROUP_INVALID_WHEN",

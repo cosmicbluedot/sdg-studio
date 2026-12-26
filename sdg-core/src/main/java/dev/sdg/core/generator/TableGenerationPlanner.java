@@ -49,18 +49,60 @@ final class TableGenerationPlanner {
                 else earlyCpt.add(cptCol);
             }
             baseCols.addAll(earlyCpt);
-            baseCols.addAll(dependentCols);
+            baseCols.addAll(orderDependentCols(dependentCols, table, config));
             baseCols.addAll(lateCpt);
             return baseCols;
         }
-        baseCols.addAll(dependentCols);
+        baseCols.addAll(orderDependentCols(dependentCols, table, config));
         return baseCols;
+    }
+
+    private static List<ColumnDef> orderDependentCols(
+            List<ColumnDef> dependentCols, TableDef table, ProjectConfig config
+    ) {
+        if (dependentCols.size() <= 1) return dependentCols;
+        Map<String, Integer> idxByUpper = new HashMap<>(dependentCols.size() * 2);
+        for (int i = 0; i < dependentCols.size(); i++) {
+            idxByUpper.put(dependentCols.get(i).name().toUpperCase(Locale.ROOT), i);
+        }
+        int n = dependentCols.size();
+        List<List<Integer>> adj = new ArrayList<>(n);
+        int[] indeg = new int[n];
+        for (int i = 0; i < n; i++) adj.add(new ArrayList<>());
+        for (int i = 0; i < n; i++) {
+            ColumnRuleConfig rule = config.resolveColumnRule(table.id(), dependentCols.get(i).name()).orElse(null);
+            if (rule != null && rule.getInputColumn() != null && !rule.getInputColumn().isBlank()) {
+                Integer depIdx = idxByUpper.get(rule.getInputColumn().trim().toUpperCase(Locale.ROOT));
+                if (depIdx != null && depIdx != i) {
+                    adj.get(depIdx).add(i);
+                    indeg[i]++;
+                }
+            }
+        }
+        PriorityQueue<Integer> q = new PriorityQueue<>();
+        for (int i = 0; i < n; i++) {
+            if (indeg[i] == 0) q.add(i);
+        }
+        List<ColumnDef> sorted = new ArrayList<>(n);
+        while (!q.isEmpty()) {
+            int u = q.poll();
+            sorted.add(dependentCols.get(u));
+            for (int v : adj.get(u)) {
+                if (--indeg[v] == 0) q.add(v);
+            }
+        }
+        if (sorted.size() < n) {
+            for (int i = 0; i < n; i++) {
+                if (!sorted.contains(dependentCols.get(i))) sorted.add(dependentCols.get(i));
+            }
+        }
+        return sorted;
     }
 
     private static boolean isDependentType(GeneratorType type) {
         return type == GeneratorType.RELATIVE_DATE || type == GeneratorType.COMPUTED
                 || type == GeneratorType.CONDITIONAL || type == GeneratorType.WEIGHTED_MIX
-                || type == GeneratorType.PAYLOAD;
+                || type == GeneratorType.PAYLOAD || type == GeneratorType.TIERED_BRACKET;
     }
 
     private static boolean hasDependentOverride(TableConfig tc, String colName) {
@@ -92,14 +134,27 @@ final class TableGenerationPlanner {
     }
 
     static Set<String> collectFkColumns(TablePlan tp, TableConfig tc) {
+        return collectFkColumns(tp, tc, null);
+    }
+
+    static Set<String> collectFkColumns(TablePlan tp, TableConfig tc, ProjectConfig config) {
         Set<String> cols = new HashSet<>();
         tp.activeForeignKeys().forEach(fk -> fk.sourceColumns().forEach(c -> cols.add(c.toUpperCase(Locale.ROOT))));
         tp.selfReferencingForeignKeys().forEach(fk -> fk.sourceColumns().forEach(c -> cols.add(c.toUpperCase(Locale.ROOT))));
         tp.deferredForeignKeys().forEach(fk -> fk.sourceColumns().forEach(c -> cols.add(c.toUpperCase(Locale.ROOT))));
         if (tc != null) {
             for (TableConfig.PolymorphicForeignKeyConfig pfk : tc.getPolymorphicForeignKeys()) {
-                cols.add(pfk.getDiscriminatorColumn().toUpperCase(Locale.ROOT));
-                cols.add(pfk.getTargetColumn().toUpperCase(Locale.ROOT));
+                String disc = pfk.getDiscriminatorColumn();
+                boolean hasExplicitRule = disc != null && config != null
+                        && config.resolveColumnRule(tp.table().id(), disc)
+                        .map(r -> r.getType() != null && r.getType() != GeneratorType.AUTO)
+                        .orElse(false);
+                if (disc != null && !hasExplicitRule) {
+                    cols.add(disc.toUpperCase(Locale.ROOT));
+                }
+                if (pfk.getTargetColumn() != null) {
+                    cols.add(pfk.getTargetColumn().toUpperCase(Locale.ROOT));
+                }
             }
         }
         return cols;

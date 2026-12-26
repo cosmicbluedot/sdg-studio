@@ -23,6 +23,8 @@ import { useStableRowIds } from '../../utils/listKeys';
 import { VisualConditionBuilder } from '../VisualConditionBuilder';
 import { BRANCH_SUBRULE_OPTIONS, buildFakerSelectData, MIX_SUBRULE_OPTIONS } from './datePreview';
 
+export { defaultTieredBrackets, TieredBracketControls } from './TieredBracketControls';
+
 export function isDateColumn(col: ColumnDef): boolean {
   return col.logicalType === 'DATE' || col.logicalType === 'TIMESTAMP';
 }

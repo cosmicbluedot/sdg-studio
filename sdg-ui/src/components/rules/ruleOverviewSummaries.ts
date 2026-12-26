@@ -178,16 +178,23 @@ export function buildRuleSummaries({
         configKey,
         tableLabel: label,
         sectionId: 'splits',
-        category: s.mode === 'BALANCED_PAIRS' ? 'Debits = Credits' : RULE_GUIDE_META.splits.shortBadge,
+        category:
+          s.mode === 'FX_BALANCED_PAIRS'
+            ? `FX Balanced (${s.baseCurrency ?? 'USD'})`
+            : s.mode === 'BALANCED_PAIRS'
+              ? 'Debits = Credits'
+              : RULE_GUIDE_META.splits.shortBadge,
         badgeColor: 'gray',
         summary: s.name || `Split on ${s.column}`,
         detail:
-          s.mode === 'BALANCED_PAIRS'
-            ? `SUM(DEBIT) == SUM(CREDIT) on ${s.column}`
-            : `SUM(${s.column}) = ${s.targetTotalExpression ? formatSpelToPlainEnglish(s.targetTotalExpression) : s.targetTotal} per parent`,
+          s.mode === 'BALANCED_PAIRS' || s.mode === 'FX_BALANCED_PAIRS'
+            ? `SUM(DEBIT) == SUM(CREDIT) on ${s.column}${s.when ? ` when ${formatSpelToPlainEnglish(s.when)}` : ''}`
+            : `SUM(${s.column}) = ${s.targetTotalExpression ? formatSpelToPlainEnglish(s.targetTotalExpression) : s.targetTotal} per parent${s.when ? ` when ${formatSpelToPlainEnglish(s.when)}` : ''}`,
         verified: matchIdx >= 0,
         onToggleVerify:
-          s.mode !== 'BALANCED_PAIRS' && (s.targetTotal != null || s.targetTotalExpression)
+          s.mode !== 'BALANCED_PAIRS' &&
+          s.mode !== 'FX_BALANCED_PAIRS' &&
+          (s.targetTotal != null || s.targetTotalExpression)
             ? () =>
                 toggleInvariant(matchIdx, () => ({
                   name: `Verify: ${s.name || `${s.column} split`}`,

@@ -37,7 +37,15 @@ const STARTER_CHIPS: Array<{ id: ComposerPatternId; label: string }> = [
 ];
 
 function classifySummaryGroup(sectionId: BusinessRuleSectionId): RuleCategoryFilter {
-  if (sectionId === 'cardinality' || sectionId === 'splits' || sectionId === 'scoped-fk' || sectionId === 'hierarchy') {
+  if (
+    sectionId === 'cardinality' ||
+    sectionId === 'splits' ||
+    sectionId === 'scoped-fk' ||
+    sectionId === 'hierarchy' ||
+    sectionId === 'polymorphic-fk' ||
+    sectionId === 'dag-edges' ||
+    sectionId === 'state-accumulators'
+  ) {
     return 'relational';
   }
   if (sectionId === 'lifecycle' || sectionId === 'state-machine') return 'workflows';

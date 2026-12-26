@@ -146,9 +146,33 @@ public final class RuleConflictAnalyzer {
     private static Map<String, String> collectHardRuleOwners(TableDef table, TableConfig tc) {
         Map<String, String> owners = new HashMap<>();
         for (SiblingSplitConfig s : tc.getSiblingSplits()) {
-            if (s.getColumn() != null) {
-                String lbl = (s.getName() != null && !s.getName().isBlank()) ? "Exact Total Split '" + s.getName() + "'" : "Exact Total Split";
-                owners.putIfAbsent(s.getColumn().toUpperCase(Locale.ROOT), lbl);
+            String lbl = (s.getName() != null && !s.getName().isBlank()) ? "Exact Total Split '" + s.getName() + "'" : "Exact Total Split";
+            if (s.getColumn() != null) owners.putIfAbsent(s.getColumn().toUpperCase(Locale.ROOT), lbl);
+            if (s.getDebitCreditColumn() != null && !s.getDebitCreditColumn().isBlank()) {
+                owners.putIfAbsent(s.getDebitCreditColumn().toUpperCase(Locale.ROOT), lbl);
+            }
+            if (s.getForeignAmountColumn() != null && !s.getForeignAmountColumn().isBlank()) {
+                owners.putIfAbsent(s.getForeignAmountColumn().toUpperCase(Locale.ROOT), lbl);
+            }
+            if (s.getFxRateColumn() != null && !s.getFxRateColumn().isBlank()) {
+                owners.putIfAbsent(s.getFxRateColumn().toUpperCase(Locale.ROOT), lbl);
+            }
+            if (s.getCurrencyColumn() != null && !s.getCurrencyColumn().isBlank()) {
+                owners.putIfAbsent(s.getCurrencyColumn().toUpperCase(Locale.ROOT), lbl);
+            }
+        }
+        for (LedgerAccumulatorConfig la : tc.getStateAccumulators()) {
+            if (la == null) continue;
+            String lbl = (la.getName() != null && !la.getName().isBlank())
+                    ? "Running Balance '" + la.getName() + "'" : "Running Balance";
+            if (la.getDeltaColumn() != null && !la.getDeltaColumn().isBlank()) {
+                owners.putIfAbsent(la.getDeltaColumn().toUpperCase(Locale.ROOT), lbl);
+            }
+            if (la.getBalanceBeforeColumn() != null && !la.getBalanceBeforeColumn().isBlank()) {
+                owners.putIfAbsent(la.getBalanceBeforeColumn().toUpperCase(Locale.ROOT), lbl);
+            }
+            if (la.getBalanceAfterColumn() != null && !la.getBalanceAfterColumn().isBlank()) {
+                owners.putIfAbsent(la.getBalanceAfterColumn().toUpperCase(Locale.ROOT), lbl);
             }
         }
         for (TableConfig.RollupRuleConfig r : tc.getRollups()) {
@@ -250,37 +274,58 @@ public final class RuleConflictAnalyzer {
             SchemaModel schema, ProjectConfig config, TableDef table, List<ForeignKeyDef> fks,
             ForeignKeyDef drivingFk, String ref
     ) {
+        if (ref == null || ref.isBlank()) return Optional.empty();
         String trimmed = ref.trim();
         String lower = trimmed.toLowerCase(Locale.ROOT);
-        TableId targetId = null;
-        String colName = null;
+        Map<String, List<ForeignKeyDef>> fksByTable = collectEffectiveFks(schema, config);
+
+        List<String> segments = new ArrayList<>();
+        TableId curTarget = null;
         if (lower.startsWith("parent.") && drivingFk != null) {
-            targetId = drivingFk.targetTable();
-            colName = trimmed.substring("parent.".length());
+            curTarget = drivingFk.targetTable();
+            for (String s : trimmed.substring("parent.".length()).split("\\.")) segments.add(s);
         } else if (lower.startsWith("fk.")) {
-            String rest = trimmed.substring("fk.".length());
-            int dot = rest.indexOf('.');
-            if (dot > 0 && dot < rest.length() - 1) {
-                String fkKey = rest.substring(0, dot);
-                colName = rest.substring(dot + 1);
-                for (ForeignKeyDef fk : fks) {
-                    boolean matchesSrc = fk.sourceColumns().stream().anyMatch(c -> c.equalsIgnoreCase(fkKey));
-                    if (matchesSrc || fk.targetTable().name().equalsIgnoreCase(fkKey)
-                            || fk.targetTable().sqlName().equalsIgnoreCase(fkKey)
-                            || fk.targetTable().qualifiedName().equalsIgnoreCase(fkKey)) {
-                        targetId = fk.targetTable();
-                        break;
-                    }
-                }
+            String[] parts = trimmed.substring("fk.".length()).split("\\.");
+            if (parts.length < 2) return Optional.empty();
+            ForeignKeyDef first = findFkByKey(fks, parts[0]);
+            if (first == null) return Optional.empty();
+            curTarget = first.targetTable();
+            for (int i = 1; i < parts.length; i++) segments.add(parts[i]);
+        } else {
+            return Optional.empty();
+        }
+        if (curTarget == null || segments.isEmpty()) return Optional.empty();
+
+        Set<TableId> visited = new HashSet<>();
+        visited.add(table.id());
+        for (int i = 0; i < segments.size() - 1; i++) {
+            if (!visited.add(curTarget)) return Optional.empty();
+            TableConfig ptc = config.findTableConfig(curTarget).orElse(null);
+            if (ptc != null && ptc.getMode() == TableMode.SKIP) return Optional.empty();
+            List<ForeignKeyDef> nextFks = fksByTable.getOrDefault(curTarget.canonicalKey(), List.of());
+            ForeignKeyDef hop = findFkByKey(nextFks, segments.get(i));
+            if (hop == null) return Optional.empty();
+            curTarget = hop.targetTable();
+        }
+        if (curTarget.equals(table.id())) return Optional.empty();
+        TableConfig parentTc = config.findTableConfig(curTarget).orElse(null);
+        if (parentTc != null && parentTc.getMode() == TableMode.SKIP) return Optional.empty();
+        Optional<TableDef> parentDef = schema.findTable(curTarget.qualifiedName());
+        if (parentDef.isEmpty()) parentDef = schema.findTable(curTarget.sqlName());
+        String wantedCol = segments.getLast();
+        if (wantedCol == null || wantedCol.isBlank()) return Optional.empty();
+        return parentDef.flatMap(t -> t.findColumn(wantedCol));
+    }
+
+    private static ForeignKeyDef findFkByKey(List<ForeignKeyDef> fks, String fkKey) {
+        for (ForeignKeyDef fk : fks) {
+            boolean matchesSrc = fk.sourceColumns().stream().anyMatch(c -> c.equalsIgnoreCase(fkKey));
+            if (matchesSrc || fk.targetTable().name().equalsIgnoreCase(fkKey)
+                    || fk.targetTable().sqlName().equalsIgnoreCase(fkKey)
+                    || fk.targetTable().qualifiedName().equalsIgnoreCase(fkKey)) {
+                return fk;
             }
         }
-        if (targetId == null || colName == null || colName.isBlank()) return Optional.empty();
-        if (targetId.equals(table.id())) return Optional.empty();
-        TableConfig parentTc = config.findTableConfig(targetId).orElse(null);
-        if (parentTc != null && parentTc.getMode() == TableMode.SKIP) return Optional.empty();
-        Optional<TableDef> parentDef = schema.findTable(targetId.qualifiedName());
-        if (parentDef.isEmpty()) parentDef = schema.findTable(targetId.sqlName());
-        final String wantedCol = colName;
-        return parentDef.flatMap(t -> t.findColumn(wantedCol));
+        return null;
     }
 }

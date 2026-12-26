@@ -4,7 +4,7 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { type ErCanvasEdgesHandle, ErCanvasEdgesLayer } from '../components/diagram/ErCanvasEdgesLayer';
-import { type ErCanvasMinimapHandle, ErCanvasMinimap } from '../components/diagram/ErCanvasMinimap';
+import { ErCanvasMinimap, type ErCanvasMinimapHandle } from '../components/diagram/ErCanvasMinimap';
 import { ErSchemaGroupNode } from '../components/diagram/ErSchemaGroupNode';
 import { ErSpatialHudBar } from '../components/diagram/ErSpatialHudBar';
 import type { TableDef } from '../types';

@@ -609,6 +609,25 @@ describe('datePreview & columnRuleSummary helpers', () => {
     expect(previewDynamicDate('NOW-2h+15min')?.text).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/);
     expect(previewDynamicDate('TODAY+bad')?.valid).toBe(false);
     expect(previewDynamicDate('TODAY+5d junk')?.valid).toBe(false);
+
+    // v0.8.0 unprefixed dynamic bounds & COALESCE(...)
+    expect(previewDynamicDate('parent.opened_at')).toEqual({ text: 'parent → opened_at (per row)', valid: true });
+    expect(previewDynamicDate('fk.account_id.opened_at')).toEqual({
+      text: 'account_id → opened_at (per row)',
+      valid: true,
+    });
+    expect(previewDynamicDate('fk.order_id.customer_id.created_at')).toEqual({
+      text: 'order_id → customer_id.created_at (per row)',
+      valid: true,
+    });
+    expect(previewDynamicDate('row.created_at')).toEqual({ text: 'row → created_at (per row)', valid: true });
+    expect(previewDynamicDate('COALESCE(parent.deleted_at, TODAY)')?.valid).toBe(true);
+    expect(previewDynamicDate('COALESCE(fk.acct_id.closed_at, parent.end_date, 2026-12-31)')?.valid).toBe(true);
+    expect(previewDynamicDate('parent.')?.valid).toBe(false);
+    expect(previewDynamicDate('fk.only_one')?.valid).toBe(false);
+    expect(previewDynamicDate('COALESCE()')?.valid).toBe(false);
+    expect(previewDynamicDate('COALESCE(parent.deleted_at, not-a-date)')?.valid).toBe(false);
+    expect(previewDynamicDate('parent.opened_at', false)?.valid).toBe(false);
   });
 
   it('resolves table configs, patches, filters, keyboard navigation, and drivers', () => {

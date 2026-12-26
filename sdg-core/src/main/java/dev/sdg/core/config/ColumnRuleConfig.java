@@ -79,8 +79,36 @@ public class ColumnRuleConfig {
     private ColumnRuleConfig elseRule;
     private List<WeightedVariant> variants;
 
+    // TIERED_BRACKET
+    private String inputColumn;
+    private List<BracketTier> brackets;
+
     // CONSTANT
     private Object constantValue;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class BracketTier {
+        private BigDecimal upTo;
+        private BigDecimal rate;
+        private BigDecimal flatFee;
+
+        public BracketTier() {}
+
+        public static BracketTier of(BigDecimal upTo, BigDecimal rate, BigDecimal flatFee) {
+            BracketTier t = new BracketTier();
+            t.upTo = upTo;
+            t.rate = rate;
+            t.flatFee = flatFee;
+            return t;
+        }
+
+        public BigDecimal getUpTo() { return upTo; }
+        public void setUpTo(BigDecimal upTo) { this.upTo = upTo; }
+        public BigDecimal getRate() { return rate; }
+        public void setRate(BigDecimal rate) { this.rate = rate; }
+        public BigDecimal getFlatFee() { return flatFee; }
+        public void setFlatFee(BigDecimal flatFee) { this.flatFee = flatFee; }
+    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class ConditionalBranch {
@@ -236,6 +264,8 @@ public class ColumnRuleConfig {
         merged.cases = this.cases != null ? new ArrayList<>(this.cases) : base.cases;
         merged.elseRule = this.elseRule != null ? this.elseRule : base.elseRule;
         merged.variants = this.variants != null ? new ArrayList<>(this.variants) : base.variants;
+        merged.inputColumn = this.inputColumn != null ? this.inputColumn : base.inputColumn;
+        merged.brackets = this.brackets != null ? new ArrayList<>(this.brackets) : base.brackets;
         merged.constantValue = this.constantValue != null ? this.constantValue : base.constantValue;
         return merged;
     }
@@ -334,6 +364,12 @@ public class ColumnRuleConfig {
     public void setElseRule(ColumnRuleConfig elseRule) { this.elseRule = elseRule; }
     public List<WeightedVariant> getVariants() { return variants; }
     public void setVariants(List<WeightedVariant> variants) { this.variants = variants; }
+    public String getInputColumn() { return inputColumn; }
+    public void setInputColumn(String inputColumn) { this.inputColumn = inputColumn; }
+    public List<BracketTier> getBrackets() { return brackets; }
+    public void setBrackets(List<BracketTier> brackets) {
+        this.brackets = brackets == null ? null : new ArrayList<>(brackets);
+    }
     public Object getConstantValue() { return constantValue; }
     public void setConstantValue(Object constantValue) { this.constantValue = constantValue; }
 }

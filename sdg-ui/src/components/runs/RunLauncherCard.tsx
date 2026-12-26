@@ -19,6 +19,7 @@ import { Play, SlidersHorizontal, Users } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { ParquetCompressionCodec } from '../../api/runsApi';
 import {
+  type ChaosConfig,
   type DataSourceConfig,
   type ExportFormat,
   formatTableId,
@@ -31,6 +32,7 @@ import {
 import { dataSourceColor } from '../DataSourcesView';
 import { RuleExamplePopover } from '../RuleExamplePopover';
 import { StudioDisclosureBand } from '../ui/StudioDisclosureBand';
+import { ChaosControlsBand, DEFAULT_CHAOS_CONFIG } from './ChaosControlsBand';
 import { JdbcTargetCard } from './JdbcTargetCard';
 import { isSecretReference } from './runTargetStorage';
 import { ShardPlanControlsBand } from './ShardPlanControlsBand';
@@ -104,6 +106,8 @@ export interface RunLauncherCardProps {
   onIncludeChildTablesChange: (checked: boolean) => void;
   executionOptions?: RunExecutionOptions;
   onExecutionOptionsChange?: (patch: Partial<RunExecutionOptions>) => void;
+  chaosConfig?: ChaosConfig;
+  onChaosConfigChange?: (next: ChaosConfig) => void;
   effectiveSources: DataSourceConfig[];
   targets: Record<string, JdbcTargetSpec>;
   onUpdateTarget: (dsId: string, patch: Partial<JdbcTargetSpec>) => void;
@@ -135,6 +139,9 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
   const [savingDraft, setSavingDraft] = useState(false);
   const [provisionDs, setProvisionDs] = useState<DataSourceConfig | null>(null);
   const [showEngineOptions, setShowEngineOptions] = useState(false);
+  const [localChaosConfig, setLocalChaosConfig] = useState<ChaosConfig>(DEFAULT_CHAOS_CONFIG);
+  const activeChaosConfig = props.chaosConfig ?? localChaosConfig;
+  const handleChaosChange = props.onChaosConfigChange ?? setLocalChaosConfig;
   const needsJdbc = formats.includes('JDBC');
   const hasParquet = formats.includes('PARQUET');
   const activeEngineSummary = [
@@ -411,6 +418,13 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
         </StudioDisclosureBand>
 
         <ShardPlanControlsBand workspace={workspace} tables={tables} />
+
+        <ChaosControlsBand
+          chaosConfig={activeChaosConfig}
+          onChange={handleChaosChange}
+          tables={tables}
+          includesJdbc={needsJdbc}
+        />
 
         {/* Per-DataSource Direct DB (JDBC) Connection Cards with Test Connection */}
         {needsJdbc && (

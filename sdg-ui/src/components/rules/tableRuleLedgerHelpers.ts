@@ -120,6 +120,27 @@ export const TABLE_RULE_SECTIONS: TableRuleSectionMeta[] = [
     color: 'indigo',
     summary: 'Bound self-referencing parent hierarchies to realistic tree depth and root rate.',
   },
+  {
+    id: 'state-accumulators',
+    guideId: 'state-accumulators',
+    group: 'RELATIONAL',
+    color: 'teal',
+    summary: 'Maintain running ledger balances per parent or partition key with min/max bounds.',
+  },
+  {
+    id: 'dag-edges',
+    guideId: 'dag-edges',
+    group: 'HIERARCHY',
+    color: 'indigo',
+    summary: 'Enforce acyclic directed graph edges with unique pairs and bounded in/out degrees.',
+  },
+  {
+    id: 'polymorphic-fk',
+    guideId: 'polymorphic-fk',
+    group: 'RELATIONAL',
+    color: 'indigo',
+    summary: 'Route discriminator + target_id pairs across multiple parent tables with weights & tenant scope.',
+  },
 ];
 
 export function countRulesBySection(tc: TableConfig): Record<BusinessRuleSectionId, number> {
@@ -138,6 +159,9 @@ export function countRulesBySection(tc: TableConfig): Record<BusinessRuleSection
     'time-series': tc.timeSeriesDrifts?.length ?? 0,
     'cat-deps': tc.categoricalDependencies?.length ?? 0,
     hierarchy: tc.selfRefHierarchy ? 1 : 0,
+    'state-accumulators': tc.stateAccumulators?.length ?? 0,
+    'dag-edges': tc.dagEdges?.length ?? 0,
+    'polymorphic-fk': tc.polymorphicForeignKeys?.length ?? 0,
   };
 }
 
@@ -187,6 +211,11 @@ export function computeEligibleTableRuleSections(ctx: TableEligibilityContext): 
         return ctx.totalColumns >= 2;
       case 'hierarchy':
         return ctx.hasSelfRefFk;
+      case 'state-accumulators':
+        return ctx.numericColumnCount >= 2;
+      case 'dag-edges':
+      case 'polymorphic-fk':
+        return ctx.totalColumns >= 2;
       default:
         return false;
     }

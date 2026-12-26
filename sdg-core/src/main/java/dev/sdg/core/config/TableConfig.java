@@ -45,6 +45,8 @@ public class TableConfig {
     private List<NullGroupConfig> nullGroups = new ArrayList<>();
     private List<TimeSeriesDriftConfig> timeSeriesDrifts = new ArrayList<>();
     private List<CategoricalDependencyConfig> categoricalDependencies = new ArrayList<>();
+    private List<LedgerAccumulatorConfig> stateAccumulators = new ArrayList<>();
+    private List<DagEdgeConfig> dagEdges = new ArrayList<>();
     private Map<String, ColumnRuleConfig> columns = new LinkedHashMap<>();
 
     /**
@@ -200,12 +202,23 @@ public class TableConfig {
     public static class PolymorphicForeignKeyConfig {
         private String discriminatorColumn;
         private String targetColumn;
+        private String matchColumn;
+        private String localColumn;
+        private Map<String, Integer> weights = new LinkedHashMap<>();
         private Map<String, PolymorphicTarget> targets = new LinkedHashMap<>();
 
         public String getDiscriminatorColumn() { return discriminatorColumn; }
         public void setDiscriminatorColumn(String discriminatorColumn) { this.discriminatorColumn = discriminatorColumn; }
         public String getTargetColumn() { return targetColumn; }
         public void setTargetColumn(String targetColumn) { this.targetColumn = targetColumn; }
+        public String getMatchColumn() { return matchColumn; }
+        public void setMatchColumn(String matchColumn) { this.matchColumn = matchColumn; }
+        public String getLocalColumn() { return localColumn; }
+        public void setLocalColumn(String localColumn) { this.localColumn = localColumn; }
+        public Map<String, Integer> getWeights() { return weights == null ? Map.of() : weights; }
+        public void setWeights(Map<String, Integer> weights) {
+            this.weights = weights == null ? new LinkedHashMap<>() : new LinkedHashMap<>(weights);
+        }
         public Map<String, PolymorphicTarget> getTargets() { return targets; }
         public void setTargets(Map<String, PolymorphicTarget> targets) { this.targets = targets; }
     }
@@ -317,6 +330,18 @@ public class TableConfig {
     }
     public void setCategoricalDependencies(List<CategoricalDependencyConfig> categoricalDependencies) {
         this.categoricalDependencies = categoricalDependencies == null ? new ArrayList<>() : new ArrayList<>(categoricalDependencies);
+    }
+    public List<LedgerAccumulatorConfig> getStateAccumulators() {
+        return stateAccumulators == null ? List.of() : stateAccumulators;
+    }
+    public void setStateAccumulators(List<LedgerAccumulatorConfig> stateAccumulators) {
+        this.stateAccumulators = stateAccumulators == null ? new ArrayList<>() : new ArrayList<>(stateAccumulators);
+    }
+    public List<DagEdgeConfig> getDagEdges() {
+        return dagEdges == null ? List.of() : dagEdges;
+    }
+    public void setDagEdges(List<DagEdgeConfig> dagEdges) {
+        this.dagEdges = dagEdges == null ? new ArrayList<>() : new ArrayList<>(dagEdges);
     }
     public Map<String, ColumnRuleConfig> getColumns() { return columns; }
     public void setColumns(Map<String, ColumnRuleConfig> columns) { this.columns = columns; }

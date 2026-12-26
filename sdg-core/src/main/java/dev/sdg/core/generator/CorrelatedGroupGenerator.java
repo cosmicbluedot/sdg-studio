@@ -74,10 +74,79 @@ public final class CorrelatedGroupGenerator {
                 putIfMapped(mapping, "fullName", first + " " + last, table, targetRow);
                 putEmailIfMapped(mapping, "email", email, firstToken, lastToken, disambiguator, suffix, table, targetRow);
             }
+            case "LOCALE_IDENTITY", "GLOBAL_ADDRESS" -> populateLocaleIdentity(mapping, table, rng, faker, targetRow);
             default -> {
                 // Unknown correlated group type is ignored gracefully
             }
         }
+    }
+
+    private static void populateLocaleIdentity(
+            Map<String, String> mapping,
+            TableDef table,
+            RandomGenerator rng,
+            Faker faker,
+            Map<String, Object> targetRow
+    ) {
+        String countryCol = firstMappedCol(mapping, "country", "countryCode");
+        Object existingCountry = countryCol != null ? CaseInsensitiveRowView.getCI(targetRow, countryCol) : null;
+        LocaleIdentityCatalog.CountryIdentity identity = existingCountry != null
+                ? LocaleIdentityCatalog.findByCodeOrName(existingCountry.toString())
+                        .orElseGet(() -> LocaleIdentityCatalog.pickRandom(rng))
+                : LocaleIdentityCatalog.pickRandom(rng);
+
+        if (existingCountry == null) {
+            putIfMapped(mapping, "country", identity.countryCode(), table, targetRow);
+            putIfMapped(mapping, "countryCode", identity.countryCode(), table, targetRow);
+        }
+        putIfMapped(mapping, "countryName", identity.countryName(), table, targetRow);
+        putIfMapped(mapping, "currency", identity.currency(), table, targetRow);
+        putIfMapped(mapping, "phone", LocaleIdentityCatalog.renderMask(identity.phoneMask(), rng), table, targetRow);
+        String postal = LocaleIdentityCatalog.renderMask(identity.postalMask(), rng);
+        putIfMapped(mapping, "postal", postal, table, targetRow);
+        putIfMapped(mapping, "postalCode", postal, table, targetRow);
+        putIfMapped(mapping, "zip", postal, table, targetRow);
+        putIfMapped(mapping, "timezone", identity.timezone(), table, targetRow);
+        if (!identity.states().isEmpty()) {
+            String state = identity.states().get(rng.nextInt(identity.states().size()));
+            putIfMapped(mapping, "state", state, table, targetRow);
+        }
+        putIfMapped(mapping, "locale", identity.localeTag(), table, targetRow);
+        if (mapping.containsKey("city")) {
+            putIfMapped(mapping, "city", faker.address().city(), table, targetRow);
+        }
+        if (mapping.containsKey("street") || mapping.containsKey("streetAddress")) {
+            String st = faker.address().streetAddress();
+            putIfMapped(mapping, "street", st, table, targetRow);
+            putIfMapped(mapping, "streetAddress", st, table, targetRow);
+        }
+
+        String ibanCol = mapping.get("iban");
+        if (ibanCol != null && !ibanCol.isBlank()) {
+            ColumnDef col = table.findColumn(ibanCol).orElse(null);
+            String actualKey = col != null ? col.name() : ibanCol;
+            if (identity.supportsIban()) {
+                String iban = LocaleIdentityCatalog.generateIban(identity, rng);
+                String fitted = (col != null && col.length() != null && iban.length() > col.length())
+                        ? iban.substring(0, col.length()) : iban;
+                targetRow.put(actualKey, fitted);
+            } else if (col == null || col.nullable()) {
+                targetRow.put(actualKey, null);
+            } else {
+                String acct = identity.countryCode() + "-" + LocaleIdentityCatalog.renderMask("##########", rng);
+                String fitted = (col.length() != null && acct.length() > col.length())
+                        ? acct.substring(0, col.length()) : acct;
+                targetRow.put(actualKey, fitted);
+            }
+        }
+    }
+
+    private static String firstMappedCol(Map<String, String> mapping, String... keys) {
+        for (String k : keys) {
+            String v = mapping.get(k);
+            if (v != null && !v.isBlank()) return v;
+        }
+        return null;
     }
 
     private static String normalizeFiveDigitZip(String rawZip, Faker faker, RandomGenerator rng) {

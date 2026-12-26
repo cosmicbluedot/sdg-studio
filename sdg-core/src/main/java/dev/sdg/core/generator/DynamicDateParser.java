@@ -4,7 +4,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -123,6 +126,168 @@ public final class DynamicDateParser {
             return true;
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    public static boolean isDynamicBoundExpression(String expr) {
+        if (expr == null || expr.isBlank()) return false;
+        String trimmed = expr.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        return SpelExpressionEvaluator.looksLikeSpel(trimmed)
+                || lower.startsWith("parent.")
+                || lower.startsWith("fk.")
+                || lower.startsWith("coalesce(");
+    }
+
+    public static boolean isValidDateExpressionOrRef(String expr) {
+        if (expr == null || expr.isBlank()) return false;
+        String trimmed = expr.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("coalesce(") && trimmed.endsWith(")")) {
+            List<String> args = splitCoalesceArgs(trimmed);
+            if (args.isEmpty()) return false;
+            for (String arg : args) {
+                if (!isValidDateExpressionOrRef(arg)) return false;
+            }
+            return true;
+        }
+        if (lower.startsWith("parent.")) {
+            return trimmed.length() > "parent.".length();
+        }
+        if (lower.startsWith("fk.")) {
+            String rest = trimmed.substring("fk.".length());
+            int dot = rest.indexOf('.');
+            return dot > 0 && dot < rest.length() - 1;
+        }
+        if (SpelExpressionEvaluator.looksLikeSpel(trimmed)) {
+            return SpelExpressionEvaluator.SHARED.validateSyntax(trimmed).isEmpty();
+        }
+        return isValid(stripMatchingQuotes(trimmed));
+    }
+
+    public static List<String> splitCoalesceArgs(String expr) {
+        if (expr == null) return List.of();
+        String trimmed = expr.trim();
+        if (!trimmed.toLowerCase(Locale.ROOT).startsWith("coalesce(") || !trimmed.endsWith(")")) {
+            return List.of();
+        }
+        String inner = trimmed.substring("coalesce(".length(), trimmed.length() - 1);
+        List<String> args = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        int depth = 0;
+        boolean inSingle = false;
+        boolean inDouble = false;
+        for (int i = 0; i < inner.length(); i++) {
+            char c = inner.charAt(i);
+            if (c == '\'' && !inDouble) {
+                inSingle = !inSingle;
+                cur.append(c);
+            } else if (c == '"' && !inSingle) {
+                inDouble = !inDouble;
+                cur.append(c);
+            } else if (!inSingle && !inDouble) {
+                if (c == '(' || c == '[') {
+                    depth++;
+                    cur.append(c);
+                } else if (c == ')' || c == ']') {
+                    depth--;
+                    cur.append(c);
+                } else if (c == ',' && depth == 0) {
+                    String s = cur.toString().trim();
+                    if (!s.isEmpty()) args.add(s);
+                    cur.setLength(0);
+                } else {
+                    cur.append(c);
+                }
+            } else {
+                cur.append(c);
+            }
+        }
+        String tail = cur.toString().trim();
+        if (!tail.isEmpty()) args.add(tail);
+        return args;
+    }
+
+    public static LocalDate evaluateDateExpression(
+            String expr, Map<String, Object> row, ParentContext parentCtx, LocalDate refDate
+    ) {
+        if (expr == null || expr.isBlank()) return null;
+        String trimmed = expr.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("coalesce(") && trimmed.endsWith(")")) {
+            for (String arg : splitCoalesceArgs(trimmed)) {
+                LocalDate resolved = evaluateDateExpression(arg, row, parentCtx, refDate);
+                if (resolved != null) return resolved;
+            }
+            return null;
+        }
+        if (lower.startsWith("parent.") || lower.startsWith("fk.")) {
+            Object raw = parentCtx != null ? parentCtx.resolvePath(trimmed) : null;
+            return toLocalDate(raw, refDate);
+        }
+        if (SpelExpressionEvaluator.looksLikeSpel(trimmed)) {
+            Object raw = SpelExpressionEvaluator.SHARED.evaluate(
+                    trimmed, row != null ? row : Map.of(), parentCtx != null ? parentCtx : ParentContext.EMPTY);
+            return toLocalDate(raw, refDate);
+        }
+        return parseDate(stripMatchingQuotes(trimmed), refDate);
+    }
+
+    public static LocalDateTime evaluateDateTimeExpression(
+            String expr, Map<String, Object> row, ParentContext parentCtx, LocalDateTime refDateTime, LocalTime defaultTime
+    ) {
+        if (expr == null || expr.isBlank()) return null;
+        String trimmed = expr.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("coalesce(") && trimmed.endsWith(")")) {
+            for (String arg : splitCoalesceArgs(trimmed)) {
+                LocalDateTime resolved = evaluateDateTimeExpression(arg, row, parentCtx, refDateTime, defaultTime);
+                if (resolved != null) return resolved;
+            }
+            return null;
+        }
+        if (lower.startsWith("parent.") || lower.startsWith("fk.")) {
+            Object raw = parentCtx != null ? parentCtx.resolvePath(trimmed) : null;
+            return toLocalDateTime(raw, refDateTime, defaultTime);
+        }
+        if (SpelExpressionEvaluator.looksLikeSpel(trimmed)) {
+            Object raw = SpelExpressionEvaluator.SHARED.evaluate(
+                    trimmed, row != null ? row : Map.of(), parentCtx != null ? parentCtx : ParentContext.EMPTY);
+            return toLocalDateTime(raw, refDateTime, defaultTime);
+        }
+        return parseDateTime(stripMatchingQuotes(trimmed), refDateTime, defaultTime);
+    }
+
+    private static String stripMatchingQuotes(String s) {
+        if (s.length() >= 2 && ((s.startsWith("'") && s.endsWith("'")) || (s.startsWith("\"") && s.endsWith("\"")))) {
+            return s.substring(1, s.length() - 1).trim();
+        }
+        return s;
+    }
+
+    private static LocalDate toLocalDate(Object raw, LocalDate refDate) {
+        if (raw == null) return null;
+        if (raw instanceof LocalDate ld) return ld;
+        if (raw instanceof LocalDateTime ldt) return ldt.toLocalDate();
+        String s = raw.toString().trim();
+        if (s.isEmpty()) return null;
+        try {
+            return parseDate(s, refDate);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static LocalDateTime toLocalDateTime(Object raw, LocalDateTime refDateTime, LocalTime defaultTime) {
+        if (raw == null) return null;
+        if (raw instanceof LocalDateTime ldt) return ldt;
+        if (raw instanceof LocalDate ld) return LocalDateTime.of(ld, defaultTime != null ? defaultTime : LocalTime.MIDNIGHT);
+        String s = raw.toString().trim();
+        if (s.isEmpty()) return null;
+        try {
+            return parseDateTime(s, refDateTime, defaultTime);
+        } catch (Exception ignored) {
+            return null;
         }
     }
 

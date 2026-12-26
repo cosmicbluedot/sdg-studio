@@ -2,21 +2,29 @@ package dev.sdg.core.generator;
 
 import dev.sdg.core.config.CategoricalDependencyConfig;
 import dev.sdg.core.config.ColumnRuleConfig;
+import dev.sdg.core.config.LedgerAccumulatorConfig;
+import dev.sdg.core.config.LinkedColumnsConfig;
 import dev.sdg.core.config.NonOverlappingRangeConfig;
 import dev.sdg.core.config.SiblingSplitConfig;
 import dev.sdg.core.config.TableConfig;
 import dev.sdg.core.config.TimeSeriesDriftConfig;
 import dev.sdg.core.planner.TablePlan;
+import dev.sdg.core.schema.CheckConstraintDef;
+import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.ForeignKeyDef;
+import dev.sdg.core.schema.LogicalType;
+import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
 import dev.sdg.core.stats.ConditionalGaussianCopula;
 import dev.sdg.core.stats.DistributionFactory;
 import dev.sdg.core.stats.EmpiricalQuantileDistribution;
+import dev.sdg.core.stats.HolidayCalendarBitset;
 import dev.sdg.core.stats.SeasonalTemporalDistribution;
 import dev.sdg.core.stats.StatisticalFidelityMonitor;
 import dev.sdg.core.stats.UniformDistribution;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -41,6 +49,12 @@ final class TableCopulaMetadataHelper {
     ) {}
 
     static TemporalInfo resolveTemporal(ColumnRuleConfig rule, LocalDate refDate) {
+        return resolveTemporal(rule, refDate, HolidayCalendarBitset.EMPTY);
+    }
+
+    static TemporalInfo resolveTemporal(
+            ColumnRuleConfig rule, LocalDate refDate, HolidayCalendarBitset holidayCalendar
+    ) {
         LocalDate start = DistributionSampler.DEFAULT_START_DATE;
         LocalDate end = DistributionSampler.DEFAULT_END_DATE;
         if (rule != null) {
@@ -64,7 +78,7 @@ final class TableCopulaMetadataHelper {
         if ("SEASONAL".equals(dist)) {
             SeasonalTemporalDistribution seasonal = DistributionSampler.getOrBuildSeasonal(
                     start, end, rule != null ? rule.getSeasonalPattern() : null,
-                    rule != null && Boolean.TRUE.equals(rule.getBusinessDaysOnly()), refDate);
+                    rule != null && Boolean.TRUE.equals(rule.getBusinessDaysOnly()), refDate, holidayCalendar);
             return new TemporalInfo(new ConditionalGaussianCopula.MarginalAdapter() {
                 @Override
                 public double cdf(double value) {
@@ -158,6 +172,16 @@ final class TableCopulaMetadataHelper {
         Set<String> set = new HashSet<>();
         for (SiblingSplitConfig s : tc.getSiblingSplits()) {
             if (s.getColumn() != null) set.add(s.getColumn().toUpperCase(Locale.ROOT));
+            if (s.getDebitCreditColumn() != null) set.add(s.getDebitCreditColumn().toUpperCase(Locale.ROOT));
+            if (s.getForeignAmountColumn() != null) set.add(s.getForeignAmountColumn().toUpperCase(Locale.ROOT));
+            if (s.getFxRateColumn() != null) set.add(s.getFxRateColumn().toUpperCase(Locale.ROOT));
+            if (s.getCurrencyColumn() != null) set.add(s.getCurrencyColumn().toUpperCase(Locale.ROOT));
+        }
+        for (LedgerAccumulatorConfig la : tc.getStateAccumulators()) {
+            if (la == null) continue;
+            if (la.getDeltaColumn() != null) set.add(la.getDeltaColumn().toUpperCase(Locale.ROOT));
+            if (la.getBalanceBeforeColumn() != null) set.add(la.getBalanceBeforeColumn().toUpperCase(Locale.ROOT));
+            if (la.getBalanceAfterColumn() != null) set.add(la.getBalanceAfterColumn().toUpperCase(Locale.ROOT));
         }
         for (TableConfig.RollupRuleConfig r : tc.getRollups()) {
             if (r.getTargetColumn() != null) set.add(r.getTargetColumn().toUpperCase(Locale.ROOT));
@@ -201,5 +225,70 @@ final class TableCopulaMetadataHelper {
             for (String k : pcr.getColumnOverrides().keySet()) set.add(k.toUpperCase(Locale.ROOT));
         }
         return set;
+    }
+
+    static ConditionalGaussianCopula.ChildBounds buildChildBounds(
+            ColumnDef col, ColumnRuleConfig rule, double minVal, double maxVal
+    ) {
+        LogicalType lt = col.logicalType();
+        double step;
+        if (lt == LogicalType.INTEGER || lt == LogicalType.BIGINT
+                || lt == LogicalType.DATE || lt == LogicalType.TIMESTAMP) {
+            step = 1.0;
+        } else if (lt == LogicalType.DECIMAL) {
+            int scale = DistributionSampler.resolveScale(col, rule);
+            step = Math.pow(10.0, -Math.max(0, scale));
+        } else {
+            step = 0.0;
+        }
+        return new ConditionalGaussianCopula.ChildBounds(minVal, maxVal, step);
+    }
+
+    static List<LinkedColumnsConfig.OrderConstraint> resolveOrderConstraints(
+            TableDef table,
+            List<String> childNames,
+            List<LinkedColumnsConfig.OrderConstraint> configured
+    ) {
+        List<LinkedColumnsConfig.OrderConstraint> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        Map<String, String> canonByLower = new HashMap<>(childNames.size() * 2);
+        for (String name : childNames) {
+            canonByLower.put(name.toLowerCase(Locale.ROOT), name);
+        }
+        if (configured != null) {
+            for (LinkedColumnsConfig.OrderConstraint oc : configured) {
+                if (oc == null || oc.getLowerColumn() == null || oc.getUpperColumn() == null) continue;
+                String lo = canonByLower.get(oc.getLowerColumn().trim().toLowerCase(Locale.ROOT));
+                String hi = canonByLower.get(oc.getUpperColumn().trim().toLowerCase(Locale.ROOT));
+                if (lo != null && hi != null && !lo.equals(hi)) {
+                    String key = lo.toLowerCase(Locale.ROOT) + "->" + hi.toLowerCase(Locale.ROOT);
+                    if (seen.add(key)) {
+                        out.add(new LinkedColumnsConfig.OrderConstraint(lo, hi, oc.isStrict()));
+                    }
+                }
+            }
+        }
+        for (String name : childNames) {
+            for (CheckConstraintDef ck : table.checkConstraintsForColumn(name)) {
+                if (!ck.hasColumnComparison()) continue;
+                String other = canonByLower.get(ck.comparedColumn().trim().toLowerCase(Locale.ROOT));
+                if (other == null || other.equals(name)) continue;
+                String op = ck.comparisonOp().trim();
+                String lo = null, hi = null;
+                boolean strict = false;
+                if ("<".equals(op) || "<=".equals(op)) {
+                    lo = name; hi = other; strict = "<".equals(op);
+                } else if (">".equals(op) || ">=".equals(op)) {
+                    lo = other; hi = name; strict = ">".equals(op);
+                }
+                if (lo != null) {
+                    String key = lo.toLowerCase(Locale.ROOT) + "->" + hi.toLowerCase(Locale.ROOT);
+                    if (seen.add(key)) {
+                        out.add(new LinkedColumnsConfig.OrderConstraint(lo, hi, strict));
+                    }
+                }
+            }
+        }
+        return out;
     }
 }

@@ -86,6 +86,7 @@ public class GenerationOrchestrator {
             throw new IllegalArgumentException("workers must be >= 0 (0 = auto, >= 1 explicit worker threads)");
         }
         resolveParquetCompression(req.parquetCompression());
+        GenerationChaosHelper.validateChaosRequest(req);
         enforceLocalInfilePolicy(Boolean.TRUE.equals(req.allowLocalInfile()));
         if (req.jdbcTargets() != null) {
             for (ApiDtos.JdbcTargetSpec spec : req.jdbcTargets().values()) {
@@ -156,6 +157,7 @@ public class GenerationOrchestrator {
             Map<Connection, TargetSchemaProvisioner.ProvisionPlan> deferredFkPlans = new LinkedHashMap<>();
             MultiDataSourceJdbcExporter multiJdbcExporter = null;
             JdbcBatchExporter singleJdbcExporter = null;
+            GenerationChaosHelper.assertSafeForJdbc(cfg, record.formats());
 
             if (record.formats().contains(ExportFormat.JDBC)) {
                 boolean hasMultiTargets = req.jdbcTargets() != null && !req.jdbcTargets().isEmpty();
@@ -465,7 +467,8 @@ public class GenerationOrchestrator {
                         resolveParquetCompression(req != null ? req.parquetCompression() : null),
                         req != null && Boolean.TRUE.equals(req.parquetLogicalTypes())
                                 ? ParquetExporter.ParquetTypeMode.NATIVE_LOGICAL
-                                : ParquetExporter.ParquetTypeMode.STRING_COMPAT));
+                                : ParquetExporter.ParquetTypeMode.STRING_COMPAT,
+                        GenerationChaosHelper.resolveChaos(cfg)));
             }
         }
     }

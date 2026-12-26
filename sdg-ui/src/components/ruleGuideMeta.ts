@@ -15,6 +15,9 @@ export type RuleGuideId =
   | 'time-series'
   | 'cat-deps'
   | 'hierarchy'
+  | 'state-accumulators'
+  | 'dag-edges'
+  | 'polymorphic-fk'
   | 'distribution-shapes'
   | 'fit-samples'
   | 'what-if'
@@ -83,6 +86,9 @@ export const RULE_GUIDE_META: Record<RuleGuideId, RuleGuideMeta> = {
   'null-groups': { title: 'Blank Together (Null Groups)', shortBadge: 'Blank Together' },
   'time-series': { title: 'Time-Series Drift (AR(1))', shortBadge: 'Time Drift' },
   'cat-deps': { title: 'Conditional Categories (CPT)', shortBadge: 'Category Rules' },
+  'state-accumulators': { title: 'Running Balance (State Accumulator)', shortBadge: 'Running Balance' },
+  'dag-edges': { title: 'Acyclic DAG Edges', shortBadge: 'DAG Edges' },
+  'polymorphic-fk': { title: 'Polymorphic Foreign Keys', shortBadge: 'Polymorphic FK' },
   'distribution-shapes': { title: 'Value Shape (Statistical Curve)', shortBadge: 'Curve Shape' },
   'fit-samples': { title: 'Fit Curve from Pasted Numbers', shortBadge: 'Auto-Fit' },
   'what-if': { title: 'What-If / Stress Test Overlay', shortBadge: 'What-If' },

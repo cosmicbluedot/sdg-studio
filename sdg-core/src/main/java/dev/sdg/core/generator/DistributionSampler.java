@@ -6,6 +6,7 @@ import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.config.SeasonalPatternConfig;
 import dev.sdg.core.stats.DistributionFactory;
+import dev.sdg.core.stats.HolidayCalendarBitset;
 import dev.sdg.core.stats.SeasonalTemporalDistribution;
 
 import java.math.BigDecimal;
@@ -41,19 +42,29 @@ public final class DistributionSampler {
     static SeasonalTemporalDistribution getOrBuildSeasonal(
             LocalDate start, LocalDate end, SeasonalPatternConfig cfg, boolean businessDaysOnly, LocalDate refDate
     ) {
-        String key = buildSeasonalKey(start, end, cfg, businessDaysOnly, refDate);
+        return getOrBuildSeasonal(start, end, cfg, businessDaysOnly, refDate, HolidayCalendarBitset.EMPTY);
+    }
+
+    static SeasonalTemporalDistribution getOrBuildSeasonal(
+            LocalDate start, LocalDate end, SeasonalPatternConfig cfg, boolean businessDaysOnly,
+            LocalDate refDate, HolidayCalendarBitset holidays
+    ) {
+        HolidayCalendarBitset cal = holidays != null ? holidays : HolidayCalendarBitset.EMPTY;
+        String key = buildSeasonalKey(start, end, cfg, businessDaysOnly, refDate, cal.fingerprint());
         SeasonalTemporalDistribution cached = SEASONAL_CACHE.get(key);
         if (cached != null) return cached;
-        SeasonalTemporalDistribution built = SeasonalTemporalDistribution.create(start, end, cfg, businessDaysOnly, refDate);
+        SeasonalTemporalDistribution built = SeasonalTemporalDistribution.create(start, end, cfg, businessDaysOnly, refDate, cal);
         SEASONAL_CACHE.put(key, built);
         return built;
     }
 
     private static String buildSeasonalKey(
-            LocalDate start, LocalDate end, SeasonalPatternConfig cfg, boolean businessDaysOnly, LocalDate refDate
+            LocalDate start, LocalDate end, SeasonalPatternConfig cfg, boolean businessDaysOnly,
+            LocalDate refDate, long holidayFingerprint
     ) {
-        StringBuilder sb = new StringBuilder(128);
-        sb.append(start).append('|').append(end).append('|').append(businessDaysOnly).append('|').append(refDate);
+        StringBuilder sb = new StringBuilder(144);
+        sb.append(start).append('|').append(end).append('|').append(businessDaysOnly)
+                .append('|').append(refDate).append('|').append(holidayFingerprint);
         if (cfg != null) {
             sb.append('|').append(cfg.getPreset())
               .append('|').append(cfg.getDayOfWeekWeights())
@@ -92,8 +103,22 @@ public final class DistributionSampler {
             LocalDate refDate,
             RandomGenerator rng
     ) {
+        return sampleDateInRange(start, end, distribution, rule, businessDaysOnly, refDate, HolidayCalendarBitset.EMPTY, rng);
+    }
+
+    static LocalDate sampleDateInRange(
+            LocalDate start,
+            LocalDate end,
+            String distribution,
+            ColumnRuleConfig rule,
+            boolean businessDaysOnly,
+            LocalDate refDate,
+            HolidayCalendarBitset holidays,
+            RandomGenerator rng
+    ) {
+        HolidayCalendarBitset cal = holidays != null ? holidays : HolidayCalendarBitset.EMPTY;
         if ("SEASONAL".equalsIgnoreCase(distribution)) {
-            return getOrBuildSeasonal(start, end, rule != null ? rule.getSeasonalPattern() : null, businessDaysOnly, refDate)
+            return getOrBuildSeasonal(start, end, rule != null ? rule.getSeasonalPattern() : null, businessDaysOnly, refDate, cal)
                     .sampleDate(rng);
         }
         long span = Math.max(1L, ChronoUnit.DAYS.between(start, end) + 1L);
@@ -106,7 +131,7 @@ public final class DistributionSampler {
             offset = rng.nextLong(span);
         }
         LocalDate picked = start.plusDays(offset);
-        return businessDaysOnly ? snapToBusinessDay(picked, start, end) : picked;
+        return businessDaysOnly ? snapToBusinessDay(picked, start, end, cal) : picked;
     }
 
     static LocalDateTime sampleDateTimeInRange(
@@ -118,15 +143,36 @@ public final class DistributionSampler {
             LocalDate refDate,
             RandomGenerator rng
     ) {
+        return sampleDateTimeInRange(start, end, distribution, rule, businessDaysOnly, refDate, HolidayCalendarBitset.EMPTY, rng);
+    }
+
+    static LocalDateTime sampleDateTimeInRange(
+            LocalDate start,
+            LocalDate end,
+            String distribution,
+            ColumnRuleConfig rule,
+            boolean businessDaysOnly,
+            LocalDate refDate,
+            HolidayCalendarBitset holidays,
+            RandomGenerator rng
+    ) {
+        HolidayCalendarBitset cal = holidays != null ? holidays : HolidayCalendarBitset.EMPTY;
         if ("SEASONAL".equalsIgnoreCase(distribution)) {
-            return getOrBuildSeasonal(start, end, rule != null ? rule.getSeasonalPattern() : null, businessDaysOnly, refDate)
+            return getOrBuildSeasonal(start, end, rule != null ? rule.getSeasonalPattern() : null, businessDaysOnly, refDate, cal)
                     .sampleDateTime(rng);
         }
-        LocalDate picked = sampleDateInRange(start, end, distribution, rule, businessDaysOnly, refDate, rng);
+        LocalDate picked = sampleDateInRange(start, end, distribution, rule, businessDaysOnly, refDate, cal, rng);
         return LocalDateTime.of(picked, LocalTime.of(rng.nextInt(24), rng.nextInt(60), rng.nextInt(60)));
     }
 
     static LocalDate snapToBusinessDay(LocalDate d, LocalDate min, LocalDate max) {
+        return snapToBusinessDay(d, min, max, HolidayCalendarBitset.EMPTY);
+    }
+
+    static LocalDate snapToBusinessDay(LocalDate d, LocalDate min, LocalDate max, HolidayCalendarBitset holidays) {
+        if (holidays != null && !holidays.isEmpty()) {
+            return holidays.snapToBusinessDay(d, min, max);
+        }
         DayOfWeek dow = d.getDayOfWeek();
         if (dow != DayOfWeek.SATURDAY && dow != DayOfWeek.SUNDAY) return d;
         LocalDate friday = dow == DayOfWeek.SATURDAY ? d.minusDays(1) : d.minusDays(2);

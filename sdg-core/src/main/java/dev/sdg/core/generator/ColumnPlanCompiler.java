@@ -7,12 +7,15 @@ import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.stats.DistributionFactory;
+import dev.sdg.core.stats.HolidayCalendarBitset;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -33,6 +36,21 @@ final class ColumnPlanCompiler {
             LocalDateTime runReferenceTime,
             ColumnValueGenerator valueGenerator
     ) {
+        return compile(table, layout, col, rule, defaultEdgeCaseRate, runReferenceTime,
+                valueGenerator, HolidayCalendarBitset.EMPTY);
+    }
+
+    static CompiledColumnPlan compile(
+            TableDef table,
+            TableColumnLayout layout,
+            ColumnDef col,
+            ColumnRuleConfig rule,
+            double defaultEdgeCaseRate,
+            LocalDateTime runReferenceTime,
+            ColumnValueGenerator valueGenerator,
+            HolidayCalendarBitset holidayCalendar
+    ) {
+        HolidayCalendarBitset cal = holidayCalendar != null ? holidayCalendar : HolidayCalendarBitset.EMPTY;
         int layoutIdx = layout.indexOf(col.name());
         GeneratorType type = (rule == null || rule.getType() == null) ? GeneratorType.AUTO : rule.getType();
         double nullRate = (col.nullable() && rule != null && rule.getNullRate() != null)
@@ -44,7 +62,10 @@ final class ColumnPlanCompiler {
         boolean edgeEligible = EdgeCaseValueGenerator.isEligible(type);
 
         if (valueGenerator.hasCustomStrategy(type)) {
-            return new CompiledColumnPlan(col, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible, CompiledColumnPlan.Mode.DELEGATE);
+            CompiledColumnPlan p = new CompiledColumnPlan(
+                    col, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible, CompiledColumnPlan.Mode.DELEGATE);
+            p.holidayCalendar = cal;
+            return p;
         }
 
         return switch (type) {
@@ -80,10 +101,16 @@ final class ColumnPlanCompiler {
                 yield p;
             }
             case CODE_SET -> compileCodeSet(table, layout, col, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible, runReferenceTime);
-            case RANGE -> compileRange(table, col, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible, runReferenceTime);
+            case RANGE -> compileRange(table, col, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible, runReferenceTime, cal);
             case COMPUTED -> compileComputed(col, layout, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible);
+            case TIERED_BRACKET -> compileTieredBracket(col, layout, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible);
             case AUTO -> compileAuto(table, layout, col, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible, runReferenceTime);
-            default -> new CompiledColumnPlan(col, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible, CompiledColumnPlan.Mode.DELEGATE);
+            default -> {
+                CompiledColumnPlan p = new CompiledColumnPlan(
+                        col, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible, CompiledColumnPlan.Mode.DELEGATE);
+                p.holidayCalendar = cal;
+                yield p;
+            }
         };
     }
 
@@ -116,13 +143,22 @@ final class ColumnPlanCompiler {
 
     private static CompiledColumnPlan compileRange(
             TableDef table, ColumnDef col, int layoutIdx, ColumnRuleConfig rule, GeneratorType type,
-            double nullRate, double edgeRate, boolean edgeEligible, LocalDateTime runReferenceTime
+            double nullRate, double edgeRate, boolean edgeEligible, LocalDateTime runReferenceTime,
+            HolidayCalendarBitset holidayCalendar
     ) {
         LogicalType lt = col.logicalType();
         if (lt == LogicalType.DATE || lt == LogicalType.TIMESTAMP) {
-            if (SpelExpressionEvaluator.looksLikeSpel(rule.getStartDate())
-                    || SpelExpressionEvaluator.looksLikeSpel(rule.getEndDate())) {
-                return new CompiledColumnPlan(col, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible, CompiledColumnPlan.Mode.DELEGATE);
+            if (DynamicDateParser.isDynamicBoundExpression(rule.getStartDate())
+                    || DynamicDateParser.isDynamicBoundExpression(rule.getEndDate())) {
+                CompiledColumnPlan p = new CompiledColumnPlan(
+                        col, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible,
+                        CompiledColumnPlan.Mode.RANGE_DATE_DYNAMIC_BOUNDS);
+                p.dynamicStartDateExpr = rule.getStartDate();
+                p.dynamicEndDateExpr = rule.getEndDate();
+                p.dateDistribution = rule.getDistribution();
+                p.businessDaysOnly = Boolean.TRUE.equals(rule.getBusinessDaysOnly());
+                p.holidayCalendar = holidayCalendar;
+                return p;
             }
             boolean subDay = lt == LogicalType.TIMESTAMP
                     && (DynamicDateParser.hasTimePrecision(rule.getStartDate())
@@ -160,8 +196,10 @@ final class ColumnPlanCompiler {
             p.dateEnd = end;
             p.dateDistribution = rule.getDistribution();
             p.businessDaysOnly = bizDays;
+            p.holidayCalendar = holidayCalendar;
             if ("SEASONAL".equalsIgnoreCase(rule.getDistribution())) {
-                p.seasonalDist = DistributionSampler.getOrBuildSeasonal(start, end, rule.getSeasonalPattern(), bizDays, refDate);
+                p.seasonalDist = DistributionSampler.getOrBuildSeasonal(
+                        start, end, rule.getSeasonalPattern(), bizDays, refDate, holidayCalendar);
             }
             return p;
         }
@@ -208,6 +246,41 @@ final class ColumnPlanCompiler {
         CompiledColumnPlan p = new CompiledColumnPlan(
                 col, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible, CompiledColumnPlan.Mode.COMPUTED_FAST);
         p.fastComputed = fast;
+        return p;
+    }
+
+    private static CompiledColumnPlan compileTieredBracket(
+            ColumnDef col, TableColumnLayout layout, int layoutIdx, ColumnRuleConfig rule,
+            GeneratorType type, double nullRate, double edgeRate, boolean edgeEligible
+    ) {
+        List<ColumnRuleConfig.BracketTier> raw = rule.getBrackets();
+        if (raw == null || raw.isEmpty()) {
+            CompiledColumnPlan p = new CompiledColumnPlan(
+                    col, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible, CompiledColumnPlan.Mode.CONSTANT);
+            p.constantValue = DistributionSampler.coerceValue(0, col, null);
+            return p;
+        }
+        List<ColumnRuleConfig.BracketTier> sorted = new ArrayList<>(raw);
+        sorted.sort(Comparator.comparing(
+                t -> t != null && t.getUpTo() != null ? t.getUpTo() : BigDecimal.valueOf(Double.MAX_VALUE)));
+        int n = sorted.size();
+        double[] upTo = new double[n];
+        double[] rate = new double[n];
+        double[] flatFee = new double[n];
+        for (int i = 0; i < n; i++) {
+            ColumnRuleConfig.BracketTier bt = sorted.get(i);
+            upTo[i] = (bt != null && bt.getUpTo() != null) ? bt.getUpTo().doubleValue() : Double.POSITIVE_INFINITY;
+            rate[i] = (bt != null && bt.getRate() != null) ? bt.getRate().doubleValue() : 0.0;
+            flatFee[i] = (bt != null && bt.getFlatFee() != null) ? bt.getFlatFee().doubleValue() : 0.0;
+        }
+        CompiledColumnPlan p = new CompiledColumnPlan(
+                col, layoutIdx, rule, type, nullRate, edgeRate, edgeEligible, CompiledColumnPlan.Mode.TIERED_BRACKET);
+        p.tieredInputColName = rule.getInputColumn();
+        p.tieredInputColIdx = rule.getInputColumn() != null ? layout.indexOf(rule.getInputColumn()) : -1;
+        p.bracketUpTo = upTo;
+        p.bracketRate = rate;
+        p.bracketFlatFee = flatFee;
+        p.decimalScale = DistributionSampler.resolveScale(col, rule);
         return p;
     }
 

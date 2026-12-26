@@ -153,6 +153,11 @@ const theme = createTheme({
         radius: 'md',
       },
     },
+    CloseButton: {
+      defaultProps: {
+        'aria-label': 'Close',
+      },
+    },
   },
 });
 

@@ -72,6 +72,19 @@ final class PlatformOpenApiStudioPaths {
                         "403", mergeProblem(problemRef, "Insufficient RBAC permission or protected host/SSRF guard"),
                         "422", mergeProblem(problemRef, "Validation error"))
         )));
+        Map<String, Object> listPacksOp = new LinkedHashMap<>();
+        listPacksOp.put("tags", List.of("Projects"));
+        listPacksOp.put("summary", "List built-in composable domain YAML packs");
+        listPacksOp.put("responses", Map.of("200", jsonResp("Built-in domain pack catalog", ref("PackCatalogResponse"))));
+        paths.put("/api/v1/packs", Map.of("get", listPacksOp));
+        paths.put(base + "/packs/apply", Map.of("post", operation(
+                "Non-destructively apply a built-in domain YAML pack onto a project configuration",
+                proj, jsonBody("ApplyPackRequest", true),
+                Map.of("200", jsonResp("Applied domain pack summary and updated configuration", ref("ApplyPackResponse")),
+                        "400", mergeProblem(problemRef, "Unknown domain pack identifier"),
+                        "403", mergeProblem(problemRef, "Requires PROJECT_EDIT permission"),
+                        "422", mergeProblem(problemRef, "Validation error"))
+        )));
     }
 
     static void registerSchemas(Map<String, Object> s) {
@@ -234,6 +247,36 @@ final class PlatformOpenApiStudioPaths {
                         "schemasCreated", integer(), "tablesDropped", integer(), "tablesCreated", integer(),
                         "foreignKeysAdded", integer(), "tablesSkippedExisting", integer(),
                         "executedStatements", arrayOf(str()), "warnings", arrayOf(str()), "durationMs", integer())
+        ));
+        s.put("PackSummary", obj(
+                List.of("id", "slug", "name", "domain", "description", "highlights", "tables", "holidayPresets", "ruleCount"),
+                Map.of(
+                        "id", str(), "slug", str(), "name", str(), "domain", str(),
+                        "description", str(), "highlights", arrayOf(str()),
+                        "tables", arrayOf(str()), "holidayPresets", arrayOf(str()),
+                        "ruleCount", integer()
+                )
+        ));
+        s.put("PackCatalogResponse", obj(
+                List.of("packs"),
+                Map.of("packs", arrayOf(ref("PackSummary")))
+        ));
+        s.put("ApplyPackRequest", obj(
+                List.of("packId"),
+                Map.of(
+                        "packId", str(), "overwriteExisting", bool(), "save", bool(),
+                        "expectedVersion", nullableInt(), "draftConfig", ref("ProjectConfigDocument")
+                )
+        ));
+        s.put("ApplyPackResponse", obj(
+                List.of("packId", "packName", "tablesUpdated", "rulesAdded", "rulesOverwritten",
+                        "appliedSummaries", "saved", "config", "issues"),
+                Map.of(
+                        "packId", str(), "packName", str(),
+                        "tablesUpdated", integer(), "rulesAdded", integer(), "rulesOverwritten", integer(),
+                        "appliedSummaries", arrayOf(str()), "saved", bool(), "version", nullableInt(),
+                        "config", ref("ProjectConfigDocument"), "issues", arrayOf(ref("ValidationIssue"))
+                )
         ));
     }
 

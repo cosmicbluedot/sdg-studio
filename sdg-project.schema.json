@@ -12,6 +12,9 @@
         "$ref" : "#/$defs/AssertionConfig"
       }
     },
+    "chaos" : {
+      "$ref" : "#/$defs/ChaosConfig"
+    },
     "chunkCommitSize" : {
       "type" : "integer",
       "minimum" : 1,
@@ -43,6 +46,9 @@
       "minimum" : 0,
       "maximum" : 1,
       "default" : 0
+    },
+    "holidayCalendar" : {
+      "$ref" : "#/$defs/HolidayCalendarConfig"
     },
     "includeChildTables" : {
       "type" : "boolean"
@@ -95,7 +101,7 @@
     "schemaVersion" : {
       "type" : "string",
       "pattern" : "^\\d+\\.\\d+(?:\\.\\d+)?$",
-      "default" : "0.6",
+      "default" : "0.8",
       "description" : "Configuration schema version (major.minor). Legacy files omitting this field default to 0.5."
     },
     "seed" : {
@@ -178,6 +184,21 @@
         },
         "table" : {
           "type" : "string"
+        }
+      }
+    },
+    "BracketTier" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "flatFee" : {
+          "type" : "number"
+        },
+        "rate" : {
+          "type" : "number"
+        },
+        "upTo" : {
+          "type" : "number"
         }
       }
     },
@@ -313,6 +334,54 @@
         }
       }
     },
+    "ChaosConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "allowConstraintViolations" : {
+          "type" : "boolean"
+        },
+        "enabled" : {
+          "type" : "boolean"
+        },
+        "maxInjections" : {
+          "type" : "integer",
+          "minimum" : 1
+        },
+        "modes" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/ChaosMode"
+          }
+        },
+        "rate" : {
+          "type" : "number",
+          "minimum" : 0,
+          "maximum" : 0.5,
+          "default" : 0.01
+        },
+        "seed" : {
+          "type" : "integer"
+        },
+        "targetTables" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        }
+      }
+    },
+    "ChaosMode" : {
+      "type" : "string",
+      "enum" : [
+        "NULL_NON_NULLABLE",
+        "NUMERIC_OUTLIER",
+        "STRING_TRUNCATE_OVERFLOW",
+        "BAD_DATE_FORMAT",
+        "DUPLICATE_ROW",
+        "FK_ORPHAN"
+      ]
+    },
     "ColumnRuleConfig" : {
       "type" : "object",
       "additionalProperties" : false,
@@ -328,6 +397,12 @@
         },
         "beta" : {
           "type" : "number"
+        },
+        "brackets" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/BracketTier"
+          }
         },
         "businessDaysOnly" : {
           "type" : "boolean"
@@ -361,6 +436,9 @@
           "type" : "string"
         },
         "format" : {
+          "type" : "string"
+        },
+        "inputColumn" : {
           "type" : "string"
         },
         "mask" : {
@@ -509,6 +587,33 @@
         },
         "r" : {
           "type" : "number"
+        }
+      }
+    },
+    "DagEdgeConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "allowDuplicateEdges" : {
+          "type" : "boolean"
+        },
+        "enforceAcyclic" : {
+          "type" : "boolean"
+        },
+        "maxInDegree" : {
+          "type" : "integer"
+        },
+        "maxOutDegree" : {
+          "type" : "integer"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "sourceColumn" : {
+          "type" : "string"
+        },
+        "targetColumn" : {
+          "type" : "string"
         }
       }
     },
@@ -683,7 +788,42 @@
         "CONDITIONAL",
         "WEIGHTED_MIX",
         "COMPUTED",
+        "TIERED_BRACKET",
         "CONSTANT"
+      ]
+    },
+    "HolidayCalendarConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "customDates" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "excludeDates" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "presets" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/HolidayPreset"
+          }
+        }
+      }
+    },
+    "HolidayPreset" : {
+      "type" : "string",
+      "enum" : [
+        "NONE",
+        "NYSE",
+        "TARGET2",
+        "US_FEDERAL",
+        "UK_BANK"
       ]
     },
     "InvariantType" : {
@@ -699,6 +839,60 @@
         "STATE_MACHINE",
         "NON_OVERLAPPING_RANGE"
       ]
+    },
+    "LedgerAccumulatorConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "balanceAfterColumn" : {
+          "type" : "string"
+        },
+        "balanceBeforeColumn" : {
+          "type" : "string"
+        },
+        "deltaColumn" : {
+          "type" : "string"
+        },
+        "deltaMax" : {
+          "type" : "number"
+        },
+        "deltaMin" : {
+          "type" : "number"
+        },
+        "initialBalance" : {
+          "type" : "number"
+        },
+        "initialBalanceExpression" : {
+          "type" : "string"
+        },
+        "maxBalance" : {
+          "type" : "number"
+        },
+        "maxBalanceExpression" : {
+          "type" : "string"
+        },
+        "minBalance" : {
+          "type" : "number"
+        },
+        "minBalanceExpression" : {
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "parentTable" : {
+          "type" : "string"
+        },
+        "partitionColumns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "scale" : {
+          "type" : "integer"
+        }
+      }
     },
     "LifecycleChainConfig" : {
       "type" : "object",
@@ -790,6 +984,12 @@
         },
         "name" : {
           "type" : "string"
+        },
+        "orderConstraints" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/OrderConstraint"
+          }
         },
         "parentColumns" : {
           "type" : "array",
@@ -1005,6 +1205,9 @@
         "maxDurationDays" : {
           "type" : "integer"
         },
+        "maxEndDateExpression" : {
+          "type" : "string"
+        },
         "maxGapDays" : {
           "type" : "integer"
         },
@@ -1055,6 +1258,21 @@
         }
       }
     },
+    "OrderConstraint" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "lowerColumn" : {
+          "type" : "string"
+        },
+        "strict" : {
+          "type" : "boolean"
+        },
+        "upperColumn" : {
+          "type" : "string"
+        }
+      }
+    },
     "ParentCardinalityRuleConfig" : {
       "type" : "object",
       "additionalProperties" : false,
@@ -1095,6 +1313,12 @@
         "discriminatorColumn" : {
           "type" : "string"
         },
+        "localColumn" : {
+          "type" : "string"
+        },
+        "matchColumn" : {
+          "type" : "string"
+        },
         "targetColumn" : {
           "type" : "string"
         },
@@ -1102,6 +1326,12 @@
           "type" : "object",
           "additionalProperties" : {
             "$ref" : "#/$defs/PolymorphicTarget"
+          }
+        },
+        "weights" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "type" : "integer"
           }
         }
       }
@@ -1355,16 +1585,28 @@
       "type" : "object",
       "additionalProperties" : false,
       "properties" : {
+        "baseCurrency" : {
+          "type" : "string"
+        },
         "column" : {
           "type" : "string"
         },
         "creditValue" : {
           "type" : "string"
         },
+        "currencyColumn" : {
+          "type" : "string"
+        },
         "debitCreditColumn" : {
           "type" : "string"
         },
         "debitValue" : {
+          "type" : "string"
+        },
+        "foreignAmountColumn" : {
+          "type" : "string"
+        },
+        "fxRateColumn" : {
           "type" : "string"
         },
         "minShare" : {
@@ -1386,6 +1628,9 @@
           "type" : "number"
         },
         "targetTotalExpression" : {
+          "type" : "string"
+        },
+        "when" : {
           "type" : "string"
         }
       }
@@ -1562,6 +1807,12 @@
             "$ref" : "#/$defs/CorrelatedGroupConfig"
           }
         },
+        "dagEdges" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/DagEdgeConfig"
+          }
+        },
         "exclusiveGroups" : {
           "type" : "array",
           "items" : {
@@ -1675,6 +1926,12 @@
           "type" : "array",
           "items" : {
             "$ref" : "#/$defs/SiblingSplitConfig"
+          }
+        },
+        "stateAccumulators" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/LedgerAccumulatorConfig"
           }
         },
         "stateMachine" : {

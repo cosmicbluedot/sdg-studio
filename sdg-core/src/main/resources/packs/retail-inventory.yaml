@@ -1,0 +1,91 @@
+id: RETAIL_INVENTORY
+name: Retail Orders, FX Payments & Fulfillment
+domain: Retail
+description: >
+  Multi-channel ecommerce pack featuring conditional top-down sibling splits,
+  JSON {{#repeat split=...}} line-item payloads, tenant-scoped & weighted
+  polymorphic FKs, and 40-country LOCALE_IDENTITY customer records.
+highlights:
+  - Conditional SiblingSplitConfig partition (only split non-cancelled orders)
+  - Exact {{#repeat split=row.total_amount}} JSON line-item payloads
+  - Weighted & tenant-scoped polymorphic references
+  - 40-country LOCALE_IDENTITY + PERSON_EMAIL customer correlation
+tables:
+  customers:
+    rows: 200
+    correlatedGroups:
+      - type: PERSON_EMAIL
+        columns:
+          firstName: first_name
+          lastName: last_name
+          email: email
+      - type: LOCALE_IDENTITY
+        columns:
+          country: country
+          currency: currency
+          phone: phone
+          postalCode: postal_code
+          timezone: timezone
+  orders:
+    parentTable: customers
+    minPerParent: 1
+    maxPerParent: 5
+    columns:
+      status:
+        type: CODE_SET
+        values:
+          - value: PAID
+            weight: 70
+          - value: SHIPPED
+            weight: 20
+          - value: CANCELLED
+            weight: 10
+      total_amount:
+        type: RANGE
+        min: 20.00
+        max: 1500.00
+        scale: 2
+      receipt_payload:
+        type: PAYLOAD
+        payloadFormat: JSON
+        payloadTemplate: >
+          {"orderTotal":{{row.total_amount}},"items":[{{#repeat count=2..4 split=row.total_amount as=item scale=2 sep=,}}{"sku":"SKU-{{item.index}}","amount":{{item.amount}}}{{/repeat}}]}
+  order_lines:
+    parentTable: orders
+    minPerParent: 2
+    maxPerParent: 5
+    siblingSplits:
+      - name: split_order_lines
+        mode: PARTITION
+        column: line_amount
+        targetTotalExpression: "#parent['total_amount']"
+        when: "#parent['status'] != 'CANCELLED'"
+        scale: 2
+        minShare: 0.05
+  payments:
+    parentTable: orders
+    minPerParent: 1
+    maxPerParent: 2
+    columns:
+      payment_type:
+        type: CODE_SET
+        values:
+          - value: CARD
+            weight: 75
+          - value: BANK
+            weight: 25
+    polymorphicForeignKeys:
+      - discriminatorColumn: payment_type
+        targetColumn: instrument_id
+        localColumn: customer_id
+        matchColumn: customer_id
+        weights:
+          CARD: 75
+          BANK: 25
+        targets:
+          CARD:
+            table: card_instruments
+            column: id
+          BANK:
+            table: bank_accounts
+            column: id

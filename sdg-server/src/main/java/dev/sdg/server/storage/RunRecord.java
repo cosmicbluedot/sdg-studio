@@ -127,7 +127,8 @@ public final class RunRecord {
                 runId, workspace, triggeredBy, status, startedAt, finishedAt, formats,
                 currentTable, rowsEmitted.get(), !manifestSources.isEmpty(), manifestSources,
                 exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit, bulkLoadReport, error,
-                estimatedTargetRows, completedTables.get(), totalTables
+                estimatedTargetRows, completedTables.get(), totalTables,
+                qualityReport != null ? qualityReport.chaosManifest() : null
         );
     }
 }

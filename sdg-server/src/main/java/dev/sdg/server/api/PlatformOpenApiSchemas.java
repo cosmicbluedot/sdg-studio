@@ -82,6 +82,8 @@ final class PlatformOpenApiSchemas {
                 prop("cases", arrayOf(obj(Map.of("when", str(), "thenRule", ref("ColumnRuleSpec"))))),
                 prop("elseRule", ref("ColumnRuleSpec")),
                 prop("variants", arrayOf(obj(Map.of("label", str(), "weight", integer(), "rule", ref("ColumnRuleSpec"))))),
+                prop("inputColumn", str()),
+                prop("brackets", arrayOf(obj(Map.of("upTo", nullableNum(), "rate", num(), "flatFee", num())))),
                 prop("constantValue", Map.of("description", "Constant literal value"))
         )));
         s.put("TableConfigSpec", obj(Map.ofEntries(
@@ -101,9 +103,12 @@ final class PlatformOpenApiSchemas {
                 prop("scopedForeignKeys", arrayOf(objSchema())), prop("stateMachine", objSchema()),
                 prop("nonOverlappingRanges", arrayOf(objSchema())), prop("linkedColumns", arrayOf(objSchema())),
                 prop("nullGroups", arrayOf(objSchema())), prop("timeSeriesDrifts", arrayOf(objSchema())),
-                prop("categoricalDependencies", arrayOf(objSchema())), prop("columns", mapOf(ref("ColumnRuleSpec")))
+                prop("categoricalDependencies", arrayOf(objSchema())),
+                prop("stateAccumulators", arrayOf(objSchema())), prop("dagEdges", arrayOf(objSchema())),
+                prop("columns", mapOf(ref("ColumnRuleSpec")))
         )));
         s.put("ProjectConfigDocument", obj(List.of("name", "dialect"), Map.ofEntries(
+                prop("schemaVersion", str()),
                 prop("name", str()), prop("dialect", str()), prop("locale", str()),
                 prop("referenceDate", nullableStr()), prop("seed", integer()),
                 prop("defaultRows", integer()), prop("edgeCaseRate", num()),
@@ -120,6 +125,7 @@ final class PlatformOpenApiSchemas {
                         "targetTable", str(), "targetColumns", arrayOf(str())
                 )))),
                 prop("assertions", arrayOf(objSchema())), prop("invariants", arrayOf(objSchema())),
+                prop("holidayCalendar", objSchema()), prop("chaos", ref("ChaosConfig")),
                 prop("masking", objSchema()), prop("tables", mapOf(ref("TableConfigSpec")))
         )));
         s.put("ColumnSchemaView", obj(
@@ -161,6 +167,34 @@ final class PlatformOpenApiSchemas {
     }
 
     private static void addRunAndVendingSchemas(Map<String, Object> s) {
+        s.put("ChaosConfig", obj(Map.ofEntries(
+                prop("enabled", bool()),
+                prop("rate", num()),
+                prop("modes", arrayOf(enumStr(
+                        "NULL_NON_NULLABLE", "NUMERIC_OUTLIER", "STRING_TRUNCATE_OVERFLOW",
+                        "BAD_DATE_FORMAT", "DUPLICATE_ROW", "FK_ORPHAN"))),
+                prop("targetTables", arrayOf(str())),
+                prop("allowConstraintViolations", bool()),
+                prop("maxInjections", nullableInt()),
+                prop("seed", nullableInt())
+        )));
+        s.put("ChaosInjectionRecord", obj(
+                List.of("table", "rowIndex", "column", "mode", "injectedValue"),
+                Map.of(
+                        "table", str(), "rowIndex", integer(), "column", str(),
+                        "mode", str(), "originalValue", nullableStr(), "injectedValue", str()
+                )
+        ));
+        s.put("ChaosManifest", obj(
+                List.of("enabled", "configuredRate", "totalRowsObserved", "totalInjections",
+                        "countsByMode", "countsByTable", "injections"),
+                Map.of(
+                        "enabled", bool(), "configuredRate", num(),
+                        "totalRowsObserved", integer(), "totalInjections", integer(),
+                        "countsByMode", mapOf(integer()), "countsByTable", mapOf(integer()),
+                        "injections", arrayOf(ref("ChaosInjectionRecord"))
+                )
+        ));
         s.put("StartRunRequest", obj(Map.ofEntries(
                 prop("formats", arrayOf(str())), prop("seedOverride", integer()),
                 prop("jdbcUrl", str()), prop("username", str()), prop("password", str()),
@@ -170,7 +204,8 @@ final class PlatformOpenApiSchemas {
                 prop("workers", Map.of("type", "integer", "minimum", 0)),
                 prop("parquetCompression", enumStr("UNCOMPRESSED", "SNAPPY", "GZIP", "ZSTD")),
                 prop("parquetLogicalTypes", bool()),
-                prop("noManifest", bool())
+                prop("noManifest", bool()),
+                prop("chaosConfig", ref("ChaosConfig"))
         )));
         s.put("CopyMaskPolicyReportRequest", obj(Map.of(
                 "includedTables", arrayOf(str()),
@@ -211,7 +246,8 @@ final class PlatformOpenApiSchemas {
                 prop("runId", str()), prop("workspace", str()), prop("triggeredBy", str()), prop("status", str()),
                 prop("startedAt", str()), prop("finishedAt", nullableStr()), prop("formats", arrayOf(str())),
                 prop("currentTable", nullableStr()), prop("rowsEmitted", integer()), prop("error", nullableStr()),
-                prop("estimatedTargetRows", integer()), prop("completedTables", integer()), prop("totalTables", integer())
+                prop("estimatedTargetRows", integer()), prop("completedTables", integer()), prop("totalTables", integer()),
+                prop("qualityReport", objSchema()), prop("chaosManifest", ref("ChaosManifest"))
         )));
         s.put("ParquetColumnSchema", obj(List.of("name", "type", "nullable"), Map.of(
                 "name", str(), "type", str(), "nullable", bool()

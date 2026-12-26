@@ -23,7 +23,7 @@ import java.util.Optional;
 public class ProjectConfig {
 
     /** Current {@code sdg-project.yaml} schema version emitted by this SDG Studio release. */
-    public static final String CURRENT_SCHEMA_VERSION = "0.6";
+    public static final String CURRENT_SCHEMA_VERSION = "0.8";
     /** Implicit schema version assumed for legacy YAML files that omit {@code schemaVersion}. */
     public static final String LEGACY_DEFAULT_SCHEMA_VERSION = "0.5";
 
@@ -50,6 +50,8 @@ public class ProjectConfig {
     private List<AssertionConfig> assertions = new ArrayList<>();
     private List<BusinessInvariantConfig> invariants = new ArrayList<>();
     private MaskingConfig masking;
+    private HolidayCalendarConfig holidayCalendar;
+    private ChaosConfig chaos;
     private Map<String, TableConfig> tables = new LinkedHashMap<>();
 
     @JsonIgnore
@@ -352,6 +354,10 @@ public class ProjectConfig {
     }
     public MaskingConfig getMasking() { return masking; }
     public void setMasking(MaskingConfig masking) { this.masking = masking; }
+    public HolidayCalendarConfig getHolidayCalendar() { return holidayCalendar; }
+    public void setHolidayCalendar(HolidayCalendarConfig holidayCalendar) { this.holidayCalendar = holidayCalendar; }
+    public ChaosConfig getChaos() { return chaos; }
+    public void setChaos(ChaosConfig chaos) { this.chaos = chaos; }
     public Map<String, TableConfig> getTables() { return tables; }
     public void setTables(Map<String, TableConfig> tables) {
         this.tables = tables;
