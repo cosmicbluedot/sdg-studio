@@ -20,6 +20,10 @@ jobs:
           node-version: "26"
           cache: npm
           cache-dependency-path: sdg-ui/package-lock.json
+      - name: Enforce manifest version sync against release tag
+        run: |
+          node scripts/check-version-sync.mjs --expected "${GITHUB_REF_NAME#v}"
+          node --test scripts/check-version-sync.test.mjs
       - name: Build, lint, format & verify Web UI (full coverage + budget)
         working-directory: sdg-ui
         run: npm ci --no-audit --no-fund && npm run check:api-types && npm run lint && npm run format:check && npm run test:coverage && npm run build && npm run check:budget

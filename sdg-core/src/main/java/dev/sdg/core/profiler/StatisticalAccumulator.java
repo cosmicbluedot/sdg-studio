@@ -220,7 +220,7 @@ final class StatisticalAccumulator {
         List<CorrelationEstimate> correlations = depEstimator.estimateCorrelations();
         List<NullGroupEstimate> nullGroups = depEstimator.estimateNullGroups();
         List<CategoricalDepEstimate> catDeps = depEstimator.estimateCategoricalDeps(suppressedPiiIndices, colProfiles);
-        List<TimeSeriesEstimate> timeSeries = depEstimator.estimateTimeSeries();
+        List<TimeSeriesEstimate> timeSeries = depEstimator.estimateTimeSeries(colProfiles);
 
         // Clear all reservoir string buffers before returning
         for (ColumnAccumulator st : states) {

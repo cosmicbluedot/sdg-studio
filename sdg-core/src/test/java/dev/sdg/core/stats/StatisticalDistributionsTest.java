@@ -153,33 +153,30 @@ class StatisticalDistributionsTest {
     }
 
     @Test
-    void differentialPrivacyLaplaceHistogramSuppressionAndPavaQuantiles() {
+    void jointExpQuantilesPavaAndDiscreteGaussianMechanismProperties() {
         SplittableRandom rng = new SplittableRandom(999L);
-        assertThrows(IllegalArgumentException.class, () -> DifferentialPrivacy.laplaceNoise(1.0, 0.0, rng));
-        assertThrows(IllegalArgumentException.class, () -> DifferentialPrivacy.laplaceNoise(1.0, -0.5, rng));
-        assertThrows(IllegalArgumentException.class, () -> DifferentialPrivacy.laplaceNoise(-1.0, 1.0, rng));
+        DiscreteGaussianSampler.EntropySource entropy = DiscreteGaussianSampler.EntropySource.fromRandomGenerator(rng);
+        assertThrows(IllegalArgumentException.class, () -> DiscreteGaussianSampler.sampleForRho(1.0, 0.0, entropy));
+        assertThrows(IllegalArgumentException.class, () -> DiscreteGaussianSampler.sampleForRho(1.0, -0.5, entropy));
+        assertThrows(IllegalArgumentException.class, () -> DiscreteGaussianSampler.sampleForRho(-1.0, 1.0, entropy));
 
         double sum = 0.0;
-        for (int i = 0; i < 10_000; i++) sum += DifferentialPrivacy.laplaceNoise(1.0, 2.0, rng);
-        assertEquals(0.0, sum / 10_000.0, 0.05);
+        for (int i = 0; i < 4_000; i++) sum += DiscreteGaussianSampler.sampleForRho(1.0, 0.5, entropy);
+        assertEquals(0.0, sum / 4_000.0, 0.1);
 
-        Map<String, Long> raw = new LinkedHashMap<>();
-        raw.put("COMMON_A", 500L);
-        raw.put("COMMON_B", 200L);
-        raw.put("RARE_1", 2L);
-        raw.put("RARE_2", 1L);
-        raw.put("RARE_3", 4L);
-        Map<String, Long> priv = DifferentialPrivacy.privatizeHistogram(raw, 2.0, 5, "OTHER", rng);
-        assertFalse(priv.containsKey("RARE_1"));
-        assertFalse(priv.containsKey("RARE_2"));
-        assertFalse(priv.containsKey("RARE_3"));
-        assertTrue(priv.containsKey("COMMON_A"));
-        for (long c : priv.values()) assertTrue(c > 0L);
+        // PAVA isotonic regression projects arbitrary vectors onto non-decreasing L2 optimum
+        double[] projected = JointExpQuantiles.isotonicNonDecreasing(new double[]{50, 20, 30, 40, 10});
+        assertEquals(5, projected.length);
+        for (int i = 1; i < projected.length; i++) {
+            assertTrue(projected[i] >= projected[i - 1], "PAVA output must be non-decreasing");
+        }
 
-        // Strong noise + PAVA isotonic regression preserves monotonicity & bounds
-        double[] quantiles = {10, 20, 30, 40, 50, 60, 70};
-        double[] noisy = DifferentialPrivacy.privatizeQuantiles(quantiles, 50.0, 0.5, 0.0, 100.0, rng);
-        assertEquals(quantiles.length, noisy.length);
+        // JointExpQuantiles preserves monotonicity & bounds
+        double[] data = new double[200];
+        for (int i = 0; i < data.length; i++) data[i] = i * 0.5;
+        double[] grid = {0.05, 0.20, 0.35, 0.50, 0.65, 0.80, 0.95};
+        double[] noisy = JointExpQuantiles.estimate(data, grid, 0.0, 100.0, 0.25, rng);
+        assertEquals(grid.length, noisy.length);
         for (int i = 0; i < noisy.length; i++) {
             assertTrue(noisy[i] >= 0.0 && noisy[i] <= 100.0);
             if (i > 0) assertTrue(noisy[i] >= noisy[i - 1], "Quantiles must be non-decreasing");

@@ -8,7 +8,6 @@ import dev.sdg.server.GenerationJobService;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
 import dev.sdg.server.api.ApiV1Dtos.*;
-import dev.sdg.server.storage.ArtifactStore;
 import dev.sdg.server.storage.ProjectRevision;
 import dev.sdg.server.vending.VendingModels.*;
 import dev.sdg.server.vending.VendingService;
@@ -19,10 +18,7 @@ import dev.sdg.server.webhooks.WebhookService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
-import org.springframework.core.io.ByteArrayResource;
-import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
-import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -32,13 +28,10 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.NoSuchElementException;
 
 /**
@@ -214,7 +207,7 @@ public class ProjectV1Controller {
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer limit
     ) {
-        return CursorPage.slice(jobService.listRuns(project), cursor, limit);
+        return jobService.listRunsPage(project, cursor, limit);
     }
 
     @PostMapping("/projects/{project}/copy-mask")
@@ -244,7 +237,7 @@ public class ProjectV1Controller {
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer limit
     ) {
-        return CursorPage.slice(jobService.listRuns(project), cursor, limit);
+        return jobService.listRunsPage(project, cursor, limit);
     }
 
     @GetMapping("/runs/{runId}")
@@ -282,77 +275,13 @@ public class ProjectV1Controller {
         jobService.streamRunZip(runId, response.getOutputStream());
     }
 
-    private static final int MAX_PREVIEW_BYTES = 1_048_576;
-
     @GetMapping("/runs/{runId}/files/**")
     public ResponseEntity<Resource> downloadArtifact(
             @PathVariable String runId,
             @RequestParam(required = false) Integer maxBytes,
             HttpServletRequest request
     ) throws IOException {
-        String prefix = "/api/v1/runs/" + runId + "/files/";
-        String relPath = request.getRequestURI().substring(request.getRequestURI().indexOf(prefix) + prefix.length());
-        ArtifactStore.ArtifactStream artifact = jobService.openArtifact(runId, relPath);
-        MediaType mediaType = resolveArtifactMediaType(artifact.filename());
-
-        if (maxBytes != null) {
-            int limit = Math.max(1, Math.min(maxBytes, MAX_PREVIEW_BYTES));
-            byte[] raw;
-            try (InputStream in = artifact.inputStream()) {
-                raw = in.readNBytes(limit + 1);
-            }
-            boolean truncated = raw.length > limit;
-            int previewLen = truncated ? trimIncompleteUtf8Tail(raw, limit) : raw.length;
-            ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
-                    .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + artifact.filename() + "\"")
-                    .header("X-SDG-Truncated", String.valueOf(truncated))
-                    .cacheControl(CacheControl.noStore())
-                    .contentType(mediaType)
-                    .contentLength(previewLen);
-            if (artifact.contentLength() >= 0) {
-                builder.header("X-SDG-Total-Bytes", String.valueOf(artifact.contentLength()));
-            }
-            return builder.body(new ByteArrayResource(Arrays.copyOf(raw, previewLen)));
-        }
-
-        ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + artifact.filename() + "\"")
-                .contentType(mediaType);
-        if (artifact.contentLength() >= 0) {
-            builder.contentLength(artifact.contentLength());
-        }
-        return builder.body(new InputStreamResource(artifact.inputStream()));
-    }
-
-    private static MediaType resolveArtifactMediaType(String filename) {
-        String lower = filename == null ? "" : filename.toLowerCase(Locale.ROOT);
-        if (lower.endsWith(".sql") || lower.endsWith(".txt") || lower.endsWith(".log")
-                || lower.endsWith(".sh") || lower.endsWith(".ctl") || lower.endsWith(".bat")) {
-            return MediaType.parseMediaType("text/plain;charset=UTF-8");
-        }
-        if (lower.endsWith(".csv")) return MediaType.parseMediaType("text/csv;charset=UTF-8");
-        if (lower.endsWith(".json")) return MediaType.APPLICATION_JSON;
-        if (lower.endsWith(".ndjson") || lower.endsWith(".jsonl")) {
-            return MediaType.parseMediaType("application/x-ndjson;charset=UTF-8");
-        }
-        if (lower.endsWith(".md")) return MediaType.parseMediaType("text/markdown;charset=UTF-8");
-        if (lower.endsWith(".yaml") || lower.endsWith(".yml")) {
-            return MediaType.parseMediaType("application/yaml;charset=UTF-8");
-        }
-        return MediaType.APPLICATION_OCTET_STREAM;
-    }
-
-    private static int trimIncompleteUtf8Tail(byte[] buf, int len) {
-        int i = len - 1;
-        int cont = 0;
-        while (i >= 0 && (buf[i] & 0xC0) == 0x80 && cont < 3) {
-            i--;
-            cont++;
-        }
-        if (i < 0) return len;
-        int lead = buf[i] & 0xFF;
-        int expectedLen = lead < 0x80 ? 1 : (lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : 4;
-        return (len - i) < expectedLen ? i : len;
+        return ProjectArtifactDownloadHelper.downloadArtifact(jobService, runId, maxBytes, request);
     }
 
     @GetMapping("/runs/{runId}/attestation")
@@ -370,7 +299,9 @@ public class ProjectV1Controller {
             @RequestBody dev.sdg.core.profiler.StatisticalProfile profile,
             @RequestParam(defaultValue = "json") String format
     ) throws Exception {
-        java.util.Map<String, Object> cert = attestationService.buildProfileAttestation(project, profile);
+        dev.sdg.core.profiler.StatisticalProfile clamped =
+                dev.sdg.core.profiler.StatisticalProfile.clampUntrustedImport(profile);
+        java.util.Map<String, Object> cert = attestationService.buildProfileAttestation(project, clamped);
         return formatAttestation(cert, format, "profile-attestation-" + WorkspaceService.sanitizeWorkspaceName(project));
     }
 

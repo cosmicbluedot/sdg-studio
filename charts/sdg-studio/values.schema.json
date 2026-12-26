@@ -40,7 +40,8 @@
         "rateLimitEnabled": { "type": "boolean" },
         "rateLimitRpm": { "type": "integer", "minimum": 1 },
         "rateLimitVendRpm": { "type": "integer", "minimum": 1 },
-        "sessionCookieSecure": { "type": "boolean" }
+        "sessionCookieSecure": { "type": "boolean" },
+        "attestationKeyPath": { "type": "string" }
       }
     },
     "auth": {

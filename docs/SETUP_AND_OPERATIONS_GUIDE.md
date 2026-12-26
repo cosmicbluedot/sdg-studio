@@ -12,7 +12,7 @@ This guide is the complete engineering, security, and operations reference for d
 2. [Deployment Modes Matrix (Choose Your Profile)](#2-deployment-modes-matrix-choose-your-profile)
 3. [Complete Environment Variables & Configuration Reference](#3-complete-environment-variables--configuration-reference)
 4. [Metadata Storage & DBA-Governed Database Setup](#4-metadata-storage--dba-governed-database-setup)
-5. [Enterprise Metadata Schema & Index Reference (16 Tables · 18 Changesets · 21 Indexes)](#5-enterprise-metadata-schema--index-reference-16-tables--18-changesets--21-indexes)
+5. [Enterprise Metadata Schema & Index Reference (17 Tables · 20 Changesets · 22 Indexes)](#5-enterprise-metadata-schema--index-reference-17-tables--20-changesets--22-indexes)
 6. [Authentication Modes, Enterprise OIDC SSO & RBAC Operations](#6-authentication-modes-enterprise-oidc-sso--rbac-operations)
 7. [Platform API v1, Webhooks, Data Vending, Compliance Attestations & SDKs](#7-platform-api-v1-webhooks-data-vending-compliance-attestations--sdks)
 8. [Observability, Multi-Replica Scale & Run Lifecycle](#8-observability-multi-replica-scale--run-lifecycle)
@@ -49,7 +49,7 @@ flowchart TB
     end
 
     subgraph MetaDB["Metadata Storage"]
-        DB["Enterprise Meta DB (16 Tables · Liquibase)\nPG 19 / MSSQL / DB2 / Oracle / MySQL / H2"]
+        DB["Enterprise Meta DB (17 Tables · Liquibase)\nPG 19 / MSSQL / DB2 / Oracle / MySQL / H2"]
         FS["Filesystem Mode\n(/app/workspaces + /app/runs)"]
     end
 
@@ -82,7 +82,7 @@ flowchart TB
 |---|---|---|
 | **Java Runtime / Compiler** | **Java 25 LTS** (`eclipse-temurin:25-jre-alpine`, `maven:3.9-eclipse-temurin-25`) | Virtual threads enabled (`spring.threads.virtual.enabled=true`), `-XX:+UseCompactObjectHeaders`, `-XX:MaxRAMPercentage=75.0`, non-root `USER 10001` |
 | **Framework & Security** | **Spring Boot `4.2.1`** (Tomcat `11.0.30`) + Spring Security 7 + Jackson 3 (`tools.jackson.*`) | OIDC BFF, SPA Cookie CSRF, Resource Server JWT, Spring `JdbcClient`, Actuator + Micrometer |
-| **Schema Migrations** | **Liquibase `4.33.0`** | 7 changelogs (`001`–`007`), 18 changesets, 16 tables, offline DBA DDL export |
+| **Schema Migrations** | **Liquibase `4.33.0`** | 9 changelogs (`001`–`009`), 20 changesets, 17 tables, offline DBA DDL export |
 | **Core Engine Libraries** | **BouncyCastle `bcprov-jdk18on:1.87` (NIST SP 800-38G FF1)**, **Datafaker `3.0.0`**, **JSqlParser `5.4`**, **JGraphT `1.5.3`**, **FastCSV `4.4.1`**, **Picocli `4.7.7`**, **Apache Parquet `1.18.2`** (Avro `1.12.2`, Hadoop Client `3.5.0`, Snappy `1.1.10.12`) | 6 core Maven modules + standalone `sdg-it` Testcontainers module (`-Pit`) |
 | **Bundled JDBC Drivers** | **PostgreSQL `42.7.15`**, **MySQL Connector/J** (Spring Boot 4.2.1 BOM) | Proprietary DB2, SQL Server, and Oracle drivers load via `/app/ext-drivers:ro` or opt-in runtime upload |
 | **Quality & Supply-Chain Gates** | **Maven Enforcer `3.7.0`**, **SpotBugs `4.10.5.0` (`Medium`) + `find-sec-bugs:1.14.0`**, **ArchUnit `1.5.1`**, **JaCoCo `0.8.16`**, **`jqwik 1.10.2`**, **Jazzer `0.24.0`**, **PITest `1.31.0`** (`-Pmutation`), **JMH** (`-Pjmh`), **CycloneDX `2.9.3`**, **Cosign + SLSA Provenance**, **OpenSSF Scorecard** | Enforced in `./mvnw -B verify`, `ci.yml`, `security.yml`, `scorecard.yml`, and `release.yml` |
@@ -161,7 +161,7 @@ Every property in [application.yml](https://github.com/cosmicbluedot/sdg-studio/
 | `SDG_META_DB_PASSWORD` | `sdg.meta-db.password` | *(blank)* | Inject via Kubernetes Secret / Vault—never commit to Git. |
 | `SDG_META_DB_DRIVER` | `sdg.meta-db.driver-class-name` | *(auto)* | Optional explicit JDBC driver class name for HikariCP. |
 | `SDG_META_DB_SCHEMA` | `sdg.meta-db.schema` | *(blank)* | Optional dedicated DB schema (e.g., `SDG_META`, `sdg_meta`), passed to both Liquibase and HikariCP default schema. |
-| `SDG_META_DB_MIGRATION_MODE` | `sdg.meta-db.migration-mode` | `auto` | `auto` (runs Liquibase on startup) \| **`validate`** (DBA mode: **ZERO DDL**, runs `SELECT 1 FROM <table> WHERE 1 = 0` on all **16** required tables) \| `none` (pure DML, skips validation). Invalid values fail fast. |
+| `SDG_META_DB_MIGRATION_MODE` | `sdg.meta-db.migration-mode` | `auto` | `auto` (runs Liquibase on startup) \| **`validate`** (DBA mode: **ZERO DDL**, runs `SELECT 1 FROM <table> WHERE 1 = 0` on all **17** required tables) \| `none` (pure DML, skips validation). Invalid values fail fast. |
 | `SDG_META_DB_MAX_POOL_SIZE` | `sdg.meta-db.max-pool-size` | `10` | HikariCP `sdg-meta-pool` max connections (`<1` → `10`; `minimumIdle = min(2, maxPoolSize)`, `connectionTimeout = 15s`). Size `10–25` for large multi-team deployments. |
 
 ### 3.4 Authentication & Enterprise OIDC SSO
@@ -225,12 +225,12 @@ sequenceDiagram
     participant App as sdg-server Pod
 
     Eng->>CLI: --export-meta-ddl db2 --schema SDG_META
-    CLI-->>Eng: Clean offline SQL (16 tables, 21 indexes, zero DATABASECHANGELOG)
+    CLI-->>Eng: Clean offline SQL (17 tables, 22 indexes, zero DATABASECHANGELOG)
     Eng->>DBA: Attach SQL to Change Ticket
     DBA->>DB: Execute DDL + grant DML-only to sdg_app_user
     App->>DB: Boot with SDG_META_DB_MIGRATION_MODE=validate
-    App->>DB: SELECT 1 FROM <table> WHERE 1 = 0 across all 16 sdg_* tables
-    DB-->>App: All 16 tables readable (zero DDL executed)
+    App->>DB: SELECT 1 FROM <table> WHERE 1 = 0 across all 17 sdg_* tables
+    DB-->>App: All 17 tables readable (zero DDL executed)
     App-->>Eng: Readiness UP (/actuator/health/readiness)
 ```
 
@@ -268,20 +268,20 @@ SDG_META_DB_SCHEMA="sdg_meta" \
 SDG_META_DB_MIGRATION_MODE="validate" \
   java -XX:+UseCompactObjectHeaders -Dloader.path=/app/ext-drivers -jar /app/sdg-server.jar
 ```
-If a DBA has not yet applied a release's DDL (for example, new tables from changelogs `004`–`007`), `validate` fails fast at startup listing the exact missing table(s) and the `--export-meta-ddl` command—never attempting DDL.
+If a DBA has not yet applied a release's DDL (for example, new tables from changelogs `004`–`009`), `validate` fails fast at startup listing the exact missing table(s) and the `--export-meta-ddl` command—never attempting DDL.
 
 ---
 
-## 5. Enterprise Metadata Schema & Index Reference (16 Tables · 18 Changesets · 21 Indexes)
+## 5. Enterprise Metadata Schema & Index Reference (17 Tables · 20 Changesets · 22 Indexes)
 
-Defined in [db.changelog-master.yaml](https://github.com/cosmicbluedot/sdg-studio/blob/main/sdg-server/src/main/resources/db/changelog/db.changelog-master.yaml) across **7 versioned Liquibase changelogs** (`001`–`007`), totaling **18 changesets**, **16 tables**, **16 primary keys**, **5 unique constraints**, **8 cascading foreign keys** (`ON DELETE CASCADE`), and **21 secondary indexes**:
+Defined in [db.changelog-master.yaml](https://github.com/cosmicbluedot/sdg-studio/blob/main/sdg-server/src/main/resources/db/changelog/db.changelog-master.yaml) across **9 versioned Liquibase changelogs** (`001`–`009`), totaling **20 changesets**, **17 tables**, **17 primary keys**, **5 unique constraints**, **8 cascading foreign keys** (`ON DELETE CASCADE`), and **22 secondary indexes**:
 
 | # | Table | Changelog (Changeset) | Purpose | PK / UK / FK | Secondary Indexes | Notable Columns |
 |---|---|---|---|---|---|---|
 | 1 | `sdg_projects` | `001` (`001`) | Active project YAML, dialect, hash & optimistic lock | PK `(project_name)` | *(PK)* | `dialect`, `config_yaml` (`CLOB`), `content_hash`, `version`, `is_sample`, `updated_by` |
 | 2 | `sdg_project_files` | `001` (`002`) | Uploaded `.sql` DDLs, `.csv` seeds & snapshots | PK `(project_name, file_path)`, FK → `sdg_projects` | *(Leading PK)* | `file_kind`, `content` (`CLOB`), `content_hash` |
 | 3 | `sdg_project_revisions` | `001` (`003`) | Immutable config YAML snapshots for 1-click Restore | PK `(revision_id)`, UK `(project_name, rev_no)`, FK → `sdg_projects` | *(UK)* | `rev_no`, `config_yaml` (`CLOB`), `change_summary`, `created_by` |
-| 4 | `sdg_runs` | `001` (`004`), `003` (`011`), `004` (`012`) | Generate, Copy/Mask & Vending runs, heartbeats & reports | PK `(run_id)` *(no FK; history survives project delete)* | `idx_sdg_runs_proj_time (project_name, started_at)`<br>`idx_sdg_runs_status_hb (run_status, heartbeat_at)` | `run_kind`, `run_status`, `heartbeat_at`, `claimed_by`, `triggered_by`, `rows_emitted`, `manifests_json`, `quality_report_json`, `post_load_json`, `copy_mask_audit_json`, `bulk_load_report_json` (`012`) |
+| 4 | `sdg_runs` | `001` (`004`), `003` (`011`), `004` (`012`), `009` (`020`) | Generate, Copy/Mask & Vending runs, heartbeats & reports | PK `(run_id)` *(no FK; history survives project delete)* | `idx_sdg_runs_proj_time (project_name, started_at)`<br>`idx_sdg_runs_status_hb (run_status, heartbeat_at)` | `run_kind`, `run_status`, `heartbeat_at`, `claimed_by`, `triggered_by`, `rows_emitted`, `manifests_json`, `quality_report_json`, `post_load_json`, `copy_mask_audit_json`, `bulk_load_report_json` (`012`), `exported_files_json` (`020`) |
 | 5 | `sdg_users` | `001` (`005`), `003` (`011`) | JIT-provisioned OIDC/dev users & global `app_admin` flag | PK `(user_id)`, UK `(issuer, subject)` | `idx_sdg_users_email (email)`<br>`idx_sdg_users_iss_email (issuer, email)`<br>`idx_sdg_users_admin (app_admin, email)` | `issuer`, `subject`, `email`, `display_name`, `app_admin`, `last_login_at` |
 | 6 | `sdg_project_memberships` | `001` (`006`), `003` (`011`) | Per-project RBAC grants (`USER` email or `GROUP` team) | PK `(membership_id)`, UK `(project_name, principal_type, principal_id)`, FK → `sdg_projects` | **`idx_sdg_memb_principal (principal_type, principal_id, project_name, role_name)`** *(covering index)*<br>`idx_sdg_memb_proj_role (project_name, role_name)` | `principal_type`, `principal_id`, `role_name`, `granted_by` |
 | 7 | `sdg_audit_log` | `001` (`007`), `003` (`011`) | Append-only security, RBAC, run, vending & webhook trail | PK `(event_id)` | `idx_sdg_audit_proj_time (project_name, occurred_at)`<br>`idx_sdg_audit_time (occurred_at)`<br>`idx_sdg_audit_action_time (action, occurred_at)`<br>`idx_sdg_audit_actor_time (actor_email, occurred_at)` | `occurred_at`, `actor_id`, `actor_email`, `action`, `project_name`, `target_env`, `metadata_json` |
@@ -294,6 +294,7 @@ Defined in [db.changelog-master.yaml](https://github.com/cosmicbluedot/sdg-studi
 | 14 | `sdg_dist_locks` | `005` (`016`) | Portable JDBC lease locks (e.g., vending pool refill) | PK `(lock_key)` | *(PK)* | `owner_id`, `expires_at` |
 | 15 | `sdg_webhooks` | `006` (`017`) | Outbound HMAC-SHA256 webhook registrations per project | PK `(webhook_id)`, FK → `sdg_projects` | `idx_sdg_wh_project (project_name)` | `target_url`, `signing_secret`, `events_json` (`CLOB`), `enabled`, `created_by` |
 | 16 | `sdg_webhook_deliveries` | `007` (`018`) | Durable multi-replica webhook outbox & delivery audit log | PK `(delivery_id)`, FK → `sdg_webhooks` (`fk_sdg_wh_dlv_hook`) | `idx_sdg_wh_dlv_due (status, next_attempt_at)`<br>`idx_sdg_wh_dlv_hook (webhook_id, created_at)` | `event_type`, `payload_json` (`CLOB`), `status` (`PENDING`/`RETRYING`/`DELIVERED`/`DEAD_LETTER`), `attempts`, `max_attempts`, `next_attempt_at`, `last_status_code`, `last_error` |
+| 17 | `sdg_crypto_keys` | `008` (`019`) | Multi-replica attestation signing key & JWKS verification ring | PK `(key_id)` | `idx_sdg_ckeys_scope_stat (key_scope, key_status, created_at)` | `key_scope`, `algorithm` (`EdDSA`/`ES256`), `key_status` (`active`/`verify-only`), `public_jwk_json` (`CLOB`), `private_key_enc` (`CLOB`), `created_at`, `rotated_at` |
 
 > **Cross-Dialect Pagination:** Admin Portal queries execute native SQL `COUNT(*)` + pagination using `LIMIT :limit OFFSET :offset` (PostgreSQL, MySQL, H2) and ANSI `OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY` (SQL Server, DB2, Oracle) with SARGable lowercase predicates.
 
@@ -564,7 +565,7 @@ cp -R sdg-ui/dist sdg-server/src/main/resources/static
 
 # 3a. Run in local Filesystem + Open mode (binds 127.0.0.1 by default, zero DB needed)
 SDG_STORAGE_MODE=filesystem SDG_AUTH_MODE=none \
-  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-0.5.0.jar
+  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-0.6.0.jar
 
 # 3b. Run against PostgreSQL 19 / DB2 / SQL Server with external boot drivers
 SDG_STORAGE_MODE=database \
@@ -572,7 +573,7 @@ SDG_META_DB_URL="jdbc:postgresql://localhost:5432/sdg_meta" \
 SDG_META_DB_USER="sdg" SDG_META_DB_PASSWORD="sdg_dev_password" \
 SDG_AUTH_MODE=dev \
   java -XX:+UseCompactObjectHeaders -Dloader.path=./ext-drivers \
-  -jar sdg-server/target/sdg-server-0.5.0.jar
+  -jar sdg-server/target/sdg-server-0.6.0.jar
 
 # Optional frontend hot-reload dev server (:5173 proxies /api & /oauth2 to :8080)
 cd sdg-ui && npm run dev
@@ -582,7 +583,7 @@ cd sdg-ui && npm run dev
 * **Reusable GitHub Action ([`action.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/action.yml)):** Drop SDG Studio's rule validation, breaking DDL schema-drift detection, and synthetic generation quality gates directly into any repository workflow (posts Markdown findings & Quality Reports to `$GITHUB_STEP_SUMMARY`):
   ```yaml
   - name: SDG Schema Drift & Quality Gate
-    uses: cosmicbluedot/sdg-studio@v0.5.0
+    uses: cosmicbluedot/sdg-studio@v0.6.0
     with:
       project: examples/enterprise-invariants/sdg-project.yaml
       command: validate-and-generate      # validate | diff | generate | validate-and-generate
@@ -601,7 +602,7 @@ cd sdg-ui && npm run dev
 
 ```bash
 # Verify multi-arch GHCR container image with Cosign
-cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.5.0 \
+cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.6.0 \
   --certificate-identity-regexp "^https://github\.com/cosmicbluedot/sdg-studio/" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
@@ -626,7 +627,7 @@ SDG Studio ships a hardened, production-ready Helm 3 chart ([`charts/sdg-studio/
 ```bash
 # Install from GHCR OCI registry
 helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
-  --version 0.5.0 \
+  --version 0.6.0 \
   --namespace sdg-studio --create-namespace \
   -f values-prod.yaml
 
@@ -642,7 +643,7 @@ Example hardened `values-prod.yaml` (Entra ID OIDC + DBA `validate` mode + S3 ar
 replicaCount: 2
 image:
   repository: ghcr.io/cosmicbluedot/sdg-server
-  tag: "v0.5.0"
+  tag: "v0.6.0"
 
 config:
   logFormat: "ecs"
@@ -768,7 +769,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sdg-server
-          image: ghcr.io/cosmicbluedot/sdg-server:v0.5.0
+          image: ghcr.io/cosmicbluedot/sdg-server:v0.6.0
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -876,7 +877,7 @@ spec:
 
 | Symptom | Root Cause | Resolution |
 |---|---|---|
-| Startup fails with `Missing or unreadable tables` in `validate` mode | DBA has not applied latest DDL (all 16 tables incl. `sdg_vend_*`, `sdg_idempotency_keys`, `sdg_dist_locks`, `sdg_webhooks`, `sdg_webhook_deliveries`) or schema mismatch | Export with `--export-meta-ddl <dialect> --schema <schema>`, apply SQL, and verify `SDG_META_DB_SCHEMA`. |
+| Startup fails with `Missing or unreadable tables` in `validate` mode | DBA has not applied latest DDL (all 17 tables incl. `sdg_vend_*`, `sdg_idempotency_keys`, `sdg_dist_locks`, `sdg_webhooks`, `sdg_webhook_deliveries`, `sdg_crypto_keys`) or schema mismatch | Export with `--export-meta-ddl <dialect> --schema <schema>`, apply SQL, and verify `SDG_META_DB_SCHEMA`. |
 | `403` on MySQL `LOAD DATA LOCAL INFILE` | Disabled server-wide by default (`SDG_ALLOW_MYSQL_LOCAL_INFILE=false`) | Keep default (`JDBC_BATCH_TUNED` auto-fallback) or explicitly opt in with `SDG_ALLOW_MYSQL_LOCAL_INFILE=true`. |
 | `403` on webhook creation or private JDBC host | Cloud metadata host (always blocked) or private/RFC-1918 host blocked by `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false` | Point to an allowed target host, or set `SDG_ALLOW_PRIVATE_JDBC_HOSTS=true` only on trusted internal networks. |
 | `429 Too Many Requests` with `Retry-After` | Either per-replica concurrency cap (`SDG_MAX_CONCURRENT_RUNS=4`) or caller rate limit (`SDG_RATE_LIMIT_RPM` / `SDG_RATE_LIMIT_VEND_RPM`) exceeded | Wait for `Retry-After` seconds, scale replicas, or tune the respective env vars. |

@@ -116,9 +116,7 @@ public class ProfilerController {
         DialectType effectiveDialect = connReq.dialect() != null
                 ? connReq.dialect()
                 : DialectRegistry.detectFromJdbcUrl(connReq.jdbcUrl());
-        StatisticalProfile.PrivacySettings privacy = req.privacy() != null
-                ? req.privacy()
-                : StatisticalProfile.PrivacySettings.defaults();
+        StatisticalProfile.PrivacySettings privacy = normalizeForServerProfiling(req.privacy());
 
         SchemaModel introspected;
         StatisticalProfile profile;
@@ -163,9 +161,11 @@ public class ProfilerController {
         WorkspaceService.WorkspaceContext ctx = workspaceService.loadWorkspaceContext(
                 name, draftOverride, Permission.PROJECT_EDIT
         );
-        StatisticalProfile.PrivacySettings privacy = (privacyJson != null && !privacyJson.isBlank())
-                ? jsonMapper.readValue(privacyJson, StatisticalProfile.PrivacySettings.class)
-                : StatisticalProfile.PrivacySettings.defaults();
+        StatisticalProfile.PrivacySettings privacy = normalizeForServerProfiling(
+                (privacyJson != null && !privacyJson.isBlank())
+                        ? jsonMapper.readValue(privacyJson, StatisticalProfile.PrivacySettings.class)
+                        : StatisticalProfile.PrivacySettings.defaults()
+        );
         ProfileApplier.ApplyOptions options = (optionsJson != null && !optionsJson.isBlank())
                 ? jsonMapper.readValue(optionsJson, ProfileApplier.ApplyOptions.class)
                 : ProfileApplier.ApplyOptions.defaults();
@@ -207,13 +207,14 @@ public class ProfilerController {
         if (req == null || req.profile() == null) {
             throw new IllegalArgumentException("A valid zero-PII profile.json payload is required");
         }
+        StatisticalProfile clamped = StatisticalProfile.clampUntrustedImport(req.profile());
         WorkspaceService.WorkspaceContext ctx = workspaceService.loadWorkspaceContext(
                 name, req.configOverride(), Permission.PROJECT_EDIT
         );
         ProfileApplier.ApplyProfileResult applied = ProfileApplier.apply(
-                ctx.effectiveConfig(), ctx.schema(), req.profile(), req.options()
+                ctx.effectiveConfig(), ctx.schema(), clamped, req.options()
         );
-        return new ProfileResponse(req.profile(), applied, false);
+        return new ProfileResponse(clamped, applied, false);
     }
 
     @PostMapping("/pii/scan")
@@ -270,5 +271,25 @@ public class ProfilerController {
                 name, draft, Permission.PROJECT_EDIT
         );
         return SchemaDriftAnalyzer.autoHeal(ctx.schema(), ctx.effectiveConfig());
+    }
+
+    private static StatisticalProfile.PrivacySettings normalizeForServerProfiling(
+            StatisticalProfile.PrivacySettings p
+    ) {
+        if (p == null) {
+            return StatisticalProfile.PrivacySettings.defaults();
+        }
+        Double eps = p.epsilon();
+        if (p.differentialPrivacyEnabled() && eps == null) {
+            eps = Double.valueOf(2.0);
+        }
+        int k = p.kAnonymityThreshold() <= 0 ? 5 : p.kAnonymityThreshold();
+        if (Objects.equals(eps, p.epsilon()) && k == p.kAnonymityThreshold()) {
+            return p;
+        }
+        return new StatisticalProfile.PrivacySettings(
+                p.differentialPrivacyEnabled(), eps, k,
+                p.maxEnumCardinality(), p.maxSampleRowsPerTable(), p.suppressPiiHistograms(), p.seed()
+        );
     }
 }

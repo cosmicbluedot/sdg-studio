@@ -23,6 +23,11 @@ data:
   SDG_RATE_LIMIT_VEND_RPM: {{ .Values.config.rateLimitVendRpm | toString | quote }}
   SDG_SESSION_TIMEOUT: {{ .Values.config.sessionTimeout | quote }}
   SERVER_SERVLET_SESSION_COOKIE_SECURE: {{ .Values.config.sessionCookieSecure | toString | quote }}
+  {{- if .Values.config.attestationKeyPath }}
+  SDG_SECURITY_ATTESTATION_KEY_PATH: {{ .Values.config.attestationKeyPath | quote }}
+  {{- else if and (eq .Values.storage.mode "filesystem") .Values.persistence.enabled }}
+  SDG_SECURITY_ATTESTATION_KEY_PATH: "/app/runs/.keys/attestation-ed25519.pem"
+  {{- end }}
   {{- if .Values.tracing.enabled }}
   SDG_OTEL_ENABLED: "true"
   SDG_OTEL_ENDPOINT: {{ .Values.tracing.otlpEndpoint | quote }}

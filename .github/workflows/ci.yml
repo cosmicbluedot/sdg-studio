@@ -30,6 +30,11 @@ jobs:
           node scripts/check-code-hygiene.mjs
           node --test scripts/check-code-hygiene.test.mjs
 
+      - name: Enforce manifest version sync
+        run: |
+          node scripts/check-version-sync.mjs
+          node --test scripts/check-version-sync.test.mjs
+
       - name: Lint, Format, Test, Full-UI Coverage, Build & Bundle Budget (Web UI)
         working-directory: sdg-ui
         run: |

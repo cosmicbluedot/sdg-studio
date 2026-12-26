@@ -439,6 +439,9 @@ class FilesystemAndJdbcStoresParityTest {
 
             rec1.setStatus("COMPLETED");
             rec1.setFinishedAt(Instant.now());
+            List<ApiDtos.ExportedFileInfo> rec1Files = runStore.collectFileDetails(outDir1);
+            rec1.setFileDetails(rec1Files);
+            rec1.setExportedFiles(rec1Files.stream().map(ApiDtos.ExportedFileInfo::path).toList());
             runStore.persist(rec1);
 
             RunRecord reloaded1 = runStore.findById("run-db-1").orElseThrow();
@@ -723,6 +726,125 @@ class FilesystemAndJdbcStoresParityTest {
         assertThat(PageResponse.sliceList(List.of("a", "b", "c"), 1, 2).items()).containsExactly("c");
         assertThat(ContentHashing.sha256Hex(null)).hasSize(64);
         assertThat(ContentHashing.sha256Hex("hello")).hasSize(64);
+    }
+
+    @Test
+    void jdbcRunStoreEliminatesNPlusOneListCallsPersistsExportedFilesAndSupportsBoundedRanges() throws Exception {
+        Path dbRoot = tempDir.resolve("jdbc-nplus1");
+        SdgProperties props = createDbProps(dbRoot, freshH2PostgresUrl("sdg_nplus1"), "auto");
+        var listCalls = new java.util.concurrent.atomic.AtomicInteger(0);
+        FilesystemArtifactStore countingArtifactStore = new FilesystemArtifactStore(props) {
+            @Override
+            public List<ApiDtos.ExportedFileInfo> listRunArtifacts(String safeWorkspace, String runId, Path runOutputDir)
+                    throws IOException {
+                listCalls.incrementAndGet();
+                if ("run-legacy-with-files".equals(runId)) {
+                    return List.of(new ApiDtos.ExportedFileInfo("orders.sql", "SQL", 128L));
+                }
+                return super.listRunArtifacts(safeWorkspace, runId, runOutputDir);
+            }
+        };
+        ServerSecretService secrets = new ServerSecretService(props);
+
+        try (StorageConfiguration.StorageBackend backend = new StorageConfiguration().storageBackend(
+                props, countingArtifactStore, countingArtifactStore, secrets, new DefaultResourceLoader())) {
+            JdbcClient jdbc = JdbcClient.create(backend.managedDataSource());
+            JdbcRunStore store = new JdbcRunStore(jdbc, countingArtifactStore, 120, false);
+
+            // 1. Terminal run with fileDetails persists JSON array; reload makes 0 listRunArtifacts calls
+            Path dirWithFiles = store.allocateOutputDir("ws-a", "run-with-files");
+            Files.writeString(dirWithFiles.resolve("users.sql"), "0123456789ABCDEF", StandardCharsets.UTF_8);
+            RunRecord rWithFiles = new RunRecord("run-with-files", "ws-a", List.of(ExportFormat.SQL),
+                    dirWithFiles, Instant.now().minusSeconds(30));
+            rWithFiles.setStatus("COMPLETED");
+            rWithFiles.setFinishedAt(Instant.now());
+            rWithFiles.setFileDetails(List.of(new ApiDtos.ExportedFileInfo("users.sql", "SQL", 16L)));
+            rWithFiles.setExportedFiles(List.of("users.sql"));
+            store.persist(rWithFiles);
+
+            // 2. Terminal run with empty fileDetails persists "[]" (not NULL)
+            Path dirEmpty = store.allocateOutputDir("ws-a", "run-empty-term");
+            RunRecord rEmptyTerm = new RunRecord("run-empty-term", "ws-a", List.of(ExportFormat.JDBC),
+                    dirEmpty, Instant.now().minusSeconds(20));
+            rEmptyTerm.setStatus("COMPLETED");
+            rEmptyTerm.setFinishedAt(Instant.now());
+            store.persist(rEmptyTerm);
+            String emptyJson = jdbc.sql("SELECT exported_files_json FROM sdg_runs WHERE run_id = 'run-empty-term'")
+                    .query(String.class).single();
+            assertThat(emptyJson).isEqualTo("[]");
+
+            // 3. In-flight run keeps exported_files_json NULL
+            Path dirRunning = store.allocateOutputDir("ws-b", "run-inflight-null");
+            RunRecord rRunning = new RunRecord("run-inflight-null", "ws-b", List.of(ExportFormat.SQL),
+                    dirRunning, Instant.now().minusSeconds(10));
+            rRunning.setStatus("RUNNING");
+            store.register(rRunning);
+            long inflightNullCount = jdbc.sql(
+                    "SELECT COUNT(*) FROM sdg_runs WHERE run_id = 'run-inflight-null' AND exported_files_json IS NULL")
+                    .query(Long.class).single();
+            assertThat(inflightNullCount).isEqualTo(1L);
+
+            // 4. Legacy rows (exported_files_json IS NULL) with non-existent local dirs
+            long tLegacy = Instant.now().minusSeconds(40).toEpochMilli();
+            jdbc.sql("""
+                    INSERT INTO sdg_runs (run_id, project_name, run_kind, run_status, started_at, finished_at,
+                                          formats_json, rows_emitted, output_dir)
+                    VALUES ('run-legacy-with-files', 'ws-b', 'GENERATE', 'COMPLETED', :t, :t, '["SQL"]', 10, :dir)
+                    """).param("t", tLegacy).param("dir", dbRoot.resolve("missing-1").toString()).update();
+            jdbc.sql("""
+                    INSERT INTO sdg_runs (run_id, project_name, run_kind, run_status, started_at, finished_at,
+                                          formats_json, rows_emitted, output_dir)
+                    VALUES ('run-legacy-empty', 'ws-b', 'GENERATE', 'FAILED', :t, :t, '["JDBC"]', 0, :dir)
+                    """).param("t", tLegacy - 1000).param("dir", dbRoot.resolve("missing-2").toString()).update();
+
+            // findAll / findPage make ZERO listRunArtifacts calls even with NULL legacy rows
+            JdbcRunStore coldReader = new JdbcRunStore(jdbc, countingArtifactStore, 120, false);
+            listCalls.set(0);
+            List<RunRecord> all = coldReader.findAll(null);
+            assertThat(all).hasSize(5);
+            assertThat(coldReader.findPage("ws-a", 0, 1)).hasSize(1);
+            assertThat(listCalls.get()).isZero();
+
+            // Pagination & counts
+            assertThat(coldReader.countRuns(null)).isEqualTo(5);
+            assertThat(coldReader.countRuns("ws-a")).isEqualTo(2);
+            assertThat(coldReader.countRunsByWorkspace()).containsEntry("ws-a", 2).containsEntry("ws-b", 3);
+            assertThat(coldReader.findPage(null, 0, 0)).isEmpty();
+
+            // findById backfills legacy rows once and persists JSON / "[]"
+            RunRecord legacyLoaded = coldReader.findById("run-legacy-with-files").orElseThrow();
+            assertThat(legacyLoaded.exportedFiles()).containsExactly("orders.sql");
+            assertThat(listCalls.get()).isEqualTo(1);
+            assertThat(coldReader.findById("run-legacy-with-files").orElseThrow().exportedFiles())
+                    .containsExactly("orders.sql");
+            assertThat(listCalls.get()).isEqualTo(1);
+
+            RunRecord legacyEmpty = coldReader.findById("run-legacy-empty").orElseThrow();
+            assertThat(legacyEmpty.fileDetails()).isEmpty();
+            assertThat(listCalls.get()).isEqualTo(2);
+            assertThat(jdbc.sql("SELECT exported_files_json FROM sdg_runs WHERE run_id = 'run-legacy-empty'")
+                    .query(String.class).single()).isEqualTo("[]");
+            coldReader.findById("run-legacy-empty");
+            assertThat(listCalls.get()).isEqualTo(2);
+
+            // Terminal run with persisted "[]" never triggers listRunArtifacts
+            assertThat(coldReader.findById("run-empty-term").orElseThrow().fileDetails()).isEmpty();
+            assertThat(listCalls.get()).isEqualTo(2);
+
+            // Bounded Range reads on local RunStore / ArtifactStore
+            try (ArtifactStore.ArtifactStream slice = store.openArtifactRange("run-with-files", "users.sql", 4L, 9L)) {
+                assertThat(slice.contentLength()).isEqualTo(6L);
+                assertThat(slice.totalLength()).isEqualTo(16L);
+                assertThat(new String(slice.inputStream().readAllBytes(), StandardCharsets.UTF_8)).isEqualTo("456789");
+            }
+            try (ArtifactStore.ArtifactStream past = store.openArtifactRange("run-with-files", "users.sql", 100L, 200L)) {
+                assertThat(past.contentLength()).isZero();
+                assertThat(past.totalLength()).isEqualTo(16L);
+                assertThat(past.inputStream().readAllBytes()).isEmpty();
+            }
+            assertThatThrownBy(() -> store.openArtifactRange("run-with-files", "users.sql", -1L, 4L))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     private StorageConfiguration.StorageBackend openLiquibaseBackend(Path dbRoot, String prefix) throws Exception {

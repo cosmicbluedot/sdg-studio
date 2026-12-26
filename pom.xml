@@ -13,7 +13,7 @@
 
     <groupId>dev.sdg</groupId>
     <artifactId>sdg-parent</artifactId>
-    <version>0.5.0</version>
+    <version>0.6.0</version>
     <packaging>pom</packaging>
 
     <name>Synthetic Data Generator (SDG)</name>
@@ -39,7 +39,7 @@
         <java.version>25</java.version>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <project.build.outputTimestamp>2026-12-21T00:00:00Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-26T00:00:00Z</project.build.outputTimestamp>
         <datafaker.version>3.0.0</datafaker.version>
         <jsqlparser.version>5.4</jsqlparser.version>
         <jgrapht.version>1.5.3</jgrapht.version>

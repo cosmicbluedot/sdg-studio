@@ -42,7 +42,8 @@ public final class MetaSchemaDdlExporter {
             "sdg_idempotency_keys",
             "sdg_dist_locks",
             "sdg_webhooks",
-            "sdg_webhook_deliveries"
+            "sdg_webhook_deliveries",
+            "sdg_crypto_keys"
     );
 
     private static final Map<String, String> DIALECT_SHORT_NAMES = Map.ofEntries(

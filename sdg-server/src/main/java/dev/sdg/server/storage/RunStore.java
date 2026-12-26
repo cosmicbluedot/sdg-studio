@@ -6,7 +6,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -24,6 +26,32 @@ public interface RunStore {
 
     List<RunRecord> findAll(String workspaceFilter);
 
+    default List<RunRecord> findPage(String workspaceFilter, int offset, int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        int safeOffset = Math.max(0, offset);
+        List<RunRecord> all = findAll(workspaceFilter);
+        if (safeOffset >= all.size()) {
+            return List.of();
+        }
+        return List.copyOf(all.subList(safeOffset, Math.min(all.size(), safeOffset + limit)));
+    }
+
+    default int countRuns(String workspaceFilter) {
+        return findAll(workspaceFilter).size();
+    }
+
+    default Map<String, Integer> countRunsByWorkspace() {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (RunRecord r : findAll(null)) {
+            if (r.workspace() != null) {
+                counts.merge(r.workspace(), 1, Integer::sum);
+            }
+        }
+        return counts;
+    }
+
     void deleteForWorkspace(String workspaceName);
 
     Path allocateOutputDir(String safeWorkspace, String runId) throws IOException;
@@ -39,6 +67,17 @@ public interface RunStore {
                 java.nio.file.Files.size(file),
                 java.nio.file.Files.newInputStream(file)
         );
+    }
+
+    default ArtifactStore.ArtifactStream openArtifactRange(
+            String runId,
+            String relativeFile,
+            long startInclusive,
+            long endInclusive
+    ) throws IOException {
+        ArtifactStore.validateByteRange(startInclusive, endInclusive);
+        Path file = resolveArtifact(runId, relativeFile);
+        return ArtifactStore.openLocalArtifactRange(file, startInclusive, endInclusive);
     }
 
     default void publishRunArtifacts(RunRecord record) throws IOException {}

@@ -1,0 +1,15 @@
+databaseChangeLog:
+  # Persisted run artifact metadata to eliminate S3 N+1 ListObjectsV2 calls on run list queries (Apache License 2.0)
+  # Portable across PostgreSQL, MySQL 8+, SQL Server, IBM DB2 LUW/z/OS, Oracle, and H2:
+  #  - All identifiers <= 28 chars, lowercase snake_case, zero SQL reserved words
+
+  - changeSet:
+      id: 020-add-runs-exported-files-col
+      author: sdg-platform
+      changes:
+        - addColumn:
+            tableName: sdg_runs
+            columns:
+              - column:
+                  name: exported_files_json
+                  type: CLOB

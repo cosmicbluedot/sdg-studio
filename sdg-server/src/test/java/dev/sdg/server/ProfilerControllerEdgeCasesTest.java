@@ -4,6 +4,7 @@ import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.profiler.ProfileApplier;
 import dev.sdg.core.profiler.StatisticalProfile;
+import dev.sdg.core.stats.ZcdpBudgetLedger;
 import dev.sdg.server.security.AuthorizationService;
 import dev.sdg.server.security.InMemorySecurityRepository;
 import dev.sdg.server.security.ServerSecretService;
@@ -24,6 +25,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
@@ -225,5 +227,63 @@ class ProfilerControllerEdgeCasesTest {
 
         // driftHeal with null request body heals saved config directly
         assertThat(controller.driftHeal("ddl-ws", null).healedConfig()).isNotNull();
+    }
+
+    @Test
+    void clampsUntrustedProfileTrustTiersOnImport() throws Exception {
+        StatisticalProfile.PrivacySettings validDp = new StatisticalProfile.PrivacySettings(
+                true, 1.5, 5, 25, 1000, true, 42L);
+        ZcdpBudgetLedger.ZcdpReceipt receipt = ZcdpBudgetLedger.fromEpsilon(1.5).receipt();
+
+        // 1. Spoofed SERVER_ENFORCED_ZCDP -> clamped to UNVERIFIED_CLIENT_IMPORT (receipt preserved)
+        StatisticalProfile spoofedServer = new StatisticalProfile(
+                1, Instant.now().toString(), "JDBC", "POSTGRESQL", validDp, List.of(), List.of(), List.of(),
+                StatisticalProfile.PrivacyProfileEnvelope.serverEnforcedZcdp(receipt));
+        ProfilerController.ProfileResponse spoofRes = controller.importProfile(
+                "ddl-ws", new ProfilerController.ImportProfileRequest(spoofedServer, null, null));
+        assertThat(spoofRes.profile().privacyEnvelope().trustTier())
+                .isEqualTo(StatisticalProfile.PrivacyTrustTier.UNVERIFIED_CLIENT_IMPORT);
+        assertThat(spoofRes.profile().privacyEnvelope().zcdpReceipt()).isEqualTo(receipt);
+
+        // 2. Valid CLIENT_SELF_ATTESTED_ZCDP -> preserved
+        StatisticalProfile validClient = new StatisticalProfile(
+                1, Instant.now().toString(), "BROWSER_WASM", "DUCKDB", validDp, List.of(), List.of(), List.of(),
+                new StatisticalProfile.PrivacyProfileEnvelope(
+                        StatisticalProfile.PrivacyTrustTier.CLIENT_SELF_ATTESTED_ZCDP, receipt, null));
+        ProfilerController.ProfileResponse validClientRes = controller.importProfile(
+                "ddl-ws", new ProfilerController.ImportProfileRequest(validClient, null, null));
+        assertThat(validClientRes.profile().privacyEnvelope().trustTier())
+                .isEqualTo(StatisticalProfile.PrivacyTrustTier.CLIENT_SELF_ATTESTED_ZCDP);
+
+        // 3. Invalid CLIENT_SELF_ATTESTED_ZCDP (k < 2, k <= 0, or invalid epsilon 0/-1/NaN/Infinity/null) -> UNVERIFIED_CLIENT_IMPORT
+        StatisticalProfile.PrivacyProfileEnvelope selfEnv = new StatisticalProfile.PrivacyProfileEnvelope(
+                StatisticalProfile.PrivacyTrustTier.CLIENT_SELF_ATTESTED_ZCDP, null, null);
+        for (StatisticalProfile.PrivacySettings badPrivacy : List.of(
+                new StatisticalProfile.PrivacySettings(true, 1.5, 1, 25, 1000, true, 42L),
+                new StatisticalProfile.PrivacySettings(true, 1.5, 0, 25, 1000, true, 42L),
+                new StatisticalProfile.PrivacySettings(true, 1.5, -5, 25, 1000, true, 42L),
+                new StatisticalProfile.PrivacySettings(true, 0.0, 5, 25, 1000, true, 42L),
+                new StatisticalProfile.PrivacySettings(true, -1.0, 5, 25, 1000, true, 42L),
+                new StatisticalProfile.PrivacySettings(true, Double.NaN, 5, 25, 1000, true, 42L),
+                new StatisticalProfile.PrivacySettings(true, Double.POSITIVE_INFINITY, 5, 25, 1000, true, 42L),
+                new StatisticalProfile.PrivacySettings(true, null, 5, 25, 1000, true, 42L)
+        )) {
+            StatisticalProfile weakClient = new StatisticalProfile(
+                    1, Instant.now().toString(), "BROWSER_WASM", "DUCKDB",
+                    badPrivacy, List.of(), List.of(), List.of(), selfEnv);
+            ProfilerController.ProfileResponse weakRes = controller.importProfile(
+                    "ddl-ws", new ProfilerController.ImportProfileRequest(weakClient, null, null));
+            assertThat(weakRes.profile().privacyEnvelope().trustTier())
+                    .isEqualTo(StatisticalProfile.PrivacyTrustTier.UNVERIFIED_CLIENT_IMPORT);
+        }
+
+        // 4. Null envelope with non-DP settings -> clamped to NON_DP_SUMMARY
+        StatisticalProfile legacyNoDp = new StatisticalProfile(
+                1, Instant.now().toString(), "CSV", "POSTGRESQL",
+                StatisticalProfile.PrivacySettings.defaults(), List.of(), List.of(), List.of(), null);
+        ProfilerController.ProfileResponse legacyRes = controller.importProfile(
+                "ddl-ws", new ProfilerController.ImportProfileRequest(legacyNoDp, null, null));
+        assertThat(legacyRes.profile().privacyEnvelope().trustTier())
+                .isEqualTo(StatisticalProfile.PrivacyTrustTier.NON_DP_SUMMARY);
     }
 }

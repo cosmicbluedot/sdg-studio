@@ -112,11 +112,42 @@ public final class JointExpQuantiles {
 
         double[] rawOut = new double[m];
         fillRecursive(clamped, 0, clamped.length, lo, hi, quantiles, 0, m - 1, 0.0, 1.0, beta, entropy, rawOut);
-        double[] mono = DifferentialPrivacy.isotonicNonDecreasing(rawOut);
+        double[] mono = isotonicNonDecreasing(rawOut);
         for (int i = 0; i < m; i++) {
             mono[i] = Math.clamp(mono[i], lo, hi);
         }
         return mono;
+    }
+
+    /** O(m) Pool-Adjacent-Violators Algorithm (PAVA) for L2-optimal non-decreasing projection. */
+    public static double[] isotonicNonDecreasing(double[] y) {
+        Objects.requireNonNull(y, "y must not be null");
+        int n = y.length;
+        if (n == 0) {
+            return new double[0];
+        }
+        double[] vals = new double[n];
+        int[] weights = new int[n];
+        int top = 0;
+        for (double v : y) {
+            vals[top] = v;
+            weights[top] = 1;
+            top++;
+            while (top >= 2 && vals[top - 2] > vals[top - 1]) {
+                int w = weights[top - 2] + weights[top - 1];
+                vals[top - 2] = (vals[top - 2] * weights[top - 2] + vals[top - 1] * weights[top - 1]) / w;
+                weights[top - 2] = w;
+                top--;
+            }
+        }
+        double[] out = new double[n];
+        int idx = 0;
+        for (int b = 0; b < top; b++) {
+            for (int c = 0; c < weights[b]; c++) {
+                out[idx++] = vals[b];
+            }
+        }
+        return out;
     }
 
     /**

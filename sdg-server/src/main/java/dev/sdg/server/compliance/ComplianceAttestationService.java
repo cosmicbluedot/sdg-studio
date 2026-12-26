@@ -23,14 +23,15 @@ import java.time.Instant;
 import java.util.*;
 
 /**
- * Generates auditor-ready, asymmetrically signed ({@code EdDSA} / Ed25519) PII compliance
- * attestation certificates for completed generation / Copy &amp; Mask runs and zero-PII
- * statistical profiles.
+ * Generates auditor-ready, asymmetrically signed ({@code EdDSA} / Ed25519 and {@code ES256} /
+ * ECDSA P-256) PII compliance attestation certificates for completed generation / Copy &amp; Mask
+ * runs and zero-PII statistical profiles.
  *
  * <p>Never includes raw data rows, database passwords, or masking/FPE secrets. Every certificate
  * explicitly declares its {@code protectionClassification} so reversible FPE pseudonymization is
- * never conflated with irreversible GDPR/HIPAA anonymization, and signs deterministic sorted-key
- * canonical JSON via {@link KeyProvider} verifiable against {@code /.well-known/jwks.json}.</p>
+ * never conflated with irreversible GDPR/HIPAA anonymization, never co-signs unverified client
+ * profile imports, and signs deterministic sorted-key canonical JSON via {@link KeyProvider}
+ * verifiable against {@code /.well-known/jwks.json}.</p>
  */
 @Service
 public class ComplianceAttestationService {
@@ -43,7 +44,10 @@ public class ComplianceAttestationService {
     public static final String CLASSIFICATION_PSEUDONYMIZED_HMAC = "PSEUDONYMIZED_HMAC";
     public static final String CLASSIFICATION_SYNTHETIC_GENERATED = "SYNTHETIC_GENERATED";
     public static final String CLASSIFICATION_ANONYMIZED_ZCDP_PROFILE = "ANONYMIZED_ZCDP_PROFILE";
+    public static final String CLASSIFICATION_CLIENT_SELF_ATTESTED_ZCDP = "CLIENT_SELF_ATTESTED_ZCDP";
     public static final String CLASSIFICATION_UNVERIFIED_CLIENT_IMPORT = "UNVERIFIED_CLIENT_IMPORT";
+
+    private static final Set<String> SUPPORTED_ALGORITHMS = Set.of("EdDSA", "ES256");
 
     private final GenerationJobService jobService;
     private final WorkspaceService workspaceService;
@@ -166,55 +170,62 @@ public class ComplianceAttestationService {
         body.put("protectionPostureNotice", postureNotice(classification));
         body.put("privacy", privacy);
         body.put("piiFindings", findings);
-        return seal(body);
+        if (CLASSIFICATION_ANONYMIZED_ZCDP_PROFILE.equals(classification)) {
+            return seal(body);
+        }
+        return unsignedCertificate(body);
     }
 
     /**
      * Verifies a sealed v2 compliance attestation certificate's canonical SHA-256 digest and
-     * asymmetric {@code EdDSA} signature against the configured {@link KeyProvider} (including
-     * retained {@code verify-only} rotated keys).
+     * asymmetric {@code EdDSA} or {@code ES256} signature against the configured
+     * {@link KeyProvider} (including retained {@code verify-only} rotated keys) with strict JWK
+     * {@code kty}/{@code crv}/{@code alg} binding.
      */
     public boolean verifyAttestation(Map<String, Object> attestation) {
-        if (attestation == null) {
-            return false;
-        }
-        Object rawIntegrity = attestation.get("integrity");
-        if (!(rawIntegrity instanceof Map<?, ?> integrity)) {
+        if (attestation == null || !(attestation.get("integrity") instanceof Map<?, ?> integrity)
+                || Boolean.FALSE.equals(integrity.get("signed"))) {
             return false;
         }
         String algorithm = asNonBlankString(integrity.get("algorithm"));
         String kid = asNonBlankString(integrity.get("kid"));
         String recordedSha256 = asNonBlankString(integrity.get("canonicalSha256"));
         String signatureB64Url = asNonBlankString(integrity.get("signature"));
-        if (!"EdDSA".equals(algorithm) || kid == null || recordedSha256 == null || signatureB64Url == null) {
+        if (algorithm == null || !SUPPORTED_ALGORITHMS.contains(algorithm)
+                || kid == null || recordedSha256 == null || signatureB64Url == null) {
             return false;
         }
-
+        KeyProvider.PublicJwk matchingJwk = keyProvider.verificationKeys().stream()
+                .filter(jwk -> jwk != null && kid.equals(jwk.kid()))
+                .findFirst().orElse(null);
+        if (matchingJwk == null || !matchesJwkAlgorithm(algorithm, matchingJwk)) {
+            return false;
+        }
         Map<String, Object> bodyWithoutIntegrity = new LinkedHashMap<>(attestation);
         bodyWithoutIntegrity.remove("integrity");
         String canonicalJson = canonicalMapper.writeValueAsString(bodyWithoutIntegrity);
         byte[] canonicalBytes = canonicalJson.getBytes(StandardCharsets.UTF_8);
         String actualSha256 = ContentHashing.sha256Hex(canonicalJson);
-        if (!MessageDigest.isEqual(
-                actualSha256.getBytes(StandardCharsets.UTF_8),
+        if (!MessageDigest.isEqual(actualSha256.getBytes(StandardCharsets.UTF_8),
                 recordedSha256.getBytes(StandardCharsets.UTF_8))) {
             return false;
         }
-
-        byte[] signatureBytes;
         try {
-            signatureBytes = Base64.getUrlDecoder().decode(signatureB64Url);
+            return keyProvider.verify(kid, canonicalBytes, Base64.getUrlDecoder().decode(signatureB64Url));
         } catch (IllegalArgumentException e) {
             return false;
         }
-        return keyProvider.verify(kid, canonicalBytes, signatureBytes);
     }
 
     private Map<String, Object> seal(Map<String, Object> body) {
+        KeyProvider.SigningKey activeKey = keyProvider.activeSigningKey(SIGNING_SCOPE);
+        if (activeKey == null || !SUPPORTED_ALGORITHMS.contains(activeKey.alg())) {
+            throw new IllegalStateException("Unsupported attestation signing algorithm: "
+                    + (activeKey != null ? activeKey.alg() : "null"));
+        }
         String canonicalJson = canonicalMapper.writeValueAsString(body);
         byte[] canonicalBytes = canonicalJson.getBytes(StandardCharsets.UTF_8);
         String sha256 = ContentHashing.sha256Hex(canonicalJson);
-        KeyProvider.SigningKey activeKey = keyProvider.activeSigningKey(SIGNING_SCOPE);
         byte[] signatureBytes = keyProvider.sign(activeKey.kid(), canonicalBytes);
         String signatureB64Url = Base64.getUrlEncoder().withoutPadding().encodeToString(signatureBytes);
 
@@ -229,14 +240,30 @@ public class ComplianceAttestationService {
         return sealed;
     }
 
+    private Map<String, Object> unsignedCertificate(Map<String, Object> body) {
+        String canonicalJson = canonicalMapper.writeValueAsString(body);
+        String sha256 = ContentHashing.sha256Hex(canonicalJson);
+
+        Map<String, Object> cert = new LinkedHashMap<>(body);
+        Map<String, Object> integrity = new LinkedHashMap<>();
+        integrity.put("signed", false);
+        integrity.put("canonicalSha256", sha256);
+        integrity.put("notice", "Unverified client import; not co-signed by server key.");
+        cert.put("integrity", integrity);
+        return cert;
+    }
+
+    private static boolean matchesJwkAlgorithm(String algorithm, KeyProvider.PublicJwk jwk) {
+        return switch (algorithm) {
+            case "EdDSA" -> "EdDSA".equals(jwk.alg()) && "OKP".equals(jwk.kty()) && "Ed25519".equals(jwk.crv());
+            case "ES256" -> "ES256".equals(jwk.alg()) && "EC".equals(jwk.kty()) && "P-256".equals(jwk.crv());
+            default -> false;
+        };
+    }
+
     private static String classifyRunProtection(ApiDtos.RunStatusResponse run, MaskingConfig masking) {
-        if (run.copyMaskAudit() == null) {
-            return CLASSIFICATION_SYNTHETIC_GENERATED;
-        }
-        if (hasFpePolicy(masking)) {
-            return CLASSIFICATION_PSEUDONYMIZED_REVERSIBLE_FPE;
-        }
-        return CLASSIFICATION_PSEUDONYMIZED_HMAC;
+        if (run.copyMaskAudit() == null) return CLASSIFICATION_SYNTHETIC_GENERATED;
+        return hasFpePolicy(masking) ? CLASSIFICATION_PSEUDONYMIZED_REVERSIBLE_FPE : CLASSIFICATION_PSEUDONYMIZED_HMAC;
     }
 
     private static String classifyProfileProtection(StatisticalProfile profile) {
@@ -244,39 +271,36 @@ public class ComplianceAttestationService {
             return CLASSIFICATION_UNVERIFIED_CLIENT_IMPORT;
         }
         StatisticalProfile.PrivacyProfileEnvelope env = profile.privacyEnvelope();
-        if (env != null && (env.trustTier() == StatisticalProfile.PrivacyTrustTier.UNVERIFIED_CLIENT_IMPORT
-                || env.trustTier() == StatisticalProfile.PrivacyTrustTier.NON_DP_SUMMARY)) {
-            return CLASSIFICATION_UNVERIFIED_CLIENT_IMPORT;
-        }
-        String src = profile.sourceKind();
-        if (src == null || src.isBlank()
-                || "UNKNOWN".equalsIgnoreCase(src)
-                || "CLIENT_IMPORT".equalsIgnoreCase(src)) {
+        if (env == null
+                || env.trustTier() == StatisticalProfile.PrivacyTrustTier.UNVERIFIED_CLIENT_IMPORT
+                || env.trustTier() == StatisticalProfile.PrivacyTrustTier.NON_DP_SUMMARY) {
             return CLASSIFICATION_UNVERIFIED_CLIENT_IMPORT;
         }
         StatisticalProfile.PrivacySettings p = profile.privacy();
-        boolean dpActive = p.differentialPrivacyEnabled()
-                && p.epsilon() != null
-                && Double.isFinite(p.epsilon())
-                && p.epsilon() > 0.0;
-        if (dpActive && p.suppressPiiHistograms() && p.kAnonymityThreshold() >= 2) {
-            return CLASSIFICATION_ANONYMIZED_ZCDP_PROFILE;
+        boolean dpActive = p.differentialPrivacyEnabled() && p.epsilon() != null
+                && Double.isFinite(p.epsilon()) && p.epsilon() > 0.0;
+        boolean validPrivacyControls = dpActive && p.suppressPiiHistograms() && p.kAnonymityThreshold() >= 2;
+        if (env.trustTier() == StatisticalProfile.PrivacyTrustTier.CLIENT_SELF_ATTESTED_ZCDP) {
+            return validPrivacyControls ? CLASSIFICATION_CLIENT_SELF_ATTESTED_ZCDP : CLASSIFICATION_UNVERIFIED_CLIENT_IMPORT;
+        }
+        if (env.trustTier() == StatisticalProfile.PrivacyTrustTier.SERVER_ENFORCED_ZCDP) {
+            String src = profile.sourceKind();
+            boolean trustedSource = src != null && !src.isBlank()
+                    && !"UNKNOWN".equalsIgnoreCase(src) && !"CLIENT_IMPORT".equalsIgnoreCase(src)
+                    && !"BROWSER_WASM".equalsIgnoreCase(src);
+            if (env.zcdpReceipt() != null && validPrivacyControls && trustedSource) {
+                return CLASSIFICATION_ANONYMIZED_ZCDP_PROFILE;
+            }
         }
         return CLASSIFICATION_UNVERIFIED_CLIENT_IMPORT;
     }
 
     private static boolean hasFpePolicy(MaskingConfig masking) {
-        if (masking == null || masking.getTables() == null) {
-            return false;
-        }
+        if (masking == null || masking.getTables() == null) return false;
         for (Map<String, DataMasker.MaskStrategy> tableCols : masking.getTables().values()) {
-            if (tableCols == null) {
-                continue;
-            }
+            if (tableCols == null) continue;
             for (DataMasker.MaskStrategy strategy : tableCols.values()) {
-                if (strategy != null && DataMasker.isFpe(strategy)) {
-                    return true;
-                }
+                if (strategy != null && DataMasker.isFpe(strategy)) return true;
             }
         }
         return false;
@@ -295,6 +319,9 @@ public class ComplianceAttestationService {
             case CLASSIFICATION_ANONYMIZED_ZCDP_PROFILE ->
                     "Zero-PII statistical profile with differential privacy, k-anonymity suppression, "
                             + "and PII histogram suppression.";
+            case CLASSIFICATION_CLIENT_SELF_ATTESTED_ZCDP ->
+                    "Client-self-attested zCDP statistical profile; differential privacy execution "
+                            + "occurred outside the server trust boundary and is not co-signed by the server.";
             default ->
                     "Client-supplied or non-differentially-private statistical profile; anonymization "
                             + "guarantees are not server-verified.";
@@ -383,10 +410,17 @@ public class ComplianceAttestationService {
         }
         if (cert.get("integrity") instanceof Map<?, ?> integrity) {
             sb.append("\n## Integrity Verification\n\n");
-            Object alg = integrity.get("algorithm");
-            sb.append("- **Algorithm:** `").append(alg != null ? alg : "—").append("`\n");
-            if (integrity.get("kid") != null) {
-                sb.append("- **Key ID (kid):** `").append(integrity.get("kid")).append("`\n");
+            if (Boolean.FALSE.equals(integrity.get("signed"))) {
+                sb.append("- **Status:** `Not server-signed`\n");
+                if (integrity.get("notice") != null) {
+                    sb.append("- **Notice:** ").append(integrity.get("notice")).append("\n");
+                }
+            } else {
+                Object alg = integrity.get("algorithm");
+                sb.append("- **Algorithm:** `").append(alg != null ? alg : "—").append("`\n");
+                if (integrity.get("kid") != null) {
+                    sb.append("- **Key ID (kid):** `").append(integrity.get("kid")).append("`\n");
+                }
             }
             sb.append("- **Canonical SHA-256:** `").append(integrity.get("canonicalSha256")).append("`\n");
             if (integrity.get("signature") != null) {
@@ -426,8 +460,13 @@ public class ComplianceAttestationService {
             addKv(rows, "k-Anonymity Threshold", priv.get("kAnonymityThreshold"));
             addKv(rows, "Raw Rows Retained", 0);
         }
+        boolean unsigned = Boolean.FALSE.equals(integrity.get("signed"));
+        String integrityLabel = unsigned ? "Not server-signed" : esc(integrity.get("algorithm"));
         StringBuilder sealDetails = new StringBuilder();
         sealDetails.append("<code>SHA-256: ").append(esc(integrity.get("canonicalSha256"))).append("</code>");
+        if (unsigned && integrity.get("notice") != null) {
+            sealDetails.append("<br/><code>Notice: ").append(esc(integrity.get("notice"))).append("</code>");
+        }
         if (integrity.get("kid") != null) {
             sealDetails.append("<br/><code>Key ID: ").append(esc(integrity.get("kid"))).append("</code>");
         }
@@ -465,7 +504,7 @@ public class ComplianceAttestationService {
                 """ + rows + """
                     </tbody></table>
                     <div class="seal">
-                      <strong>Integrity (""" + esc(integrity.get("algorithm")) + ")</strong><br/>"
+                      <strong>Integrity (""" + integrityLabel + ")</strong><br/>"
                 + sealDetails
                 + """
                     </div>

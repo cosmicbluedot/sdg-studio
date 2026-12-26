@@ -3,9 +3,10 @@ package dev.sdg.core.security;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
@@ -20,7 +21,9 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
@@ -56,6 +59,8 @@ public final class LocalEd25519KeyProvider implements KeyProvider {
 
     private record KeyEntry(String kid, PrivateKey privateKey, PublicKey publicKey, PublicJwk jwk) {}
 
+    private record ParsedPemBundle(KeyEntry active, List<KeyEntry> retired) {}
+
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private final LinkedHashMap<String, KeyEntry> keysById = new LinkedHashMap<>();
     private final Path persistencePath;
@@ -72,6 +77,18 @@ public final class LocalEd25519KeyProvider implements KeyProvider {
         KeyEntry entry = createActiveEntry(initialKeyPair);
         this.active = entry;
         this.keysById.put(entry.kid(), entry);
+    }
+
+    private LocalEd25519KeyProvider(ParsedPemBundle bundle, Path persistencePath) {
+        Objects.requireNonNull(bundle, "bundle must not be null");
+        this.persistencePath = persistencePath;
+        this.active = bundle.active();
+        this.keysById.put(bundle.active().kid(), bundle.active());
+        for (KeyEntry retired : bundle.retired()) {
+            if (!this.keysById.containsKey(retired.kid())) {
+                this.keysById.put(retired.kid(), retired);
+            }
+        }
     }
 
     /** Creates an ephemeral in-memory provider backed by a fresh Ed25519 keypair. */
@@ -93,28 +110,28 @@ public final class LocalEd25519KeyProvider implements KeyProvider {
         return new LocalEd25519KeyProvider(kp, null);
     }
 
-    /** Creates a provider from a PEM bundle containing both PRIVATE KEY (PKCS#8) and PUBLIC KEY (X.509). */
+    /** Creates a provider from a PEM bundle containing PRIVATE KEY (PKCS#8) and PUBLIC KEY (X.509) blocks. */
     public static LocalEd25519KeyProvider fromPem(String pemBundle) {
-        KeyPair kp = parsePemBundle(pemBundle);
-        verifyKeyPairConsistency(kp);
-        return new LocalEd25519KeyProvider(kp, null);
+        ParsedPemBundle bundle = parsePemBundle(pemBundle);
+        return new LocalEd25519KeyProvider(bundle, null);
     }
 
     /**
-     * Loads an Ed25519 PKCS#8/SPKI PEM bundle from {@code keyFile} if it exists, or generates a
-     * new Ed25519 keypair and persists it to {@code keyFile} with {@code 0600} permissions when supported.
+     * Loads an Ed25519 PKCS#8/SPKI PEM bundle (including any retired {@code verify-only} public keys)
+     * from {@code keyFile} if it exists, or generates a new Ed25519 keypair and persists it to
+     * {@code keyFile} with {@code 0600} permissions when supported.
      */
     public static LocalEd25519KeyProvider loadOrGenerate(Path keyFile) {
         Objects.requireNonNull(keyFile, "keyFile must not be null");
         try {
             if (Files.exists(keyFile)) {
                 String pem = Files.readString(keyFile, StandardCharsets.UTF_8);
-                KeyPair kp = parsePemBundle(pem);
-                verifyKeyPairConsistency(kp);
-                return new LocalEd25519KeyProvider(kp, keyFile);
+                ParsedPemBundle bundle = parsePemBundle(pem);
+                return new LocalEd25519KeyProvider(bundle, keyFile);
             }
             KeyPair generated = generateEd25519KeyPair();
-            persistPemBundle(keyFile, generated);
+            KeyEntry activeEntry = createActiveEntry(generated);
+            persistPemBundle(keyFile, activeEntry, List.of());
             return new LocalEd25519KeyProvider(generated, keyFile);
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to load or persist Ed25519 key at " + keyFile, e);
@@ -224,16 +241,23 @@ public final class LocalEd25519KeyProvider implements KeyProvider {
                     previous.publicKey(),
                     previous.jwk().withStatus(STATUS_VERIFY_ONLY)
             );
-            this.keysById.put(previous.kid(), retired);
-            this.keysById.put(nextEntry.kid(), nextEntry);
-            this.active = nextEntry;
+            List<KeyEntry> retiredSnapshot = new ArrayList<>(this.keysById.size());
+            for (KeyEntry existing : this.keysById.values()) {
+                if (existing.kid().equals(nextEntry.kid())) {
+                    continue;
+                }
+                retiredSnapshot.add(existing.kid().equals(previous.kid()) ? retired : existing);
+            }
             if (persistencePath != null) {
                 try {
-                    persistPemBundle(persistencePath, nextPair);
+                    persistPemBundle(persistencePath, nextEntry, retiredSnapshot);
                 } catch (IOException e) {
                     throw new UncheckedIOException("Failed to persist rotated Ed25519 key", e);
                 }
             }
+            this.keysById.put(previous.kid(), retired);
+            this.keysById.put(nextEntry.kid(), nextEntry);
+            this.active = nextEntry;
             return new SigningKey(nextEntry.kid(), ALG_EDDSA, nextEntry.jwk());
         } finally {
             lock.writeLock().unlock();
@@ -317,7 +341,7 @@ public final class LocalEd25519KeyProvider implements KeyProvider {
         }
     }
 
-    private static void verifyKeyPairConsistency(KeyPair kp) {
+    private static boolean isKeyPairConsistent(KeyPair kp) {
         byte[] probe = "sdg-ed25519-keypair-check".getBytes(StandardCharsets.UTF_8);
         try {
             Signature signer = Signature.getInstance(JCA_ALGORITHM);
@@ -328,55 +352,134 @@ public final class LocalEd25519KeyProvider implements KeyProvider {
             Signature verifier = Signature.getInstance(JCA_ALGORITHM);
             verifier.initVerify(kp.getPublic());
             verifier.update(probe);
-            if (!verifier.verify(sig)) {
-                throw new IllegalArgumentException("Ed25519 private and public keys do not match.");
-            }
+            return verifier.verify(sig);
         } catch (GeneralSecurityException e) {
             throw new IllegalArgumentException("Ed25519 keypair verification failed.", e);
         }
     }
 
-    private static KeyPair parsePemBundle(String pem) {
+    private static void verifyKeyPairConsistency(KeyPair kp) {
+        if (!isKeyPairConsistent(kp)) {
+            throw new IllegalArgumentException("Ed25519 private and public keys do not match.");
+        }
+    }
+
+    private static ParsedPemBundle parsePemBundle(String pem) {
         if (pem == null || pem.isBlank()) {
             throw new IllegalArgumentException("PEM bundle must not be blank.");
         }
         byte[] pkcs8 = extractPemBlock(pem, PEM_PRIVATE_BEGIN, PEM_PRIVATE_END);
-        byte[] x509 = extractPemBlock(pem, PEM_PUBLIC_BEGIN, PEM_PUBLIC_END);
-        return decodeKeyPair(pkcs8, x509);
+        List<byte[]> publicBlocks = extractAllPemBlocks(pem, PEM_PUBLIC_BEGIN, PEM_PUBLIC_END);
+        try {
+            KeyFactory kf = KeyFactory.getInstance(JCA_ALGORITHM);
+            PrivateKey priv = kf.generatePrivate(new PKCS8EncodedKeySpec(pkcs8));
+            List<PublicKey> decodedPublicKeys = new ArrayList<>(publicBlocks.size());
+            PublicKey activePub = null;
+            for (byte[] x509 : publicBlocks) {
+                PublicKey pub = kf.generatePublic(new X509EncodedKeySpec(x509));
+                decodedPublicKeys.add(pub);
+                if (activePub == null && isKeyPairConsistent(new KeyPair(pub, priv))) {
+                    activePub = pub;
+                }
+            }
+            if (activePub == null) {
+                throw new IllegalArgumentException("Ed25519 private and public keys do not match.");
+            }
+            KeyEntry activeEntry = createActiveEntry(new KeyPair(activePub, priv));
+            LinkedHashMap<String, KeyEntry> retiredByKid = new LinkedHashMap<>();
+            for (PublicKey pub : decodedPublicKeys) {
+                byte[] rawPub = extractRawPublicKey(pub);
+                String x = Base64.getUrlEncoder().withoutPadding().encodeToString(rawPub);
+                String kid = computeJwkThumbprint(x);
+                if (kid.equals(activeEntry.kid()) || retiredByKid.containsKey(kid)) {
+                    continue;
+                }
+                PublicJwk jwk = new PublicJwk(KTY_OKP, CRV_ED25519, kid, USE_SIG, ALG_EDDSA, x, null, STATUS_VERIFY_ONLY);
+                retiredByKid.put(kid, new KeyEntry(kid, null, pub, jwk));
+            }
+            return new ParsedPemBundle(activeEntry, List.copyOf(retiredByKid.values()));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalArgumentException("Invalid Ed25519 PKCS#8 / X.509 key encoding.", e);
+        }
     }
 
     private static byte[] extractPemBlock(String pem, String beginMarker, String endMarker) {
-        int start = pem.indexOf(beginMarker);
-        int end = pem.indexOf(endMarker);
-        if (start < 0 || end <= start) {
-            throw new IllegalArgumentException("Missing PEM block: " + beginMarker);
-        }
-        String b64 = pem.substring(start + beginMarker.length(), end).replaceAll("\\s+", "");
-        return Base64.getDecoder().decode(b64);
+        return extractAllPemBlocks(pem, beginMarker, endMarker).get(0);
     }
 
-    private static void persistPemBundle(Path keyFile, KeyPair pair) throws IOException {
+    private static List<byte[]> extractAllPemBlocks(String pem, String beginMarker, String endMarker) {
+        List<byte[]> blocks = new ArrayList<>();
+        int cursor = 0;
+        while (true) {
+            int start = pem.indexOf(beginMarker, cursor);
+            if (start < 0) {
+                break;
+            }
+            int end = pem.indexOf(endMarker, start + beginMarker.length());
+            if (end <= start) {
+                throw new IllegalArgumentException("Malformed PEM block: missing " + endMarker);
+            }
+            String b64 = pem.substring(start + beginMarker.length(), end).replaceAll("\\s+", "");
+            blocks.add(Base64.getDecoder().decode(b64));
+            cursor = end + endMarker.length();
+        }
+        if (blocks.isEmpty()) {
+            throw new IllegalArgumentException("Missing PEM block: " + beginMarker);
+        }
+        return blocks;
+    }
+
+    private static void persistPemBundle(
+            Path keyFile,
+            KeyEntry activeEntry,
+            Collection<KeyEntry> retiredEntries
+    ) throws IOException {
         Path parent = keyFile.getParent();
         if (parent != null) {
             Files.createDirectories(parent);
         }
         Base64.Encoder mime = Base64.getMimeEncoder(64, new byte[]{'\n'});
-        String pem = PEM_PRIVATE_BEGIN + "\n"
-                + mime.encodeToString(pair.getPrivate().getEncoded()) + "\n"
-                + PEM_PRIVATE_END + "\n"
-                + PEM_PUBLIC_BEGIN + "\n"
-                + mime.encodeToString(pair.getPublic().getEncoded()) + "\n"
-                + PEM_PUBLIC_END + "\n";
-        Files.writeString(
-                keyFile, pem, StandardCharsets.UTF_8,
-                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE
-        );
+        StringBuilder pem = new StringBuilder();
+        pem.append(PEM_PRIVATE_BEGIN).append('\n')
+                .append(mime.encodeToString(activeEntry.privateKey().getEncoded())).append('\n')
+                .append(PEM_PRIVATE_END).append('\n')
+                .append(PEM_PUBLIC_BEGIN).append('\n')
+                .append(mime.encodeToString(activeEntry.publicKey().getEncoded())).append('\n')
+                .append(PEM_PUBLIC_END).append('\n');
+
+        Set<String> seenKids = new HashSet<>();
+        seenKids.add(activeEntry.kid());
+        if (retiredEntries != null) {
+            for (KeyEntry retired : retiredEntries) {
+                if (retired == null || !seenKids.add(retired.kid())) {
+                    continue;
+                }
+                pem.append(PEM_PUBLIC_BEGIN).append('\n')
+                        .append(mime.encodeToString(retired.publicKey().getEncoded())).append('\n')
+                        .append(PEM_PUBLIC_END).append('\n');
+            }
+        }
+
+        Path targetDir = parent != null ? parent : keyFile.toAbsolutePath().getParent();
+        Path tmpFile = targetDir != null
+                ? Files.createTempFile(targetDir, ".sdg-key-", ".tmp")
+                : Files.createTempFile(".sdg-key-", ".tmp");
         try {
-            Set<PosixFilePermission> ownerOnly = EnumSet.of(
-                    PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
-            Files.setPosixFilePermissions(keyFile, ownerOnly);
-        } catch (UnsupportedOperationException ignored) {
-            // Non-POSIX filesystems (e.g. Windows)
+            Files.writeString(tmpFile, pem.toString(), StandardCharsets.UTF_8);
+            try {
+                Set<PosixFilePermission> ownerOnly = EnumSet.of(
+                        PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
+                Files.setPosixFilePermissions(tmpFile, ownerOnly);
+            } catch (UnsupportedOperationException ignored) {
+                // Non-POSIX filesystems (e.g. Windows)
+            }
+            try {
+                Files.move(tmpFile, keyFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmpFile, keyFile, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(tmpFile);
         }
     }
 }

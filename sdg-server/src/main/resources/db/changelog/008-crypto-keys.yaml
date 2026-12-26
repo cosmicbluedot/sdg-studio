@@ -1,0 +1,60 @@
+databaseChangeLog:
+  # Multi-Replica DB-Backed JWKS & Signing Key Ring (Apache License 2.0)
+  # Portable across PostgreSQL, MySQL 8+, SQL Server, IBM DB2 LUW/z/OS, Oracle, and H2:
+  #  - All identifiers <= 28 chars, lowercase snake_case, zero SQL reserved words
+  #  - IDs use VARCHAR(128)/VARCHAR(64)/VARCHAR(16); JSON/PEM blobs use CLOB; timestamps use BIGINT
+
+  - changeSet:
+      id: 019-create-sdg-crypto-keys
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_crypto_keys
+            columns:
+              - column:
+                  name: key_id
+                  type: VARCHAR(128)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: key_scope
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: algorithm
+                  type: VARCHAR(16)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: key_status
+                  type: VARCHAR(16)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: public_jwk_json
+                  type: CLOB
+                  constraints:
+                    nullable: false
+              - column:
+                  name: private_key_enc
+                  type: CLOB
+              - column:
+                  name: created_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: rotated_at
+                  type: BIGINT
+        - createIndex:
+            tableName: sdg_crypto_keys
+            indexName: idx_sdg_ckeys_scope_stat
+            columns:
+              - column:
+                  name: key_scope
+              - column:
+                  name: key_status
+              - column:
+                  name: created_at

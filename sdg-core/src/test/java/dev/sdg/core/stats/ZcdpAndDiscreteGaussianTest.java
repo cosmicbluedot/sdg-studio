@@ -269,6 +269,24 @@ class ZcdpAndDiscreteGaussianTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void jointExpQuantilesIsotonicNonDecreasingEnforcesPavaL2Projection() {
+        assertThatThrownBy(() -> JointExpQuantiles.isotonicNonDecreasing(null))
+                .isInstanceOf(NullPointerException.class);
+        assertThat(JointExpQuantiles.isotonicNonDecreasing(new double[0])).isEmpty();
+        assertThat(JointExpQuantiles.isotonicNonDecreasing(new double[]{5.0})).containsExactly(5.0);
+        assertThat(JointExpQuantiles.isotonicNonDecreasing(new double[]{1.0, 2.0, 2.0, 5.0}))
+                .containsExactly(1.0, 2.0, 2.0, 5.0);
+
+        double[] projected = JointExpQuantiles.isotonicNonDecreasing(new double[]{4.0, 2.0, 1.0, 5.0, 3.0});
+        assertThat(projected).hasSize(5);
+        assertThat(projected[0]).isCloseTo(7.0 / 3.0, within(1e-12));
+        assertThat(projected[1]).isCloseTo(7.0 / 3.0, within(1e-12));
+        assertThat(projected[2]).isCloseTo(7.0 / 3.0, within(1e-12));
+        assertThat(projected[3]).isCloseTo(4.0, within(1e-12));
+        assertThat(projected[4]).isCloseTo(4.0, within(1e-12));
+    }
+
     // -------------------------------------------------------------------------
     // End-to-End Schema-wide zCDP Ledger, Privatized Cardinalities & Envelope JSON
     // -------------------------------------------------------------------------
@@ -335,6 +353,66 @@ class ZcdpAndDiscreteGaussianTest {
             CardinalityEstimate dpCard = findTable(dpProfile, "TXN").cardinalities().getFirst();
             assertThat(dpCard.max()).isLessThan(100); // 500-txn whale never leaks raw
             assertThat(dpCard.max()).isGreaterThanOrEqualTo(dpCard.min());
+        }
+    }
+
+    @Test
+    void dpCardinalityHistogramPostProcessesOverdispersionAndSuppressesWhaleMoments() throws Exception {
+        String url = "jdbc:h2:mem:zcdp_card_hist_" + System.nanoTime() + ";DB_CLOSE_DELAY=-1";
+        try (Connection conn = DriverManager.getConnection(url, "sa", "");
+             Statement st = conn.createStatement()) {
+            st.execute("CREATE SCHEMA OPS");
+            st.execute("CREATE TABLE OPS.CUSTOMER (ID INT PRIMARY KEY)");
+            st.execute("""
+                    CREATE TABLE OPS.EVENT (
+                        ID INT AUTO_INCREMENT PRIMARY KEY,
+                        CUSTOMER_ID INT NOT NULL,
+                        FOREIGN KEY (CUSTOMER_ID) REFERENCES OPS.CUSTOMER (ID)
+                    )
+                    """);
+            // 2,000 parents: 1,600 normal parents have 1..3 events, 399 burst parents have 10..15 events,
+            // and 1 extreme whale parent has 5,000 events.
+            try (PreparedStatement pc = conn.prepareStatement("INSERT INTO OPS.CUSTOMER VALUES (?)");
+                 PreparedStatement pe = conn.prepareStatement("INSERT INTO OPS.EVENT (CUSTOMER_ID) VALUES (?)")) {
+                for (int c = 1; c <= 2_000; c++) {
+                    pc.setInt(1, c);
+                    pc.addBatch();
+                    int nEvents = (c == 2_000) ? 5_000 : (c <= 1_600 ? 1 + (c % 2) : 12 + (c % 2));
+                    for (int k = 0; k < nEvents; k++) {
+                        pe.setInt(1, c);
+                        pe.addBatch();
+                    }
+                    if (c % 200 == 0) {
+                        pc.executeBatch();
+                        pe.executeBatch();
+                    }
+                }
+                pc.executeBatch();
+                pe.executeBatch();
+            }
+
+            SchemaModel schema = new JdbcSchemaIntrospector().introspect(conn, DialectType.GENERIC, List.of("OPS"));
+            ZeroPiiJdbcProfiler profiler = new ZeroPiiJdbcProfiler();
+
+            StatisticalProfile rawProfile = profiler.profileSchema(conn, schema, PrivacySettings.defaults());
+            CardinalityEstimate rawCard = findTable(rawProfile, "EVENT").cardinalities().getFirst();
+            assertThat(rawCard.max()).isEqualTo(5_000);
+            assertThat(rawCard.variance()).isGreaterThan(10_000.0);
+
+            StatisticalProfile dpProfile = profiler.profileSchema(
+                    conn, schema, PrivacySettings.withDifferentialPrivacy(4.0, 5, 2_000, 42L)
+            );
+            ZcdpReceipt receipt = dpProfile.privacyEnvelope().zcdpReceipt();
+            assertThat(receipt).isNotNull();
+            assertThat(receipt.rhoSpent()).isGreaterThan(0.0).isLessThanOrEqualTo(receipt.rhoTotal() + 1e-12);
+
+            CardinalityEstimate dpCard = findTable(dpProfile, "EVENT").cardinalities().getFirst();
+            assertThat(dpCard.max()).isLessThan(100);
+            assertThat(dpCard.max()).isGreaterThan(dpCard.min());
+            assertThat(dpCard.mean()).isBetween(1.5, 10.0);
+            assertThat(dpCard.variance()).isBetween(2.0, 80.0);
+            assertThat(dpCard.recommendedDistribution()).isEqualTo("NEGATIVE_BINOMIAL");
+            assertThat(dpCard.dispersion()).isNotNull().isPositive();
         }
     }
 

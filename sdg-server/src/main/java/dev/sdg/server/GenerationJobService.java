@@ -12,12 +12,7 @@ import dev.sdg.server.jobs.RunEventBroadcaster;
 import dev.sdg.server.security.AuthorizationService;
 import dev.sdg.server.security.Permission;
 import dev.sdg.server.security.SdgPrincipal;
-import dev.sdg.server.storage.ArtifactStore;
-import dev.sdg.server.storage.AuditStore;
-import dev.sdg.server.storage.ContentHashing;
-import dev.sdg.server.storage.IdempotencyStore;
-import dev.sdg.server.storage.RunRecord;
-import dev.sdg.server.storage.RunStore;
+import dev.sdg.server.storage.*;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -40,15 +35,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
-import java.util.Map;
-import java.util.NoSuchElementException;
-import java.util.Optional;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Semaphore;
+import java.util.*;
+import java.util.concurrent.*;
 
 /**
  * Facade coordinating asynchronous generation, Copy &amp; Mask migrations, cooperative cancellation,
@@ -236,6 +224,61 @@ public class GenerationJobService {
                 .toList();
     }
 
+    public CursorPage<ApiDtos.RunStatusResponse> listRunsPage(String workspaceFilter, String cursor, Integer limit) {
+        int effLimit = limit == null ? CursorPage.DEFAULT_LIMIT : Math.clamp(limit, 1, CursorPage.MAX_LIMIT);
+        int dbOffset = CursorPage.decodeOffset(cursor);
+        if (workspaceFilter != null && !workspaceFilter.isBlank()) {
+            String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceFilter);
+            authz.requirePermission(safeWs, Permission.RUN_READ);
+            return buildSimpleRunsPage(safeWs, dbOffset, effLimit);
+        }
+        SdgPrincipal caller = authz.currentPrincipalOptional().orElse(null);
+        boolean unfilteredAdmin = props.auth().isNone()
+                || (caller != null && caller.authMethod() != SdgPrincipal.AuthMethod.API_TOKEN && caller.appAdmin());
+        if (unfilteredAdmin) {
+            return buildSimpleRunsPage(null, dbOffset, effLimit);
+        }
+        Map<String, Boolean> readCache = new HashMap<>();
+        int total = 0;
+        for (Map.Entry<String, Integer> e : runStore.countRunsByWorkspace().entrySet()) {
+            if (readCache.computeIfAbsent(e.getKey(), ws -> authz.hasPermission(ws, Permission.RUN_READ))) {
+                total += e.getValue();
+            }
+        }
+        if (total == 0) return new CursorPage<>(List.of(), null, false, 0);
+        List<ApiDtos.RunStatusResponse> collected = new ArrayList<>(effLimit + 1);
+        int batchSize = Math.clamp(effLimit * 2, 100, CursorPage.MAX_LIMIT);
+        int scanOffset = dbOffset;
+        int nextDbOffset = dbOffset;
+        while (collected.size() <= effLimit) {
+            List<RunRecord> batch = runStore.findPage(null, scanOffset, batchSize);
+            if (batch.isEmpty()) break;
+            for (int i = 0; i < batch.size(); i++) {
+                RunRecord r = batch.get(i);
+                if (readCache.computeIfAbsent(r.workspace(), ws -> authz.hasPermission(ws, Permission.RUN_READ))) {
+                    collected.add(r.toResponse());
+                    if (collected.size() == effLimit) nextDbOffset = scanOffset + i + 1;
+                    else if (collected.size() > effLimit) break;
+                }
+            }
+            if (batch.size() < batchSize) break;
+            scanOffset += batch.size();
+        }
+        boolean hasMore = collected.size() > effLimit;
+        List<ApiDtos.RunStatusResponse> page = hasMore ? List.copyOf(collected.subList(0, effLimit)) : List.copyOf(collected);
+        return new CursorPage<>(page, hasMore ? CursorPage.encodeOffset(nextDbOffset) : null, hasMore, total);
+    }
+
+    private CursorPage<ApiDtos.RunStatusResponse> buildSimpleRunsPage(String safeWs, int offset, int limit) {
+        int total = runStore.countRuns(safeWs);
+        if (offset >= total) return new CursorPage<>(List.of(), null, false, total);
+        List<ApiDtos.RunStatusResponse> page = runStore.findPage(safeWs, offset, limit).stream()
+                .map(RunRecord::toResponse).toList();
+        int nextOffset = offset + page.size();
+        boolean hasMore = nextOffset < total && !page.isEmpty();
+        return new CursorPage<>(page, hasMore ? CursorPage.encodeOffset(nextOffset) : null, hasMore, total);
+    }
+
     public void removeRunsForWorkspace(String workspaceName) {
         runStore.deleteForWorkspace(workspaceName);
     }
@@ -266,6 +309,14 @@ public class GenerationJobService {
         RunRecord record = requireRun(runId);
         authz.requirePermission(record.workspace(), Permission.RUN_READ);
         return runStore.openArtifact(runId, relativeFile);
+    }
+
+    public ArtifactStore.ArtifactStream openArtifactRange(
+            String runId, String relativeFile, long startInclusive, long endInclusive
+    ) throws IOException {
+        RunRecord record = requireRun(runId);
+        authz.requirePermission(record.workspace(), Permission.RUN_READ);
+        return runStore.openArtifactRange(runId, relativeFile, startInclusive, endInclusive);
     }
 
     public void streamRunZip(String runId, OutputStream out) throws IOException {
@@ -429,11 +480,8 @@ public class GenerationJobService {
 
     private void acquireRunSlot() {
         if (!runSlots.tryAcquire()) {
-            throw new ResponseStatusException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "Maximum concurrent runs (" + props.effectiveMaxConcurrentRuns()
-                            + ") reached. Retry once an active run finishes."
-            );
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "Maximum concurrent runs (" + props.effectiveMaxConcurrentRuns() + ") reached. Retry once an active run finishes.");
         }
     }
 
@@ -441,13 +489,9 @@ public class GenerationJobService {
         Optional<IdempotencyStore.StoredResponse> found = idempotencyStore.find(scope, key);
         if (found.isEmpty()) return Optional.empty();
         IdempotencyStore.StoredResponse stored = found.get();
-        if (!MessageDigest.isEqual(
-                stored.requestHash().getBytes(StandardCharsets.UTF_8),
-                reqHash.getBytes(StandardCharsets.UTF_8))) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Idempotency-Key '" + key + "' was already used with a different request payload."
-            );
+        if (!MessageDigest.isEqual(stored.requestHash().getBytes(StandardCharsets.UTF_8), reqHash.getBytes(StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Idempotency-Key '" + key + "' was already used with a different request payload.");
         }
         try {
             ApiDtos.RunStatusResponse cached = mapper.readValue(stored.responseJson(), ApiDtos.RunStatusResponse.class);
@@ -482,14 +526,8 @@ public class GenerationJobService {
     }
 
     private static void runWithRequestId(String reqId, Runnable task) {
-        if (reqId != null && !reqId.isBlank()) {
-            MDC.put(RequestIdFilter.MDC_KEY, reqId);
-        }
-        try {
-            task.run();
-        } finally {
-            MDC.remove(RequestIdFilter.MDC_KEY);
-        }
+        if (reqId != null && !reqId.isBlank()) MDC.put(RequestIdFilter.MDC_KEY, reqId);
+        try { task.run(); } finally { MDC.remove(RequestIdFilter.MDC_KEY); }
     }
 
     private RunRecord requireRun(String runId) {

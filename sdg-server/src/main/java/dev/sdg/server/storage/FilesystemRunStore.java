@@ -71,6 +71,9 @@ public class FilesystemRunStore implements RunStore {
     @Override
     public void persist(RunRecord record) {
         runs.put(record.runId(), record);
+        if (record.outputDir() == null) {
+            return;
+        }
         try {
             Map<String, String> manifestStrings = new LinkedHashMap<>();
             record.manifestsByDataSource().forEach((k, p) -> manifestStrings.put(k, p.toAbsolutePath().toString()));
@@ -107,8 +110,46 @@ public class FilesystemRunStore implements RunStore {
         return runs.values().stream()
                 .filter(r -> workspaceFilter == null || workspaceFilter.isBlank()
                         || r.workspace().equalsIgnoreCase(workspaceFilter))
-                .sorted(Comparator.comparing(RunRecord::startedAt).reversed())
+                .sorted(Comparator.comparing(RunRecord::startedAt).thenComparing(RunRecord::runId).reversed())
                 .toList();
+    }
+
+    @Override
+    public List<RunRecord> findPage(String workspaceFilter, int offset, int limit) {
+        if (limit <= 0) return List.of();
+        int safeOffset = Math.max(0, offset);
+        return runs.values().stream()
+                .filter(r -> workspaceFilter == null || workspaceFilter.isBlank()
+                        || r.workspace().equalsIgnoreCase(workspaceFilter))
+                .sorted(Comparator.comparing(RunRecord::startedAt).thenComparing(RunRecord::runId).reversed())
+                .skip(safeOffset)
+                .limit(limit)
+                .toList();
+    }
+
+    @Override
+    public int countRuns(String workspaceFilter) {
+        if (workspaceFilter == null || workspaceFilter.isBlank()) {
+            return runs.size();
+        }
+        int count = 0;
+        for (RunRecord r : runs.values()) {
+            if (r.workspace().equalsIgnoreCase(workspaceFilter)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    @Override
+    public Map<String, Integer> countRunsByWorkspace() {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (RunRecord r : runs.values()) {
+            if (r.workspace() != null) {
+                counts.merge(r.workspace(), 1, Integer::sum);
+            }
+        }
+        return counts;
     }
 
     @Override
@@ -145,6 +186,26 @@ public class FilesystemRunStore implements RunStore {
                 record.runId(),
                 record.outputDir(),
                 relativeFile
+        );
+    }
+
+    @Override
+    public ArtifactStore.ArtifactStream openArtifactRange(
+            String runId,
+            String relativeFile,
+            long startInclusive,
+            long endInclusive
+    ) throws IOException {
+        ArtifactStore.validateByteRange(startInclusive, endInclusive);
+        RunRecord record = runs.get(runId);
+        if (record == null) throw new NoSuchElementException("Run not found: " + runId);
+        return artifactStore.openArtifactRange(
+                WorkspaceService.sanitizeWorkspaceName(record.workspace()),
+                record.runId(),
+                record.outputDir(),
+                relativeFile,
+                startInclusive,
+                endInclusive
         );
     }
 
