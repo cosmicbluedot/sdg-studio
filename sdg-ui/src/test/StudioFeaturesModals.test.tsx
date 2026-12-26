@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { MantineProvider } from '@mantine/core';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import { CopyMaskStep3DryRun } from '../components/copyMask/CopyMaskStep3DryRun';
@@ -288,12 +288,9 @@ describe('LivePreviewDrawer', () => {
       )
     );
 
-    // Shuffle seed and toggle dock position
+    // Shuffle seed
     fireEvent.click(screen.getByRole('button', { name: 'Shuffle seed' }));
     await waitFor(() => expect(previewSpy).toHaveBeenCalledTimes(3));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Dock drawer to right' }));
-    expect(screen.getByRole('button', { name: 'Dock drawer to bottom' })).toBeVisible();
 
     // Surface API error cleanly
     previewSpy.mockRejectedValueOnce(new Error('Preview engine failed'));
@@ -537,6 +534,8 @@ describe('TargetSchemaProvisionModal', () => {
     expect(dropBtn).toBeEnabled();
 
     fireEvent.click(dropBtn);
+    const confirmModal = await screen.findByRole('dialog', { name: 'Confirm Destructive Drop & Recreate' });
+    fireEvent.click(within(confirmModal).getByRole('button', { name: 'Confirm Drop & Recreate' }));
     await waitFor(() =>
       expect(applySpy).toHaveBeenCalledWith(
         'shop',

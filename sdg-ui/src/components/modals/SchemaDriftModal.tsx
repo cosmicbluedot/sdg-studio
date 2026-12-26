@@ -1,10 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
 import { Alert, Badge, Button, Divider, Group, Loader, ScrollArea, Stack, Text } from '@mantine/core';
 import { AlertTriangle, CheckCircle2, Wrench } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
-import { withStableKeys } from '../../utils/listKeys';
-import { RuleExamplePopover } from '../RuleExamplePopover';
-import { StudioDrawer } from '../ui';
 import {
   formatTableId,
   type ImpactedRule,
@@ -12,6 +9,9 @@ import {
   type SchemaDiff,
   type ValidationIssue,
 } from '../../types';
+import { withStableKeys } from '../../utils/listKeys';
+import { RuleExamplePopover } from '../RuleExamplePopover';
+import { StudioDrawer } from '../ui';
 
 interface SchemaDriftModalProps {
   workspace?: string | null;

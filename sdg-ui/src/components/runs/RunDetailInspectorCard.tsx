@@ -13,6 +13,7 @@ import {
   Title,
 } from '@mantine/core';
 import { Check, Copy, FileSpreadsheet, Play, ShieldAlert } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { formatRunTitle, isCopyMaskRun, type RunStatusResponse } from '../../types';
 import { RunDownloadsPanel, RunHeaderActionButtons, RunRollbackPanel } from './RunArtifactsAndModals';
 import { RunStatusBadge } from './RunHistoryList';
@@ -39,6 +40,14 @@ export function RunDetailInspectorCard({
   onInspectArtifact,
   onRollback,
 }: RunDetailInspectorCardProps) {
+  const [activeTab, setActiveTab] = useState<string>('quality');
+
+  useEffect(() => {
+    if (activeTab === 'rollback' && !selectedRun?.hasManifest) {
+      setActiveTab('quality');
+    }
+  }, [activeTab, selectedRun?.hasManifest]);
+
   return (
     <Card withBorder shadow="xs" padding="md" h="100%">
       {!selectedRun ? (
@@ -131,8 +140,8 @@ export function RunDetailInspectorCard({
             </Alert>
           )}
 
-          <Tabs defaultValue="quality">
-            <Tabs.List mb="md">
+          <Tabs value={activeTab} onChange={(v) => setActiveTab(v ?? 'quality')}>
+            <Tabs.List mb="md" className="sdg-tabs-strip">
               <Tabs.Tab value="quality">Quality Report</Tabs.Tab>
               <Tabs.Tab value="downloads">
                 Downloads ({selectedRun.fileDetails?.length ?? selectedRun.exportedFiles.length})

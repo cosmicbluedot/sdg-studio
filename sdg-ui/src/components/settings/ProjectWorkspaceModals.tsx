@@ -1,4 +1,5 @@
-import { Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Stack, Text, TextInput } from '@mantine/core';
+import { StudioDrawer } from '../ui';
 
 interface ProjectWorkspaceModalsProps {
   workspace: string;
@@ -33,7 +34,27 @@ export function ProjectWorkspaceModals({
 }: ProjectWorkspaceModalsProps) {
   return (
     <>
-      <Modal opened={renameModalOpen} onClose={onRenameClose} title="Rename Project" size="sm">
+      <StudioDrawer
+        opened={renameModalOpen}
+        onClose={onRenameClose}
+        tier="narrow"
+        title="Rename Project"
+        footer={
+          <>
+            <Button size="xs" variant="default" onClick={onRenameClose}>
+              Cancel
+            </Button>
+            <Button
+              size="xs"
+              loading={renaming}
+              disabled={!renameValue.trim() || renameValue.trim() === workspace}
+              onClick={onRenameSubmit}
+            >
+              Rename Project
+            </Button>
+          </>
+        }
+      >
         <Stack gap="sm">
           <Text size="xs" c="dimmed">
             Updates project ID across all metadata tables (files, revisions, memberships, runs, and API tokens)
@@ -46,23 +67,25 @@ export function ProjectWorkspaceModals({
             onChange={(e) => onRenameValueChange(e.currentTarget.value)}
             placeholder="new-project-name"
           />
-          <Group justify="flex-end" gap="xs">
-            <Button size="xs" variant="default" onClick={onRenameClose}>
+        </Stack>
+      </StudioDrawer>
+
+      <StudioDrawer
+        opened={cloneModalOpen}
+        onClose={onCloneClose}
+        tier="narrow"
+        title="Duplicate Project"
+        footer={
+          <>
+            <Button size="xs" variant="default" onClick={onCloneClose}>
               Cancel
             </Button>
-            <Button
-              size="xs"
-              loading={renaming}
-              disabled={!renameValue.trim() || renameValue.trim() === workspace}
-              onClick={onRenameSubmit}
-            >
-              Rename Project
+            <Button size="xs" color="indigo" loading={cloning} disabled={!cloneValue.trim()} onClick={onCloneSubmit}>
+              Duplicate Project
             </Button>
-          </Group>
-        </Stack>
-      </Modal>
-
-      <Modal opened={cloneModalOpen} onClose={onCloneClose} title="Duplicate Project" size="sm">
+          </>
+        }
+      >
         <Stack gap="sm">
           <Text size="xs" c="dimmed">
             Creates a new private copy of <strong>{workspace}</strong>&apos;s YAML, DDLs, and CSVs with you as its
@@ -75,16 +98,8 @@ export function ProjectWorkspaceModals({
             onChange={(e) => onCloneValueChange(e.currentTarget.value)}
             placeholder={`${workspace}-copy`}
           />
-          <Group justify="flex-end" gap="xs">
-            <Button size="xs" variant="default" onClick={onCloneClose}>
-              Cancel
-            </Button>
-            <Button size="xs" color="indigo" loading={cloning} disabled={!cloneValue.trim()} onClick={onCloneSubmit}>
-              Duplicate Project
-            </Button>
-          </Group>
         </Stack>
-      </Modal>
+      </StudioDrawer>
     </>
   );
 }

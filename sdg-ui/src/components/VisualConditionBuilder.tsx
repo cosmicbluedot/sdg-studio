@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
 import { Group, SegmentedControl, Select, Switch, Text, TextInput } from '@mantine/core';
+import { useMemo, useState } from 'react';
 
 export interface ParentColumnSource {
   /** FK source column name on child table (e.g. 'plan_id') */

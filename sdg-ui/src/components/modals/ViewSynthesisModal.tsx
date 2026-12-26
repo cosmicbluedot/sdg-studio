@@ -73,10 +73,16 @@ export function ViewSynthesisModal({
     setLoadedLiveViewName(null);
   }, [workspace]);
 
+  function handleViewSqlChange(nextSql: string) {
+    setViewSql(nextSql);
+    setResult(null);
+  }
+
   function handleLoadSample() {
     setInputMode('paste');
     setLoadedLiveViewName(null);
     setViewSql(buildSampleViewSql(tables));
+    setResult(null);
     setError(null);
   }
 
@@ -225,7 +231,7 @@ export function ViewSynthesisModal({
             maxRows={10}
             autosize
             value={viewSql}
-            onChange={(e) => setViewSql(e.currentTarget.value)}
+            onChange={(e) => handleViewSqlChange(e.currentTarget.value)}
             styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12 } }}
           />
         ) : (
@@ -239,6 +245,7 @@ export function ViewSynthesisModal({
               onSelectViewSql={(qualifiedName, sql) => {
                 setLoadedLiveViewName(qualifiedName);
                 setViewSql(sql);
+                setResult(null);
                 setError(null);
               }}
             />
@@ -290,7 +297,10 @@ export function ViewSynthesisModal({
                 size="xs"
                 aria-label="View synthesis apply mode"
                 value={applyMode}
-                onChange={(v) => setApplyMode(v as ViewApplyMode)}
+                onChange={(v) => {
+                  setApplyMode(v as ViewApplyMode);
+                  setResult(null);
+                }}
                 data={[
                   { value: 'MERGE_PROJECT_RULES', label: 'Apply to Project Rules' },
                   { value: 'SAVE_SCENARIO', label: 'Save as Named Scenario' },
@@ -306,7 +316,10 @@ export function ViewSynthesisModal({
                   label="Scenario Name"
                   placeholder="e.g. active_vip_orders"
                   value={scenarioName}
-                  onChange={(e) => setScenarioName(e.currentTarget.value)}
+                  onChange={(e) => {
+                    setScenarioName(e.currentTarget.value);
+                    setResult(null);
+                  }}
                 />
                 <NumberInput
                   size="xs"

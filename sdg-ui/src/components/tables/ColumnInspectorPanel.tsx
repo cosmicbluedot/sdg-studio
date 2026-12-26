@@ -1,11 +1,9 @@
-import { useState } from 'react';
 import {
   ActionIcon,
   Badge,
   Button,
   Card,
   Divider,
-  Drawer,
   Group,
   Loader,
   Select,
@@ -16,10 +14,11 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { Plus, RefreshCw, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
+import { useState } from 'react';
 import {
-  formatSqlTableName,
   type ColumnDef,
   type ColumnRuleConfig,
+  formatSqlTableName,
   type GeneratorType,
   type PreviewResponse,
   type TableConfig,
@@ -27,8 +26,9 @@ import {
   type ValidationIssue,
   type ValidationQuickFix,
 } from '../../types';
-import { formatSqlType } from '../../utils/sqlTypeFormat';
 import { withStableKeys } from '../../utils/listKeys';
+import { formatSqlType } from '../../utils/sqlTypeFormat';
+import { StudioDrawer } from '../ui';
 import { ValidationIssuesBanner } from '../ValidationIssuesBanner';
 import { formatSpelToPlainEnglish, VisualConditionBuilder } from '../VisualConditionBuilder';
 import { ColumnGeneratorControls, defaultWeightedMixVariants } from './ColumnGeneratorControls';
@@ -53,6 +53,7 @@ export interface ColumnInspectorPanelProps {
   onResetColumnRule: (colName: string) => void;
   onUpdateTableConfig: (patch: Partial<TableConfig>) => void;
   onAddColumnCheck: (name: string, expression: string) => void;
+  onRemoveColumnCheck?: (idx: number) => void;
   onClose: () => void;
 }
 
@@ -75,6 +76,7 @@ export function ColumnInspectorPanel({
   onResetColumnRule,
   onUpdateTableConfig,
   onAddColumnCheck,
+  onRemoveColumnCheck,
   onClose,
 }: ColumnInspectorPanelProps) {
   const [colCheckExpr, setColCheckExpr] = useState('');
@@ -86,7 +88,7 @@ export function ColumnInspectorPanel({
     setColCheckName('');
   }
 
-  function renderInspectorBody(col: ColumnDef, rule: ColumnRuleConfig, inDrawer: boolean) {
+  function renderInspectorBody(col: ColumnDef, rule: ColumnRuleConfig) {
     const colLower = col.name.toLowerCase();
     const matchingRowChecks = (tableCfg.rowInvariants ?? [])
       .map((ri, idx) => ({ ri, idx }))
@@ -145,7 +147,7 @@ export function ColumnInspectorPanel({
             </Group>
             <Tooltip label="Regenerate sample preview" withArrow>
               <ActionIcon
-                size="xs"
+                size="sm"
                 variant="subtle"
                 color="gray"
                 aria-label="Refresh sample values"
@@ -198,7 +200,7 @@ export function ColumnInspectorPanel({
 
         {templateNames.length > 0 && (
           <Select
-            size={inDrawer ? 'sm' : 'xs'}
+            size="xs"
             label="Reusable Rule Template (optional)"
             clearable
             placeholder="None (configure directly below)"
@@ -209,7 +211,7 @@ export function ColumnInspectorPanel({
         )}
 
         <Select
-          size={inDrawer ? 'sm' : 'xs'}
+          size="xs"
           label="Value Generator"
           data={GENERATOR_OPTIONS}
           value={rule.type ?? 'AUTO'}
@@ -279,7 +281,7 @@ export function ColumnInspectorPanel({
               justify="space-between"
               px="xs"
               py={6}
-              style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
+              style={{ border: '1px solid var(--sdg-border)', borderRadius: 6 }}
             >
               <div>
                 <Text size="xs" fw={600}>
@@ -292,15 +294,19 @@ export function ColumnInspectorPanel({
               {canEdit && (
                 <ActionIcon
                   className="sdg-danger-hover"
-                  size="xs"
+                  size="sm"
                   variant="subtle"
                   color="gray"
                   aria-label="Remove check"
-                  onClick={() =>
-                    onUpdateTableConfig({
-                      rowInvariants: (tableCfg.rowInvariants ?? []).filter((_, i) => i !== idx),
-                    })
-                  }
+                  onClick={() => {
+                    if (onRemoveColumnCheck) {
+                      onRemoveColumnCheck(idx);
+                    } else {
+                      onUpdateTableConfig({
+                        rowInvariants: (tableCfg.rowInvariants ?? []).filter((_, i) => i !== idx),
+                      });
+                    }
+                  }}
                 >
                   <Trash2 size={12} />
                 </ActionIcon>
@@ -386,7 +392,7 @@ export function ColumnInspectorPanel({
 
   return (
     <>
-      {/* Viewport-Docked Non-Modal Column Inspector (desktop >= 1180px — full viewport height, single internal scroll, pinned footer!) */}
+      {/* Viewport-Docked Non-Modal Column Inspector (desktop >= 1360px — full viewport height, single internal scroll, pinned footer!) */}
       {editingCol && isWideStudio && isColumnsTab && (
         <aside className="sdg-studio-inspector" aria-label={`Column inspector for ${editingCol.name}`}>
           <Group justify="space-between" px="md" py="sm" className="sdg-studio-inspector-header">
@@ -403,43 +409,34 @@ export function ColumnInspectorPanel({
               <X size={15} />
             </ActionIcon>
           </Group>
-          <div className="sdg-studio-inspector-body">{renderInspectorBody(editingCol, editingRule, false)}</div>
+          <div className="sdg-studio-inspector-body">{renderInspectorBody(editingCol, editingRule)}</div>
           <div className="sdg-studio-inspector-footer">{renderInspectorFooter(editingCol, false)}</div>
         </aside>
       )}
 
-      {/* Slide-Out Column Rule Editor Drawer (mounted ONLY on narrower viewports < 1180px or outside Columns tab) */}
-      {(!isWideStudio || !isColumnsTab) && (
-        <Drawer
+      {/* Slide-Out Column Rule Editor Drawer (mounted ONLY on narrower viewports < 1360px while on Columns tab) */}
+      {!isWideStudio && isColumnsTab && (
+        <StudioDrawer
           opened={editingCol != null}
           onClose={handleClose}
-          position="right"
-          size="lg"
-          styles={{
-            content: { display: 'flex', flexDirection: 'column' },
-            body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: 0 },
-          }}
-          title={
+          tier="narrow"
+          fillHeight
+          bodyPadding={0}
+          icon={<SlidersHorizontal size={16} aria-hidden="true" />}
+          title={editingCol?.name ?? 'Column Inspector'}
+          badge={
             editingCol ? (
-              <Group gap="xs">
-                <SlidersHorizontal size={16} />
-                <Text fw={700} size="md">
-                  {editingCol.name}
-                </Text>
-                <Badge size="xs" variant="light" color="gray" ff="monospace">
-                  {formatSqlType(editingCol)}
-                </Badge>
-              </Group>
+              <Badge size="xs" variant="light" color="gray" ff="monospace">
+                {formatSqlType(editingCol)}
+              </Badge>
             ) : null
           }
+          footer={editingCol ? renderInspectorFooter(editingCol, true) : undefined}
         >
           {editingCol && (
-            <>
-              <div className="sdg-studio-inspector-body">{renderInspectorBody(editingCol, editingRule, true)}</div>
-              <div className="sdg-studio-inspector-footer">{renderInspectorFooter(editingCol, true)}</div>
-            </>
+            <div className="sdg-studio-inspector-body">{renderInspectorBody(editingCol, editingRule)}</div>
           )}
-        </Drawer>
+        </StudioDrawer>
       )}
     </>
   );

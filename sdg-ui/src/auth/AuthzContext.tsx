@@ -1,5 +1,5 @@
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { Fieldset } from '@mantine/core';
+import { createContext, type ReactNode, useContext, useMemo } from 'react';
 import type { GlobalPermission, ProjectPermission, ProjectRole } from '../types';
 
 /**

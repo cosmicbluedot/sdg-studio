@@ -1,5 +1,5 @@
-import { useState } from 'react';
 import type React from 'react';
+import { useState } from 'react';
 
 export function useSidebarResize(defaultWidth = 240, minWidth = 200, maxWidth = 380) {
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {

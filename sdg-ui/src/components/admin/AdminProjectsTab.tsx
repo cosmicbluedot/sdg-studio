@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActionIcon,
   Badge,
   Button,
   Group,
   Loader,
-  Modal,
   Paper,
   Select,
   Stack,
@@ -16,8 +14,10 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { ChevronRight, Edit3, Search, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { AdminProjectSummaryRow, PageResponse } from '../../types';
+import { StudioConfirmModal, StudioDrawer } from '../ui';
 import { PaginationBar } from './PaginationBar';
 
 export { ProjectAccessDrawer, type ProjectAccessDrawerProps } from './ProjectAccessDrawer';
@@ -54,21 +54,28 @@ export function AdminProjectsTab({
   const [renameTarget, setRenameTarget] = useState<string | null>(null);
   const [renameNewName, setRenameNewName] = useState('');
   const [renaming, setRenaming] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
+  const reqSeqRef = useRef(0);
   const onProjectsLoadedRef = useRef(onProjectsLoaded);
   onProjectsLoadedRef.current = onProjectsLoaded;
 
   const loadProjectsPage = useCallback(
     async (p: number) => {
+      const seq = ++reqSeqRef.current;
       setLoadingProjects(true);
       try {
         const res = await api.listAdminProjectsPage({ q: projQuery, dialect: projDialect, page: p, size: 10 });
+        if (seq !== reqSeqRef.current) return;
         setProjPage(res);
+        if (res.page !== p) setProjPageIdx(res.page);
         onProjectsLoadedRef.current?.(res.items);
       } catch (e) {
+        if (seq !== reqSeqRef.current) return;
         notifications.show({ title: 'Failed loading projects', message: String(e), color: 'red' });
       } finally {
-        setLoadingProjects(false);
+        if (seq === reqSeqRef.current) setLoadingProjects(false);
       }
     },
     [projQuery, projDialect]
@@ -99,17 +106,21 @@ export function AdminProjectsTab({
     }
   }
 
-  async function handleDeleteProject(name: string) {
-    if (!window.confirm(`Permanently delete project "${name}" and all its revisions/runs?`)) return;
+  async function handleConfirmDeleteProject() {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await api.deleteWorkspace(name);
-      onProjectDeleted(name);
-      notifications.show({ title: 'Project deleted', message: name, color: 'gray' });
+      await api.deleteWorkspace(deleteTarget);
+      onProjectDeleted(deleteTarget);
+      notifications.show({ title: 'Project deleted', message: deleteTarget, color: 'gray' });
+      setDeleteTarget(null);
       await onSummaryChanged();
       await loadProjectsPage(projPageIdx);
       await onWorkspacesChanged();
     } catch (e) {
       notifications.show({ title: 'Delete failed', message: String(e), color: 'red' });
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -155,31 +166,36 @@ export function AdminProjectsTab({
         </Group>
 
         {loadingProjects && !projPage ? (
-          <Group justify="center" py="lg">
+          <Group justify="center" py="lg" mih={240}>
             <Loader size="sm" />
           </Group>
         ) : (
-          <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+          <Paper
+            withBorder
+            radius="md"
+            mih={240}
+            style={{ overflow: 'hidden', opacity: loadingProjects ? 0.6 : 1, transition: 'opacity 120ms' }}
+          >
             <section
               // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable overflow data region (WCAG 2.1.1)
               tabIndex={0}
               aria-label="Projects directory"
               className="sdg-table-region"
             >
-              <Table fz="xs" highlightOnHover className="sdg-fixed-table">
+              <Table fz="xs" highlightOnHover className="sdg-fixed-table" style={{ minWidth: 820 }}>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th scope="col">Project</Table.Th>
-                    <Table.Th scope="col" w={120}>
+                    <Table.Th scope="col" w={104}>
                       Dialect
                     </Table.Th>
-                    <Table.Th scope="col" w={75}>
+                    <Table.Th scope="col" w={62}>
                       Version
                     </Table.Th>
-                    <Table.Th scope="col" w={200}>
+                    <Table.Th scope="col" w={175}>
                       Access Summary
                     </Table.Th>
-                    <Table.Th scope="col" ta="right" w={250}>
+                    <Table.Th scope="col" ta="right" w={276}>
                       Actions
                     </Table.Th>
                   </Table.Tr>
@@ -233,12 +249,14 @@ export function AdminProjectsTab({
                             </Badge>
                           </Table.Td>
                           <Table.Td ta="right" onClick={(e) => e.stopPropagation()}>
-                            <Group gap={6} justify="flex-end" wrap="nowrap">
+                            <Group gap={4} justify="flex-end" wrap="nowrap">
                               <Button
                                 size="compact-xs"
                                 variant="light"
                                 color="indigo"
-                                rightSection={<ChevronRight size={12} />}
+                                px={6}
+                                style={{ flexShrink: 0 }}
+                                rightSection={<ChevronRight size={11} aria-hidden="true" />}
                                 onClick={() => onOpenProjectAccess(p.name)}
                               >
                                 Access
@@ -246,7 +264,9 @@ export function AdminProjectsTab({
                               <Button
                                 size="compact-xs"
                                 variant="default"
-                                leftSection={<Edit3 size={12} />}
+                                px={6}
+                                style={{ flexShrink: 0 }}
+                                leftSection={<Edit3 size={11} aria-hidden="true" />}
                                 onClick={() => {
                                   setRenameTarget(p.name);
                                   setRenameNewName(p.name);
@@ -257,6 +277,8 @@ export function AdminProjectsTab({
                               <Button
                                 size="compact-xs"
                                 variant="subtle"
+                                px={6}
+                                style={{ flexShrink: 0 }}
                                 onClick={async () => {
                                   await onOpenProject(p.name);
                                   onBackToWorkspace();
@@ -267,13 +289,13 @@ export function AdminProjectsTab({
                               <Tooltip label="Delete project">
                                 <ActionIcon
                                   className="sdg-danger-hover"
-                                  size={24}
+                                  size="sm"
                                   variant="subtle"
                                   color="gray"
                                   aria-label={`Delete project ${p.name}`}
-                                  onClick={() => void handleDeleteProject(p.name)}
+                                  onClick={() => setDeleteTarget(p.name)}
                                 >
-                                  <Trash2 size={13} />
+                                  <Trash2 size={13} aria-hidden="true" />
                                 </ActionIcon>
                               </Tooltip>
                             </Group>
@@ -299,20 +321,13 @@ export function AdminProjectsTab({
         )}
       </Stack>
 
-      {/* Rename Project Modal */}
-      <Modal
+      <StudioDrawer
         opened={renameTarget !== null}
         onClose={() => setRenameTarget(null)}
-        title={`Rename Project — ${renameTarget}`}
-      >
-        <Stack gap="sm">
-          <TextInput
-            label="New Project Name"
-            value={renameNewName}
-            onChange={(e) => setRenameNewName(e.currentTarget.value)}
-            placeholder="my-renamed-project"
-          />
-          <Group justify="flex-end" gap="xs">
+        tier="narrow"
+        title={`Rename Project — ${renameTarget ?? ''}`}
+        footer={
+          <>
             <Button size="xs" variant="default" onClick={() => setRenameTarget(null)}>
               Cancel
             </Button>
@@ -324,9 +339,35 @@ export function AdminProjectsTab({
             >
               Rename Project
             </Button>
-          </Group>
+          </>
+        }
+      >
+        <Stack gap="sm">
+          <TextInput
+            size="xs"
+            label="New Project Name"
+            value={renameNewName}
+            onChange={(e) => setRenameNewName(e.currentTarget.value)}
+            placeholder="my-renamed-project"
+          />
         </Stack>
-      </Modal>
+      </StudioDrawer>
+
+      <StudioConfirmModal
+        opened={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDeleteProject}
+        title="Delete Project?"
+        description={
+          <Text size="xs" c="dimmed">
+            Permanently delete project <strong>{deleteTarget}</strong> and all its revisions, memberships, and run
+            artifacts?
+          </Text>
+        }
+        confirmLabel="Delete Project"
+        confirmColor="red"
+        loading={deleting}
+      />
     </>
   );
 }

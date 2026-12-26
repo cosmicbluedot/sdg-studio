@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import {
   Accordion,
   Alert,
@@ -14,7 +13,8 @@ import {
   Switch,
   Text,
 } from '@mantine/core';
-import { AlertTriangle, ArrowLeft, Download, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ShieldCheck } from 'lucide-react';
+import { useMemo } from 'react';
 import type { ProfileApplyOptions, ProfileResponse } from '../../../types';
 import { withStableKeys } from '../../../utils/listKeys';
 
@@ -22,13 +22,8 @@ interface ProfilerResultsPreviewProps {
   result: ProfileResponse;
   options: ProfileApplyOptions;
   optionsDirty: boolean;
-  canEdit: boolean;
-  applying: boolean;
   onUpdateOption: <K extends keyof ProfileApplyOptions>(key: K, value: ProfileApplyOptions[K]) => void;
   onResetResult: () => void;
-  onDownloadProfileJson: () => void;
-  onApplyToDraft: () => void;
-  onClose: () => void;
 }
 
 const APPLY_OPTION_FIELDS: { key: keyof ProfileApplyOptions; label: string }[] = [
@@ -49,13 +44,8 @@ export function ProfilerResultsPreview({
   result,
   options,
   optionsDirty,
-  canEdit,
-  applying,
   onUpdateOption,
   onResetResult,
-  onDownloadProfileJson,
-  onApplyToDraft,
-  onClose,
 }: ProfilerResultsPreviewProps) {
   const profileStats = useMemo(() => {
     const p = result.profile;
@@ -311,27 +301,6 @@ export function ProfilerResultsPreview({
           </Stack>
         </>
       )}
-
-      <Group justify="space-between" wrap="wrap" gap="xs">
-        <Button size="xs" variant="default" leftSection={<Download size={14} />} onClick={onDownloadProfileJson}>
-          Download profile.json
-        </Button>
-        <Group gap="xs">
-          <Button size="xs" variant="default" onClick={onClose}>
-            Close
-          </Button>
-          <Button
-            size="xs"
-            color="indigo"
-            disabled={!canEdit}
-            loading={applying}
-            leftSection={<ShieldCheck size={14} />}
-            onClick={onApplyToDraft}
-          >
-            Apply to Project Draft
-          </Button>
-        </Group>
-      </Group>
     </Stack>
   );
 }

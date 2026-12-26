@@ -312,8 +312,7 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
     await user.click(await screen.findByText('New Project'));
     const newProjDialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
     expect(newProjDialog).toBeVisible();
-    const newProjClose = newProjDialog.querySelector('button.mantine-Modal-close') as HTMLButtonElement | null;
-    if (newProjClose) await user.click(newProjClose);
+    await user.click(within(newProjDialog).getByRole('button', { name: 'Close drawer' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     // Open Auto-Configure smart rules modal from Schema Post-Import Smart Strip and close it
@@ -430,13 +429,13 @@ describe('App workspace session, navigation, RBAC, and shortcuts', () => {
     await user.click(screen.getByRole('button', { name: /Reload from DDLs/i }));
     await waitFor(() => expect(reloadDdlSpy).toHaveBeenCalledWith('alpha-billing'));
 
-    // Open table studio (Columns) -> renders WorkspaceBreadcrumbBar -> navigate back via All Business Rules
+    // Open table studio (Columns) -> renders WorkspaceBreadcrumbBar -> navigate back via Rules & Gates
     const sidebarNav = screen.getByRole('navigation');
     await user.click(within(sidebarNav).getByTestId('nav-sources'));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/sources'));
     await user.click(screen.getByRole('button', { name: 'Columns' }));
     await waitFor(() => expect(window.location.pathname).toContain('/tables/'));
-    await user.click(screen.getByRole('button', { name: /All Business Rules/i }));
+    await user.click(screen.getByRole('button', { name: /Rules & Gates/i }));
     await waitFor(() => expect(window.location.pathname).toBe('/projects/alpha-billing/business-rules'));
 
     // Open Command Palette via header quiet command trigger and navigate via keyboard

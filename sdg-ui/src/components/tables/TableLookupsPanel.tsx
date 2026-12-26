@@ -1,7 +1,7 @@
-import { useState } from 'react';
 import { ActionIcon, Badge, Button, FileButton, Group, Select, Stack, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Plus, Upload, X } from 'lucide-react';
+import { useState } from 'react';
 import { api } from '../../api';
 import { withStableKeys } from '../../utils/listKeys';
 import { type BaseTabProps, RuleListRow } from './tableAdvancedShared';

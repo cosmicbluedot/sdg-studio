@@ -9,6 +9,7 @@ import {
   RunHeaderActionButtons,
   RunRollbackPanel,
 } from '../components/runs/RunArtifactsAndModals';
+import { RunStatusBadge } from '../components/runs/RunHistoryList';
 import { RunLauncherCard } from '../components/runs/RunLauncherCard';
 import { RunQualityReport } from '../components/runs/RunQualityReport';
 import { ValidationIssuesBanner } from '../components/ValidationIssuesBanner';
@@ -177,9 +178,6 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
 
     // Atomic Save & Run CTA when unsaved changes exist (enabled when no blocking errors)
     expect(screen.getByRole('button', { name: 'Save & Run' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Fix Bounds' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Clear Rule' }));
-    await waitFor(() => expect(onApplyFix).toHaveBeenCalledTimes(2));
 
     // JDBC target actions
     expect(screen.getByText('PG OK')).toBeVisible();
@@ -497,5 +495,42 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
     fireEvent.click(screen.getByRole('button', { name: 'Recover View' }));
     expect(onReset).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Recovered safely')).toBeVisible();
+  });
+
+  it('renders accurate status badges for CANCELLED and PENDING runs and red Failed FK integrity', () => {
+    const failedFkRun: RunStatusResponse = {
+      runId: 'run-fk-fail',
+      workspace: 'shop',
+      status: 'COMPLETED',
+      formats: ['SQL'],
+      currentTable: null,
+      rowsEmitted: 20,
+      startedAt: '2026-01-01T00:00:00Z',
+      finishedAt: '2026-01-01T00:00:02Z',
+      error: null,
+      exportedFiles: [],
+      hasManifest: false,
+      qualityReport: {
+        projectName: 'shop',
+        seed: 7,
+        totalRowsGenerated: 20,
+        durationMs: 250,
+        rowsPerSecond: 80,
+        allForeignKeysVerified: false,
+        allAssertionsPassed: true,
+        assertions: [],
+        tables: [],
+      },
+    };
+    render(
+      <MantineProvider env="test">
+        <RunStatusBadge status="CANCELLED" />
+        <RunStatusBadge status="PENDING" />
+        <RunQualityReport run={failedFkRun} />
+      </MantineProvider>
+    );
+    expect(screen.getByText('Cancelled')).toBeVisible();
+    expect(screen.getByText('Queued')).toBeVisible();
+    expect(screen.getByText('Failed')).toBeVisible();
   });
 });

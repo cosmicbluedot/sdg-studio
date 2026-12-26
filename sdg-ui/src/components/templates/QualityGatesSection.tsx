@@ -1,5 +1,17 @@
-import { ActionIcon, Badge, Button, Group, NumberInput, Select, Stack, Table, Text, TextInput } from '@mantine/core';
-import { CheckCircle2, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  ActionIcon,
+  Badge,
+  Button,
+  Group,
+  NumberInput,
+  Select,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+  Title,
+} from '@mantine/core';
+import { Check, CheckCircle2, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { type AssertionConfig, formatTableId, type ProjectConfig, type SchemaResponse } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
@@ -11,6 +23,7 @@ interface QualityGatesSectionProps {
   schema: SchemaResponse;
   config: ProjectConfig;
   canEdit: boolean;
+  compactHeader?: boolean;
   onConfigChange: (updated: ProjectConfig) => void;
   onOpenBusinessRules?: () => void;
 }
@@ -19,10 +32,12 @@ export function QualityGatesSection({
   schema,
   config,
   canEdit,
+  compactHeader = false,
   onConfigChange,
   onOpenBusinessRules,
 }: QualityGatesSectionProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
 
   // New quality assertion drawer state
   const [asName, setAsName] = useState('');
@@ -38,18 +53,49 @@ export function QualityGatesSection({
   const tableOptions = schema.tables.map((t) => formatTableId(t.id));
   const selectedAsTableDef = schema.tables.find((t) => formatTableId(t.id) === asTable);
 
-  function handleAddAssertion() {
-    if (!asTable) return;
+  const hasRowThreshold = asMinRows !== '' || asMaxRows !== '';
+  const hasColThreshold = Boolean(asCol && (asMaxNullPct !== '' || asMinDistinct !== ''));
+  const hasValidThreshold = hasRowThreshold || hasColThreshold;
+
+  function openNewAssertion() {
+    setEditingIdx(null);
+    setAsName('');
+    setAsTable(null);
+    setAsMinRows('');
+    setAsMaxRows('');
+    setAsCol(null);
+    setAsMaxNullPct('');
+    setAsMinDistinct('');
+    setDrawerOpen(true);
+  }
+
+  function openEditAssertion(a: AssertionConfig, idx: number) {
+    setEditingIdx(idx);
+    setAsName(a.name ?? '');
+    setAsTable(a.table);
+    setAsMinRows(a.minRows ?? '');
+    setAsMaxRows(a.maxRows ?? '');
+    setAsCol(a.column ?? null);
+    setAsMaxNullPct(a.maxNullRate != null ? Math.round(a.maxNullRate * 100) : '');
+    setAsMinDistinct(a.minDistinct ?? '');
+    setDrawerOpen(true);
+  }
+
+  function handleSaveAssertion() {
+    if (!asTable || !hasValidThreshold) return;
     const next: AssertionConfig = {
       name: asName.trim() || `Check ${asTable}`,
       table: asTable,
       column: asCol || undefined,
       minRows: asMinRows !== '' ? Number(asMinRows) : undefined,
       maxRows: asMaxRows !== '' ? Number(asMaxRows) : undefined,
-      maxNullRate: asMaxNullPct !== '' ? Number(asMaxNullPct) / 100 : undefined,
-      minDistinct: asMinDistinct !== '' ? Number(asMinDistinct) : undefined,
+      maxNullRate: asCol && asMaxNullPct !== '' ? Number(asMaxNullPct) / 100 : undefined,
+      minDistinct: asCol && asMinDistinct !== '' ? Number(asMinDistinct) : undefined,
     };
-    onConfigChange({ ...config, assertions: [...assertions, next] });
+    const updated =
+      editingIdx != null ? assertions.map((item, i) => (i === editingIdx ? next : item)) : [...assertions, next];
+    onConfigChange({ ...config, assertions: updated });
+    setEditingIdx(null);
     setAsName('');
     setAsMinRows('');
     setAsMaxRows('');
@@ -71,28 +117,51 @@ export function QualityGatesSection({
       {/* Quality-Gate Assertions for CI/CD */}
       <section aria-label="Quality-Gate Assertions">
         <Stack gap="sm">
-          <StudioPageHeader
-            title="Quality-Gate Assertions"
-            subtitle="Row-count, null-rate, and distinct-value thresholds evaluated on every run and enforced by sdg-cli in CI."
-            icon={<CheckCircle2 size={16} aria-hidden="true" />}
-            badges={
-              <Badge size="sm" variant="light" color="teal">
-                {assertions.length}
-              </Badge>
-            }
-            actions={
-              canEdit ? (
+          {compactHeader ? (
+            <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+              <Group gap="xs" wrap="wrap">
+                <Title order={5} fz="sm" fw={600}>
+                  Quality-Gate Assertions
+                </Title>
+                <Badge size="sm" variant="light" color="teal">
+                  {assertions.length}
+                </Badge>
+              </Group>
+              {canEdit && (
                 <Button
                   size="xs"
                   color="indigo"
                   leftSection={<Plus size={13} aria-hidden="true" />}
-                  onClick={() => setDrawerOpen(true)}
+                  onClick={openNewAssertion}
                 >
                   Add Assertion
                 </Button>
-              ) : null
-            }
-          />
+              )}
+            </Group>
+          ) : (
+            <StudioPageHeader
+              title="Quality-Gate Assertions"
+              subtitle="Row-count, null-rate, and distinct-value thresholds evaluated on every run and enforced by sdg-cli in CI."
+              icon={<CheckCircle2 size={16} aria-hidden="true" />}
+              badges={
+                <Badge size="sm" variant="light" color="teal">
+                  {assertions.length}
+                </Badge>
+              }
+              actions={
+                canEdit ? (
+                  <Button
+                    size="xs"
+                    color="indigo"
+                    leftSection={<Plus size={13} aria-hidden="true" />}
+                    onClick={openNewAssertion}
+                  >
+                    Add Assertion
+                  </Button>
+                ) : null
+              }
+            />
+          )}
 
           <StudioLedgerTable
             ariaLabel="Quality-gate assertions table"
@@ -126,7 +195,9 @@ export function QualityGatesSection({
                   <Table.Th scope="col">Name</Table.Th>
                   <Table.Th scope="col">Table</Table.Th>
                   <Table.Th scope="col">Checks</Table.Th>
-                  <Table.Th scope="col" w={48} />
+                  <Table.Th scope="col" w={84} ta="right">
+                    Actions
+                  </Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -149,18 +220,29 @@ export function QualityGatesSection({
                       </Table.Td>
                       <Table.Td ta="right">
                         {canEdit && (
-                          <ActionIcon
-                            className="sdg-danger-hover"
-                            size={24}
-                            variant="subtle"
-                            color="gray"
-                            aria-label={`Delete assertion for ${a.table}`}
-                            onClick={() =>
-                              onConfigChange({ ...config, assertions: assertions.filter((_, i) => i !== idx) })
-                            }
-                          >
-                            <Trash2 size={14} />
-                          </ActionIcon>
+                          <Group gap={4} justify="flex-end" wrap="nowrap">
+                            <ActionIcon
+                              size="sm"
+                              variant="subtle"
+                              color="indigo"
+                              aria-label={`Edit assertion for ${a.table}`}
+                              onClick={() => openEditAssertion(a, idx)}
+                            >
+                              <Pencil size={13} />
+                            </ActionIcon>
+                            <ActionIcon
+                              className="sdg-danger-hover"
+                              size="sm"
+                              variant="subtle"
+                              color="gray"
+                              aria-label={`Delete assertion for ${a.table}`}
+                              onClick={() =>
+                                onConfigChange({ ...config, assertions: assertions.filter((_, i) => i !== idx) })
+                              }
+                            >
+                              <Trash2 size={14} />
+                            </ActionIcon>
+                          </Group>
                         )}
                       </Table.Td>
                     </Table.Tr>
@@ -207,7 +289,9 @@ export function QualityGatesSection({
                   <Table.Th scope="col">Type</Table.Th>
                   <Table.Th scope="col">Target</Table.Th>
                   <Table.Th scope="col">Condition</Table.Th>
-                  <Table.Th scope="col" w={48} />
+                  <Table.Th scope="col" w={84} ta="right">
+                    Actions
+                  </Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -280,24 +364,36 @@ export function QualityGatesSection({
 
       <StudioDrawer
         opened={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
+        onClose={() => {
+          setDrawerOpen(false);
+          setEditingIdx(null);
+        }}
         tier="narrow"
-        title="Add Quality-Gate Assertion"
+        title={editingIdx != null ? 'Edit Quality-Gate Assertion' : 'Add Quality-Gate Assertion'}
         subtitle="Enforce row count, null-rate, or distinct-value thresholds in Quality Reports and CI builds."
         icon={<CheckCircle2 size={16} aria-hidden="true" />}
         footer={
           <>
-            <Button size="xs" variant="default" onClick={() => setDrawerOpen(false)}>
+            <Button
+              size="xs"
+              variant="default"
+              onClick={() => {
+                setDrawerOpen(false);
+                setEditingIdx(null);
+              }}
+            >
               Cancel
             </Button>
             <Button
               size="xs"
               color="indigo"
-              leftSection={<Plus size={13} aria-hidden="true" />}
-              disabled={!asTable}
-              onClick={handleAddAssertion}
+              leftSection={
+                editingIdx != null ? <Check size={13} aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />
+              }
+              disabled={!asTable || !hasValidThreshold}
+              onClick={handleSaveAssertion}
             >
-              Add Assertion
+              {editingIdx != null ? 'Save Assertion' : 'Add Assertion'}
             </Button>
           </>
         }
@@ -355,6 +451,12 @@ export function QualityGatesSection({
               disabled={!asCol}
             />
           </Group>
+          {asTable && !hasValidThreshold && (
+            <Text size="xs" c="orange">
+              Specify at least one threshold (Min/Max Rows, or select a column and set Max Null % or Min Distinct) to
+              save this assertion.
+            </Text>
+          )}
         </Stack>
       </StudioDrawer>
     </Stack>

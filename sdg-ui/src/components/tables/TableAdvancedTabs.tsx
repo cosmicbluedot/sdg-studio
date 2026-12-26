@@ -4,11 +4,11 @@ import type { TableConfig, TableDef } from '../../types';
 import { LookupsTab } from './TableLookupsPanel';
 import { PresetsTab } from './TablePresetsPanel';
 import { RollupsTab } from './TableRollupsPanel';
-import { ScenariosTab } from './TableScenariosPanel';
 import { Scd2Tab } from './TableScd2Panel';
+import { ScenariosTab } from './TableScenariosPanel';
 import type { BaseTabProps } from './tableAdvancedShared';
 
-export { LookupsTab, PresetsTab, RollupsTab, ScenariosTab, Scd2Tab };
+export { LookupsTab, PresetsTab, RollupsTab, Scd2Tab, ScenariosTab };
 
 export function TableAdvancedTabTriggers({ tableCfg }: { tableCfg: TableConfig }) {
   return (

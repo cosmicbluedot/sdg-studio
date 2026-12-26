@@ -1,6 +1,6 @@
 import { ActionIcon, Box, Drawer, Group, Stack, Text } from '@mantine/core';
 import { X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useId } from 'react';
 
 export type StudioDrawerTier = 'narrow' | 'medium' | 'wide';
 
@@ -24,6 +24,7 @@ export interface StudioDrawerProps {
   bodyPadding?: string | number;
   fillHeight?: boolean;
   closeOnEscape?: boolean;
+  withOverlay?: boolean;
   zIndex?: number;
 }
 
@@ -47,8 +48,10 @@ export function StudioDrawer({
   bodyPadding = 'var(--mantine-spacing-md)',
   fillHeight = false,
   closeOnEscape = true,
+  withOverlay = true,
   zIndex,
 }: StudioDrawerProps) {
+  const titleId = useId();
   return (
     <Drawer
       opened={opened}
@@ -58,7 +61,12 @@ export function StudioDrawer({
       withCloseButton={false}
       padding={0}
       closeOnEscape={closeOnEscape}
+      withOverlay={withOverlay}
+      lockScroll={withOverlay}
+      trapFocus={withOverlay}
+      styles={withOverlay ? undefined : { inner: { pointerEvents: 'none' }, content: { pointerEvents: 'auto' } }}
       zIndex={zIndex}
+      aria-labelledby={titleId}
       classNames={{ body: 'sdg-drawer-shell', content: 'sdg-drawer-content' }}
     >
       <div className="sdg-drawer-header">
@@ -67,11 +75,13 @@ export function StudioDrawer({
             <Group gap="xs" wrap="wrap" align="center">
               {icon}
               {typeof title === 'string' ? (
-                <Text size="sm" fw={700} style={{ letterSpacing: '-0.01em' }}>
+                <Text id={titleId} size="sm" fw={700} style={{ letterSpacing: '-0.01em' }}>
                   {title}
                 </Text>
               ) : (
-                title
+                <span id={titleId} style={{ minWidth: 0 }}>
+                  {title}
+                </span>
               )}
               {badge}
             </Group>

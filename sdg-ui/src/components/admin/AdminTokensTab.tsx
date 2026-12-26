@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -17,9 +16,11 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Check, Copy, Plus } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api';
 import type { ApiTokenRecord, CreatedApiToken, ProjectRole } from '../../types';
 import { roleBadgeColor } from '../../utils/projectHelpers';
+import { StudioConfirmModal } from '../ui';
 
 export interface AdminTokensTabProps {
   active: boolean;
@@ -45,6 +46,8 @@ export function AdminTokensTab({
   const [tokenDays, setTokenDays] = useState<number>(90);
   const [creatingToken, setCreatingToken] = useState(false);
   const [justCreatedToken, setJustCreatedToken] = useState<CreatedApiToken | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<ApiTokenRecord | null>(null);
+  const [revoking, setRevoking] = useState(false);
 
   useEffect(() => {
     if (!isAppAdmin && defaultProjectScope) {
@@ -89,14 +92,19 @@ export function AdminTokensTab({
     }
   }
 
-  async function handleRevokeToken(tokenId: string) {
+  async function handleConfirmRevokeToken() {
+    if (!revokeTarget) return;
+    setRevoking(true);
     try {
-      await api.revokeApiToken(tokenId);
+      await api.revokeApiToken(revokeTarget.tokenId);
+      setRevokeTarget(null);
       notifications.show({ title: 'Token revoked', message: 'API token invalidated.', color: 'gray' });
       await onSummaryChanged();
       await loadTokens();
     } catch (e) {
       notifications.show({ title: 'Revoke failed', message: String(e), color: 'red' });
+    } finally {
+      setRevoking(false);
     }
   }
 
@@ -111,7 +119,14 @@ export function AdminTokensTab({
       </Alert>
 
       {justCreatedToken && (
-        <Alert color="teal" variant="light" title="Copy your API token now — shown only once!">
+        <Alert
+          color="teal"
+          variant="light"
+          title="Copy your API token now — shown only once!"
+          withCloseButton
+          closeButtonLabel="Dismiss token secret"
+          onClose={() => setJustCreatedToken(null)}
+        >
           <Group justify="space-between" wrap="nowrap" gap="xs">
             <Code block style={{ flex: 1 }}>
               {justCreatedToken.plaintextSecret}
@@ -221,12 +236,7 @@ export function AdminTokensTab({
                   </Table.Td>
                   <Table.Td ta="right">
                     {!t.revokedAt && (
-                      <Button
-                        size="compact-xs"
-                        variant="subtle"
-                        color="red"
-                        onClick={() => void handleRevokeToken(t.tokenId)}
-                      >
+                      <Button size="compact-xs" variant="subtle" color="red" onClick={() => setRevokeTarget(t)}>
                         Revoke
                       </Button>
                     )}
@@ -237,6 +247,22 @@ export function AdminTokensTab({
           </Table.Tbody>
         </Table>
       )}
+
+      <StudioConfirmModal
+        opened={revokeTarget !== null}
+        onClose={() => setRevokeTarget(null)}
+        onConfirm={handleConfirmRevokeToken}
+        title="Revoke API Token?"
+        description={
+          <Text size="xs" c="dimmed">
+            Immediately invalidate token <strong>{revokeTarget?.tokenName}</strong>? Any CI/CD jobs using this token
+            will fail authentication.
+          </Text>
+        }
+        confirmLabel="Revoke Token"
+        confirmColor="red"
+        loading={revoking}
+      />
     </Stack>
   );
 }

@@ -114,7 +114,7 @@ export function AppHeader({
             <Burger
               opened={mobileNavOpened}
               onClick={onToggleMobileNav}
-              hiddenFrom="sm"
+              hiddenFrom="md"
               size="xs"
               aria-label="Toggle navigation"
             />
@@ -139,7 +139,7 @@ export function AppHeader({
           <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
             <Select
               size="xs"
-              w={{ base: 132, sm: 175, lg: 205 }}
+              w={{ base: 148, sm: 210, lg: 238 }}
               comboboxProps={{ width: 320, position: 'bottom-start' }}
               placeholder="Choose project"
               aria-label="Active project"
@@ -205,9 +205,14 @@ export function AppHeader({
                           )}
                         </Group>
                         <Group gap={6} mt={2} wrap="wrap">
-                          <Text size="11px" c="dimmed">
-                            {storageEngine}
-                          </Text>
+                          <Tooltip
+                            label="SDG Studio metadata store engine (not your project's target DB dialect)"
+                            withArrow
+                          >
+                            <Text size="11px" c="dimmed">
+                              Meta Store: {storageEngine}
+                            </Text>
+                          </Tooltip>
                           {isMultiDs && (
                             <Text size="11px" c="dimmed">
                               · {dataSourceCount} DBs

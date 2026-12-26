@@ -1,5 +1,6 @@
 import { Alert, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { AlertTriangle } from 'lucide-react';
+import { useState } from 'react';
 import type { ProjectConfig } from '../../types';
 
 export interface ConflictState {
@@ -23,13 +24,19 @@ export function ConflictResolutionModal({
   onReloadLatest,
   onForceSave,
 }: ConflictResolutionModalProps) {
+  const [busyAction, setBusyAction] = useState<'reload' | 'overwrite' | null>(null);
+
   return (
     <Modal
       opened={conflict !== null}
-      onClose={onClose}
+      onClose={() => {
+        if (!busyAction) onClose();
+      }}
+      closeOnClickOutside={!busyAction}
+      closeOnEscape={!busyAction}
       title={
         <Group gap="xs">
-          <AlertTriangle size={16} color="var(--mantine-color-orange-6)" />
+          <AlertTriangle size={16} color="var(--mantine-color-orange-6)" aria-hidden="true" />
           <Text fw={700} size="sm">
             Concurrent Edit Conflict (409)
           </Text>
@@ -48,9 +55,16 @@ export function ConflictResolutionModal({
           <Button
             size="xs"
             variant="default"
+            loading={busyAction === 'reload'}
+            disabled={busyAction !== null && busyAction !== 'reload'}
             onClick={async () => {
-              onClose();
-              await onReloadLatest();
+              setBusyAction('reload');
+              try {
+                await onReloadLatest();
+                onClose();
+              } finally {
+                setBusyAction(null);
+              }
             }}
           >
             Reload Latest
@@ -58,10 +72,18 @@ export function ConflictResolutionModal({
           <Button
             size="xs"
             color="orange"
+            loading={busyAction === 'overwrite'}
+            disabled={busyAction !== null && busyAction !== 'overwrite'}
             onClick={async () => {
+              if (!conflict) return;
               const pending = conflict;
-              onClose();
-              if (pending) await onForceSave(pending);
+              setBusyAction('overwrite');
+              try {
+                await onForceSave(pending);
+                onClose();
+              } finally {
+                setBusyAction(null);
+              }
             }}
           >
             Overwrite Anyway

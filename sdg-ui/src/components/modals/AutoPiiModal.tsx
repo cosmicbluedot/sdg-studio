@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -17,10 +16,11 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { AlertTriangle, Info, RefreshCw, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
+import type { PiiFinding, ProjectConfig, ValidationIssue } from '../../types';
 import { RuleExamplePopover } from '../RuleExamplePopover';
 import { StudioDrawer } from '../ui';
-import type { PiiFinding, ProjectConfig, ValidationIssue } from '../../types';
 
 interface AutoPiiModalProps {
   opened: boolean;

@@ -33,9 +33,9 @@ export function UnsavedChangesBar({
       style={{
         position: 'sticky',
         bottom: 12,
-        zIndex: 150,
-        borderColor: 'var(--mantine-color-indigo-5)',
-        background: 'var(--mantine-color-body)',
+        zIndex: 85,
+        borderColor: 'var(--sdg-border-strong)',
+        background: 'var(--sdg-surface-bg)',
       }}
     >
       <Group justify="space-between" wrap="wrap" gap="xs">
@@ -46,7 +46,7 @@ export function UnsavedChangesBar({
           <Text size="xs" c="dimmed">
             {isYamlContext
               ? `You have unsaved edits in sdg-project.yaml for ${activeWs}.`
-              : `You have unsaved rule changes in ${activeWs}.`}
+              : `You have unsaved project changes in ${activeWs}.`}
           </Text>
         </Group>
         <Group gap="xs">

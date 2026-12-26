@@ -1,25 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
-import {
-  ActionIcon,
-  Badge,
-  Button,
-  Drawer,
-  Group,
-  Loader,
-  Paper,
-  Select,
-  Stack,
-  Switch,
-  Table,
-  Text,
-  TextInput,
-} from '@mantine/core';
+import { Badge, Button, Group, Loader, Paper, Select, Stack, Table, Text, TextInput, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { ChevronRight, Search, X } from 'lucide-react';
+import { ChevronRight, Search } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { AdminUserRecord, AdminUserSummaryRow, PageResponse } from '../../types';
-import { roleBadgeColor } from '../../utils/projectHelpers';
+import { StudioConfirmModal } from '../ui';
 import { PaginationBar } from './PaginationBar';
+import { UserInspectorDrawer } from './UserInspectorDrawer';
 
 export interface AdminUsersTabProps {
   active: boolean;
@@ -35,24 +22,31 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
   const [userPage, setUserPage] = useState<PageResponse<AdminUserSummaryRow> | null>(null);
   const [loadingUsers, setLoadingUsers] = useState(false);
 
-  // User Inspector Drawer (loaded on demand via GET /api/admin/users/{id})
   const [drawerUserId, setDrawerUserId] = useState<string | null>(null);
   const [drawerUserDetail, setDrawerUserDetail] = useState<AdminUserRecord | null>(null);
   const [drawerUserLoading, setDrawerUserLoading] = useState(false);
   const [drawerUserProjSearch, setDrawerUserProjSearch] = useState('');
   const [drawerUserAddTeam, setDrawerUserAddTeam] = useState<string | null>(null);
   const [drawerUserBusy, setDrawerUserBusy] = useState(false);
+  const [confirmAdminNext, setConfirmAdminNext] = useState<boolean | null>(null);
+
+  const reqSeqRef = useRef(0);
+  const detailSeqRef = useRef(0);
 
   const loadUsersPage = useCallback(
     async (p: number) => {
+      const seq = ++reqSeqRef.current;
       setLoadingUsers(true);
       try {
         const res = await api.listAdminUsersPage({ q: userQuery, filter: userFilter, page: p, size: 15 });
+        if (seq !== reqSeqRef.current) return;
         setUserPage(res);
+        if (res.page !== p) setUserPageIdx(res.page);
       } catch (e) {
+        if (seq !== reqSeqRef.current) return;
         notifications.show({ title: 'Failed loading users', message: String(e), color: 'red' });
       } finally {
-        setLoadingUsers(false);
+        if (seq === reqSeqRef.current) setLoadingUsers(false);
       }
     },
     [userQuery, userFilter]
@@ -64,25 +58,31 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
   }, [active, refreshKey, userPageIdx, loadUsersPage]);
 
   async function openUserDrawer(userId: string) {
+    const seq = ++detailSeqRef.current;
     setDrawerUserId(userId);
+    setDrawerUserDetail(null);
     setDrawerUserProjSearch('');
     setDrawerUserAddTeam(null);
     setDrawerUserLoading(true);
     try {
       const detail = await api.getAdminUserDetail(userId);
+      if (seq !== detailSeqRef.current) return;
       setDrawerUserDetail(detail);
     } catch (e) {
+      if (seq !== detailSeqRef.current) return;
       notifications.show({ title: 'Load user failed', message: String(e), color: 'red' });
     } finally {
-      setDrawerUserLoading(false);
+      if (seq === detailSeqRef.current) setDrawerUserLoading(false);
     }
   }
 
-  async function handleToggleUserAppAdmin(nextVal: boolean) {
-    if (!drawerUserDetail) return;
+  async function handleConfirmToggleAppAdmin() {
+    if (!drawerUserDetail || confirmAdminNext === null) return;
+    const nextVal = confirmAdminNext;
     setDrawerUserBusy(true);
     try {
       await api.setUserAppAdmin(drawerUserDetail.userId, nextVal);
+      setConfirmAdminNext(null);
       notifications.show({
         title: nextVal ? 'Promoted to APP_ADMIN' : 'Removed APP_ADMIN',
         message: drawerUserDetail.email,
@@ -144,7 +144,7 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
             <TextInput
               size="xs"
               w={280}
-              leftSection={<Search size={13} />}
+              leftSection={<Search size={13} aria-hidden="true" />}
               placeholder="Search users by name or email..."
               value={userQuery}
               onChange={(e) => {
@@ -155,6 +155,7 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
             <Select
               size="xs"
               w={180}
+              aria-label="Filter users by platform role"
               value={userFilter}
               onChange={(v) => {
                 setUserFilter(v ?? 'ALL');
@@ -174,11 +175,16 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
         </Group>
 
         {loadingUsers && !userPage ? (
-          <Group justify="center" py="lg">
+          <Group justify="center" py="lg" mih={240}>
             <Loader size="sm" />
           </Group>
         ) : (
-          <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+          <Paper
+            withBorder
+            radius="md"
+            mih={240}
+            style={{ overflow: 'hidden', opacity: loadingUsers ? 0.6 : 1, transition: 'opacity 120ms' }}
+          >
             <section
               // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable overflow data region (WCAG 2.1.1)
               tabIndex={0}
@@ -189,19 +195,19 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th scope="col">User</Table.Th>
-                    <Table.Th scope="col" w={110}>
+                    <Table.Th scope="col" w={95}>
                       Teams
                     </Table.Th>
-                    <Table.Th scope="col" w={140}>
+                    <Table.Th scope="col" w={130}>
                       Project Access
                     </Table.Th>
-                    <Table.Th scope="col" w={120}>
+                    <Table.Th scope="col" w={115}>
                       Platform Role
                     </Table.Th>
-                    <Table.Th scope="col" w={175}>
+                    <Table.Th scope="col" w={165}>
                       Last Login
                     </Table.Th>
-                    <Table.Th scope="col" ta="right" w={110}>
+                    <Table.Th scope="col" ta="right" w={100}>
                       Actions
                     </Table.Th>
                   </Table.Tr>
@@ -216,17 +222,36 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
                   ) : (
                     (userPage?.items ?? []).map((u) => {
                       const isSelf = u.userId === currentUserId;
+                      const isDevPersona = u.issuer === 'dev-switcher';
                       return (
                         <Table.Tr
                           key={u.userId}
+                          tabIndex={0}
                           style={{ cursor: 'pointer' }}
                           onClick={() => void openUserDrawer(u.userId)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              void openUserDrawer(u.userId);
+                            }
+                          }}
                         >
                           <Table.Td>
                             <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
                               <Text size="xs" fw={600} truncate>
                                 {u.displayName}
                               </Text>
+                              <Tooltip label={u.issuer} withArrow>
+                                <Badge
+                                  size="xs"
+                                  variant="outline"
+                                  color={isDevPersona ? 'orange' : 'indigo'}
+                                  style={{ flexShrink: 0 }}
+                                  tt="none"
+                                >
+                                  {isDevPersona ? 'Dev Persona' : 'OIDC'}
+                                </Badge>
+                              </Tooltip>
                               {isSelf && (
                                 <Badge size="xs" variant="dot" color="teal" style={{ flexShrink: 0 }}>
                                   You
@@ -281,7 +306,7 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
                             <Button
                               size="compact-xs"
                               variant="light"
-                              rightSection={<ChevronRight size={12} />}
+                              rightSection={<ChevronRight size={12} aria-hidden="true" />}
                               onClick={() => void openUserDrawer(u.userId)}
                             >
                               Inspect
@@ -308,168 +333,47 @@ export function AdminUsersTab({ active, refreshKey, currentUserId, teamNameOptio
         )}
       </Stack>
 
-      {/* Right Slide-Over Drawer: User Access Inspector */}
-      <Drawer
+      <UserInspectorDrawer
         opened={drawerUserId !== null}
         onClose={() => setDrawerUserId(null)}
-        position="right"
-        size="lg"
-        title={
-          <div>
-            <Text size="10px" fw={700} tt="uppercase" c="dimmed">
-              User Access Inspector
-            </Text>
-            <Text size="sm" fw={700}>
-              {drawerUserDetail?.displayName ?? 'Loading...'}
-            </Text>
-          </div>
+        userDetail={drawerUserDetail}
+        loading={drawerUserLoading}
+        busy={drawerUserBusy}
+        currentUserId={currentUserId}
+        teamNameOptions={teamNameOptions}
+        projSearch={drawerUserProjSearch}
+        onProjSearchChange={setDrawerUserProjSearch}
+        addTeam={drawerUserAddTeam}
+        onAddTeamChange={setDrawerUserAddTeam}
+        onRequestToggleAppAdmin={(nextVal) => setConfirmAdminNext(nextVal)}
+        onAddToTeam={() => void handleAddDrawerUserToTeam()}
+        onRemoveFromTeam={(tn) => void handleRemoveDrawerUserFromTeam(tn)}
+      />
+
+      <StudioConfirmModal
+        opened={confirmAdminNext !== null}
+        onClose={() => setConfirmAdminNext(null)}
+        onConfirm={handleConfirmToggleAppAdmin}
+        title={confirmAdminNext ? 'Promote to APP_ADMIN?' : 'Remove APP_ADMIN Privilege?'}
+        description={
+          <Text size="xs" c="dimmed">
+            {confirmAdminNext ? (
+              <>
+                Grant full platform administration rights (all projects, teams, users, audit logs, and JDBC drivers) to{' '}
+                <strong>{drawerUserDetail?.email}</strong>?
+              </>
+            ) : (
+              <>
+                Revoke platform-wide <strong>APP_ADMIN</strong> access from <strong>{drawerUserDetail?.email}</strong>?
+                They will retain only explicit project/team grants.
+              </>
+            )}
+          </Text>
         }
-      >
-        {drawerUserLoading && !drawerUserDetail ? (
-          <Group justify="center" py="lg">
-            <Loader size="sm" />
-          </Group>
-        ) : drawerUserDetail ? (
-          <Stack gap="md">
-            <div>
-              <Text size="xs" ff="monospace">
-                {drawerUserDetail.email}
-              </Text>
-              <Text size="11px" c="dimmed">
-                Issuer: {drawerUserDetail.issuer} · Last login:{' '}
-                {drawerUserDetail.lastLoginAt ? new Date(drawerUserDetail.lastLoginAt).toLocaleString() : '—'}
-              </Text>
-            </div>
-
-            <Paper withBorder p="sm" radius="md" style={{ background: 'var(--sdg-surface-subtle)' }}>
-              <Group justify="space-between" wrap="nowrap">
-                <div>
-                  <Text size="xs" fw={700}>
-                    Global APP_ADMIN Privilege
-                  </Text>
-                  <Text size="11px" c="dimmed">
-                    Full governance across all projects, DB teams, users, audit log, and JDBC drivers.
-                  </Text>
-                </div>
-                <Switch
-                  size="sm"
-                  color="gray"
-                  checked={drawerUserDetail.appAdmin}
-                  disabled={drawerUserBusy || (drawerUserDetail.userId === currentUserId && drawerUserDetail.appAdmin)}
-                  onChange={(e) => void handleToggleUserAppAdmin(e.currentTarget.checked)}
-                />
-              </Group>
-            </Paper>
-
-            <Stack gap="xs">
-              <Text size="xs" fw={700}>
-                DB Team Memberships ({(drawerUserDetail.teams ?? []).length})
-              </Text>
-              <Group gap={6} wrap="wrap">
-                {(drawerUserDetail.teams ?? []).length === 0 ? (
-                  <Text size="xs" c="dimmed" fs="italic">
-                    Not a member of any DB team yet.
-                  </Text>
-                ) : (
-                  (drawerUserDetail.teams ?? []).map((tn) => (
-                    <Badge
-                      key={tn}
-                      size="sm"
-                      variant="light"
-                      color="gray"
-                      tt="none"
-                      rightSection={
-                        <ActionIcon
-                          size={14}
-                          variant="transparent"
-                          color="gray"
-                          onClick={() => void handleRemoveDrawerUserFromTeam(tn)}
-                        >
-                          <X size={10} />
-                        </ActionIcon>
-                      }
-                    >
-                      {tn}
-                    </Badge>
-                  ))
-                )}
-              </Group>
-              <Group gap="xs" wrap="nowrap">
-                <Select
-                  size="xs"
-                  style={{ flex: 1 }}
-                  placeholder="Add user to a DB team..."
-                  searchable
-                  data={teamNameOptions.filter((t) => !(drawerUserDetail.teams ?? []).includes(t))}
-                  value={drawerUserAddTeam}
-                  onChange={setDrawerUserAddTeam}
-                />
-                <Button
-                  size="xs"
-                  variant="light"
-                  loading={drawerUserBusy}
-                  disabled={!drawerUserAddTeam}
-                  onClick={() => void handleAddDrawerUserToTeam()}
-                >
-                  Add to Team
-                </Button>
-              </Group>
-            </Stack>
-
-            <Stack gap="xs">
-              <Group justify="space-between" align="center">
-                <Text size="xs" fw={700}>
-                  Effective Project Access ({(drawerUserDetail.projectRoles ?? []).length})
-                </Text>
-                <TextInput
-                  size="xs"
-                  w={190}
-                  leftSection={<Search size={12} />}
-                  placeholder="Filter projects..."
-                  value={drawerUserProjSearch}
-                  onChange={(e) => setDrawerUserProjSearch(e.currentTarget.value)}
-                />
-              </Group>
-              <Table fz="xs" withTableBorder>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Project</Table.Th>
-                    <Table.Th w={135}>Effective Role</Table.Th>
-                    <Table.Th w={160}>Granted Via</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {(drawerUserDetail.projectRoles ?? [])
-                    .filter((pr) => {
-                      const q = drawerUserProjSearch.trim().toLowerCase();
-                      return (
-                        !q ||
-                        pr.projectName.toLowerCase().includes(q) ||
-                        pr.role.toLowerCase().includes(q) ||
-                        pr.source.toLowerCase().includes(q)
-                      );
-                    })
-                    .map((pr) => (
-                      <Table.Tr key={`${pr.projectName}:${pr.role}`}>
-                        <Table.Td ff="monospace" fw={600}>
-                          {pr.projectName}
-                        </Table.Td>
-                        <Table.Td>
-                          <Badge size="xs" variant="light" color={roleBadgeColor(pr.role)}>
-                            {pr.role}
-                          </Badge>
-                        </Table.Td>
-                        <Table.Td c="dimmed" ff="monospace">
-                          {pr.source}
-                        </Table.Td>
-                      </Table.Tr>
-                    ))}
-                </Table.Tbody>
-              </Table>
-            </Stack>
-          </Stack>
-        ) : null}
-      </Drawer>
+        confirmLabel={confirmAdminNext ? 'Promote to APP_ADMIN' : 'Remove APP_ADMIN'}
+        confirmColor={confirmAdminNext ? 'indigo' : 'red'}
+        loading={drawerUserBusy}
+      />
     </>
   );
 }

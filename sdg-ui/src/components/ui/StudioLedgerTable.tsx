@@ -30,7 +30,12 @@ export function StudioLedgerTable({
           {emptyContent}
         </Paper>
       ) : (
-        <section aria-label={ariaLabel} className="sdg-table-region sdg-ledger-frame">
+        <section
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable overflow data region (WCAG 2.1.1)
+          tabIndex={0}
+          aria-label={ariaLabel}
+          className="sdg-table-region sdg-ledger-frame"
+        >
           {children}
         </section>
       )}

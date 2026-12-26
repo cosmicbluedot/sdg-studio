@@ -127,7 +127,7 @@ export function App() {
     >
       <AppShell
         header={{ height: 56 }}
-        navbar={{ width: sidebarWidth, breakpoint: 'sm', collapsed: { mobile: !mobileNavOpened } }}
+        navbar={{ width: sidebarWidth, breakpoint: 'md', collapsed: { mobile: !mobileNavOpened } }}
         padding="lg"
       >
         <AppHeader
@@ -198,12 +198,12 @@ export function App() {
           onCloseMobileNav={() => setMobileNavOpened(false)}
         />
 
-        <AppShell.Main>
+        <AppShell.Main pb={draft.hasUnsaved && session.activeWs && nav.section !== 'admin' ? 84 : undefined}>
           <ErrorBoundary
             scopeLabel={nav.section}
             resetKey={`${session.activeWs ?? ''}::${nav.section}::${nav.selectedTable ?? ''}`}
           >
-            {session.activeWs && nav.section !== 'admin' && (nav.navHistory.length > 0 || nav.section === 'rules') && (
+            {session.activeWs && nav.section === 'rules' && (
               <WorkspaceBreadcrumbBar
                 activeWs={session.activeWs}
                 section={nav.section}
@@ -276,6 +276,7 @@ export function App() {
               rulesTab={nav.rulesTab}
               activeWs={session.activeWs}
               workspaces={session.workspaces}
+              workspacesLoading={session.workspacesLoading}
               schema={session.schema}
               config={draft.config}
               savedConfig={draft.savedConfig}

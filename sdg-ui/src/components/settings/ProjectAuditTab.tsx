@@ -1,63 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Badge,
-  Button,
-  Code,
-  Group,
-  Modal,
-  Paper,
-  Select,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-  Tooltip,
-} from '@mantine/core';
+import { Badge, Button, Code, Group, Paper, Select, Stack, Table, Text, TextInput, Tooltip } from '@mantine/core';
 import { Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AuditEvent } from '../../types';
+import { auditEventBadgeColor, formatAuditDetailsSummary, matchesAuditCategory } from '../admin/auditHelpers';
 import { PaginationBar } from '../admin/PaginationBar';
+import { StudioDrawer } from '../ui';
 
 const PROJECT_AUDIT_PAGE_SIZES = [10, 15, 25, 50];
 
 interface ProjectAuditTabProps {
   workspace: string;
   auditEvents: AuditEvent[];
-}
-
-function formatDetailsSummary(ev: AuditEvent): string {
-  const m = ev.metadata ?? {};
-  const entries = Object.entries(m);
-  if (entries.length === 0) return '—';
-  return entries
-    .slice(0, 3)
-    .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
-    .join(' · ');
-}
-
-function projectAuditBadgeColor(action: string): string {
-  if (action.includes('DENIED') || action.includes('VIOLATION') || action.includes('DELETE')) return 'red';
-  if (action.includes('MASK')) return 'teal';
-  if (action.includes('TEAM') || action.includes('MEMBER') || action.includes('APP_ADMIN')) return 'gray';
-  return 'indigo';
-}
-
-function matchesCategory(action: string, category: string): boolean {
-  if (category === 'ALL') return true;
-  const a = action.toUpperCase();
-  if (category === 'SECURITY')
-    return a.includes('DENIED') || a.includes('VIOLATION') || a.includes('TOKEN') || a.includes('AUTH');
-  if (category === 'RBAC')
-    return a.includes('MEMBER') || a.includes('TEAM') || a.includes('ROLE') || a.includes('ADMIN');
-  if (category === 'PROJECT')
-    return (
-      a.includes('PROJECT') ||
-      a.includes('RUN') ||
-      a.includes('MASK') ||
-      a.includes('SCHEMA') ||
-      a.includes('VEND') ||
-      a.includes('WEBHOOK')
-    );
-  return true;
 }
 
 export function ProjectAuditTab({ workspace, auditEvents }: ProjectAuditTabProps) {
@@ -81,7 +34,7 @@ export function ProjectAuditTab({ workspace, auditEvents }: ProjectAuditTabProps
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return auditEvents.filter((ev) => {
-      if (!matchesCategory(ev.action, category)) return false;
+      if (!matchesAuditCategory(ev.action, category)) return false;
       if (!q) return true;
       const actor = (ev.actorEmail || ev.actorId || 'system').toLowerCase();
       const details = ev.metadata ? JSON.stringify(ev.metadata).toLowerCase() : '';
@@ -179,14 +132,25 @@ export function ProjectAuditTab({ workspace, auditEvents }: ProjectAuditTabProps
                     ) : (
                       pageItems.map((ev) => {
                         const actorText = ev.actorEmail || ev.actorId || 'system';
-                        const detailsText = formatDetailsSummary(ev);
+                        const detailsText = formatAuditDetailsSummary(ev);
                         return (
-                          <Table.Tr key={ev.eventId} style={{ cursor: 'pointer' }} onClick={() => setSelectedEvent(ev)}>
+                          <Table.Tr
+                            key={ev.eventId}
+                            tabIndex={0}
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => setSelectedEvent(ev)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSelectedEvent(ev);
+                              }
+                            }}
+                          >
                             <Table.Td c="dimmed" style={{ whiteSpace: 'nowrap' }}>
                               {new Date(ev.occurredAt).toLocaleString()}
                             </Table.Td>
                             <Table.Td>
-                              <Badge size="xs" variant="light" color={projectAuditBadgeColor(ev.action)}>
+                              <Badge size="xs" variant="light" color={auditEventBadgeColor(ev.action, 'indigo')}>
                                 {ev.action}
                               </Badge>
                             </Table.Td>
@@ -231,24 +195,22 @@ export function ProjectAuditTab({ workspace, auditEvents }: ProjectAuditTabProps
         )}
       </Stack>
 
-      <Modal
+      <StudioDrawer
         opened={selectedEvent !== null}
         onClose={() => setSelectedEvent(null)}
-        size="md"
-        closeButtonProps={{ 'aria-label': 'Close project audit event details' }}
-        title={
+        tier="narrow"
+        title="Audit Event Details"
+        badge={
           selectedEvent ? (
-            <Group gap="xs">
-              <Badge size="xs" variant="dot" color={projectAuditBadgeColor(selectedEvent.action)}>
-                {selectedEvent.action}
-              </Badge>
-              <Text size="sm" fw={700}>
-                Audit Event Details
-              </Text>
-            </Group>
-          ) : (
-            'Audit Event Details'
-          )
+            <Badge size="xs" variant="dot" color={auditEventBadgeColor(selectedEvent.action, 'indigo')}>
+              {selectedEvent.action}
+            </Badge>
+          ) : undefined
+        }
+        footer={
+          <Button size="xs" variant="default" onClick={() => setSelectedEvent(null)}>
+            Close
+          </Button>
         }
       >
         {selectedEvent && (
@@ -280,18 +242,13 @@ export function ProjectAuditTab({ workspace, auditEvents }: ProjectAuditTabProps
               <Text size="xs" fw={600} mb={4}>
                 Metadata
               </Text>
-              <Code block fz="11px" style={{ maxHeight: 260, overflow: 'auto' }}>
+              <Code block fz="11px" style={{ maxHeight: 360, overflow: 'auto' }}>
                 {JSON.stringify(selectedEvent.metadata ?? {}, null, 2)}
               </Code>
             </div>
-            <Group justify="flex-end" mt="xs">
-              <Button size="xs" variant="default" onClick={() => setSelectedEvent(null)}>
-                Close
-              </Button>
-            </Group>
           </Stack>
         )}
-      </Modal>
+      </StudioDrawer>
     </>
   );
 }

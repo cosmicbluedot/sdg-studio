@@ -1,82 +1,15 @@
-import {
-  ActionIcon,
-  Badge,
-  Button,
-  Group,
-  NumberInput,
-  Popover,
-  Select,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-} from '@mantine/core';
-import { Layers, Plus, RotateCcw, Save, Search, Sparkles, Trash2, X } from 'lucide-react';
+import { ActionIcon, Badge, Button, Group, Paper, Popover, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { Layers, Pencil, Plus, RotateCcw, Save, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ColumnRuleConfig, GeneratorType, ProjectConfig } from '../../types';
-import { buildFakerSelectData } from '../tables/fakerPresets';
-import { StudioDrawer, StudioLedgerTable, StudioPageHeader } from '../ui';
-
-const TEMPLATE_TYPES: { value: GeneratorType; label: string }[] = [
-  { value: 'PATTERN', label: 'Pattern Mask (e.g. CUST-#####)' },
-  { value: 'SEQUENCE', label: 'Formatted Sequence (%09d)' },
-  { value: 'REGEX', label: 'Regular Expression' },
-  { value: 'FAKER', label: 'Faker / Enterprise Domain Preset' },
-  { value: 'STRING', label: 'Random String (Length + Charset)' },
-  { value: 'RANGE', label: 'Numeric Range' },
-];
-
-const QUICK_STARTER_TEMPLATES: Array<{
-  key: string;
-  label: string;
-  rule: ColumnRuleConfig;
-  pattern?: string;
-}> = [
-  {
-    key: 'luhn_card',
-    label: 'Luhn Test Card',
-    rule: { type: 'FAKER', provider: 'finance.luhnCard' },
-    pattern: '*_CARD_NUM',
-  },
-  {
-    key: 'aba_routing',
-    label: 'ABA Routing',
-    rule: { type: 'FAKER', provider: 'finance.routingNumber' },
-    pattern: '*_ROUTING*',
-  },
-  { key: 'valid_iban', label: 'ISO IBAN', rule: { type: 'FAKER', provider: 'finance.validIban' }, pattern: '*_IBAN' },
-  { key: 'test_ssn', label: 'Test SSN (900-xx)', rule: { type: 'FAKER', provider: 'id.testSsn' }, pattern: '*_SSN' },
-  {
-    key: 'account_code',
-    label: 'Account Code',
-    rule: { type: 'PATTERN', mask: 'ACC-####-????' },
-    pattern: '*_ACCOUNT_CODE',
-  },
-];
-
-function summarizeTemplate(r: ColumnRuleConfig): string {
-  switch (r.type) {
-    case 'PATTERN':
-      return r.mask ?? '';
-    case 'SEQUENCE':
-      return `${r.format || '%d'} from ${r.start ?? 1}`;
-    case 'REGEX':
-      return r.regex ?? '';
-    case 'FAKER':
-      return r.provider ?? '';
-    case 'RANGE':
-      return `${r.min ?? 0} .. ${r.max ?? 1000}`;
-    case 'STRING':
-      return `${r.minLength ?? 4}–${r.maxLength ?? 16} chars`;
-    default:
-      return r.type ?? 'AUTO';
-  }
-}
+import { StudioLedgerTable, StudioPageHeader } from '../ui';
+import { ColumnTemplateDrawer, QUICK_STARTER_TEMPLATES, summarizeTemplate } from './ColumnTemplateDrawer';
 
 interface ColumnTemplatesSectionProps {
   config: ProjectConfig;
   isDirty: boolean;
   canEdit: boolean;
+  compactHeader?: boolean;
   hideInlineSaveActions?: boolean;
   saving: boolean;
   onConfigChange: (updated: ProjectConfig) => void;
@@ -88,6 +21,7 @@ export function ColumnTemplatesSection({
   config,
   isDirty,
   canEdit,
+  compactHeader = false,
   hideInlineSaveActions = false,
   saving,
   onConfigChange,
@@ -95,9 +29,10 @@ export function ColumnTemplatesSection({
   onRevertConfig,
 }: ColumnTemplatesSectionProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 
-  // New template drawer state
+  // Template drawer state
   const [tplName, setTplName] = useState('');
   const [tplType, setTplType] = useState<GeneratorType>('PATTERN');
   const [tplMask, setTplMask] = useState('ACC-####-????');
@@ -142,7 +77,37 @@ export function ColumnTemplatesSection({
     });
   }, [entries, patternsByTemplate, search]);
 
-  function handleAddTemplate() {
+  function openNewDrawer() {
+    setEditingKey(null);
+    setTplName('');
+    setTplType('PATTERN');
+    setTplMask('ACC-####-????');
+    setTplRegex('[A-Z]{3}-[0-9]{6}');
+    setTplStart(100000001);
+    setTplFormat('%09d');
+    setTplProvider('finance.luhnCard');
+    setTplMin(1);
+    setTplMax(1000);
+    setTplWildcard('');
+    setDrawerOpen(true);
+  }
+
+  function openEditDrawer(name: string, rule: ColumnRuleConfig) {
+    setEditingKey(name);
+    setTplName(name);
+    setTplType(rule.type ?? 'PATTERN');
+    setTplMask(rule.mask ?? 'ACC-####-????');
+    setTplRegex(rule.regex ?? '[A-Z]{3}-[0-9]{6}');
+    setTplStart(rule.start ?? 100000001);
+    setTplFormat(rule.format ?? '%09d');
+    setTplProvider(rule.provider ?? 'finance.luhnCard');
+    setTplMin(rule.type === 'STRING' ? (rule.minLength ?? 4) : (rule.min ?? 1));
+    setTplMax(rule.type === 'STRING' ? (rule.maxLength ?? 16) : (rule.max ?? 1000));
+    setTplWildcard('');
+    setDrawerOpen(true);
+  }
+
+  function handleSaveTemplate() {
     const key = tplName.trim().replace(/[^a-zA-Z0-9_-]+/g, '_');
     if (!key) return;
     const rule: ColumnRuleConfig = { type: tplType };
@@ -161,12 +126,44 @@ export function ColumnTemplatesSection({
       rule.maxLength = Math.max(1, tplMax);
       rule.charset = 'ALPHANUMERIC_UPPER';
     }
-    const nextPatterns = tplWildcard.trim() ? { ...patterns, [tplWildcard.trim()]: key } : patterns;
+
+    const nextTemplates = { ...templates };
+    const nextPatterns = { ...patterns };
+    let nextTables = config.tables;
+
+    if (editingKey && editingKey !== key) {
+      delete nextTemplates[editingKey];
+      for (const [pat, tpl] of Object.entries(nextPatterns)) {
+        if (tpl === editingKey) nextPatterns[pat] = key;
+      }
+      if (config.tables) {
+        const updatedTables = { ...config.tables };
+        for (const [tKey, tCfg] of Object.entries(updatedTables)) {
+          if (!tCfg.columns) continue;
+          let changed = false;
+          const nextCols = { ...tCfg.columns };
+          for (const [cName, cRule] of Object.entries(nextCols)) {
+            if (cRule.template === editingKey) {
+              nextCols[cName] = { ...cRule, template: key };
+              changed = true;
+            }
+          }
+          if (changed) updatedTables[tKey] = { ...tCfg, columns: nextCols };
+        }
+        nextTables = updatedTables;
+      }
+    }
+
+    nextTemplates[key] = rule;
+    if (tplWildcard.trim()) nextPatterns[tplWildcard.trim()] = key;
+
     onConfigChange({
       ...config,
-      templates: { ...templates, [key]: rule },
+      templates: nextTemplates,
       templateColumnPatterns: nextPatterns,
+      tables: nextTables,
     });
+    setEditingKey(null);
     setTplName('');
     setTplWildcard('');
     setDrawerOpen(false);
@@ -193,10 +190,7 @@ export function ColumnTemplatesSection({
   function handleBindPattern(templateKey: string) {
     const pat = rowPatternInput.trim();
     if (!pat) return;
-    onConfigChange({
-      ...config,
-      templateColumnPatterns: { ...patterns, [pat]: templateKey },
-    });
+    onConfigChange({ ...config, templateColumnPatterns: { ...patterns, [pat]: templateKey } });
     setRowPatternInput('');
     setBindingRow(null);
   }
@@ -207,63 +201,74 @@ export function ColumnTemplatesSection({
     onConfigChange({ ...config, templateColumnPatterns: next });
   }
 
+  const headerBadges = (
+    <Group gap={6} wrap="nowrap">
+      <Badge size="sm" variant="light" color="gray">
+        {templateCount}
+      </Badge>
+      {isDirty && !hideInlineSaveActions && (
+        <Badge size="xs" color="orange" variant="light">
+          Unsaved changes
+        </Badge>
+      )}
+    </Group>
+  );
+
+  const headerActions = canEdit ? (
+    <>
+      <Button size="xs" color="indigo" leftSection={<Plus size={13} aria-hidden="true" />} onClick={openNewDrawer}>
+        New Template
+      </Button>
+      {!hideInlineSaveActions && (
+        <>
+          <Button
+            size="xs"
+            variant="default"
+            leftSection={<RotateCcw size={13} aria-hidden="true" />}
+            disabled={!isDirty}
+            onClick={onRevertConfig}
+          >
+            Revert
+          </Button>
+          <Button
+            size="xs"
+            color="indigo"
+            leftSection={<Save size={13} aria-hidden="true" />}
+            loading={saving}
+            disabled={!isDirty}
+            onClick={onSave}
+          >
+            Save Changes
+          </Button>
+        </>
+      )}
+    </>
+  ) : null;
+
   return (
     <section aria-label="Reusable Column Templates">
       <Stack gap="sm">
-        <StudioPageHeader
-          title="Reusable Column Templates"
-          subtitle="Define shared column rules once and reuse them across tables or auto-bind by wildcard name pattern."
-          icon={<Layers size={16} aria-hidden="true" />}
-          badges={
-            <Group gap={6} wrap="nowrap">
-              <Badge size="sm" variant="light" color="gray">
-                {templateCount}
-              </Badge>
-              {isDirty && !hideInlineSaveActions && (
-                <Badge size="xs" color="orange" variant="light">
-                  Unsaved changes
-                </Badge>
-              )}
+        {compactHeader ? (
+          <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+            <Group gap="xs" wrap="wrap">
+              <Title order={5} fz="sm" fw={600}>
+                Reusable Column Templates
+              </Title>
+              {headerBadges}
             </Group>
-          }
-          actions={
-            canEdit ? (
-              <>
-                <Button
-                  size="xs"
-                  color="indigo"
-                  leftSection={<Plus size={13} aria-hidden="true" />}
-                  onClick={() => setDrawerOpen(true)}
-                >
-                  New Template
-                </Button>
-                {!hideInlineSaveActions && (
-                  <>
-                    <Button
-                      size="xs"
-                      variant="default"
-                      leftSection={<RotateCcw size={13} aria-hidden="true" />}
-                      disabled={!isDirty}
-                      onClick={onRevertConfig}
-                    >
-                      Revert
-                    </Button>
-                    <Button
-                      size="xs"
-                      color="indigo"
-                      leftSection={<Save size={13} aria-hidden="true" />}
-                      loading={saving}
-                      disabled={!isDirty}
-                      onClick={onSave}
-                    >
-                      Save Changes
-                    </Button>
-                  </>
-                )}
-              </>
-            ) : null
-          }
-        />
+            <Group gap="xs" wrap="nowrap">
+              {headerActions}
+            </Group>
+          </Group>
+        ) : (
+          <StudioPageHeader
+            title="Reusable Column Templates"
+            subtitle="Define shared column rules once and reuse them across tables or auto-bind by wildcard name pattern."
+            icon={<Layers size={16} aria-hidden="true" />}
+            badges={headerBadges}
+            actions={headerActions}
+          />
+        )}
 
         <StudioLedgerTable
           ariaLabel="Reusable column templates table"
@@ -307,237 +312,195 @@ export function ColumnTemplatesSection({
             </Group>
           }
         >
-          <Table striped highlightOnHover fz="xs">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th scope="col">Template Name</Table.Th>
-                <Table.Th scope="col" w={120}>
-                  Generator Type
-                </Table.Th>
-                <Table.Th scope="col">Configuration</Table.Th>
-                <Table.Th scope="col">Auto-Bind Wildcards</Table.Th>
-                <Table.Th scope="col" w={48} />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {filteredEntries.map(([name, rule]) => {
-                const rowPatterns = patternsByTemplate.get(name) ?? [];
-                return (
-                  <Table.Tr key={name}>
-                    <Table.Td fw={600} ff="monospace">
-                      {name}
-                    </Table.Td>
-                    <Table.Td>
-                      <Badge size="xs" variant="light" color="gray">
-                        {rule.type}
-                      </Badge>
-                    </Table.Td>
-                    <Table.Td ff="monospace" c="dimmed">
-                      {summarizeTemplate(rule)}
-                    </Table.Td>
-                    <Table.Td>
-                      <Group gap={6} wrap="wrap" align="center">
-                        {rowPatterns.map((pat) => (
-                          <Badge
-                            key={pat}
-                            size="xs"
-                            variant="light"
-                            color="indigo"
-                            style={{ textTransform: 'none', fontFamily: 'var(--mantine-font-family-monospace)' }}
-                            rightSection={
-                              canEdit ? (
-                                <ActionIcon
-                                  size={16}
-                                  variant="transparent"
-                                  color="indigo"
-                                  aria-label={`Remove wildcard pattern ${pat}`}
-                                  onClick={() => handleRemovePattern(pat)}
-                                >
-                                  <X size={10} />
-                                </ActionIcon>
-                              ) : undefined
-                            }
-                          >
-                            {pat}
-                          </Badge>
-                        ))}
-                        {canEdit && (
-                          <Popover
-                            opened={bindingRow === name}
-                            onChange={(open) => {
-                              setBindingRow(open ? name : null);
-                              if (!open) setRowPatternInput('');
-                            }}
-                            position="bottom-start"
-                            withArrow
-                            shadow="md"
-                            width={240}
-                          >
-                            <Popover.Target>
-                              <Button
-                                size="compact-xs"
-                                variant="subtle"
-                                color="indigo"
-                                leftSection={<Plus size={11} aria-hidden="true" />}
-                                onClick={() => {
-                                  setBindingRow(name);
-                                  setRowPatternInput('');
-                                }}
-                              >
-                                Bind
-                              </Button>
-                            </Popover.Target>
-                            <Popover.Dropdown p="xs">
-                              <Stack gap="xs">
-                                <TextInput
-                                  size="xs"
-                                  label="Column Name Pattern (wildcard *)"
-                                  placeholder="*_MEMBER_ID"
-                                  ff="monospace"
-                                  value={rowPatternInput}
-                                  onChange={(e) => setRowPatternInput(e.currentTarget.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') handleBindPattern(name);
-                                  }}
-                                />
-                                <Group justify="flex-end" gap={6}>
-                                  <Button size="compact-xs" variant="default" onClick={() => setBindingRow(null)}>
-                                    Cancel
-                                  </Button>
-                                  <Button
-                                    size="compact-xs"
+          {filteredEntries.length === 0 ? (
+            <Paper px="sm" py="md" className="sdg-ledger-empty">
+              <Stack gap={6} align="center">
+                <Text size="xs" c="dimmed">
+                  No templates match your search.
+                </Text>
+                <Button size="compact-xs" variant="default" onClick={() => setSearch('')}>
+                  Clear search
+                </Button>
+              </Stack>
+            </Paper>
+          ) : (
+            <Table striped highlightOnHover fz="xs">
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th scope="col">Template Name</Table.Th>
+                  <Table.Th scope="col" w={120}>
+                    Generator Type
+                  </Table.Th>
+                  <Table.Th scope="col">Configuration</Table.Th>
+                  <Table.Th scope="col">Auto-Bind Wildcards</Table.Th>
+                  <Table.Th scope="col" w={84} ta="right">
+                    Actions
+                  </Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {filteredEntries.map(([name, rule]) => {
+                  const rowPatterns = patternsByTemplate.get(name) ?? [];
+                  return (
+                    <Table.Tr key={name}>
+                      <Table.Td fw={600} ff="monospace">
+                        {name}
+                      </Table.Td>
+                      <Table.Td>
+                        <Badge size="xs" variant="light" color="gray">
+                          {rule.type}
+                        </Badge>
+                      </Table.Td>
+                      <Table.Td ff="monospace" c="dimmed">
+                        {summarizeTemplate(rule)}
+                      </Table.Td>
+                      <Table.Td>
+                        <Group gap={6} wrap="wrap" align="center">
+                          {rowPatterns.map((pat) => (
+                            <Badge
+                              key={pat}
+                              size="xs"
+                              variant="light"
+                              color="indigo"
+                              style={{ textTransform: 'none', fontFamily: 'var(--mantine-font-family-monospace)' }}
+                              rightSection={
+                                canEdit ? (
+                                  <ActionIcon
+                                    size={16}
+                                    variant="transparent"
                                     color="indigo"
-                                    disabled={!rowPatternInput.trim()}
-                                    onClick={() => handleBindPattern(name)}
+                                    aria-label={`Remove wildcard pattern ${pat}`}
+                                    onClick={() => handleRemovePattern(pat)}
                                   >
-                                    Add Pattern
-                                  </Button>
-                                </Group>
-                              </Stack>
-                            </Popover.Dropdown>
-                          </Popover>
+                                    <X size={10} />
+                                  </ActionIcon>
+                                ) : undefined
+                              }
+                            >
+                              {pat}
+                            </Badge>
+                          ))}
+                          {canEdit && (
+                            <Popover
+                              opened={bindingRow === name}
+                              onChange={(open) => {
+                                setBindingRow(open ? name : null);
+                                if (!open) setRowPatternInput('');
+                              }}
+                              position="bottom-start"
+                              withArrow
+                              shadow="md"
+                              width={240}
+                            >
+                              <Popover.Target>
+                                <Button
+                                  size="compact-xs"
+                                  variant="subtle"
+                                  color="indigo"
+                                  leftSection={<Plus size={11} aria-hidden="true" />}
+                                  onClick={() => {
+                                    setBindingRow(name);
+                                    setRowPatternInput('');
+                                  }}
+                                >
+                                  Bind
+                                </Button>
+                              </Popover.Target>
+                              <Popover.Dropdown p="xs">
+                                <Stack gap="xs">
+                                  <TextInput
+                                    size="xs"
+                                    label="Column Name Pattern (wildcard *)"
+                                    placeholder="*_MEMBER_ID"
+                                    ff="monospace"
+                                    value={rowPatternInput}
+                                    onChange={(e) => setRowPatternInput(e.currentTarget.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') handleBindPattern(name);
+                                    }}
+                                  />
+                                  <Group justify="flex-end" gap={6}>
+                                    <Button size="compact-xs" variant="default" onClick={() => setBindingRow(null)}>
+                                      Cancel
+                                    </Button>
+                                    <Button
+                                      size="compact-xs"
+                                      color="indigo"
+                                      disabled={!rowPatternInput.trim()}
+                                      onClick={() => handleBindPattern(name)}
+                                    >
+                                      Add Pattern
+                                    </Button>
+                                  </Group>
+                                </Stack>
+                              </Popover.Dropdown>
+                            </Popover>
+                          )}
+                        </Group>
+                      </Table.Td>
+                      <Table.Td ta="right">
+                        {canEdit && (
+                          <Group gap={4} justify="flex-end" wrap="nowrap">
+                            <ActionIcon
+                              size="sm"
+                              variant="subtle"
+                              color="indigo"
+                              aria-label={`Edit template ${name}`}
+                              onClick={() => openEditDrawer(name, rule)}
+                            >
+                              <Pencil size={13} />
+                            </ActionIcon>
+                            <ActionIcon
+                              className="sdg-danger-hover"
+                              size="sm"
+                              variant="subtle"
+                              color="gray"
+                              aria-label={`Delete template ${name}`}
+                              onClick={() => handleDeleteTemplate(name)}
+                            >
+                              <Trash2 size={14} />
+                            </ActionIcon>
+                          </Group>
                         )}
-                      </Group>
-                    </Table.Td>
-                    <Table.Td ta="right">
-                      {canEdit && (
-                        <ActionIcon
-                          className="sdg-danger-hover"
-                          size={24}
-                          variant="subtle"
-                          color="gray"
-                          aria-label={`Delete template ${name}`}
-                          onClick={() => handleDeleteTemplate(name)}
-                        >
-                          <Trash2 size={14} />
-                        </ActionIcon>
-                      )}
-                    </Table.Td>
-                  </Table.Tr>
-                );
-              })}
-            </Table.Tbody>
-          </Table>
+                      </Table.Td>
+                    </Table.Tr>
+                  );
+                })}
+              </Table.Tbody>
+            </Table>
+          )}
         </StudioLedgerTable>
       </Stack>
 
-      <StudioDrawer
+      <ColumnTemplateDrawer
         opened={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        tier="narrow"
-        title="New Column Template"
-        subtitle="Create a reusable generator rule and optionally auto-bind it to columns matching a wildcard pattern."
-        icon={<Layers size={16} aria-hidden="true" />}
-        footer={
-          <>
-            <Button size="xs" variant="default" onClick={() => setDrawerOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              size="xs"
-              color="indigo"
-              leftSection={<Plus size={13} aria-hidden="true" />}
-              disabled={!tplName.trim()}
-              onClick={handleAddTemplate}
-            >
-              Add Template
-            </Button>
-          </>
-        }
-      >
-        <Stack gap="sm">
-          <TextInput
-            size="xs"
-            label="Template Name"
-            placeholder="luhn_test_card"
-            value={tplName}
-            onChange={(e) => setTplName(e.currentTarget.value)}
-          />
-          <Select
-            size="xs"
-            label="Generator Type"
-            data={TEMPLATE_TYPES}
-            value={tplType}
-            onChange={(v) => setTplType((v as GeneratorType) ?? 'PATTERN')}
-          />
-          {tplType === 'PATTERN' && (
-            <TextInput
-              size="xs"
-              label="Mask"
-              ff="monospace"
-              value={tplMask}
-              onChange={(e) => setTplMask(e.currentTarget.value)}
-            />
-          )}
-          {tplType === 'REGEX' && (
-            <TextInput
-              size="xs"
-              label="Regex"
-              ff="monospace"
-              value={tplRegex}
-              onChange={(e) => setTplRegex(e.currentTarget.value)}
-            />
-          )}
-          {tplType === 'SEQUENCE' && (
-            <Group grow>
-              <NumberInput size="xs" label="Start" value={tplStart} onChange={(v) => setTplStart(Number(v) || 1)} />
-              <TextInput
-                size="xs"
-                label="Format"
-                ff="monospace"
-                value={tplFormat}
-                onChange={(e) => setTplFormat(e.currentTarget.value)}
-              />
-            </Group>
-          )}
-          {tplType === 'FAKER' && (
-            <Select
-              size="xs"
-              label="Provider / Domain Preset"
-              searchable
-              maxDropdownHeight={320}
-              data={buildFakerSelectData(tplProvider)}
-              value={tplProvider}
-              onChange={(v) => setTplProvider(v ?? 'finance.luhnCard')}
-            />
-          )}
-          {(tplType === 'RANGE' || tplType === 'STRING') && (
-            <Group grow>
-              <NumberInput size="xs" label="Min" value={tplMin} onChange={(v) => setTplMin(Number(v) || 1)} />
-              <NumberInput size="xs" label="Max" value={tplMax} onChange={(v) => setTplMax(Number(v) || 100)} />
-            </Group>
-          )}
-          <TextInput
-            size="xs"
-            label="Auto-Bind Wildcard Pattern (optional)"
-            description="Automatically applies this template to any matching column name (e.g. *_CARD_NUM)"
-            placeholder="*_MEMBER_ID"
-            ff="monospace"
-            value={tplWildcard}
-            onChange={(e) => setTplWildcard(e.currentTarget.value)}
-          />
-        </Stack>
-      </StudioDrawer>
+        editingKey={editingKey}
+        tplName={tplName}
+        tplType={tplType}
+        tplMask={tplMask}
+        tplRegex={tplRegex}
+        tplStart={tplStart}
+        tplFormat={tplFormat}
+        tplProvider={tplProvider}
+        tplMin={tplMin}
+        tplMax={tplMax}
+        tplWildcard={tplWildcard}
+        onNameChange={setTplName}
+        onTypeChange={setTplType}
+        onMaskChange={setTplMask}
+        onRegexChange={setTplRegex}
+        onStartChange={setTplStart}
+        onFormatChange={setTplFormat}
+        onProviderChange={setTplProvider}
+        onMinChange={setTplMin}
+        onMaxChange={setTplMax}
+        onWildcardChange={setTplWildcard}
+        onClose={() => {
+          setDrawerOpen(false);
+          setEditingKey(null);
+        }}
+        onSave={handleSaveTemplate}
+      />
     </section>
   );
 }

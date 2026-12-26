@@ -1,4 +1,3 @@
-import { useMemo, useState } from 'react';
 import {
   ActionIcon,
   Badge,
@@ -18,6 +17,7 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Pencil, Plus, Trash2, Wrench } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { api } from '../api';
 import type {
   ColumnRuleConfig,
@@ -28,9 +28,9 @@ import type {
   TableDef,
 } from '../types';
 import { formatSqlTableName, formatTableId } from '../types';
+import { withStableKeys } from '../utils/listKeys';
 import { ScatterPreviewChart } from './CurvePreviewChart';
 import { RuleExamplePopover } from './RuleExamplePopover';
-import { withStableKeys } from '../utils/listKeys';
 
 const ELIGIBLE_TYPES = new Set(['INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE', 'DATE', 'TIMESTAMP']);
 

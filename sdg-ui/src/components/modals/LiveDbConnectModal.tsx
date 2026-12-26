@@ -1,5 +1,6 @@
 import { Badge, Button, Group, MultiSelect, PasswordInput, Stack, Text, TextInput, Tooltip } from '@mantine/core';
 import { Database, KeyRound, Search } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useSecretProvidersQuery } from '../../hooks/useProjectQueries';
 import type { DialectType } from '../../types';
 import { TableScopePicker } from '../TableScopePicker';
@@ -59,6 +60,20 @@ export function LiveDbConnectModal({
     .map((s) => s.trim())
     .filter(Boolean);
   const { data: secretProviders } = useSecretProvidersQuery(opened);
+  const [activeAction, setActiveAction] = useState<'test' | 'introspect' | 'profile' | null>(null);
+
+  useEffect(() => {
+    if (!dbBusy) {
+      setActiveAction(null);
+    }
+  }, [dbBusy]);
+
+  function triggerAction(action: 'test' | 'introspect' | 'profile') {
+    setActiveAction(action);
+    onAction(action);
+  }
+
+  const missingUrl = !dbUrl.trim();
 
   return (
     <StudioDrawer
@@ -69,16 +84,34 @@ export function LiveDbConnectModal({
       icon={<Database size={16} aria-hidden="true" />}
       footer={
         <Group justify="space-between" w="100%" wrap="wrap" gap="xs">
-          <Button size="xs" variant="default" loading={dbBusy} onClick={() => onAction('test')}>
+          <Button
+            size="xs"
+            variant="default"
+            loading={dbBusy && activeAction === 'test'}
+            disabled={missingUrl || (dbBusy && activeAction !== 'test')}
+            onClick={() => triggerAction('test')}
+          >
             Test Connection
           </Button>
           <Group gap="xs">
-            <Button size="xs" variant="light" loading={dbBusy} onClick={() => onAction('introspect')}>
+            <Button
+              size="xs"
+              variant="light"
+              loading={dbBusy && activeAction === 'introspect'}
+              disabled={missingUrl || (dbBusy && activeAction !== 'introspect')}
+              onClick={() => triggerAction('introspect')}
+            >
               {dbSelectedTables.length > 0
                 ? `Introspect ${dbSelectedTables.length} Table${dbSelectedTables.length === 1 ? '' : 's'}`
                 : 'Introspect All Tables'}
             </Button>
-            <Button size="xs" color="indigo" loading={dbBusy} onClick={() => onAction('profile')}>
+            <Button
+              size="xs"
+              color="indigo"
+              loading={dbBusy && activeAction === 'profile'}
+              disabled={missingUrl || (dbBusy && activeAction !== 'profile')}
+              onClick={() => triggerAction('profile')}
+            >
               Privacy-Safe Auto-Profile
             </Button>
           </Group>

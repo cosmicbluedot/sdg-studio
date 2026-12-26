@@ -14,7 +14,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { Database, Layers, PlugZap } from 'lucide-react';
-import { formatDialectLabel, type BulkLoadMode, type DataSourceConfig, type JdbcTargetSpec } from '../../types';
+import { type BulkLoadMode, type DataSourceConfig, formatDialectLabel, type JdbcTargetSpec } from '../../types';
 import { RuleExamplePopover } from '../RuleExamplePopover';
 
 export interface JdbcTargetCardProps {

@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useState } from 'react';
 import {
   Badge,
   Button,
@@ -6,7 +5,6 @@ import {
   Group,
   Loader,
   Menu,
-  Modal,
   Paper,
   Select,
   Stack,
@@ -17,8 +15,11 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Download, Search } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { AuditEvent, PageResponse } from '../../types';
+import { StudioDrawer } from '../ui';
+import { auditEventBadgeColor, formatAuditDetailsSummary } from './auditHelpers';
 import { PaginationBar } from './PaginationBar';
 
 const METADATA_DDL_DIALECTS: [string, string][] = [
@@ -31,22 +32,6 @@ const METADATA_DDL_DIALECTS: [string, string][] = [
 ];
 
 const AUDIT_PAGE_SIZES = [15, 25, 50];
-
-function formatAuditSummary(ev: AuditEvent): string {
-  const m = ev.metadata ?? {};
-  const entries = Object.entries(m);
-  if (entries.length === 0) return '—';
-  return entries
-    .slice(0, 3)
-    .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
-    .join(' · ');
-}
-
-function auditBadgeColor(action: string): string {
-  if (action.includes('DENIED') || action.includes('VIOLATION') || action.includes('DELETE')) return 'red';
-  if (action.includes('TEAM') || action.includes('MEMBER') || action.includes('APP_ADMIN')) return 'gray';
-  return 'teal';
-}
 
 export function MetadataDdlExportMenu() {
   return (
@@ -86,17 +71,22 @@ export function AdminAuditAndDdlTab({ active, refreshKey }: AdminAuditAndDdlTabP
   const [auditPage, setAuditPage] = useState<PageResponse<AuditEvent> | null>(null);
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<AuditEvent | null>(null);
+  const reqSeqRef = useRef(0);
 
   const loadAuditPage = useCallback(
     async (p: number, sz: number) => {
+      const seq = ++reqSeqRef.current;
       setLoadingAudit(true);
       try {
         const res = await api.listAdminAuditPage({ q: auditQuery, category: auditCat, page: p, size: sz });
+        if (seq !== reqSeqRef.current) return;
         setAuditPage(res);
+        if (res.page !== p) setAuditPageIdx(res.page);
       } catch (e) {
+        if (seq !== reqSeqRef.current) return;
         notifications.show({ title: 'Failed loading audit log', message: String(e), color: 'red' });
       } finally {
-        setLoadingAudit(false);
+        if (seq === reqSeqRef.current) setLoadingAudit(false);
       }
     },
     [auditQuery, auditCat]
@@ -147,11 +137,16 @@ export function AdminAuditAndDdlTab({ active, refreshKey }: AdminAuditAndDdlTabP
         </Group>
 
         {loadingAudit && !auditPage ? (
-          <Group justify="center" py="lg">
+          <Group justify="center" py="lg" mih={240}>
             <Loader size="sm" />
           </Group>
         ) : (
-          <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+          <Paper
+            withBorder
+            radius="md"
+            mih={240}
+            style={{ overflow: 'hidden', opacity: loadingAudit ? 0.6 : 1, transition: 'opacity 120ms' }}
+          >
             <section
               // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard-scrollable overflow data region (WCAG 2.1.1)
               tabIndex={0}
@@ -185,16 +180,27 @@ export function AdminAuditAndDdlTab({ active, refreshKey }: AdminAuditAndDdlTabP
                     </Table.Tr>
                   ) : (
                     (auditPage?.items ?? []).map((ev) => {
-                      const summaryText = formatAuditSummary(ev);
+                      const summaryText = formatAuditDetailsSummary(ev);
                       const projectText = ev.projectName || '—';
                       const actorText = ev.actorEmail || ev.actorId || 'system';
                       return (
-                        <Table.Tr key={ev.eventId} style={{ cursor: 'pointer' }} onClick={() => setSelectedEvent(ev)}>
+                        <Table.Tr
+                          key={ev.eventId}
+                          tabIndex={0}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => setSelectedEvent(ev)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedEvent(ev);
+                            }
+                          }}
+                        >
                           <Table.Td c="dimmed" style={{ whiteSpace: 'nowrap' }}>
                             {new Date(ev.occurredAt).toLocaleString()}
                           </Table.Td>
                           <Table.Td>
-                            <Badge size="xs" variant="light" color={auditBadgeColor(ev.action)}>
+                            <Badge size="xs" variant="light" color={auditEventBadgeColor(ev.action, 'teal')}>
                               {ev.action}
                             </Badge>
                           </Table.Td>
@@ -245,24 +251,22 @@ export function AdminAuditAndDdlTab({ active, refreshKey }: AdminAuditAndDdlTabP
         )}
       </Stack>
 
-      <Modal
+      <StudioDrawer
         opened={selectedEvent !== null}
         onClose={() => setSelectedEvent(null)}
-        size="md"
-        closeButtonProps={{ 'aria-label': 'Close audit event details' }}
-        title={
+        tier="narrow"
+        title="Audit Event Details"
+        badge={
           selectedEvent ? (
-            <Group gap="xs">
-              <Badge size="xs" variant="dot" color={auditBadgeColor(selectedEvent.action)}>
-                {selectedEvent.action}
-              </Badge>
-              <Text size="sm" fw={700}>
-                Audit Event Details
-              </Text>
-            </Group>
-          ) : (
-            'Audit Event Details'
-          )
+            <Badge size="xs" variant="dot" color={auditEventBadgeColor(selectedEvent.action, 'teal')}>
+              {selectedEvent.action}
+            </Badge>
+          ) : undefined
+        }
+        footer={
+          <Button size="xs" variant="default" onClick={() => setSelectedEvent(null)}>
+            Close
+          </Button>
         }
       >
         {selectedEvent && (
@@ -294,18 +298,13 @@ export function AdminAuditAndDdlTab({ active, refreshKey }: AdminAuditAndDdlTabP
               <Text size="xs" fw={600} mb={4}>
                 Metadata
               </Text>
-              <Code block fz="11px" style={{ maxHeight: 260, overflow: 'auto' }}>
+              <Code block fz="11px" style={{ maxHeight: 360, overflow: 'auto' }}>
                 {JSON.stringify(selectedEvent.metadata ?? {}, null, 2)}
               </Code>
             </div>
-            <Group justify="flex-end" mt="xs">
-              <Button size="xs" variant="default" onClick={() => setSelectedEvent(null)}>
-                Close
-              </Button>
-            </Group>
           </Stack>
         )}
-      </Modal>
+      </StudioDrawer>
     </>
   );
 }

@@ -1,10 +1,10 @@
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
-import { createTheme, MantineProvider, type MantineColorsTuple } from '@mantine/core';
+import { createTheme, type MantineColorsTuple, MantineProvider } from '@mantine/core';
 import { Notifications, notifications } from '@mantine/notifications';
 import { QueryClientProvider } from '@tanstack/react-query';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
 import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
 import './styles.css';

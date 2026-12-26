@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useState } from 'react';
 import {
   Badge,
   Button,
@@ -17,6 +16,7 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Database, History, RotateCcw, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api';
 import type { AuditEvent, ProjectRevision } from '../../types';
 

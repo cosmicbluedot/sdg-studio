@@ -23,7 +23,7 @@ import {
   type ProvisionResult,
 } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
-import { StudioDrawer } from '../ui';
+import { StudioConfirmModal, StudioDrawer } from '../ui';
 import { TargetSchemaPlanView } from './TargetSchemaPlanView';
 
 export interface TargetSchemaProvisionModalProps {
@@ -84,6 +84,7 @@ export function TargetSchemaProvisionModal({
   const [sqlExpanded, setSqlExpanded] = useState(true);
   const [confirmChecked, setConfirmChecked] = useState(false);
   const [confirmTokenInput, setConfirmTokenInput] = useState('');
+  const [destructiveModalOpen, setDestructiveModalOpen] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const subsetKey = subsetTables?.join('\x1f') ?? '';
@@ -100,6 +101,7 @@ export function TargetSchemaProvisionModal({
       abortRef.current?.abort();
       setConfirmChecked(false);
       setConfirmTokenInput('');
+      setDestructiveModalOpen(false);
       setError(null);
       setResult(null);
       setMode('CREATE_MISSING');
@@ -211,6 +213,7 @@ export function TargetSchemaProvisionModal({
       setResult(applyRes);
       setConfirmChecked(false);
       setConfirmTokenInput('');
+      setDestructiveModalOpen(false);
       if (isDestructive) setMode('CREATE_MISSING');
       await runPlan('CREATE_MISSING');
       onProvisioned?.();
@@ -253,7 +256,13 @@ export function TargetSchemaProvisionModal({
             loading={applying}
             disabled={!plan || !hasPendingChanges || planning || !destructiveConfirmed}
             leftSection={<Database size={13} aria-hidden="true" />}
-            onClick={() => void handleApply()}
+            onClick={() => {
+              if (isDestructive) {
+                setDestructiveModalOpen(true);
+              } else {
+                void handleApply();
+              }
+            }}
           >
             {isDestructive ? 'Drop & Recreate Schema' : 'Create Missing Tables'}
           </Button>
@@ -419,6 +428,23 @@ export function TargetSchemaProvisionModal({
           </Stack>
         ) : null}
       </Stack>
+
+      <StudioConfirmModal
+        opened={destructiveModalOpen}
+        onClose={() => setDestructiveModalOpen(false)}
+        onConfirm={handleApply}
+        title="Confirm Destructive Drop & Recreate"
+        description={
+          <Text size="xs" c="dimmed">
+            This will permanently <strong>DROP</strong> and recreate the scoped tables on{' '}
+            <Code fz="11px">{expectedToken}</Code> ({plan?.dropStatements.length ?? 0} drop statement(s)). All existing
+            rows in those tables will be lost.
+          </Text>
+        }
+        confirmLabel="Confirm Drop & Recreate"
+        confirmColor="red"
+        loading={applying}
+      />
     </StudioDrawer>
   );
 }

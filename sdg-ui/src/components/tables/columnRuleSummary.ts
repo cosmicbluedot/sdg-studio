@@ -1,4 +1,4 @@
-import { formatTableId, type ColumnDef, type ColumnRuleConfig, type TableDef } from '../../types';
+import { type ColumnDef, type ColumnRuleConfig, formatTableId, type TableDef } from '../../types';
 import { formatSpelToPlainEnglish } from '../VisualConditionBuilder';
 
 export interface ColumnRuleSummary {

@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
 import { Badge, Button, CopyButton, Group, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { Check, Copy } from 'lucide-react';
+import { useMemo } from 'react';
 import type { ColumnRuleHighlight } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
 import {
@@ -91,7 +91,7 @@ export function PreviewDataTable({
           overflow: 'auto',
           maxHeight,
           borderRadius: 6,
-          border: '1px solid var(--mantine-color-default-border)',
+          border: '1px solid var(--sdg-border)',
         }}
       >
         <Table
@@ -100,7 +100,7 @@ export function PreviewDataTable({
           fz="xs"
           style={{ whiteSpace: 'nowrap', borderCollapse: 'separate', borderSpacing: 0 }}
         >
-          <Table.Thead style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--mantine-color-body)' }}>
+          <Table.Thead style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--sdg-surface-bg)' }}>
             <Table.Tr>
               {columns.map((col) => {
                 const hl = highlightMap.get(col.toUpperCase());
@@ -115,7 +115,7 @@ export function PreviewDataTable({
                         </Badge>
                       )}
                       {hl?.foreignKey && (
-                        <Badge size="xs" variant="light" color="violet">
+                        <Badge size="xs" variant="light" color="violet" className="sdg-badge-fk">
                           FK
                         </Badge>
                       )}

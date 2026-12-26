@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
 import {
   ActionIcon,
   Autocomplete,
   Badge,
   Button,
-  Drawer,
   Group,
   Loader,
   Paper,
@@ -17,8 +15,10 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Plus, Search, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api';
 import type { MembershipRecord, ProjectRole } from '../../types';
+import { StudioDrawer } from '../ui';
 
 export interface ProjectAccessDrawerProps {
   projectName: string | null;
@@ -120,12 +120,10 @@ export function ProjectAccessDrawer({
   });
 
   return (
-    <Drawer
+    <StudioDrawer
       opened={projectName !== null}
       onClose={onClose}
-      position="right"
-      size="lg"
-      closeButtonProps={{ 'aria-label': 'Close Project Access Inspector' }}
+      tier="medium"
       title={
         <div>
           <Text size="10px" fw={700} tt="uppercase" c="dimmed">
@@ -135,6 +133,11 @@ export function ProjectAccessDrawer({
             {projectName}
           </Text>
         </div>
+      }
+      footer={
+        <Button size="xs" variant="default" onClick={onClose}>
+          Close
+        </Button>
       }
     >
       <Stack gap="md">
@@ -258,6 +261,6 @@ export function ProjectAccessDrawer({
           </Table>
         )}
       </Stack>
-    </Drawer>
+    </StudioDrawer>
   );
 }

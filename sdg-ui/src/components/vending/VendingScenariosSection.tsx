@@ -1,20 +1,8 @@
-import {
-  ActionIcon,
-  Badge,
-  Button,
-  Code,
-  Group,
-  Loader,
-  Paper,
-  ScrollArea,
-  Stack,
-  Table,
-  Text,
-  Tooltip,
-} from '@mantine/core';
+import { ActionIcon, Badge, Button, Code, Group, Loader, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { VendScenarioSummary } from '../../types';
 import { RuleExamplePopover } from '../RuleExamplePopover';
+import { StudioLedgerTable } from '../ui';
 
 interface VendingScenariosSectionProps {
   scenarios: VendScenarioSummary[];
@@ -61,25 +49,31 @@ export function VendingScenariosSection({
         <Group justify="center" py="lg">
           <Loader size="sm" />
         </Group>
-      ) : scenarios.length === 0 ? (
-        <Paper withBorder p="lg" radius="md" ta="center">
-          <Text size="sm" fw={500}>
-            No vending scenarios saved yet
-          </Text>
-          <Text size="xs" c="dimmed" mt={4}>
-            Create a scenario to pre-warm exclusive slices for parallel test workers, or use Try It &amp; Snippets for
-            stateless vending.
-          </Text>
-        </Paper>
       ) : (
-        <ScrollArea>
-          <Table striped withTableBorder fz="xs">
+        <StudioLedgerTable
+          ariaLabel="Saved vending scenarios"
+          isEmpty={scenarios.length === 0}
+          emptyContent={
+            <Stack gap={2} align="center" py="md">
+              <Text size="sm" fw={500}>
+                No vending scenarios saved yet
+              </Text>
+              <Text size="xs" c="dimmed">
+                Create a scenario to pre-warm exclusive slices for parallel test workers, or use Try It &amp; Snippets
+                for stateless vending.
+              </Text>
+            </Stack>
+          }
+        >
+          <Table striped fz="xs">
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>Scenario / Slug</Table.Th>
-                <Table.Th>Config</Table.Th>
-                <Table.Th>Pool Status</Table.Th>
-                <Table.Th ta="right">Actions</Table.Th>
+                <Table.Th scope="col">Scenario / Slug</Table.Th>
+                <Table.Th scope="col">Config</Table.Th>
+                <Table.Th scope="col">Pool Status</Table.Th>
+                <Table.Th scope="col" ta="right">
+                  Actions
+                </Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -186,7 +180,7 @@ export function VendingScenariosSection({
               })}
             </Table.Tbody>
           </Table>
-        </ScrollArea>
+        </StudioLedgerTable>
       )}
     </Stack>
   );

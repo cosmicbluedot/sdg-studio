@@ -1,7 +1,6 @@
 import {
   Badge,
   Button,
-  Card,
   Center,
   Code,
   CopyButton,
@@ -32,6 +31,7 @@ import {
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { ProjectRevision } from '../types';
+import { StudioConfirmModal, StudioPageHeader } from './ui';
 
 const WebhooksTab = lazy(() => import('./WebhooksTab').then((m) => ({ default: m.WebhooksTab })));
 const YamlCodeEditor = lazy(() => import('./YamlCodeEditor').then((m) => ({ default: m.YamlCodeEditor })));
@@ -78,6 +78,7 @@ export function YamlCiCdView({
   const [selectedYaml, setSelectedYaml] = useState<string | null>(null);
   const [loadingRevYaml, setLoadingRevYaml] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [restoreConfirmRevNo, setRestoreConfirmRevNo] = useState<number | null>(null);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -124,6 +125,7 @@ export function YamlCiCdView({
         color: 'teal',
       });
       await onRestored(version);
+      setRestoreConfirmRevNo(null);
       setActiveTab('yaml');
     } catch (e) {
       notifications.show({ title: 'Restore failed', message: String(e), color: 'red' });
@@ -166,60 +168,58 @@ export function YamlCiCdView({
   const selectedRev = revisions.find((r) => r.revNo === selectedRevNo) ?? null;
 
   return (
-    <Card withBorder shadow="xs" padding="md">
+    <Stack gap="md">
+      <StudioPageHeader
+        title="Integrate"
+        workspace={workspace}
+        subtitle="Declarative YAML configuration, CI/CD pipelines, webhooks, and version history."
+        badges={
+          <Badge
+            size="xs"
+            variant="light"
+            color={storageMode === 'database' ? 'teal' : 'gray'}
+            leftSection={<Database size={10} aria-hidden="true" />}
+          >
+            Meta Store: {storageEngine}
+          </Badge>
+        }
+        actions={
+          <Button
+            component="a"
+            href="/api/v1/docs"
+            target="_blank"
+            rel="noopener noreferrer"
+            size="xs"
+            variant="default"
+            rightSection={<ExternalLink size={12} aria-hidden="true" />}
+          >
+            OpenAPI 3.1
+          </Button>
+        }
+      />
+
       <Tabs value={activeTab} onChange={(v) => setActiveTab(v ?? 'yaml')}>
-        <Group justify="space-between" align="center" mb="md" wrap="wrap" gap="xs">
-          <Tabs.List className="sdg-tabs-strip">
-            <Tabs.Tab value="yaml" leftSection={<FileCode2 size={14} />}>
-              sdg-project.yaml
-            </Tabs.Tab>
-            <Tabs.Tab value="history" leftSection={<History size={14} />}>
-              Version History {currentVersion != null ? `(v${currentVersion})` : ''}
-            </Tabs.Tab>
-            <Tabs.Tab value="cicd" leftSection={<Terminal size={14} />}>
-              CI/CD &amp; Spring Boot
-            </Tabs.Tab>
-            <Tabs.Tab value="webhooks" leftSection={<Webhook size={14} />}>
-              Webhooks
-            </Tabs.Tab>
-          </Tabs.List>
-          <Group gap="xs">
-            <Button
-              component="a"
-              href="/api/v1/docs"
-              target="_blank"
-              rel="noopener noreferrer"
-              size="compact-xs"
-              variant="subtle"
-              color="gray"
-              rightSection={<ExternalLink size={11} />}
-            >
-              OpenAPI 3.1
-            </Button>
-            <Badge
-              size="xs"
-              variant="light"
-              color={storageMode === 'database' ? 'teal' : 'gray'}
-              leftSection={<Database size={10} />}
-            >
-              {storageEngine}
-            </Badge>
-          </Group>
-        </Group>
+        <Tabs.List className="sdg-tabs-strip" mb="md">
+          <Tabs.Tab value="yaml" leftSection={<FileCode2 size={14} aria-hidden="true" />}>
+            sdg-project.yaml
+          </Tabs.Tab>
+          <Tabs.Tab value="history" leftSection={<History size={14} aria-hidden="true" />}>
+            Version History {currentVersion != null ? `(v${currentVersion})` : ''}
+          </Tabs.Tab>
+          <Tabs.Tab value="cicd" leftSection={<Terminal size={14} aria-hidden="true" />}>
+            CI/CD &amp; Spring Boot
+          </Tabs.Tab>
+          <Tabs.Tab value="webhooks" leftSection={<Webhook size={14} aria-hidden="true" />}>
+            Webhooks
+          </Tabs.Tab>
+        </Tabs.List>
 
         {/* Tab 1: Specification YAML */}
         <Tabs.Panel value="yaml">
           <Stack gap="sm">
             <Group justify="space-between" align="flex-start" wrap="wrap" gap="md">
               <div style={{ flex: 1, minWidth: 220 }}>
-                <Group gap="xs">
-                  <Title order={5}>Project Specification (sdg-project.yaml)</Title>
-                  {isYamlDirty && (
-                    <Badge color="orange" variant="light" size="xs">
-                      Unsaved changes
-                    </Badge>
-                  )}
-                </Group>
+                <Title order={5}>Project Specification (sdg-project.yaml)</Title>
                 <Text size="xs" c="dimmed">
                   Version-control this file in Git so your Web UI, CLI, Spring Boot tests, and CI/CD pipelines stay 100%
                   in sync.
@@ -313,8 +313,8 @@ export function YamlCiCdView({
                 <Grid.Col span={{ base: 12, md: 4 }}>
                   <ScrollArea h={440} offsetScrollbars>
                     <Stack gap={6}>
-                      {revisions.map((rev, idx) => {
-                        const isCurrent = rev.revNo === currentVersion || idx === 0;
+                      {revisions.map((rev) => {
+                        const isCurrent = currentVersion != null && rev.revNo === currentVersion;
                         const isSelected = rev.revNo === selectedRevNo;
                         return (
                           <UnstyledButton
@@ -388,7 +388,7 @@ export function YamlCiCdView({
                           variant="default"
                           leftSection={<RotateCcw size={12} />}
                           loading={restoring}
-                          onClick={() => handleRestore(selectedRev.revNo)}
+                          onClick={() => setRestoreConfirmRevNo(selectedRev.revNo)}
                         >
                           Restore v{selectedRev.revNo}
                         </Button>
@@ -449,6 +449,24 @@ export function YamlCiCdView({
           )}
         </Tabs.Panel>
       </Tabs>
-    </Card>
+
+      <StudioConfirmModal
+        opened={restoreConfirmRevNo !== null}
+        onClose={() => setRestoreConfirmRevNo(null)}
+        onConfirm={() => {
+          if (restoreConfirmRevNo !== null) return handleRestore(restoreConfirmRevNo);
+        }}
+        title={`Restore revision v${restoreConfirmRevNo ?? ''}?`}
+        description={
+          <Text size="xs" c="dimmed">
+            This non-destructively creates a new latest version of <strong>{workspace}</strong> from snapshot{' '}
+            <strong>v{restoreConfirmRevNo}</strong>. Your existing history remains intact.
+          </Text>
+        }
+        confirmLabel={`Restore v${restoreConfirmRevNo ?? ''}`}
+        confirmColor="indigo"
+        loading={restoring}
+      />
+    </Stack>
   );
 }

@@ -1,7 +1,7 @@
 import {
+  type ColumnDef,
   formatSqlTableName,
   formatTableId,
-  type ColumnDef,
   type GeneratorType,
   type ProjectConfig,
   type TableConfig,
@@ -364,6 +364,33 @@ export function buildColumnCheckConfig(
       ...(config.invariants ?? []),
       { name: `Verify: ${name}`, type: 'ROW_PREDICATE', table: tableKey, expression },
     ],
+  };
+}
+
+export function removeColumnCheckConfig(
+  config: ProjectConfig,
+  table: TableDef,
+  tableKey: string,
+  tableCfg: TableConfig,
+  idx: number
+): ProjectConfig {
+  const removed = (tableCfg.rowInvariants ?? [])[idx];
+  const nextRowInvariants = (tableCfg.rowInvariants ?? []).filter((_, i) => i !== idx);
+  const nextInvariants = removed
+    ? (config.invariants ?? []).filter(
+        (inv) =>
+          !(
+            inv.type === 'ROW_PREDICATE' &&
+            inv.table.toLowerCase() === tableKey.toLowerCase() &&
+            inv.expression === removed.expression &&
+            inv.name === `Verify: ${removed.name}`
+          )
+      )
+    : config.invariants;
+  return {
+    ...config,
+    tables: withTableConfigPatch(config, table, tableKey, tableCfg, { rowInvariants: nextRowInvariants }),
+    invariants: nextInvariants,
   };
 }
 

@@ -22,8 +22,8 @@ import type {
   WeightedValue,
   WeightedVariantConfig,
 } from '../../types';
-import { RuleExamplePopover } from '../RuleExamplePopover';
 import { useStableRowIds } from '../../utils/listKeys';
+import { RuleExamplePopover } from '../RuleExamplePopover';
 import { NumericCurveEditor, SeasonalDateEditor } from '../StatisticalRangeEditor';
 import { VisualConditionBuilder } from '../VisualConditionBuilder';
 import {

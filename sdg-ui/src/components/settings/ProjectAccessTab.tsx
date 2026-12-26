@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -6,7 +5,6 @@ import {
   Badge,
   Button,
   Code,
-  Collapse,
   Group,
   Loader,
   Paper,
@@ -18,10 +16,12 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { ChevronDown, ChevronRight, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { api } from '../../api';
 import type { AdminUserRecord, MembershipRecord, ProjectRole, RoleCapabilityRow, TeamRecord } from '../../types';
 import { roleBadgeColor } from '../../utils/projectHelpers';
+import { StudioConfirmModal, StudioDisclosureBand } from '../ui';
 
 const ROLE_OPTIONS: { value: ProjectRole; label: string }[] = [
   { value: 'PROJECT_ADMIN', label: 'PROJECT_ADMIN — Full project & RBAC owner' },
@@ -53,11 +53,12 @@ export function ProjectAccessTab({
   teams,
   onReload,
 }: ProjectAccessTabProps) {
-  const [showRoleMatrix, setShowRoleMatrix] = useState(false);
   const [principalType, setPrincipalType] = useState<'USER' | 'GROUP'>('USER');
   const [principalId, setPrincipalId] = useState('');
   const [grantRole, setGrantRole] = useState<ProjectRole>('EDITOR');
   const [savingMember, setSavingMember] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<MembershipRecord | null>(null);
+  const [revoking, setRevoking] = useState(false);
 
   async function handleGrantMembership() {
     if (!principalId.trim()) return;
@@ -100,13 +101,18 @@ export function ProjectAccessTab({
     }
   }
 
-  async function handleRevoke(membershipId: string) {
+  async function handleConfirmRevoke() {
+    if (!revokeTarget) return;
+    setRevoking(true);
     try {
-      await api.revokeMembership(workspace, membershipId);
+      await api.revokeMembership(workspace, revokeTarget.membershipId);
+      setRevokeTarget(null);
       notifications.show({ title: 'Access revoked', message: 'Removed project membership.', color: 'gray' });
       await onReload();
     } catch (e) {
       notifications.show({ title: 'Revoke failed', message: String(e), color: 'red' });
+    } finally {
+      setRevoking(false);
     }
   }
 
@@ -240,9 +246,9 @@ export function ProjectAccessTab({
                         variant="subtle"
                         color="gray"
                         aria-label={`Remove access for ${m.principalId}`}
-                        onClick={() => handleRevoke(m.membershipId)}
+                        onClick={() => setRevokeTarget(m)}
                       >
-                        <Trash2 size={14} />
+                        <Trash2 size={14} aria-hidden="true" />
                       </ActionIcon>
                     </Tooltip>
                   </Table.Td>
@@ -254,41 +260,49 @@ export function ProjectAccessTab({
       )}
 
       {roleCapabilities.length > 0 && (
-        <div>
-          <Button
-            size="compact-xs"
-            variant="subtle"
-            color="gray"
-            leftSection={showRoleMatrix ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            rightSection={<ShieldCheck size={12} />}
-            onClick={() => setShowRoleMatrix((v) => !v)}
-          >
-            {showRoleMatrix ? 'Hide Role Permissions Reference' : 'View Role Permissions Reference'}
-          </Button>
-          <Collapse in={showRoleMatrix}>
-            <Table fz="xs" withTableBorder mt="xs">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th w={140}>Role</Table.Th>
-                  <Table.Th>What This Role Can &amp; Cannot Do</Table.Th>
+        <StudioDisclosureBand
+          title="Role Permissions Reference"
+          icon={<ShieldCheck size={14} aria-hidden="true" />}
+          summary={`${roleCapabilities.length} roles`}
+        >
+          <Table fz="xs" withTableBorder>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th w={140}>Role</Table.Th>
+                <Table.Th>What This Role Can &amp; Cannot Do</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {roleCapabilities.map((rc) => (
+                <Table.Tr key={rc.role}>
+                  <Table.Td>
+                    <Badge size="xs" variant="light" color={roleBadgeColor(rc.role)}>
+                      {rc.role}
+                    </Badge>
+                  </Table.Td>
+                  <Table.Td>{rc.description}</Table.Td>
                 </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {roleCapabilities.map((rc) => (
-                  <Table.Tr key={rc.role}>
-                    <Table.Td>
-                      <Badge size="xs" variant="light" color={roleBadgeColor(rc.role)}>
-                        {rc.role}
-                      </Badge>
-                    </Table.Td>
-                    <Table.Td>{rc.description}</Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Collapse>
-        </div>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </StudioDisclosureBand>
       )}
+
+      <StudioConfirmModal
+        opened={revokeTarget !== null}
+        onClose={() => setRevokeTarget(null)}
+        onConfirm={handleConfirmRevoke}
+        title="Revoke Project Access?"
+        description={
+          <Text size="xs" c="dimmed">
+            Remove <strong>{revokeTarget?.role}</strong> access for <Code fz="11px">{revokeTarget?.principalId}</Code>{' '}
+            on <strong>{workspace}</strong>?
+          </Text>
+        }
+        confirmLabel="Revoke Access"
+        confirmColor="red"
+        loading={revoking}
+      />
     </Stack>
   );
 }
