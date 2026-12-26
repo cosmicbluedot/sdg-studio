@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 
@@ -16,32 +17,100 @@ async function snap(page, filename, opts = {}) {
   console.log(`✓ captured ${filename}`);
 }
 
-async function selectProject(page, query) {
-  const input = page.getByRole('textbox', { name: 'Active project' });
-  await input.click();
-  await page.getByRole('option', { name: new RegExp(query, 'i') }).first().click();
-  await page.waitForTimeout(500);
+async function readCsrfCookie(page) {
+  const cookies = await page.context().cookies();
+  const xsrf = cookies.find((c) => c.name === 'XSRF-TOKEN');
+  return xsrf ? decodeURIComponent(xsrf.value) : null;
 }
 
-async function loginViaKeycloak(page, username, password = ADMIN_PASS) {
+async function authenticatePersona(page, email, password = ADMIN_PASS) {
   await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+  const authMe = await page.evaluate(async () => {
+    const res = await fetch('/api/auth/me');
+    return res.json();
+  });
+
+  if (authMe.authMode === 'none') {
+    await page.getByRole('textbox', { name: 'Active project' }).waitFor({ state: 'visible', timeout: 15_000 });
+    return 'none';
+  }
+
+  if (authMe.authMode === 'dev') {
+    const currentEmail = String(authMe.user?.email ?? '').toLowerCase();
+    if (currentEmail !== email.toLowerCase()) {
+      const token = await readCsrfCookie(page);
+      await page.evaluate(
+        async ({ persona, csrf }) => {
+          const headers = { 'Content-Type': 'application/json' };
+          if (csrf) headers['X-XSRF-TOKEN'] = csrf;
+          const res = await fetch('/api/auth/dev-switch', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ persona }),
+          });
+          if (!res.ok) {
+            throw new Error(`dev-switch failed (${res.status}): ${await res.text()}`);
+          }
+        },
+        { persona: email, csrf: token }
+      );
+      await page.reload({ waitUntil: 'domcontentloaded' });
+    }
+    await page.getByRole('textbox', { name: 'Active project' }).waitFor({ state: 'visible', timeout: 15_000 });
+    await page.waitForTimeout(450);
+    return 'dev';
+  }
+
+  // OIDC mode
   const signInBtn = page.getByRole('link', { name: /Sign in with/i });
   const projectSelect = page.getByRole('textbox', { name: 'Active project' });
-
   await Promise.race([
     signInBtn.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {}),
     projectSelect.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {}),
   ]);
 
-  if (await signInBtn.isVisible()) {
+  if (await signInBtn.isVisible().catch(() => false)) {
     await signInBtn.click();
     await page.locator('#username').waitFor({ state: 'visible', timeout: 15_000 });
-    await page.locator('#username').fill(username);
+    await page.locator('#username').fill(email);
     await page.locator('#password').fill(password);
     await page.locator('#kc-login').click();
     await projectSelect.waitFor({ state: 'visible', timeout: 25_000 });
     await page.waitForTimeout(600);
   }
+  return 'oidc';
+}
+
+async function setColorScheme(page, desired) {
+  const current = await page.evaluate(() => document.documentElement.getAttribute('data-mantine-color-scheme'));
+  if (current === desired) return;
+  await page.getByTestId('account-menu-trigger').click();
+  await page.getByRole('menuitem', { name: /Toggle theme/i }).click();
+  await page.waitForFunction(
+    (expected) => document.documentElement.getAttribute('data-mantine-color-scheme') === expected,
+    desired,
+    { timeout: 5_000 }
+  );
+  await page.waitForTimeout(250);
+}
+
+async function selectProject(page, query) {
+  const input = page.getByRole('textbox', { name: 'Active project' });
+  const current = await input.inputValue();
+  if (current.toLowerCase().includes(query.toLowerCase())) return;
+  await input.click();
+  await page.getByRole('option', { name: new RegExp(query, 'i') }).first().click();
+  await page.waitForTimeout(550);
+}
+
+async function closeTopOverlay(page) {
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+}
+
+async function openSchemaAccelerator(page, itemPattern) {
+  await page.getByRole('button', { name: 'Accelerate' }).click();
+  await page.getByRole('menuitem', { name: itemPattern }).click();
 }
 
 async function main() {
@@ -52,19 +121,23 @@ async function main() {
   });
   const page = await context.newPage();
 
-  // 1. OIDC Sign-In Gate (hero SDG Studio logo)
+  // 1. OIDC Sign-In Gate (preserve existing image when running against dev auth mode)
   await page.goto(BASE_URL, { waitUntil: 'networkidle' });
   const signInBtn = page.getByRole('link', { name: /Sign in with/i });
   if (await signInBtn.isVisible().catch(() => false)) {
     await snap(page, '16-sso-signin-gate.png', { delay: 500 });
+  } else if (fs.existsSync(path.join(OUT_DIR, '16-sso-signin-gate.png'))) {
+    capturedFiles.add('16-sso-signin-gate.png');
+    console.log('• preserved existing 16-sso-signin-gate.png (server is not in oidc mode)');
   }
 
-  // Authenticate as Alex Admin
-  await loginViaKeycloak(page, ADMIN_USER);
+  // Authenticate as Alex Admin and start in Light Mode
+  await authenticatePersona(page, ADMIN_USER);
+  await setColorScheme(page, 'light');
 
   // 2. Schema Hub — enterprise-invariants
   await selectProject(page, 'enterprise-invariants');
-  await page.locator('nav').getByText('Schema', { exact: true }).click();
+  await page.getByTestId('nav-sources').click();
   await page.getByText('organizations', { exact: true }).first().waitFor({ state: 'visible', timeout: 15_000 });
   await snap(page, '01-datasources.png', { delay: 400 });
 
@@ -72,84 +145,85 @@ async function main() {
   await page.getByRole('button', { name: 'Live DB', exact: true }).first().click();
   await page.getByText(/Password or Secret Ref/i).waitFor({ state: 'visible', timeout: 10_000 });
   await snap(page, '44-live-db-secret-refs.png', { delay: 400 });
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(250);
+  await closeTopOverlay(page);
 
-  // 4. Zero-PII Profiler modal
-  const profilerBtn = page.getByRole('button', { name: /Zero-PII Profile/i }).first();
-  if (await profilerBtn.isVisible().catch(() => false)) {
-    await profilerBtn.click();
-    await page.getByRole('dialog').waitFor({ state: 'visible', timeout: 10_000 });
-    await snap(page, '36-zero-pii-profiler.png', { delay: 400 });
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(250);
-  }
+  // 4. Zero-PII Profiler modal (via Accelerate menu)
+  await openSchemaAccelerator(page, /Zero-PII Profile/i);
+  await page.getByRole('dialog').waitFor({ state: 'visible', timeout: 10_000 });
+  await snap(page, '36-zero-pii-profiler.png', { delay: 400 });
+  await closeTopOverlay(page);
 
-  // 5. Auto-PII Discovery modal
-  const autoPiiBtn = page.getByRole('button', { name: /Auto-PII Scan/i }).first();
-  if (await autoPiiBtn.isVisible().catch(() => false)) {
-    await autoPiiBtn.click();
-    await page.getByRole('dialog').waitFor({ state: 'visible', timeout: 10_000 });
-    await page.waitForTimeout(800);
-    await snap(page, '37-auto-pii-modal.png', { delay: 400 });
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(250);
-  }
+  // 5. Auto-PII Discovery modal (via Accelerate menu)
+  await openSchemaAccelerator(page, /Auto-PII Scan/i);
+  await page.getByRole('dialog').waitFor({ state: 'visible', timeout: 10_000 });
+  await page.waitForTimeout(800);
+  await snap(page, '37-auto-pii-modal.png', { delay: 400 });
+  await closeTopOverlay(page);
 
   // 6. Multi-DB Data Sources & Cross-DB Logical Key Mappings (live-pg-mysql-multi-db)
   await selectProject(page, 'live-pg-mysql-multi-db');
-  await page.locator('nav').getByText('Schema', { exact: true }).click();
-  await page.waitForTimeout(600);
+  await page.getByTestId('nav-sources').click();
+  const mappingsTab = page.getByRole('tab', { name: /Logical Mappings/i });
+  await mappingsTab.waitFor({ state: 'visible', timeout: 10_000 });
+  await mappingsTab.click();
+  await page.waitForTimeout(500);
   await snap(page, '01b-datasources-mappings.png', { delay: 400 });
 
-  // Back to enterprise-invariants for deep studio tour
+  // Back to enterprise-invariants for the rest of the guide tour
   await selectProject(page, 'enterprise-invariants');
 
   // 7. ER Schema Map (Light)
-  await page.locator('nav').getByText('Graph', { exact: true }).click();
+  await page.getByTestId('nav-diagram').click();
   await page.locator('.react-flow__node').first().waitFor({ state: 'visible', timeout: 15_000 });
   await page.waitForTimeout(700);
   await snap(page, '02-er-schema-map.png', { delay: 400 });
 
-  // 8. ER Relationship Inspector Drawer
+  // 8. ER Relationship / Table Inspector Drawer
   const edgeLabel = page.locator('.react-flow__edge-textwrapper').first();
   if (await edgeLabel.isVisible().catch(() => false)) {
     await edgeLabel.click({ force: true });
-    await page.getByRole('dialog').waitFor({ state: 'visible', timeout: 8_000 });
-    await snap(page, '49-er-relationship-drawer.png', { delay: 400 });
-    await page.keyboard.press('Escape');
+  } else {
+    await page.locator('.react-flow__node').first().click();
+  }
+  const erDialog = page.getByRole('dialog').first();
+  await erDialog.waitFor({ state: 'visible', timeout: 8_000 });
+  await snap(page, '49-er-relationship-drawer.png', { delay: 400 });
+  await closeTopOverlay(page);
+  if (await erDialog.isVisible().catch(() => false)) {
+    const closeBtn = erDialog.getByRole('button', { name: /Close|Done/i }).first();
+    if (await closeBtn.isVisible().catch(() => false)) await closeBtn.click();
     await page.waitForTimeout(250);
   }
 
   // 9. Dark Mode ER Schema Map + Rules overlay
-  await page.getByRole('button', { name: 'Toggle theme' }).click();
-  await page.waitForTimeout(350);
-  const rulesOverlayBtn = page.getByRole('button', { name: /Rules/i }).first();
+  await setColorScheme(page, 'dark');
+  const rulesOverlayBtn = page.locator('main').getByRole('button', { name: /^Rules$/i }).first();
   if (await rulesOverlayBtn.isVisible().catch(() => false)) {
-    await rulesOverlayBtn.click();
-    await page.waitForTimeout(300);
+    const variant = await rulesOverlayBtn.getAttribute('data-variant');
+    if (variant !== 'light') {
+      await rulesOverlayBtn.click();
+      await page.waitForTimeout(300);
+    }
   }
   await snap(page, '15-dark-mode-er-map.png', { delay: 400 });
 
   // 10. Dark Mode Command Palette over Schema
-  await page.locator('nav').getByText('Schema', { exact: true }).click();
+  await page.getByTestId('nav-sources').click();
   await page.waitForTimeout(350);
-  await page.getByRole('button', { name: /Search or jump/i }).click();
+  await page.keyboard.press('Control+k');
   await page.getByRole('dialog').waitFor({ state: 'visible', timeout: 8_000 });
   await snap(page, '47-command-palette-dark.png', { delay: 350 });
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(250);
+  await closeTopOverlay(page);
 
-  // 11. Dark Mode Viewport-Docked Column Inspector (Dynamic Date + #fk bounds on entitlements.activated_on)
+  // 11. Dark Mode Viewport-Docked Column Inspector (entitlements.activated_on)
   await page.getByText('entitlements', { exact: true }).first().click();
   await page.getByText('activated_on', { exact: true }).first().waitFor({ state: 'visible', timeout: 10_000 });
   await page.getByText('activated_on', { exact: true }).first().click();
   await page.locator('aside.sdg-studio-inspector').waitFor({ state: 'visible', timeout: 10_000 });
   await snap(page, '34-dark-dynamic-date-drawer.png', { delay: 500 });
 
-  // Switch back to Light Mode
-  await page.getByRole('button', { name: 'Toggle theme' }).click();
-  await page.waitForTimeout(350);
+  // Switch back to Light Mode for remaining Table Studio shots
+  await setColorScheme(page, 'light');
   await page.locator('aside.sdg-studio-inspector').getByRole('button', { name: 'Done' }).click();
   await page.waitForTimeout(250);
 
@@ -163,8 +237,8 @@ async function main() {
   await page.locator('aside.sdg-studio-inspector').getByRole('button', { name: 'Done' }).click();
   await page.waitForTimeout(200);
 
-  // 14. Column Inspector — Statistical Curve Preview on numeric column (settlements.amount)
-  await page.locator('nav').getByText('Schema', { exact: true }).click();
+  // 14. Column Inspector — Statistical Curve Preview (settlements.amount)
+  await page.getByTestId('nav-sources').click();
   await page.getByText('settlements', { exact: true }).first().click();
   await page.getByText('amount', { exact: true }).first().waitFor({ state: 'visible', timeout: 10_000 });
   await page.getByText('amount', { exact: true }).first().click();
@@ -174,19 +248,24 @@ async function main() {
   await page.locator('aside.sdg-studio-inspector').getByRole('button', { name: 'Done' }).click();
   await page.waitForTimeout(200);
 
-  // 15. Table Studio — Built-In Presets / QA Scenarios tab
+  // 15. Table Studio — Presets tab
   const presetsTab = page.getByRole('tab', { name: /Built-In Presets|Presets/i }).first();
   await presetsTab.waitFor({ state: 'visible', timeout: 10_000 });
   await presetsTab.click();
   await snap(page, '07-qa-scenarios.png', { delay: 400 });
 
-  // 17. Project-Wide Business Rules Hub
-  await page.locator('nav').getByText('Rules', { exact: true }).click();
-  await page.getByText(/Add a New Business Rule/i).waitFor({ state: 'visible', timeout: 10_000 });
+  // 16. Rules & Gates — Cross-Table Rules ledger
+  await page.getByTestId('nav-business-rules').click();
+  await page.getByRole('button', { name: /New Business Rule/i }).waitFor({ state: 'visible', timeout: 10_000 });
   await snap(page, '22-business-rules-overview.png', { delay: 450 });
 
-  // 18. Click-to-open (i) Rule Example Popover
-  const infoBtn = page.getByRole('button', { name: /See example for/i }).first();
+  // 17. New Business Rule 2-pane composer drawer + (i) worked example popover
+  await page.getByRole('button', { name: /New Business Rule/i }).click();
+  const composerDialog = page.getByRole('dialog').first();
+  await composerDialog.waitFor({ state: 'visible', timeout: 8_000 });
+  await snap(page, '24-business-rules-wizard.png', { delay: 400 });
+
+  const infoBtn = composerDialog.getByRole('button', { name: /See example for/i }).first();
   if (await infoBtn.isVisible().catch(() => false)) {
     await infoBtn.click();
     await page.waitForTimeout(450);
@@ -196,66 +275,54 @@ async function main() {
     else await page.keyboard.press('Escape');
     await page.waitForTimeout(250);
   }
+  const cancelComposer = composerDialog.getByRole('button', { name: /Cancel/i }).first();
+  if (await cancelComposer.isVisible().catch(() => false)) await cancelComposer.click();
+  else await closeTopOverlay(page);
+  await page.waitForTimeout(250);
 
-  // 19. Business Rule Creation Wizard Modal
-  const cardBtn = page.getByText(/Child Row Count/i).first();
-  if (await cardBtn.isVisible().catch(() => false)) {
-    await cardBtn.click();
-    await page.getByRole('dialog').first().waitFor({ state: 'visible', timeout: 8_000 });
-    await snap(page, '24-business-rules-wizard.png', { delay: 400 });
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(250);
-  }
-
-  // 20. Slide-Over Rule Editor Drawer
+  // 18. Shared in-place Table Business Rules drawer (from Cross-Table Rules ledger)
   const editRuleBtn = page.getByRole('button', { name: /Edit Rule/i }).first();
-  if (await editRuleBtn.isVisible().catch(() => false)) {
-    await editRuleBtn.click();
-    await page.getByRole('dialog').first().waitFor({ state: 'visible', timeout: 8_000 });
-    await snap(page, '23-business-rules-drawer.png', { delay: 450 });
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(250);
-  }
+  await editRuleBtn.waitFor({ state: 'visible', timeout: 8_000 });
+  await editRuleBtn.click();
+  const rulesDrawer = page.getByRole('dialog').first();
+  await rulesDrawer.waitFor({ state: 'visible', timeout: 8_000 });
+  await snap(page, '23-business-rules-drawer.png', { delay: 450 });
+  const doneDrawer = rulesDrawer.getByRole('button', { name: /^Done$/i }).first();
+  if (await doneDrawer.isVisible().catch(() => false)) await doneDrawer.click();
+  else await closeTopOverlay(page);
+  await page.waitForTimeout(250);
 
-  // 21. Templates & Quality Gates
-  await page.locator('nav').getByText('Templates', { exact: true }).click();
-  await page.waitForTimeout(500);
+  // 19. Rules & Gates — Quality Gates tab
+  await page.getByRole('tab', { name: /Quality Gates/i }).click();
+  await page.waitForTimeout(450);
   await snap(page, '08-templates-quality-gates.png', { delay: 400 });
 
-  // 22. Integrate — YAML Editor, Data Vending API, Webhooks
-  await page.locator('nav').getByText('Integrate', { exact: true }).click();
+  // 20. Integrate — YAML & Webhooks tabs
+  await page.getByTestId('nav-yaml').click();
   await page.waitForTimeout(600);
   await snap(page, '09-yaml-cicd.png', { delay: 450 });
 
-  const vendTab = page.getByRole('tab', { name: /Data Vending|Vending/i });
-  if (await vendTab.isVisible().catch(() => false)) {
-    await vendTab.click();
-    await page.waitForTimeout(500);
-    await snap(page, '39-integrate-vending-api.png', { delay: 400 });
-  }
-
   const hooksTab = page.getByRole('tab', { name: /Webhooks/i });
-  if (await hooksTab.isVisible().catch(() => false)) {
-    await hooksTab.click();
-    await page.waitForTimeout(450);
-    await snap(page, '33-integrate-webhooks.png', { delay: 400 });
-  }
+  await hooksTab.waitFor({ state: 'visible', timeout: 8_000 });
+  await hooksTab.click();
+  await page.waitForTimeout(450);
+  await snap(page, '33-integrate-webhooks.png', { delay: 400 });
 
-  // 23. Runs — Connected Graph Preview, Direct DB JDBC Launcher, and Completed Quality Report
-  await page.locator('nav').getByText('Runs', { exact: true }).click();
+  // 21. Data Vending (top-level DELIVER route)
+  await page.getByTestId('nav-vending').click();
+  await page.waitForTimeout(500);
+  await snap(page, '39-integrate-vending-api.png', { delay: 400 });
+
+  // 22. Generate (Runs) — Completed Quality Report, Attestation, JDBC launcher, Live Preview
+  await page.getByTestId('nav-runs').click();
   await page.getByRole('button', { name: /Run Generator/i }).waitFor({ state: 'visible', timeout: 10_000 });
-
-  // Launch a fresh SQL run so the latest run is Completed with full Quality Report & Fidelity
   await page.getByRole('button', { name: /Run Generator/i }).click();
   await page.getByText('ALL PASS').first().waitFor({ state: 'visible', timeout: 25_000 }).catch(() => {});
   await page.waitForTimeout(600);
   await snap(page, '48-runs-quality-report.png', { delay: 450 });
 
-  // Capture PII Compliance Attestation HTML Certificate for the completed run
   const attLink = page.locator('a[href*="/attestation?format=html"]').first();
-  let attHref = (await attLink.isVisible().catch(() => false))
-    ? await attLink.getAttribute('href')
-    : null;
+  let attHref = (await attLink.isVisible().catch(() => false)) ? await attLink.getAttribute('href') : null;
   if (!attHref) {
     const latestRunId = await page.evaluate(async () => {
       const res = await fetch('/api/v1/projects/enterprise-invariants/runs?limit=5');
@@ -280,7 +347,6 @@ async function main() {
   await snap(attPage, '35-compliance-attestation.png', { delay: 400 });
   await attPage.close();
 
-  // Toggle Direct DB (JDBC) chip to show JDBC target card + Load Engine + offset RunHistoryList
   const jdbcChip = page.getByText('Direct DB (JDBC)', { exact: true }).first();
   if (await jdbcChip.isVisible().catch(() => false)) {
     await jdbcChip.click();
@@ -291,29 +357,24 @@ async function main() {
     await jdbcChip.click();
   }
 
-  // Unified Live Preview Drawer (Parent -> Child Flow topological insert order)
   const livePreviewBtn = page.getByRole('banner').getByRole('button', { name: /^Live Preview$/i });
-  if (await livePreviewBtn.isVisible().catch(() => false)) {
-    await livePreviewBtn.click();
-    const drawer = page.getByRole('dialog').first();
-    await drawer.waitFor({ state: 'visible', timeout: 10_000 });
-    await drawer.getByRole('table').first().waitFor({ state: 'visible', timeout: 15_000 });
-    const flowTab = drawer.getByText('Parent → Child Flow', { exact: true });
-    if (await flowTab.isVisible().catch(() => false)) {
-      await flowTab.click();
-      await page.waitForTimeout(450);
-    }
-    await snap(page, '12-connected-graph-preview.png', { delay: 400 });
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(250);
+  await livePreviewBtn.click();
+  const previewDrawer = page.getByRole('dialog').first();
+  await previewDrawer.waitFor({ state: 'visible', timeout: 10_000 });
+  await previewDrawer.getByRole('table').first().waitFor({ state: 'visible', timeout: 15_000 });
+  const flowTab = previewDrawer.getByText('Parent → Child Flow', { exact: true });
+  if (await flowTab.isVisible().catch(() => false)) {
+    await flowTab.click();
+    await page.waitForTimeout(450);
   }
+  await snap(page, '12-connected-graph-preview.png', { delay: 400 });
+  await closeTopOverlay(page);
 
-  // 24. Migrate (Copy & Mask) Steps 1, 2, FPE Tester, 3, 4 (Pre-Flight Strip!)
-  await page.locator('nav').getByText('Migrate', { exact: true }).click();
-  await page.getByText(/1\. Connections & Scope/i).waitFor({ state: 'visible', timeout: 10_000 });
+  // 23. Copy & Mask — 2-tab full-width layout with horizontal Pre-Flight & Launch bar
+  await page.getByTestId('nav-copy-mask').click();
+  await page.getByRole('tab', { name: /Connections & Scope/i }).waitFor({ state: 'visible', timeout: 10_000 });
   await snap(page, '13-copy-mask-step1.png', { delay: 450 });
 
-  // Expand Smart Relational Subsetting toggle on Step 1 to show full subsetting panel
   const subsetSwitch = page.getByLabel('Enable Smart Relational Subsetting');
   await subsetSwitch.scrollIntoViewIfNeeded();
   const wasChecked = await subsetSwitch.isChecked().catch(() => false);
@@ -337,12 +398,12 @@ async function main() {
       await page.waitForTimeout(250);
     }
   }
+  await page.evaluate(() => window.scrollTo(0, 0));
 
-  await page.getByText(/2\. Per-Table PII Policy/i).click();
+  await page.getByRole('tab', { name: /PII Policy/i }).click();
   await page.waitForTimeout(500);
   await snap(page, '14-copy-mask-step2.png', { delay: 400 });
 
-  // Open FPE Tester modal and run live in-memory preview
   const fpeTestBtn = page.getByRole('button', { name: /Test FPE|FPE Tester/i }).first();
   if (await fpeTestBtn.isVisible().catch(() => false)) {
     await fpeTestBtn.click();
@@ -354,51 +415,75 @@ async function main() {
       await page.waitForTimeout(800);
     }
     await snap(page, '42-fpe-tester-modal.png', { delay: 400 });
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
+    await closeTopOverlay(page);
   }
 
-  await page.getByText(/3\. Dry-Run Preview/i).click();
-  await page.waitForTimeout(450);
-  await snap(page, '45-migrate-step3-dry-run.png', { delay: 350 });
+  // Live Dry-Run Preview drawer + Pre-Flight Bar CLI popover on ecommerce-postgres
+  await selectProject(page, 'ecommerce-postgres');
+  await page.getByTestId('nav-copy-mask').click();
+  await page.getByRole('tab', { name: /Connections & Scope/i }).waitFor({ state: 'visible', timeout: 10_000 });
+  await page.getByRole('button', { name: /Source: Missing URL|Source: Ready/i }).click();
+  const srcDrawer = page.getByRole('dialog').first();
+  await srcDrawer.waitFor({ state: 'visible', timeout: 8_000 });
+  await srcDrawer.getByLabel('Source JDBC URL').fill('jdbc:postgresql://sdg-postgres:5432/sdg_demo');
+  await srcDrawer.getByLabel('Read-Only Username').fill('sdg');
+  await srcDrawer.getByLabel('Password or Secret Ref').fill('sdg_dev_password');
+  await srcDrawer.getByRole('button', { name: /^Done$/i }).click();
+  await page.waitForTimeout(250);
 
-  await page.getByText(/4\. Run & Audit/i).click();
-  await page.waitForTimeout(450);
+  await page.getByRole('button', { name: /Dry-Run Preview/i }).click();
+  const dryRunDrawer = page.getByRole('dialog').first();
+  await dryRunDrawer.waitFor({ state: 'visible', timeout: 10_000 });
+  await dryRunDrawer
+    .getByText(/Zero PII Leak Verified|Review Possible PII Echo|0 rows found/i)
+    .first()
+    .waitFor({ state: 'visible', timeout: 15_000 })
+    .catch(() => {});
+  await snap(page, '45-migrate-step3-dry-run.png', { delay: 500 });
+  await closeTopOverlay(page);
+
+  await page.getByRole('button', { name: /^CLI$/i }).click();
+  await page.getByText('CI / CLI Command').waitFor({ state: 'visible', timeout: 5_000 });
   await snap(page, '46-migrate-step4-preflight.png', { delay: 400 });
+  await closeTopOverlay(page);
 
-  // 25. Settings — Access Control & JDBC Drivers
-  await page.locator('nav').getByText('Settings', { exact: true }).click();
-  await page.waitForTimeout(500);
+  // Switch back to enterprise-invariants
+  await selectProject(page, 'enterprise-invariants');
+
+  // 24. Settings — Members & Access + JDBC Drivers
+  await page.getByTestId('nav-settings').click();
+  const accessTab = page.getByRole('tab', { name: /Members & Access|Access/i }).first();
+  await accessTab.waitFor({ state: 'visible', timeout: 10_000 });
+  await accessTab.click();
+  await page.waitForTimeout(450);
   await snap(page, '20-project-settings-access.png', { delay: 400 });
 
-  const driversTab = page.getByRole('tab', { name: /JDBC Drivers|Drivers/i });
-  if (await driversTab.isVisible().catch(() => false)) {
-    await driversTab.click();
-    await page.waitForTimeout(450);
-    await snap(page, '20b-settings-drivers.png', { delay: 400 });
-  }
+  const driversTab = page.getByRole('tab', { name: /JDBC Drivers|Drivers/i }).first();
+  await driversTab.click();
+  await page.waitForTimeout(450);
+  await snap(page, '20b-settings-drivers.png', { delay: 400 });
 
-  // 26. Platform Admin Portal
-  await page.getByRole('button', { name: /Alex Admin/i }).click();
+  // 25. Platform Admin Portal
+  await page.getByTestId('account-menu-trigger').click();
   await page.getByRole('menuitem', { name: /Admin Portal/i }).click();
   await page.getByRole('tab', { name: /All Projects/i }).waitFor({ state: 'visible', timeout: 10_000 });
   await page.waitForTimeout(600);
   await snap(page, '17-admin-portal-projects.png', { delay: 450 });
 
-  // 27. OpenAPI 3.1 Interactive Docs (/api/v1/docs)
+  // 26. OpenAPI 3.1 Interactive Docs (/api/v1/docs)
   const docsPage = await context.newPage();
   await docsPage.goto(`${BASE_URL}/api/v1/docs`, { waitUntil: 'networkidle' });
   await snap(docsPage, '40-openapi-docs.png', { delay: 450 });
   await docsPage.close();
 
-  // 28. VIEWER RBAC lockout screenshot (auditor@sdg.local in fresh isolated browser context)
+  // 27. VIEWER RBAC lockout screenshot (auditor@sdg.local in fresh isolated browser context)
   const viewerCtx = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     deviceScaleFactor: 2,
   });
   const viewerPage = await viewerCtx.newPage();
-  await loginViaKeycloak(viewerPage, 'auditor@sdg.local');
-  await viewerPage.locator('nav').getByText('Migrate', { exact: true }).click();
+  await authenticatePersona(viewerPage, 'auditor@sdg.local');
+  await viewerPage.getByTestId('nav-copy-mask').click();
   await viewerPage.waitForTimeout(500);
   await snap(viewerPage, '21-viewer-readonly-pii.png', { delay: 450 });
   await viewerCtx.close();
@@ -406,7 +491,9 @@ async function main() {
   await browser.close();
   console.log(`Captured ${capturedFiles.size} unique screenshots.`);
   if (capturedFiles.size !== 38) {
-    throw new Error(`Expected 38 screenshots, but captured ${capturedFiles.size}: ${[...capturedFiles].sort().join(', ')}`);
+    throw new Error(
+      `Expected 38 screenshots, but captured ${capturedFiles.size}: ${[...capturedFiles].sort().join(', ')}`
+    );
   }
   console.log('ALL 38 TEXTBOOK SCREENSHOTS CAPTURED SUCCESSFULLY!');
 }
