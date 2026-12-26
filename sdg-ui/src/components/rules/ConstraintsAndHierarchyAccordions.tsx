@@ -1,6 +1,4 @@
-import { useState } from 'react';
 import {
-  Accordion,
   Badge,
   Button,
   Card,
@@ -16,7 +14,8 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { Check, GitBranch, KeyRound, Layers, Plus, Split, Trash2 } from 'lucide-react';
+import { Check, GitBranch, KeyRound, Layers, Plus, Split } from 'lucide-react';
+import { useState } from 'react';
 import type {
   BusinessInvariantConfig,
   ColumnRuleConfig,
@@ -24,21 +23,21 @@ import type {
   LogicalUniqueKeyConfig,
   ParentCardinalityRuleConfig,
   RowInvariantConfig,
-  SelfRefHierarchyConfig,
   TableConfig,
 } from '../../types';
-import { RuleExamplePopover } from '../RuleExamplePopover';
 import { withStableKeys } from '../../utils/listKeys';
-import { formatSpelToPlainEnglish, VisualConditionBuilder, type ParentColumnSource } from '../VisualConditionBuilder';
+import { RuleExamplePopover } from '../RuleExamplePopover';
+import { formatSpelToPlainEnglish, type ParentColumnSource, VisualConditionBuilder } from '../VisualConditionBuilder';
 import {
-  RuleAccordionHeader,
   RuleFormHeader,
   RuleRowActions,
-  useEscapeToCancel,
+  RuleSectionFrame,
   type UndoDeleteNotifier,
+  useEscapeToCancel,
 } from './ruleAccordionShared';
 
 interface CardinalityRuleAccordionProps {
+  frameless?: boolean;
   tableName: string;
   tableKey: string;
   pcrRules: ParentCardinalityRuleConfig[];
@@ -55,6 +54,7 @@ interface CardinalityRuleAccordionProps {
 }
 
 export function CardinalityRuleAccordion({
+  frameless,
   tableName,
   tableKey,
   pcrRules,
@@ -151,189 +151,189 @@ export function CardinalityRuleAccordion({
   }
 
   return (
-    <Accordion.Item value="cardinality">
-      <RuleAccordionHeader
-        icon={<GitBranch size={16} />}
-        ruleId="cardinality"
-        badge={
-          pcrRules.length > 0 ? (
-            <Badge size="xs" color="indigo">
-              {pcrRules.length}
-            </Badge>
-          ) : undefined
-        }
-      />
-      <Accordion.Panel>
-        <Stack gap="sm">
-          <Text size="xs" c="dimmed">
-            Generate different numbers of rows in <strong>{tableName}</strong> depending on parent column values.
-            Unmatched parents receive 0 rows (ideal for subtype tables).
-          </Text>
-          {pcrRules.length > 0 && (
-            <Table withTableBorder fz="xs">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Rule</Table.Th>
-                  <Table.Th>When Parent Matches</Table.Th>
-                  <Table.Th>Rows / Parent</Table.Th>
-                  <Table.Th>Overrides</Table.Th>
-                  {canEdit && <Table.Th w={72} />}
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {withStableKeys(
-                  pcrRules,
-                  (r) => `${r.name ?? ''}|${r.when ?? ''}|${r.minPerParent}-${r.maxPerParent}`
-                ).map(({ item: r, key, index: i }) => (
-                  <Table.Tr key={key} bg={editingPcrIdx === i ? 'var(--mantine-color-indigo-light)' : undefined}>
-                    <Table.Td fw={500}>{r.name || `Rule ${i + 1}`}</Table.Td>
-                    <Table.Td>{formatSpelToPlainEnglish(r.when)}</Table.Td>
-                    <Table.Td fw={600}>
-                      {r.minPerParent}–{r.maxPerParent}
-                      {r.cardinalityDistribution && r.cardinalityDistribution !== 'UNIFORM' && (
-                        <Badge size="xs" ml={6} variant="light" color="indigo">
-                          {r.cardinalityDistribution === 'NEGATIVE_BINOMIAL' ? 'Neg.Bin.' : 'Poisson'}
-                        </Badge>
-                      )}
-                    </Table.Td>
-                    <Table.Td>
-                      {r.columnOverrides
-                        ? Object.entries(r.columnOverrides)
-                            .map(([k, v]) => `${k}=${v.constantValue ?? v.type}`)
-                            .join(', ')
-                        : '—'}
-                    </Table.Td>
-                    {canEdit && (
-                      <Table.Td>
-                        <RuleRowActions
-                          editLabel="Edit rule"
-                          deleteLabel="Delete rule"
-                          editColor="indigo"
-                          nowrap
-                          onEdit={() => startEditPcr(i)}
-                          onDelete={() => {
-                            const prev = pcrRules;
-                            onUpdateTableConfig({ parentCardinalityRules: pcrRules.filter((_, idx) => idx !== i) });
-                            if (editingPcrIdx === i) resetPcrForm();
-                            onShowUndoDelete(`Removed "${r.name || `Rule ${i + 1}`}"`, {
-                              parentCardinalityRules: prev,
-                            });
-                          }}
-                        />
-                      </Table.Td>
+    <RuleSectionFrame
+      frameless={frameless}
+      value="cardinality"
+      icon={<GitBranch size={16} />}
+      ruleId="cardinality"
+      badge={
+        pcrRules.length > 0 ? (
+          <Badge size="xs" color="indigo">
+            {pcrRules.length}
+          </Badge>
+        ) : undefined
+      }
+    >
+      <Stack gap="sm">
+        <Text size="xs" c="dimmed">
+          Generate different numbers of rows in <strong>{tableName}</strong> depending on parent column values.
+          Unmatched parents receive 0 rows (ideal for subtype tables).
+        </Text>
+        {pcrRules.length > 0 && (
+          <Table withTableBorder fz="xs">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Rule</Table.Th>
+                <Table.Th>When Parent Matches</Table.Th>
+                <Table.Th>Rows / Parent</Table.Th>
+                <Table.Th>Overrides</Table.Th>
+                {canEdit && <Table.Th w={72} />}
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {withStableKeys(
+                pcrRules,
+                (r) => `${r.name ?? ''}|${r.when ?? ''}|${r.minPerParent}-${r.maxPerParent}`
+              ).map(({ item: r, key, index: i }) => (
+                <Table.Tr key={key} bg={editingPcrIdx === i ? 'var(--mantine-color-indigo-light)' : undefined}>
+                  <Table.Td fw={500}>{r.name || `Rule ${i + 1}`}</Table.Td>
+                  <Table.Td>{formatSpelToPlainEnglish(r.when)}</Table.Td>
+                  <Table.Td fw={600}>
+                    {r.minPerParent}–{r.maxPerParent}
+                    {r.cardinalityDistribution && r.cardinalityDistribution !== 'UNIFORM' && (
+                      <Badge size="xs" ml={6} variant="light" color="indigo">
+                        {r.cardinalityDistribution === 'NEGATIVE_BINOMIAL' ? 'Neg.Bin.' : 'Poisson'}
+                      </Badge>
                     )}
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          )}
-          {canEdit && (
-            <Card withBorder p="xs" radius="sm">
-              <Stack gap="xs">
-                <RuleFormHeader
-                  title={editingPcrIdx != null ? `Editing Rule #${editingPcrIdx + 1}` : 'Add Conditional Count Rule'}
-                  color={editingPcrIdx != null ? 'indigo' : 'dimmed'}
-                  isEditing={editingPcrIdx != null}
-                  onCancel={resetPcrForm}
+                  </Table.Td>
+                  <Table.Td>
+                    {r.columnOverrides
+                      ? Object.entries(r.columnOverrides)
+                          .map(([k, v]) => `${k}=${v.constantValue ?? v.type}`)
+                          .join(', ')
+                      : '—'}
+                  </Table.Td>
+                  {canEdit && (
+                    <Table.Td>
+                      <RuleRowActions
+                        editLabel="Edit rule"
+                        deleteLabel="Delete rule"
+                        editColor="indigo"
+                        nowrap
+                        onEdit={() => startEditPcr(i)}
+                        onDelete={() => {
+                          const prev = pcrRules;
+                          onUpdateTableConfig({ parentCardinalityRules: pcrRules.filter((_, idx) => idx !== i) });
+                          if (editingPcrIdx === i) resetPcrForm();
+                          onShowUndoDelete(`Removed "${r.name || `Rule ${i + 1}`}"`, {
+                            parentCardinalityRules: prev,
+                          });
+                        }}
+                      />
+                    </Table.Td>
+                  )}
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        )}
+        {canEdit && (
+          <Card withBorder p="xs" radius="sm">
+            <Stack gap="xs">
+              <RuleFormHeader
+                title={editingPcrIdx != null ? `Editing Rule #${editingPcrIdx + 1}` : 'Add Conditional Count Rule'}
+                color={editingPcrIdx != null ? 'indigo' : 'dimmed'}
+                isEditing={editingPcrIdx != null}
+                onCancel={resetPcrForm}
+              />
+              <VisualConditionBuilder
+                variable="parent"
+                columns={parentColumnOptions}
+                parentSources={parentSources}
+                value={pcrWhen}
+                onChange={setPcrWhen}
+                label="When parent row matches"
+              />
+              <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs" style={{ alignItems: 'end' }}>
+                <TextInput
+                  size="xs"
+                  label="Rule Name"
+                  placeholder="Enterprise tier seats"
+                  value={pcrName}
+                  onChange={(e) => setPcrName(e.currentTarget.value)}
                 />
-                <VisualConditionBuilder
-                  variable="parent"
-                  columns={parentColumnOptions}
-                  parentSources={parentSources}
-                  value={pcrWhen}
-                  onChange={setPcrWhen}
-                  label="When parent row matches"
+                <NumberInput size="xs" label="Min Rows / Parent" min={0} value={pcrMin} onChange={setPcrMin} />
+                <NumberInput size="xs" label="Max Rows / Parent" min={0} value={pcrMax} onChange={setPcrMax} />
+                <Select
+                  size="xs"
+                  label={
+                    <Group gap={4} display="inline-flex" wrap="nowrap">
+                      <span>Count Curve</span>
+                      <RuleExamplePopover ruleId="count-curve" />
+                    </Group>
+                  }
+                  data={[
+                    { value: 'UNIFORM', label: 'Flat' },
+                    { value: 'POISSON', label: 'Poisson' },
+                    { value: 'NEGATIVE_BINOMIAL', label: 'Spiky (Neg. Bin.)' },
+                  ]}
+                  value={pcrDist}
+                  onChange={(v) => setPcrDist(v ?? 'UNIFORM')}
                 />
-                <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs" style={{ alignItems: 'end' }}>
-                  <TextInput
+                <Select
+                  size="xs"
+                  label="Optional Fixed Column"
+                  clearable
+                  data={columnOptions}
+                  value={pcrOvCol}
+                  onChange={setPcrOvCol}
+                />
+              </SimpleGrid>
+              {pcrDist !== 'UNIFORM' && (
+                <SimpleGrid cols={{ base: 1, sm: pcrDist === 'NEGATIVE_BINOMIAL' ? 2 : 1 }} spacing="xs">
+                  <NumberInput
                     size="xs"
-                    label="Rule Name"
-                    placeholder="Enterprise tier seats"
-                    value={pcrName}
-                    onChange={(e) => setPcrName(e.currentTarget.value)}
+                    label="Average Rows / Parent (opt)"
+                    placeholder="Auto"
+                    min={0.1}
+                    step={0.5}
+                    value={pcrMean}
+                    onChange={setPcrMean}
                   />
-                  <NumberInput size="xs" label="Min Rows / Parent" min={0} value={pcrMin} onChange={setPcrMin} />
-                  <NumberInput size="xs" label="Max Rows / Parent" min={0} value={pcrMax} onChange={setPcrMax} />
-                  <Select
-                    size="xs"
-                    label={
-                      <Group gap={4} display="inline-flex" wrap="nowrap">
-                        <span>Count Curve</span>
-                        <RuleExamplePopover ruleId="count-curve" />
-                      </Group>
-                    }
-                    data={[
-                      { value: 'UNIFORM', label: 'Flat' },
-                      { value: 'POISSON', label: 'Poisson' },
-                      { value: 'NEGATIVE_BINOMIAL', label: 'Spiky (Neg. Bin.)' },
-                    ]}
-                    value={pcrDist}
-                    onChange={(v) => setPcrDist(v ?? 'UNIFORM')}
-                  />
-                  <Select
-                    size="xs"
-                    label="Optional Fixed Column"
-                    clearable
-                    data={columnOptions}
-                    value={pcrOvCol}
-                    onChange={setPcrOvCol}
-                  />
-                </SimpleGrid>
-                {pcrDist !== 'UNIFORM' && (
-                  <SimpleGrid cols={{ base: 1, sm: pcrDist === 'NEGATIVE_BINOMIAL' ? 2 : 1 }} spacing="xs">
+                  {pcrDist === 'NEGATIVE_BINOMIAL' && (
                     <NumberInput
                       size="xs"
-                      label="Average Rows / Parent (opt)"
-                      placeholder="Auto"
+                      label="Spikiness r (opt, smaller = spikier)"
+                      placeholder="1.0"
                       min={0.1}
-                      step={0.5}
-                      value={pcrMean}
-                      onChange={setPcrMean}
+                      step={0.25}
+                      value={pcrDisp}
+                      onChange={setPcrDisp}
                     />
-                    {pcrDist === 'NEGATIVE_BINOMIAL' && (
-                      <NumberInput
-                        size="xs"
-                        label="Spikiness r (opt, smaller = spikier)"
-                        placeholder="1.0"
-                        min={0.1}
-                        step={0.25}
-                        value={pcrDisp}
-                        onChange={setPcrDisp}
-                      />
-                    )}
-                  </SimpleGrid>
-                )}
-                <Group justify="space-between" align="flex-end">
-                  {pcrOvCol ? (
-                    <TextInput
-                      size="xs"
-                      label={`Set ${pcrOvCol} =`}
-                      placeholder="e.g. COLLABORATOR"
-                      value={pcrOvVal}
-                      onChange={(e) => setPcrOvVal(e.currentTarget.value)}
-                      style={{ flex: 1 }}
-                    />
-                  ) : (
-                    <div />
                   )}
-                  <Button
+                </SimpleGrid>
+              )}
+              <Group justify="space-between" align="flex-end">
+                {pcrOvCol ? (
+                  <TextInput
                     size="xs"
-                    leftSection={editingPcrIdx != null ? <Check size={13} /> : <Plus size={13} />}
-                    onClick={saveCardinalityRule}
-                  >
-                    {editingPcrIdx != null ? 'Update Rule' : 'Add Rule'}
-                  </Button>
-                </Group>
-              </Stack>
-            </Card>
-          )}
-        </Stack>
-      </Accordion.Panel>
-    </Accordion.Item>
+                    label={`Set ${pcrOvCol} =`}
+                    placeholder="e.g. COLLABORATOR"
+                    value={pcrOvVal}
+                    onChange={(e) => setPcrOvVal(e.currentTarget.value)}
+                    style={{ flex: 1 }}
+                  />
+                ) : (
+                  <div />
+                )}
+                <Button
+                  size="xs"
+                  leftSection={editingPcrIdx != null ? <Check size={13} /> : <Plus size={13} />}
+                  onClick={saveCardinalityRule}
+                >
+                  {editingPcrIdx != null ? 'Update Rule' : 'Add Rule'}
+                </Button>
+              </Group>
+            </Stack>
+          </Card>
+        )}
+      </Stack>
+    </RuleSectionFrame>
   );
 }
 
 interface RowConstraintsAccordionsProps {
+  framelessSection?: 'xor' | 'unique' | 'row-rules';
   tableKey: string;
   columnOptions: string[];
   nullableColumnOptions: string[];
@@ -348,6 +348,7 @@ interface RowConstraintsAccordionsProps {
 }
 
 export function RowConstraintsAccordions({
+  framelessSection,
   tableKey,
   columnOptions,
   nullableColumnOptions,
@@ -495,11 +496,18 @@ export function RowConstraintsAccordions({
     resetRiForm();
   }
 
+  const showXor = !framelessSection || framelessSection === 'xor';
+  const showUnique = !framelessSection || framelessSection === 'unique';
+  const showRowRules = !framelessSection || framelessSection === 'row-rules';
+  const isFrameless = Boolean(framelessSection);
+
   return (
     <>
       {/* 4. Either / Or Columns (XOR) */}
-      <Accordion.Item value="xor">
-        <RuleAccordionHeader
+      {showXor && (
+        <RuleSectionFrame
+          frameless={isFrameless}
+          value="xor"
           icon={<Split size={16} />}
           ruleId="xor"
           badge={
@@ -509,8 +517,7 @@ export function RowConstraintsAccordions({
               </Badge>
             ) : undefined
           }
-        />
-        <Accordion.Panel>
+        >
           <Stack gap="xs">
             <Text size="xs" c="dimmed">
               Ensure each generated row populates <strong>exactly one</strong> (or at most one) of the selected nullable
@@ -523,7 +530,7 @@ export function RowConstraintsAccordions({
                   justify="space-between"
                   p={8}
                   bg={editingXorIdx === i ? 'var(--mantine-color-orange-light)' : undefined}
-                  style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
+                  style={{ border: '1px solid var(--sdg-border)', borderRadius: 6 }}
                 >
                   <Group gap="xs">
                     <Badge size="xs" color="orange">
@@ -604,12 +611,14 @@ export function RowConstraintsAccordions({
                 </Text>
               ))}
           </Stack>
-        </Accordion.Panel>
-      </Accordion.Item>
+        </RuleSectionFrame>
+      )}
 
       {/* 5. Conditional / Logical Unique Keys */}
-      <Accordion.Item value="unique">
-        <RuleAccordionHeader
+      {showUnique && (
+        <RuleSectionFrame
+          frameless={isFrameless}
+          value="unique"
           icon={<KeyRound size={16} />}
           ruleId="unique"
           badge={
@@ -619,8 +628,7 @@ export function RowConstraintsAccordions({
               </Badge>
             ) : undefined
           }
-        />
-        <Accordion.Panel>
+        >
           <Stack gap="xs">
             <Text size="xs" c="dimmed">
               Enforce uniqueness across one or more columns even without a physical SQL <Code>UNIQUE</Code> constraint —
@@ -635,7 +643,7 @@ export function RowConstraintsAccordions({
                 justify="space-between"
                 p={8}
                 bg={editingLukIdx === i ? 'var(--mantine-color-gray-light)' : undefined}
-                style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
+                style={{ border: '1px solid var(--sdg-border)', borderRadius: 6 }}
               >
                 <Group gap="xs">
                   <Text size="xs" fw={500}>
@@ -715,12 +723,14 @@ export function RowConstraintsAccordions({
               </Card>
             )}
           </Stack>
-        </Accordion.Panel>
-      </Accordion.Item>
+        </RuleSectionFrame>
+      )}
 
       {/* 6. Row-Level Validation Rules */}
-      <Accordion.Item value="row-rules">
-        <RuleAccordionHeader
+      {showRowRules && (
+        <RuleSectionFrame
+          frameless={isFrameless}
+          value="row-rules"
           icon={<Layers size={16} />}
           ruleId="row-rules"
           badge={
@@ -730,8 +740,7 @@ export function RowConstraintsAccordions({
               </Badge>
             ) : undefined
           }
-        />
-        <Accordion.Panel>
+        >
           <Stack gap="xs">
             <Text size="xs" c="dimmed">
               Enforce custom row-level conditions during generation (automatically retries any candidate row that
@@ -744,7 +753,7 @@ export function RowConstraintsAccordions({
                   justify="space-between"
                   p={8}
                   bg={editingRiIdx === i ? 'var(--mantine-color-gray-light)' : undefined}
-                  style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 6 }}
+                  style={{ border: '1px solid var(--sdg-border)', borderRadius: 6 }}
                 >
                   <Group gap="xs">
                     <Text size="xs" fw={500}>
@@ -809,98 +818,10 @@ export function RowConstraintsAccordions({
               </Card>
             )}
           </Stack>
-        </Accordion.Panel>
-      </Accordion.Item>
+        </RuleSectionFrame>
+      )}
     </>
   );
 }
 
-interface SelfRefHierarchyAccordionProps {
-  selfRef?: SelfRefHierarchyConfig;
-  canEdit: boolean;
-  onUpdateTableConfig: (patch: Partial<TableConfig>) => void;
-  onShowUndoDelete: UndoDeleteNotifier;
-}
-
-export function SelfRefHierarchyAccordion({
-  selfRef,
-  canEdit,
-  onUpdateTableConfig,
-  onShowUndoDelete,
-}: SelfRefHierarchyAccordionProps) {
-  return (
-    <Accordion.Item value="hierarchy">
-      <RuleAccordionHeader
-        icon={<GitBranch size={16} />}
-        ruleId="hierarchy"
-        badge={
-          selfRef != null ? (
-            <Badge size="xs" color="indigo">
-              Max ≤ {selfRef.maxDepth ?? 5}
-            </Badge>
-          ) : undefined
-        }
-      />
-      <Accordion.Panel>
-        <Card withBorder p="xs" radius="sm">
-          <Stack gap="xs">
-            <Group justify="space-between">
-              <Text size="xs" c="dimmed">
-                Guarantees an acyclic hierarchy tree for self-referencing foreign keys whose depth never exceeds{' '}
-                <Code>Max Tree Depth</Code>.
-              </Text>
-              {canEdit && selfRef != null && (
-                <Button
-                  size="compact-xs"
-                  variant="light"
-                  color="red"
-                  leftSection={<Trash2 size={11} />}
-                  onClick={() => {
-                    const prev = selfRef;
-                    onUpdateTableConfig({ selfRefHierarchy: undefined });
-                    onShowUndoDelete('Removed Self-Referencing Tree Depth Limit', { selfRefHierarchy: prev });
-                  }}
-                >
-                  Remove Limit
-                </Button>
-              )}
-            </Group>
-            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
-              <NumberInput
-                size="xs"
-                label="Max Tree Depth"
-                min={1}
-                max={50}
-                disabled={!canEdit}
-                value={selfRef?.maxDepth ?? 5}
-                onChange={(v) =>
-                  onUpdateTableConfig({
-                    selfRefHierarchy: { maxDepth: Number(v) || 5, rootRate: selfRef?.rootRate ?? 0.1 },
-                  })
-                }
-              />
-              <NumberInput
-                size="xs"
-                label="Top-Level Root Chance (%)"
-                min={0}
-                max={100}
-                step={5}
-                suffix="%"
-                disabled={!canEdit}
-                value={Math.round((selfRef?.rootRate ?? 0.1) * 100)}
-                onChange={(v) =>
-                  onUpdateTableConfig({
-                    selfRefHierarchy: {
-                      maxDepth: selfRef?.maxDepth ?? 5,
-                      rootRate: Math.min(1, Math.max(0, (Number(v) || 10) / 100)),
-                    },
-                  })
-                }
-              />
-            </SimpleGrid>
-          </Stack>
-        </Card>
-      </Accordion.Panel>
-    </Accordion.Item>
-  );
-}
+export { SelfRefHierarchyAccordion } from './SelfRefHierarchyAccordion';

@@ -1,7 +1,7 @@
 import {
+  type BusinessInvariantConfig,
   formatSqlTableName,
   formatTableId,
-  type BusinessInvariantConfig,
   type ProjectConfig,
   type TableConfig,
   type TableDef,

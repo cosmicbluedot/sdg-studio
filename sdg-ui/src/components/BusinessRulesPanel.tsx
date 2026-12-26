@@ -1,56 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
-import {
-  Accordion,
-  ActionIcon,
-  Alert,
-  Badge,
-  Button,
-  Card,
-  Code,
-  Group,
-  ScrollArea,
-  Select,
-  Stack,
-  Switch,
-  Table,
-  Text,
-} from '@mantine/core';
+import { Badge, Button, Code, Group, Select, Stack, Switch, Table, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import {
-  ArrowRight,
-  Eye,
-  EyeOff,
-  Link2,
-  ListTree,
-  RefreshCw,
-  RotateCcw,
-  ShieldCheck,
-  TrendingUp,
-  X,
-} from 'lucide-react';
+import { ArrowRight, CheckCircle2, Eye, Pencil, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
-import { withStableKeys } from '../utils/listKeys';
 import {
+  type BusinessInvariantConfig,
   formatSqlTableName,
   formatTableId,
-  type BusinessInvariantConfig,
   type PreviewResponse,
   type ProjectConfig,
   type TableConfig,
   type TableDef,
 } from '../types';
-import { CategoricalDependenciesEditor, NullGroupsEditor, TimeSeriesDriftsEditor } from './AdvancedStatsRulesEditors';
-import { LinkedColumnsEditor } from './LinkedColumnsEditor';
-import type { ParentColumnSource } from './VisualConditionBuilder';
+import { buildAnchorDropdownData } from './rules/ruleAccordionShared';
+import { buildRuleSummaries, resolveTableConfigKey } from './rules/ruleOverviewSummaries';
+import { TableRuleEditorDrawer, TableRuleTwoPaneBody } from './rules/TableRuleEditorDrawer';
 import {
-  CardinalityRuleAccordion,
-  RowConstraintsAccordions,
-  SelfRefHierarchyAccordion,
-} from './rules/ConstraintsAndHierarchyAccordions';
-import { LifecycleRuleAccordion } from './rules/LifecycleRuleAccordion';
-import { SplitsAndIntervalsAccordions } from './rules/SplitsAndIntervalsAccordions';
-import { StateMachineRuleAccordion } from './rules/StateMachineRuleAccordion';
-import { buildAnchorDropdownData, RuleAccordionHeader } from './rules/ruleAccordionShared';
+  buildParentColumnSources,
+  computeEligibleTableRuleSections,
+  countRulesBySection,
+} from './rules/tableRuleLedgerHelpers';
+import { StudioLedgerTable } from './ui';
 
 export type BusinessRuleSectionId =
   | 'cardinality'
@@ -75,6 +45,8 @@ interface BusinessRulesPanelProps {
   allTables: TableDef[];
   tableConfig: TableConfig;
   canEdit: boolean;
+  /** When true (e.g. inside Rules & Gates Edit Drawer), renders the 2-pane editor directly without nesting a drawer. */
+  embedded?: boolean;
   focusSection?: BusinessRuleSectionId | null;
   onUpdateTableConfig: (patch: Partial<TableConfig>) => void;
   onAddInvariant?: (inv: BusinessInvariantConfig) => void;
@@ -88,12 +60,14 @@ export function BusinessRulesPanel({
   allTables,
   tableConfig,
   canEdit,
+  embedded = false,
   focusSection,
   onUpdateTableConfig,
   onAddInvariant,
   onJumpToTable,
 }: BusinessRulesPanelProps) {
   const tableKey = formatTableId(table.id);
+  const tableLabel = formatSqlTableName(table.id);
   const columnOptions = table.columns.map((c) => c.name);
   const nullableColumnOptions = table.columns.filter((c) => c.nullable).map((c) => c.name);
   const dateColumnOptions = table.columns
@@ -108,7 +82,6 @@ export function BusinessRulesPanel({
   const parentTableOptions = Array.from(new Set(externalParentFks.map((fk) => formatTableId(fk.targetTable))));
   const hasSelfRefFk = table.foreignKeys.some((fk) => formatTableId(fk.targetTable) === tableKey);
 
-  // Resolve primary driving parent table & ALL linked parent tables (multi-parent / junction table support!)
   const drivingParentKey =
     tableConfig.lifecycleChain?.parentTable ||
     tableConfig.stateMachine?.parentTable ||
@@ -116,35 +89,10 @@ export function BusinessRulesPanel({
     parentTableOptions[0] ||
     null;
 
-  const parentSources = useMemo<ParentColumnSource[]>(() => {
-    const out: ParentColumnSource[] = [];
-    const seen = new Set<string>();
-    for (const fk of externalParentFks) {
-      const targetFq = formatTableId(fk.targetTable);
-      const fkCol = fk.sourceColumns[0] ?? fk.targetTable.name;
-      const dedupeKey = `${fkCol}::${targetFq}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
-      const parentDef = allTables.find(
-        (t) => formatTableId(t.id) === targetFq || formatSqlTableName(t.id) === targetFq
-      );
-      if (!parentDef) continue;
-      const isDriving =
-        drivingParentKey != null &&
-        (targetFq === drivingParentKey ||
-          formatSqlTableName(parentDef.id) === drivingParentKey ||
-          parentDef.id.name === drivingParentKey);
-      out.push({
-        fkColumn: fkCol,
-        parentName: parentDef.id.name,
-        isDriving,
-        columns: parentDef.columns.map((c) => c.name),
-      });
-    }
-    // Sort driving parent first
-    out.sort((a, b) => Number(b.isDriving) - Number(a.isDriving));
-    return out;
-  }, [externalParentFks, allTables, drivingParentKey]);
+  const parentSources = useMemo(
+    () => buildParentColumnSources(externalParentFks, allTables, drivingParentKey),
+    [externalParentFks, allTables, drivingParentKey]
+  );
 
   const drivingParentDef = useMemo(
     () =>
@@ -166,7 +114,6 @@ export function BusinessRulesPanel({
     .filter((c) => ['INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE'].includes(c.logicalType))
     .map((c) => c.name);
 
-  // Child tables referencing this table (for helpful jump links on root tables)
   const referencingChildTables = useMemo(
     () =>
       allTables.filter(
@@ -176,51 +123,44 @@ export function BusinessRulesPanel({
     [allTables, tableKey]
   );
 
-  // Rule lists
-  const pcrRules = tableConfig.parentCardinalityRules ?? [];
-  const lifecycle = tableConfig.lifecycleChain;
-  const stateMachine = tableConfig.stateMachine;
-  const siblingSplits = tableConfig.siblingSplits ?? [];
-  const scopedFks = tableConfig.scopedForeignKeys ?? [];
-  const nonOverlappingRanges = tableConfig.nonOverlappingRanges ?? [];
-  const exclusiveGroups = tableConfig.exclusiveGroups ?? [];
-  const logicalUniques = tableConfig.logicalUniqueKeys ?? [];
-  const rowInvariants = tableConfig.rowInvariants ?? [];
-  const linkedColumns = tableConfig.linkedColumns ?? [];
-  const nullGroups = tableConfig.nullGroups ?? [];
-  const timeSeriesDrifts = tableConfig.timeSeriesDrifts ?? [];
-  const categoricalDependencies = tableConfig.categoricalDependencies ?? [];
-  const selfRef = tableConfig.selfRefHierarchy;
+  const sectionCounts = useMemo(() => countRulesBySection(tableConfig), [tableConfig]);
+  const eligibleSections = useMemo(
+    () =>
+      computeEligibleTableRuleSections({
+        hasParentFks,
+        externalParentFkCount: externalParentFks.length,
+        hasSelfRefFk,
+        totalColumns: table.columns.length,
+        numericColumnCount: numericColumnOptions.length,
+        dateColumnCount: dateColumnOptions.length,
+        nullableColumnCount: nullableColumnOptions.length,
+        counts: sectionCounts,
+      }),
+    [
+      hasParentFks,
+      externalParentFks.length,
+      hasSelfRefFk,
+      table.columns.length,
+      numericColumnOptions.length,
+      dateColumnOptions.length,
+      nullableColumnOptions.length,
+      sectionCounts,
+    ]
+  );
 
-  // Controlled accordion state so clicking "Edit on Table" from overview focuses the exact rule section!
-  const [openPanels, setOpenPanels] = useState<string[]>(() => {
-    if (focusSection) return [focusSection];
-    const open: string[] = [];
-    if (pcrRules.length > 0) open.push('cardinality');
-    if ((lifecycle?.steps?.length ?? 0) > 0) open.push('lifecycle');
-    if ((stateMachine?.states?.length ?? 0) > 0) open.push('state-machine');
-    if (siblingSplits.length > 0) open.push('splits');
-    if (scopedFks.length > 0) open.push('scoped-fk');
-    if (nonOverlappingRanges.length > 0) open.push('intervals');
-    if (exclusiveGroups.length > 0) open.push('xor');
-    if (logicalUniques.length > 0) open.push('unique');
-    if (rowInvariants.length > 0) open.push('row-rules');
-    if (linkedColumns.length > 0) open.push('linked-columns');
-    if (nullGroups.length > 0) open.push('null-groups');
-    if (timeSeriesDrifts.length > 0) open.push('time-series');
-    if (categoricalDependencies.length > 0) open.push('cat-deps');
-    if (selfRef != null) open.push('hierarchy');
-    if (open.length === 0) open.push(hasParentFks ? 'cardinality' : 'unique');
-    return open;
-  });
+  const defaultSection = eligibleSections[0]?.id ?? 'unique';
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [selectedSection, setSelectedSection] = useState<BusinessRuleSectionId>(focusSection ?? defaultSection);
 
   useEffect(() => {
     if (focusSection) {
-      setOpenPanels((prev) => (prev.includes(focusSection) ? prev : [...prev, focusSection]));
+      setSelectedSection(focusSection);
+      if (!embedded) {
+        setDrawerOpen(true);
+      }
     }
-  }, [focusSection]);
+  }, [focusSection, embedded]);
 
-  // Shared toggle & live rule preview
   const [autoVerify, setAutoVerify] = useState(true);
   const [rulePreview, setRulePreview] = useState<PreviewResponse | null>(null);
   const [rulePreviewLoading, setRulePreviewLoading] = useState(false);
@@ -240,117 +180,202 @@ export function BusinessRulesPanel({
     }
   }
 
-  function showUndoDeleteNotification(label: string, restorePatch: Partial<TableConfig>) {
-    const id = `undo-rule-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    notifications.show({
-      id,
-      color: 'gray',
-      autoClose: 6000,
-      title: 'Rule removed',
-      message: (
-        <Group justify="space-between" gap="xs" wrap="nowrap">
-          <Text size="xs">{label}</Text>
-          <Button
-            size="compact-xs"
-            variant="light"
-            color="indigo"
-            leftSection={<RotateCcw size={11} />}
-            onClick={() => {
-              onUpdateTableConfig(restorePatch);
-              notifications.hide(id);
-            }}
-          >
-            Undo
-          </Button>
-        </Group>
-      ),
-    });
-  }
+  const showUndoDeleteNotification = useCallback(
+    (label: string, restorePatch: Partial<TableConfig>) => {
+      const id = `undo-rule-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      notifications.show({
+        id,
+        color: 'gray',
+        autoClose: 6000,
+        title: 'Rule removed',
+        message: (
+          <Group justify="space-between" gap="xs" wrap="nowrap">
+            <Text size="xs">{label}</Text>
+            <Button
+              size="compact-xs"
+              variant="light"
+              color="indigo"
+              leftSection={<RotateCcw size={11} />}
+              onClick={() => {
+                onUpdateTableConfig(restorePatch);
+                notifications.hide(id);
+              }}
+            >
+              Undo
+            </Button>
+          </Group>
+        ),
+      });
+    },
+    [onUpdateTableConfig]
+  );
 
-  // Friendly Start Anchor Date dropdown options shared across Lifecycle, State Machine, and Interval rules
+  // Reuse single-source-of-truth rule summaries from Rules & Gates (real Quality Gate verification + plain-English details)
+  const activeRuleRows = useMemo(() => {
+    const baseConfig: ProjectConfig = projectConfig ?? {
+      name: workspace ?? 'project',
+      dialect: 'POSTGRESQL',
+      locale: 'en-US',
+      seed: 42,
+      defaultRows: 100,
+      edgeCaseRate: 0,
+      chunkCommitSize: 1000,
+      ddlFiles: [],
+      tables: {},
+      invariants: [],
+    };
+    const cfgKey = resolveTableConfigKey(baseConfig, tableKey, tableLabel, table.id.name);
+    const effectiveConfig: ProjectConfig = {
+      ...baseConfig,
+      tables: { ...(baseConfig.tables ?? {}), [cfgKey]: tableConfig },
+    };
+    return buildRuleSummaries({
+      tables: [table],
+      config: effectiveConfig,
+      onConfigChange: () => undefined,
+      onDeleteWithUndo: (desc, nextConfig) => {
+        const nextTc = nextConfig.tables?.[cfgKey] ?? {};
+        const prevSnapshot = { ...tableConfig };
+        onUpdateTableConfig({
+          parentCardinalityRules: nextTc.parentCardinalityRules,
+          lifecycleChain: nextTc.lifecycleChain,
+          stateMachine: nextTc.stateMachine,
+          siblingSplits: nextTc.siblingSplits,
+          scopedForeignKeys: nextTc.scopedForeignKeys,
+          nonOverlappingRanges: nextTc.nonOverlappingRanges,
+          exclusiveGroups: nextTc.exclusiveGroups,
+          logicalUniqueKeys: nextTc.logicalUniqueKeys,
+          rowInvariants: nextTc.rowInvariants,
+          linkedColumns: nextTc.linkedColumns,
+          nullGroups: nextTc.nullGroups,
+          timeSeriesDrifts: nextTc.timeSeriesDrifts,
+          categoricalDependencies: nextTc.categoricalDependencies,
+          selfRefHierarchy: nextTc.selfRefHierarchy,
+        });
+        showUndoDeleteNotification(desc, prevSnapshot);
+      },
+    });
+  }, [
+    projectConfig,
+    workspace,
+    table,
+    tableKey,
+    tableLabel,
+    tableConfig,
+    onUpdateTableConfig,
+    showUndoDeleteNotification,
+  ]);
+
   const anchorDropdownData = buildAnchorDropdownData(parentDateColumnOptions, drivingParentDef?.id.name);
 
-  return (
-    <Stack gap="sm">
-      {!hasParentFks ? (
-        <Alert variant="light" color="indigo" icon={<ShieldCheck size={16} />}>
-          <Stack gap={6}>
-            <Group justify="space-between" wrap="wrap" gap="xs">
-              <Text size="xs" style={{ flex: 1 }}>
-                <strong>{table.id.name}</strong> is a <strong>parent / root table</strong> (no outgoing parent foreign
-                keys). Parent-child rules like Conditional Child Counts, Lifecycles, and 100% Splits are configured on
-                its <strong>child tables</strong>:
-              </Text>
-              {workspace && (
-                <Button
-                  size="compact-xs"
-                  variant="white"
-                  color="indigo"
-                  leftSection={<Eye size={12} />}
-                  loading={rulePreviewLoading}
-                  onClick={runRulePreview}
-                >
-                  Preview Sample Rows
-                </Button>
-              )}
-            </Group>
-            {referencingChildTables.length > 0 && onJumpToTable && (
-              <Group gap={6} wrap="wrap">
-                {referencingChildTables.map((ct) => (
-                  <Button
-                    key={formatTableId(ct.id)}
-                    size="compact-xs"
-                    variant="white"
-                    color="indigo"
-                    rightSection={<ArrowRight size={11} />}
-                    onClick={() => onJumpToTable(formatTableId(ct.id))}
-                  >
-                    {ct.id.name}
-                  </Button>
-                ))}
-              </Group>
-            )}
-          </Stack>
-        </Alert>
-      ) : (
+  function openRuleDrawer(section?: BusinessRuleSectionId) {
+    setSelectedSection(section ?? defaultSection);
+    setDrawerOpen(true);
+  }
+
+  const sharedEditorProps = {
+    workspace,
+    projectConfig,
+    table,
+    tableKey,
+    allTables,
+    tableConfig,
+    canEdit,
+    hasParentFks,
+    externalParentFks,
+    parentTableOptions,
+    drivingParentKey,
+    drivingParentName: drivingParentDef?.id.name,
+    columnOptions,
+    nullableColumnOptions,
+    dateColumnOptions,
+    numericColumnOptions,
+    parentColumnOptions,
+    parentNumericColumnOptions,
+    parentSources,
+    anchorDropdownData,
+    eligibleSections,
+    sectionCounts,
+    selectedSection,
+    onSelectSection: setSelectedSection,
+    activeRuleRows,
+    preferOverview: Boolean(embedded && focusSection == null),
+    autoVerify,
+    onAutoVerifyChange: setAutoVerify,
+    onUpdateTableConfig,
+    onAddInvariant,
+    onShowUndoDelete: showUndoDeleteNotification,
+    rulePreview,
+    rulePreviewLoading,
+    rulePreviewError,
+    onRunRulePreview: () => void runRulePreview(),
+    onClearRulePreview: () => {
+      setRulePreview(null);
+      setRulePreviewError(null);
+    },
+  };
+
+  // Context bar (shared in both Table Studio ledger mode & embedded Edit Drawer mode)
+  const parentContextBar = !hasParentFks ? (
+    <Group gap="xs" wrap="wrap" style={{ flex: 1, minWidth: 200 }}>
+      <Text size="xs" c="dimmed">
+        <strong>{table.id.name}</strong> is a root table — parent-child rules live on child tables
+        {referencingChildTables.length > 0 ? ':' : '.'}
+      </Text>
+      {referencingChildTables.length > 0 &&
+        onJumpToTable &&
+        referencingChildTables.map((ct) => (
+          <Button
+            key={formatTableId(ct.id)}
+            size="compact-xs"
+            variant="default"
+            rightSection={<ArrowRight size={11} aria-hidden="true" />}
+            onClick={() => onJumpToTable(formatTableId(ct.id))}
+          >
+            {ct.id.name}
+          </Button>
+        ))}
+    </Group>
+  ) : parentSources.length > 1 ? (
+    <Group gap="xs" wrap="wrap" style={{ flex: 1, minWidth: 200 }}>
+      <Badge size="xs" color="indigo" variant="light">
+        Multi-Parent Table ({parentSources.length} parents)
+      </Badge>
+      <Text size="xs" c="dimmed">
+        Primary driver:
+      </Text>
+      <Select
+        size="xs"
+        w={200}
+        aria-label="Primary driver parent table"
+        disabled={!canEdit}
+        data={parentTableOptions}
+        value={drivingParentKey}
+        onChange={(v) => onUpdateTableConfig({ parentTable: v || undefined })}
+      />
+    </Group>
+  ) : (
+    <Text size="xs" c="dimmed" style={{ flex: 1, minWidth: 200 }}>
+      Linked parent table:{' '}
+      <Code>{drivingParentDef ? formatSqlTableName(drivingParentDef.id) : parentTableOptions[0]}</Code>
+    </Text>
+  );
+
+  // Embedded mode: used inside Rules & Gates's Edit Drawer (renders full-height 2-pane editor directly, no nested drawer)
+  if (embedded) {
+    return (
+      <Stack gap="sm" style={{ flex: 1, minHeight: 0 }}>
         <Group justify="space-between" wrap="wrap" gap="xs">
-          <Group gap="xs" wrap="wrap">
-            {parentSources.length > 1 ? (
-              <>
-                <Badge size="xs" color="indigo" variant="light">
-                  Multi-Parent Table ({parentSources.length} parents)
-                </Badge>
-                <Text size="xs" c="dimmed">
-                  Primary driver:
-                </Text>
-                <Select
-                  size="xs"
-                  w={200}
-                  disabled={!canEdit}
-                  data={parentTableOptions}
-                  value={drivingParentKey}
-                  onChange={(v) => onUpdateTableConfig({ parentTable: v || undefined })}
-                />
-                <Text size="xs" c="dimmed">
-                  · Condition dropdowns include columns from all {parentSources.length} parent tables!
-                </Text>
-              </>
-            ) : (
-              <Text size="xs" c="dimmed">
-                Linked parent table:{' '}
-                <Code>{drivingParentDef ? formatSqlTableName(drivingParentDef.id) : parentTableOptions[0]}</Code>
-              </Text>
-            )}
-          </Group>
+          {parentContextBar}
           <Group gap="xs" wrap="wrap">
             {workspace && (
               <Button
                 size="compact-xs"
                 variant="light"
                 color="indigo"
-                leftSection={<Eye size={12} />}
+                leftSection={<Eye size={12} aria-hidden="true" />}
                 loading={rulePreviewLoading}
-                onClick={runRulePreview}
+                onClick={() => void runRulePreview()}
               >
                 Test &amp; Preview Rows
               </Button>
@@ -365,299 +390,148 @@ export function BusinessRulesPanel({
             )}
           </Group>
         </Group>
-      )}
+        <TableRuleTwoPaneBody {...sharedEditorProps} />
+      </Stack>
+    );
+  }
 
-      {/* Inline Live Rule Preview (runs against current unsaved draft config!) */}
-      {rulePreviewError && (
-        <Alert color="red" variant="light" withCloseButton onClose={() => setRulePreviewError(null)} py={8}>
-          <Text size="xs">{rulePreviewError}</Text>
-        </Alert>
-      )}
-      {rulePreview && (
-        <Card withBorder p="xs" radius="sm" bg="var(--mantine-color-body)">
-          <Stack gap={6}>
-            <Group justify="space-between" wrap="wrap" gap="xs">
-              <Group gap="xs">
-                <Badge size="xs" color="teal" variant="light">
-                  Live Rule Preview ({rulePreview.rows.length} rows)
-                </Badge>
-                <Text size="xs" c="dimmed">
-                  Generated live from your current draft rules for <Code>{table.id.name}</Code>
-                </Text>
-              </Group>
-              <Group gap={4}>
+  // Default Table Studio mode: Frameless Active Rules Ledger + Full-Height 2-Pane Drawer
+  return (
+    <Stack gap="sm">
+      <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+        {parentContextBar}
+        {activeRuleRows.length > 0 && canEdit && (
+          <Button
+            size="xs"
+            color="indigo"
+            leftSection={<Plus size={13} aria-hidden="true" />}
+            onClick={() => openRuleDrawer()}
+          >
+            Add Rule
+          </Button>
+        )}
+      </Group>
+
+      <StudioLedgerTable
+        ariaLabel={`Active business rules for ${table.id.name}`}
+        isEmpty={activeRuleRows.length === 0}
+        emptyContent={
+          <Stack align="center" gap="xs" py="lg" px="md">
+            <ShieldCheck size={20} color="var(--mantine-color-indigo-5)" aria-hidden="true" />
+            <Text size="sm" fw={600}>
+              No business rules configured on {table.id.name} yet
+            </Text>
+            <Text size="xs" c="dimmed" ta="center" maw={520}>
+              {hasParentFks
+                ? 'Add parent-child counts, lifecycles, exact 100% splits, uniqueness, or row-level invariants for this table.'
+                : 'Add table-level invariants such as No Duplicate Values, Either/Or exclusivity, Row Checks, Conditional Categories, or Tree Depth limits.'}
+            </Text>
+            <Group gap="xs" mt={4} wrap="wrap" justify="center">
+              {canEdit && (
                 <Button
-                  size="compact-xs"
-                  variant="subtle"
-                  leftSection={<RefreshCw size={11} />}
-                  loading={rulePreviewLoading}
-                  onClick={runRulePreview}
-                >
-                  Refresh
-                </Button>
-                <ActionIcon
                   size="xs"
-                  variant="subtle"
-                  color="gray"
-                  onClick={() => setRulePreview(null)}
-                  aria-label="Close preview"
+                  color="indigo"
+                  leftSection={<Plus size={13} aria-hidden="true" />}
+                  onClick={() => openRuleDrawer()}
                 >
-                  <X size={12} />
-                </ActionIcon>
-              </Group>
+                  Add Rule for {table.id.name}
+                </Button>
+              )}
+              {!hasParentFks && referencingChildTables.length > 0 && onJumpToTable && (
+                <Button
+                  size="xs"
+                  variant="default"
+                  rightSection={<ArrowRight size={12} aria-hidden="true" />}
+                  onClick={() => onJumpToTable(formatTableId(referencingChildTables[0].id))}
+                >
+                  Configure parent-child rules on {referencingChildTables[0].id.name}
+                </Button>
+              )}
             </Group>
-            {rulePreview.rows.length === 0 ? (
-              <Text size="xs" c="dimmed" fs="italic">
-                0 rows generated in this sample (for example, if all sampled parents matched a 0-row rule).
-              </Text>
-            ) : (
-              <ScrollArea mah={220}>
-                <Table striped withTableBorder fz="11px" verticalSpacing={4}>
-                  <Table.Thead>
-                    <Table.Tr>
-                      {rulePreview.columns.map((c) => (
-                        <Table.Th key={c} ff="monospace">
-                          {c}
-                        </Table.Th>
-                      ))}
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {withStableKeys(rulePreview.rows, (row) =>
-                      rulePreview.columns.map((c) => String(row[c] ?? '')).join('\x1f')
-                    ).map(({ item: row, key }) => (
-                      <Table.Tr key={key}>
-                        {rulePreview.columns.map((c) => (
-                          <Table.Td key={c} ff="monospace">
-                            {row[c] == null ? (
-                              <Text span c="dimmed" fs="italic">
-                                NULL
-                              </Text>
-                            ) : (
-                              String(row[c])
-                            )}
-                          </Table.Td>
-                        ))}
-                      </Table.Tr>
-                    ))}
-                  </Table.Tbody>
-                </Table>
-              </ScrollArea>
-            )}
           </Stack>
-        </Card>
-      )}
-
-      <Accordion variant="separated" multiple value={openPanels} onChange={setOpenPanels}>
-        {hasParentFks && (
-          <>
-            {/* 1. Conditional Child Counts */}
-            <CardinalityRuleAccordion
-              tableName={table.id.name}
-              tableKey={tableKey}
-              pcrRules={pcrRules}
-              existingParentTable={tableConfig.parentTable}
-              drivingParentKey={drivingParentKey}
-              columnOptions={columnOptions}
-              parentColumnOptions={parentColumnOptions}
-              parentSources={parentSources}
-              canEdit={canEdit}
-              autoVerify={autoVerify}
-              onUpdateTableConfig={onUpdateTableConfig}
-              onAddInvariant={onAddInvariant}
-              onShowUndoDelete={showUndoDeleteNotification}
-            />
-
-            {/* 2. Ordered Lifecycle / Event Steps */}
-            <LifecycleRuleAccordion
-              lifecycle={lifecycle}
-              canEdit={canEdit}
-              parentTableOptions={parentTableOptions}
-              drivingParentKey={drivingParentKey}
-              columnOptions={columnOptions}
-              dateColumnOptions={dateColumnOptions}
-              parentColumnOptions={parentColumnOptions}
-              parentSources={parentSources}
-              anchorDropdownData={anchorDropdownData}
-              onUpdateTableConfig={onUpdateTableConfig}
-              onShowUndoDelete={showUndoDeleteNotification}
-            />
-
-            {/* 2b. Branching State Machine (Weighted Markov Lifecycle) */}
-            <StateMachineRuleAccordion
-              tableName={table.id.name}
-              tableKey={tableKey}
-              stateMachine={stateMachine}
-              canEdit={canEdit}
-              autoVerify={autoVerify}
-              parentTableOptions={parentTableOptions}
-              drivingParentKey={drivingParentKey}
-              columnOptions={columnOptions}
-              dateColumnOptions={dateColumnOptions}
-              parentColumnOptions={parentColumnOptions}
-              parentSources={parentSources}
-              anchorDropdownData={anchorDropdownData}
-              onUpdateTableConfig={onUpdateTableConfig}
-              onAddInvariant={onAddInvariant}
-              onShowUndoDelete={showUndoDeleteNotification}
-            />
-          </>
-        )}
-
-        {/* 3. Exact Total Splits, 3b. Same-Owner FKs, 3c. Non-Overlapping Date Intervals */}
-        <SplitsAndIntervalsAccordions
-          tableKey={tableKey}
-          allTables={allTables}
-          hasParentFks={hasParentFks}
-          externalParentFks={externalParentFks}
-          drivingParentKey={drivingParentKey}
-          drivingParentName={drivingParentDef?.id.name}
-          columnOptions={columnOptions}
-          numericColumnOptions={numericColumnOptions}
-          dateColumnOptions={dateColumnOptions}
-          parentNumericColumnOptions={parentNumericColumnOptions}
-          anchorDropdownData={anchorDropdownData}
-          siblingSplits={siblingSplits}
-          scopedFks={scopedFks}
-          nonOverlappingRanges={nonOverlappingRanges}
-          canEdit={canEdit}
-          autoVerify={autoVerify}
-          onUpdateTableConfig={onUpdateTableConfig}
-          onAddInvariant={onAddInvariant}
-          onShowUndoDelete={showUndoDeleteNotification}
-        />
-
-        {/* 4. Either / Or (XOR), 5. Conditional Unique Keys, 6. Row-Level Validation Rules */}
-        <RowConstraintsAccordions
-          tableKey={tableKey}
-          columnOptions={columnOptions}
-          nullableColumnOptions={nullableColumnOptions}
-          exclusiveGroups={exclusiveGroups}
-          logicalUniques={logicalUniques}
-          rowInvariants={rowInvariants}
-          canEdit={canEdit}
-          autoVerify={autoVerify}
-          onUpdateTableConfig={onUpdateTableConfig}
-          onAddInvariant={onAddInvariant}
-          onShowUndoDelete={showUndoDeleteNotification}
-        />
-
-        {/* 6b. Linked Columns (Same-Table & Cross-Table Conditional Gaussian Copula) */}
-        {(numericColumnOptions.length + dateColumnOptions.length >= 2 ||
-          (hasParentFks && numericColumnOptions.length + dateColumnOptions.length >= 1) ||
-          linkedColumns.length > 0) && (
-          <Accordion.Item value="linked-columns">
-            <RuleAccordionHeader
-              icon={<Link2 size={16} />}
-              ruleId="linked-columns"
-              badge={
-                linkedColumns.length > 0 ? (
-                  <Badge size="xs" color="indigo">
-                    {linkedColumns.length}
+        }
+      >
+        <Table striped highlightOnHover verticalSpacing="xs" fz="xs">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th scope="col" w={190}>
+                Rule Pattern
+              </Table.Th>
+              <Table.Th scope="col">Configuration Summary</Table.Th>
+              <Table.Th scope="col" w={120}>
+                Quality Gate
+              </Table.Th>
+              <Table.Th scope="col" ta="right" w={140}>
+                Actions
+              </Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {activeRuleRows.map((row) => (
+              <Table.Tr key={row.id}>
+                <Table.Td>
+                  <Badge size="xs" variant="light" color={row.badgeColor}>
+                    {row.category}
                   </Badge>
-                ) : undefined
-              }
-            />
-            <Accordion.Panel>
-              <LinkedColumnsEditor
-                table={table}
-                allTables={allTables}
-                projectConfig={projectConfig}
-                tableConfig={tableConfig}
-                canEdit={canEdit}
-                onUpdate={(next) => onUpdateTableConfig({ linkedColumns: next })}
-              />
-            </Accordion.Panel>
-          </Accordion.Item>
-        )}
+                </Table.Td>
+                <Table.Td>
+                  <Text size="xs" fw={600} lh={1.3}>
+                    {row.summary}
+                  </Text>
+                  <Text size="11px" c="dimmed" ff="monospace" lh={1.3}>
+                    {row.detail}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  {row.verified ? (
+                    <Badge
+                      size="xs"
+                      color="teal"
+                      variant="light"
+                      leftSection={<CheckCircle2 size={10} aria-hidden="true" />}
+                    >
+                      Verified
+                    </Badge>
+                  ) : (
+                    <Badge size="xs" color="gray" variant="light">
+                      Not gated
+                    </Badge>
+                  )}
+                </Table.Td>
+                <Table.Td ta="right">
+                  <Group gap={4} justify="flex-end" wrap="nowrap">
+                    <Button
+                      size="compact-xs"
+                      variant="subtle"
+                      color="indigo"
+                      leftSection={
+                        canEdit ? <Pencil size={11} aria-hidden="true" /> : <Eye size={11} aria-hidden="true" />
+                      }
+                      onClick={() => openRuleDrawer(row.sectionId)}
+                    >
+                      {canEdit ? 'Edit' : 'View'}
+                    </Button>
+                    {canEdit && (
+                      <Button
+                        size="compact-xs"
+                        variant="subtle"
+                        color="red"
+                        aria-label={`Remove ${row.summary}`}
+                        leftSection={<Trash2 size={11} aria-hidden="true" />}
+                        onClick={row.onDelete}
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </Group>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </StudioLedgerTable>
 
-        {/* 6c. Correlated Nullability ("Blank Together") */}
-        {(nullableColumnOptions.length >= 2 || nullGroups.length > 0) && (
-          <Accordion.Item value="null-groups">
-            <RuleAccordionHeader
-              icon={<EyeOff size={16} />}
-              ruleId="null-groups"
-              badge={
-                nullGroups.length > 0 ? (
-                  <Badge size="xs" color="gray">
-                    {nullGroups.length}
-                  </Badge>
-                ) : undefined
-              }
-            />
-            <Accordion.Panel>
-              <NullGroupsEditor
-                table={table}
-                tableConfig={tableConfig}
-                canEdit={canEdit}
-                onUpdate={(next) => onUpdateTableConfig({ nullGroups: next })}
-              />
-            </Accordion.Panel>
-          </Accordion.Item>
-        )}
-
-        {/* 6d. Sequential Time-Series Drift (AR(1) / Random Walk) */}
-        {(numericColumnOptions.length >= 1 || timeSeriesDrifts.length > 0) && (
-          <Accordion.Item value="time-series">
-            <RuleAccordionHeader
-              icon={<TrendingUp size={16} />}
-              ruleId="time-series"
-              badge={
-                timeSeriesDrifts.length > 0 ? (
-                  <Badge size="xs" color="gray">
-                    {timeSeriesDrifts.length}
-                  </Badge>
-                ) : undefined
-              }
-            />
-            <Accordion.Panel>
-              <TimeSeriesDriftsEditor
-                table={table}
-                allTables={allTables}
-                tableConfig={tableConfig}
-                canEdit={canEdit}
-                onUpdate={(next) => onUpdateTableConfig({ timeSeriesDrifts: next })}
-              />
-            </Accordion.Panel>
-          </Accordion.Item>
-        )}
-
-        {/* 6e. Joint Categorical Dependencies (CPT) */}
-        {(table.columns.length >= 2 || categoricalDependencies.length > 0) && (
-          <Accordion.Item value="cat-deps">
-            <RuleAccordionHeader
-              icon={<ListTree size={16} />}
-              ruleId="cat-deps"
-              badge={
-                categoricalDependencies.length > 0 ? (
-                  <Badge size="xs" color="gray">
-                    {categoricalDependencies.length}
-                  </Badge>
-                ) : undefined
-              }
-            />
-            <Accordion.Panel>
-              <CategoricalDependenciesEditor
-                table={table}
-                allTables={allTables}
-                tableConfig={tableConfig}
-                canEdit={canEdit}
-                onUpdate={(next) => onUpdateTableConfig({ categoricalDependencies: next })}
-              />
-            </Accordion.Panel>
-          </Accordion.Item>
-        )}
-
-        {/* 7. Self-Referencing Hierarchy Depth Limit */}
-        {hasSelfRefFk && (
-          <SelfRefHierarchyAccordion
-            selfRef={selfRef}
-            canEdit={canEdit}
-            onUpdateTableConfig={onUpdateTableConfig}
-            onShowUndoDelete={showUndoDeleteNotification}
-          />
-        )}
-      </Accordion>
+      <TableRuleEditorDrawer opened={drawerOpen} onClose={() => setDrawerOpen(false)} {...sharedEditorProps} />
     </Stack>
   );
 }

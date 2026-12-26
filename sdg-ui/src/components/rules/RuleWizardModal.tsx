@@ -1,4 +1,3 @@
-import { useMemo, useState } from 'react';
 import {
   Button,
   Code,
@@ -15,6 +14,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import { Plus } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import {
   formatSqlTableName,
   formatTableId,
@@ -23,7 +23,7 @@ import {
   type TableDef,
 } from '../../types';
 import { RULE_GUIDE_META, RuleExamplePopover, type RuleGuideId } from '../RuleExamplePopover';
-import { VisualConditionBuilder, type ParentColumnSource } from '../VisualConditionBuilder';
+import { type ParentColumnSource, VisualConditionBuilder } from '../VisualConditionBuilder';
 import type { WizardRuleKind } from './ruleOverviewSummaries';
 import { applyWizardRuleToConfig } from './ruleWizardBuilders';
 
