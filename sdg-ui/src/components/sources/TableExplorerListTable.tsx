@@ -21,6 +21,7 @@ export interface TableExplorerListTableProps {
   onToggleCheck: (tableKey: string) => void;
   onTogglePageChecks: (checked: boolean) => void;
   onSelectTable: (tableKey: string, focusSection?: BusinessRuleSectionId) => void;
+  onOpenTableRules?: (tableKey: string, focusSection?: BusinessRuleSectionId | null) => void;
   onToggleTableScope?: (tableKey: string) => void;
 }
 
@@ -35,6 +36,7 @@ export function TableExplorerListTable({
   onToggleCheck,
   onTogglePageChecks,
   onSelectTable,
+  onOpenTableRules,
   onToggleTableScope,
 }: TableExplorerListTableProps) {
   const showBulkChecks = canEdit && Boolean(onToggleTableScope);
@@ -141,21 +143,22 @@ export function TableExplorerListTable({
                 </Table.Td>
                 <Table.Td>
                   {ruleBadges.length > 0 ? (
-                    <Group gap={4} wrap="nowrap" style={{ overflow: 'hidden' }}>
+                    <Group gap={4} wrap="wrap">
                       {ruleBadges.slice(0, 2).map((b) => (
-                        <Badge
+                        <Button
                           key={b.section}
-                          size="xs"
+                          size="compact-xs"
                           variant="light"
                           color={b.color}
-                          style={{ cursor: 'pointer', flexShrink: 0 }}
+                          style={{ flexShrink: 0, minHeight: 24 }}
                           onClick={(e) => {
                             e.stopPropagation();
-                            onSelectTable(fq, b.section);
+                            if (onOpenTableRules) onOpenTableRules(fq, b.section);
+                            else onSelectTable(fq, b.section);
                           }}
                         >
                           {b.label}
-                        </Badge>
+                        </Button>
                       ))}
                       {ruleBadges.length > 2 && (
                         <Badge size="xs" variant="outline" color="gray" style={{ flexShrink: 0 }}>
@@ -200,9 +203,11 @@ export function TableExplorerListTable({
                       size="compact-xs"
                       variant="light"
                       color="indigo"
-                      onClick={() =>
-                        onSelectTable(fq, ruleBadges[0]?.section ?? (extFks.length > 0 ? 'cardinality' : 'unique'))
-                      }
+                      onClick={() => {
+                        if (onOpenTableRules) onOpenTableRules(fq, null);
+                        else
+                          onSelectTable(fq, ruleBadges[0]?.section ?? (extFks.length > 0 ? 'cardinality' : 'unique'));
+                      }}
                     >
                       Rules
                     </Button>

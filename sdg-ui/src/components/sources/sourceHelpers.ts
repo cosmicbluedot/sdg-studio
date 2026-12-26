@@ -1,7 +1,7 @@
 import {
+  type DialectType,
   formatSqlTableName,
   formatTableId,
-  type DialectType,
   type LogicalForeignKeyConfig,
   type ProjectConfig,
   type TableDef,

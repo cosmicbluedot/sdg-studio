@@ -1,9 +1,9 @@
 import { Badge, Button, Divider, Group, Paper, SimpleGrid, Stack, Text, Tooltip } from '@mantine/core';
 import { Check, Columns3, Plus, ShieldCheck, Table2 } from 'lucide-react';
 import {
+  type DataSourceConfig,
   formatSqlTableName,
   formatTableId,
-  type DataSourceConfig,
   type ProjectConfig,
   type ResolvedProjectScope,
   type TableDef,
@@ -19,6 +19,7 @@ export interface TableExplorerCardsGridProps {
   projectScope: ResolvedProjectScope;
   canEdit: boolean;
   onSelectTable: (tableKey: string, focusSection?: BusinessRuleSectionId) => void;
+  onOpenTableRules?: (tableKey: string, focusSection?: BusinessRuleSectionId | null) => void;
   onToggleTableScope?: (tableKey: string) => void;
 }
 
@@ -30,6 +31,7 @@ export function TableExplorerCardsGrid({
   projectScope,
   canEdit,
   onSelectTable,
+  onOpenTableRules,
   onToggleTableScope,
 }: TableExplorerCardsGridProps) {
   return (
@@ -125,24 +127,30 @@ export function TableExplorerCardsGrid({
                     <strong>{rollupCount}</strong> rollup{rollupCount === 1 ? '' : 's'}
                   </Text>
                 )}
+                {ruleBadges.length > 0 && (
+                  <Badge size="xs" variant="light" color="teal">
+                    {ruleBadges.length} rule{ruleBadges.length === 1 ? '' : 's'}
+                  </Badge>
+                )}
               </Group>
 
               {ruleBadges.length > 0 ? (
                 <Group gap={4} wrap="wrap">
                   {ruleBadges.map((b) => (
-                    <Badge
+                    <Button
                       key={b.section}
-                      size="xs"
+                      size="compact-xs"
                       variant="light"
                       color={b.color}
-                      style={{ cursor: 'pointer' }}
+                      style={{ minHeight: 24 }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onSelectTable(fq, b.section);
+                        if (onOpenTableRules) onOpenTableRules(fq, b.section);
+                        else onSelectTable(fq, b.section);
                       }}
                     >
                       {b.label}
-                    </Badge>
+                    </Button>
                   ))}
                 </Group>
               ) : (
@@ -203,10 +211,11 @@ export function TableExplorerCardsGrid({
                   leftSection={<ShieldCheck size={12} aria-hidden="true" />}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onSelectTable(fq, ruleBadges[0]?.section ?? (extFks.length > 0 ? 'cardinality' : 'unique'));
+                    if (onOpenTableRules) onOpenTableRules(fq, null);
+                    else onSelectTable(fq, ruleBadges[0]?.section ?? (extFks.length > 0 ? 'cardinality' : 'unique'));
                   }}
                 >
-                  Business Rules{ruleBadges.length > 0 ? ` (${ruleBadges.length})` : ''}
+                  Rules{ruleBadges.length > 0 ? ` (${ruleBadges.length})` : ''}
                 </Button>
               </Group>
             </div>
