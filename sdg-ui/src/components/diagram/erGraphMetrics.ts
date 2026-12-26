@@ -11,6 +11,23 @@ import {
 export type LayoutDirection = 'LR' | 'TD';
 
 export const DEFAULT_VISIBLE_COLS = 10;
+export const ER_CARD_WIDTH = 288;
+export const ER_HEADER_HEIGHT = 56;
+export const ER_RULES_STRIP_HEIGHT = 26;
+export const ER_COL_ROW_HEIGHT = 26;
+export const ER_EXPAND_ROW_HEIGHT = 26;
+export const ER_GROUP_HEADER_HEIGHT = 38;
+export const ER_GROUP_PAD_X = 24;
+export const ER_GROUP_PAD_Y = 20;
+export const ER_SUPER_NODE_WIDTH = 300;
+export const ER_SUPER_NODE_HEIGHT = 92;
+
+export interface PortalStubInfo {
+  fkName: string;
+  hubTableId: string;
+  hubShortLabel: string;
+  dsColor: string;
+}
 
 export interface EdgeMeta extends Record<string, unknown> {
   parentCol?: string;
@@ -25,6 +42,29 @@ export interface EdgeMeta extends Record<string, unknown> {
   cardinalityLabel: string;
   columnPairLabel: string;
   skewLabel: string;
+  isHubEdge?: boolean;
+  isSuppressedHubEdge?: boolean;
+  isMetaEdge?: boolean;
+  sourceX?: number;
+  sourceY?: number;
+  targetX?: number;
+  targetY?: number;
+}
+
+export interface SchemaGroupNodeData extends Record<string, unknown> {
+  groupKey: string;
+  label: string;
+  subtitle?: string;
+  accentColor: string;
+  tableCount: number;
+  externalFkCount: number;
+  collapsed: boolean;
+  isStandaloneTray?: boolean;
+  isHubLane?: boolean;
+  frameWidth: number;
+  frameHeight: number;
+  onToggleGroup: (groupKey: string) => void;
+  onFitGroup: (groupKey: string) => void;
 }
 
 export interface TableNodeData extends Record<string, unknown> {
@@ -44,6 +84,14 @@ export interface TableNodeData extends Record<string, unknown> {
   showRulesOverlay: boolean;
   expanded: boolean;
   canEdit: boolean;
+  cardHeight?: number;
+  isStarHub?: boolean;
+  starHubRefCount?: number;
+  hubWiresExpanded?: boolean;
+  onToggleHubWires?: (hubId: string) => void;
+  portalStubsByCol?: Map<string, PortalStubInfo[]>;
+  hiddenPortalStubCount?: number;
+  onPortalJump?: (fromTableId: string, targetHubId: string) => void;
   onToggleExpand: (nodeId: string) => void;
   onColumnClick: (nodeId: string, colName: string) => void;
 }
@@ -167,7 +215,12 @@ export function summarizeEdgeCardinality(
 export function estimateCardHeight(table: TableDef, expanded: boolean, hasRuleStrip: boolean): number {
   const visible = expanded ? table.columns.length : Math.min(table.columns.length, DEFAULT_VISIBLE_COLS);
   const hasFooter = table.columns.length > DEFAULT_VISIBLE_COLS;
-  return 58 + (hasRuleStrip ? 30 : 0) + visible * 27 + (hasFooter ? 28 : 0);
+  return (
+    ER_HEADER_HEIGHT +
+    (hasRuleStrip ? ER_RULES_STRIP_HEIGHT : 0) +
+    visible * ER_COL_ROW_HEIGHT +
+    (hasFooter ? ER_EXPAND_ROW_HEIGHT : 0)
+  );
 }
 
 export function computeHierarchyLevels(tables: TableDef[]): Map<string, number> {

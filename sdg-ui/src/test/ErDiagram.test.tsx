@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
 import { MantineProvider } from '@mantine/core';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { type ReactNode, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import { AuthzProvider } from '../auth/AuthzContext';
@@ -8,7 +8,12 @@ import type { ProjectConfig, SchemaResponse, TableDef } from '../types';
 
 const fitViewMock = vi.fn();
 const setCenterMock = vi.fn();
-let latestMockNodes: Array<{ id: string; position: { x: number; y: number }; data: Record<string, unknown> }> = [];
+let latestMockNodes: Array<{
+  id: string;
+  type?: string;
+  position: { x: number; y: number };
+  data: Record<string, unknown>;
+}> = [];
 let latestMockEdges: Array<{ id: string; source: string; target: string; data?: Record<string, unknown> }> = [];
 
 vi.mock('@xyflow/react', () => {
@@ -32,7 +37,9 @@ vi.mock('@xyflow/react', () => {
     },
     useReactFlow: () => ({
       fitView: fitViewMock,
+      fitBounds: fitViewMock,
       setCenter: setCenterMock,
+      screenToFlowPosition: (p: { x: number; y: number }) => p,
       getNode: (id: string) => latestMockNodes.find((n) => n.id === id),
       getNodes: () => latestMockNodes,
     }),
@@ -63,24 +70,26 @@ vi.mock('@xyflow/react', () => {
     }) => {
       latestMockNodes = nodes;
       latestMockEdges = edges;
-      const NodeComp = nodeTypes.dbTable;
       return (
         <div data-testid="rf-canvas">
-          {nodes.map((n) => (
-            // biome-ignore lint/a11y/noStaticElementInteractions: ReactFlow test mock wrapper containing nested TableNode buttons
-            <div
-              key={n.id}
-              data-testid={`node-${n.id}`}
-              onClick={() => onNodeClick?.({}, n)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') onNodeClick?.({}, n);
-              }}
-              onMouseEnter={() => onNodeMouseEnter?.({}, n)}
-              onMouseLeave={() => onNodeMouseLeave?.()}
-            >
-              <NodeComp id={n.id} data={n.data} />
-            </div>
-          ))}
+          {nodes.map((n) => {
+            const NodeComp = nodeTypes[n.type ?? 'dbTable'] ?? nodeTypes.dbTable;
+            return (
+              // biome-ignore lint/a11y/noStaticElementInteractions: ReactFlow test mock wrapper containing nested TableNode buttons
+              <div
+                key={n.id}
+                data-testid={`node-${n.id}`}
+                onClick={() => onNodeClick?.({}, n)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') onNodeClick?.({}, n);
+                }}
+                onMouseEnter={() => onNodeMouseEnter?.({}, n)}
+                onMouseLeave={() => onNodeMouseLeave?.()}
+              >
+                <NodeComp id={n.id} data={n.data} />
+              </div>
+            );
+          })}
           {edges.map((ed) => (
             <button
               key={ed.id}

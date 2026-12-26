@@ -1,5 +1,15 @@
 import { Badge, Button, Group, SegmentedControl, Select, Text, Tooltip } from '@mantine/core';
-import { Download, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Tag } from 'lucide-react';
+import {
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Download,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  Tag,
+} from 'lucide-react';
+import type { RefObject } from 'react';
 import {
   type DataSourceConfig,
   formatDialectLabel,
@@ -9,7 +19,7 @@ import {
   type ResolvedProjectScope,
   type TableDef,
 } from '../../types';
-import { dataSourceColor } from '../DataSourcesView';
+import { dataSourceColor } from '../sources/sourceHelpers';
 import { formatDataSourceBadge, type LayoutDirection } from './erLayoutAndExport';
 
 export interface ErToolbarProps {
@@ -26,7 +36,12 @@ export interface ErToolbarProps {
   onToggleColumnLabels: () => void;
   tables: TableDef[];
   visibleTableIdSet: Set<string>;
+  focusTableValue: string | null;
   onFocusTable: (fq: string | null) => void;
+  focusInputRef?: RefObject<HTMLInputElement | null>;
+  groupCount?: number;
+  allGroupsCollapsed?: boolean;
+  onToggleAllGroups?: () => void;
   direction: LayoutDirection;
   onDirectionChange: (dir: LayoutDirection) => void;
   onExportSvg: () => void;
@@ -47,7 +62,12 @@ export function ErToolbar({
   onToggleColumnLabels,
   tables,
   visibleTableIdSet,
+  focusTableValue,
   onFocusTable,
+  focusInputRef,
+  groupCount = 0,
+  allGroupsCollapsed = false,
+  onToggleAllGroups,
   direction,
   onDirectionChange,
   onExportSvg,
@@ -69,7 +89,7 @@ export function ErToolbar({
         </Text>
       </Group>
 
-      <Group gap={6} wrap="wrap" style={{ flexShrink: 0 }}>
+      <Group gap={6} wrap="wrap" style={{ flex: '0 1 auto', minWidth: 0, maxWidth: '100%' }}>
         {projectScope.hasScope && (
           <SegmentedControl
             size="xs"
@@ -124,19 +144,38 @@ export function ErToolbar({
             FK Labels
           </Button>
         </Tooltip>
+        {groupCount > 1 && onToggleAllGroups && (
+          <Button
+            size="compact-xs"
+            variant="default"
+            leftSection={
+              allGroupsCollapsed ? (
+                <ChevronsUpDown size={12} aria-hidden="true" />
+              ) : (
+                <ChevronsDownUp size={12} aria-hidden="true" />
+              )
+            }
+            onClick={onToggleAllGroups}
+          >
+            {allGroupsCollapsed ? 'Expand Schemas' : 'Collapse Schemas'}
+          </Button>
+        )}
         <Select
+          ref={focusInputRef}
           size="xs"
           w={165}
           searchable
           clearable
+          aria-label="Focus table"
           placeholder="Focus table..."
-          leftSection={<Search size={12} />}
+          leftSection={<Search size={12} aria-hidden="true" />}
           data={tables
             .filter((t) => visibleTableIdSet.has(formatTableId(t.id)))
             .map((t) => ({
               value: formatTableId(t.id),
               label: isMultiDs ? `${t.id.name} (${t.id.dataSource})` : formatSqlTableName(t.id),
             }))}
+          value={focusTableValue}
           onChange={onFocusTable}
         />
         <SegmentedControl

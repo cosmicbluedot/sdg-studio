@@ -1,12 +1,16 @@
 import { Badge, Group, Text } from '@mantine/core';
-import { Handle, type Node, type NodeProps, Position, useUpdateNodeInternals } from '@xyflow/react';
-import { ChevronDown, ChevronUp, KeyRound, Link2 } from 'lucide-react';
-import { memo, useEffect } from 'react';
+import { Handle, type Node, type NodeProps, Position } from '@xyflow/react';
+import { ChevronDown, ChevronUp, KeyRound, Link2, Star } from 'lucide-react';
+import { createContext, memo, useContext } from 'react';
 import { formatSqlTableName } from '../../types';
 import { formatSqlType } from '../../utils/sqlTypeFormat';
 import { DEFAULT_VISIBLE_COLS, type TableNodeData } from './erLayoutAndExport';
 
 export type { TableNodeData } from './erLayoutAndExport';
+
+export type ErZoomTier = 'macro' | 'keys' | 'full';
+
+export const ErZoomTierContext = createContext<ErZoomTier>('full');
 
 export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Node<TableNodeData>>) {
   const {
@@ -26,30 +30,85 @@ export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Nod
     showRulesOverlay,
     expanded,
     canEdit,
+    cardHeight,
+    isStarHub,
+    starHubRefCount,
+    hubWiresExpanded,
+    onToggleHubWires,
+    portalStubsByCol,
+    hiddenPortalStubCount,
+    onPortalJump,
     onToggleExpand,
     onColumnClick,
   } = data;
 
-  const updateNodeInternals = useUpdateNodeInternals();
-  const layoutSignature = `${id}:${expanded}:${direction}:${showRulesOverlay}:${table.columns.length}`;
-  useEffect(() => {
-    if (layoutSignature) {
-      updateNodeInternals(id);
-    }
-  }, [id, layoutSignature, updateNodeInternals]);
-
+  const zoomTier = useContext(ErZoomTierContext);
   const visibleCols = expanded ? table.columns : table.columns.slice(0, DEFAULT_VISIBLE_COLS);
   const hiddenCount = Math.max(0, table.columns.length - DEFAULT_VISIBLE_COLS);
   const canToggle = table.columns.length > DEFAULT_VISIBLE_COLS;
+  const totalStubs =
+    (portalStubsByCol ? Array.from(portalStubsByCol.values()).reduce((acc, a) => acc + a.length, 0) : 0) +
+    (hiddenPortalStubCount ?? 0);
+
+  const nodeStyle = {
+    borderColor: isSelected
+      ? `var(--mantine-color-${dsColor}-6)`
+      : isStarHub
+        ? 'var(--mantine-color-orange-5)'
+        : undefined,
+    boxShadow: isSelected ? `0 0 0 2px var(--mantine-color-${dsColor}-2), var(--sdg-shadow-md)` : undefined,
+    minHeight: cardHeight,
+  };
+
+  if (zoomTier === 'macro') {
+    return (
+      <div
+        className={`sdg-er-node sdg-er-node--macro${dimmed ? ' sdg-er-node--dimmed' : ''}`}
+        data-node-id={id}
+        style={nodeStyle}
+      >
+        <div
+          className="sdg-er-node-header sdg-er-node-header--macro"
+          style={{
+            background: `var(--mantine-color-${dsColor}-light)`,
+            borderBottom: `1px solid var(--mantine-color-${dsColor}-light-hover)`,
+            height: '100%',
+            minHeight: cardHeight,
+          }}
+        >
+          <div className="sdg-er-macro-meta">
+            {isStarHub ? (
+              <span className="sdg-er-hub-badge">★ Hub · {starHubRefCount} refs</span>
+            ) : (
+              <span>{table.id.schema ?? table.id.dataSource ?? ''}</span>
+            )}
+            <span>{rowsLabel}</span>
+          </div>
+          <div className="sdg-er-macro-title" title={formatSqlTableName(table.id)}>
+            {table.id.name}
+          </div>
+          <div className="sdg-er-macro-pills">
+            <span>{table.columns.length} cols</span>
+            {table.foreignKeys.length > 0 && <span>{table.foreignKeys.length} FK</span>}
+            {ruleChips.length > 0 && <span>{ruleChips.length} rules</span>}
+            {totalStubs > 0 && <span>← {totalStubs} hub</span>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const keyOnlyRows =
+    zoomTier === 'keys'
+      ? visibleCols.filter((c) => {
+          const upper = c.name.toUpperCase();
+          return pkSet.has(upper) || fkSet.has(upper) || connectedColSet.has(upper);
+        })
+      : visibleCols;
+  const hiddenNonKeyCount = zoomTier === 'keys' ? Math.max(0, table.columns.length - keyOnlyRows.length) : 0;
 
   return (
-    <div
-      className={`sdg-er-node${dimmed ? ' sdg-er-node--dimmed' : ''}`}
-      style={{
-        borderColor: isSelected ? `var(--mantine-color-${dsColor}-6)` : undefined,
-        boxShadow: isSelected ? `0 0 0 2px var(--mantine-color-${dsColor}-2), var(--sdg-shadow-md)` : undefined,
-      }}
-    >
+    <div className={`sdg-er-node${dimmed ? ' sdg-er-node--dimmed' : ''}`} data-node-id={id} style={nodeStyle}>
       {direction === 'TD' && (
         <Handle
           id="tbl:T"
@@ -64,7 +123,7 @@ export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Nod
       <div
         className="sdg-er-node-header"
         style={{
-          padding: '8px 12px',
+          padding: '7px 12px',
           background: `var(--mantine-color-${dsColor}-light)`,
           borderBottom: `1px solid var(--mantine-color-${dsColor}-light-hover)`,
         }}
@@ -83,15 +142,51 @@ export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Nod
                 {table.id.dataSource}
               </Badge>
             )}
-            {table.id.schema && (
-              <Text size="xs" c="dimmed" truncate>
-                {table.id.schema}
-              </Text>
+            {isStarHub ? (
+              <Badge
+                size="xs"
+                color="orange"
+                variant="light"
+                leftSection={<Star size={9} aria-hidden="true" />}
+                style={{ flexShrink: 0 }}
+              >
+                Hub · {starHubRefCount}
+              </Badge>
+            ) : (
+              table.id.schema && (
+                <Text size="xs" c="dimmed" truncate>
+                  {table.id.schema}
+                </Text>
+              )
             )}
           </Group>
-          <Badge size="xs" color={mode === 'SKIP' ? 'gray' : dsColor} variant="white" style={{ flexShrink: 0 }}>
-            {rowsLabel}
-          </Badge>
+          <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
+            {isStarHub && onToggleHubWires && (
+              <button
+                type="button"
+                className="sdg-er-hub-wire-btn nodrag nopan"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleHubWires(id);
+                }}
+                title={hubWiresExpanded ? 'Hide global hub wires' : `Show all ${starHubRefCount ?? ''} incoming wires`}
+              >
+                {hubWiresExpanded ? 'Hide wires' : 'Wires'}
+              </button>
+            )}
+            <Badge
+              size="xs"
+              color={mode === 'SKIP' ? 'gray' : dsColor}
+              variant="default"
+              style={{
+                flexShrink: 0,
+                background: 'var(--sdg-surface-bg)',
+                borderColor: 'var(--sdg-border)',
+              }}
+            >
+              {rowsLabel}
+            </Badge>
+          </Group>
         </Group>
         <Text fw={700} size="sm" truncate title={formatSqlTableName(table.id)}>
           {table.id.name}
@@ -121,15 +216,16 @@ export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Nod
         </div>
       )}
 
-      {/* Column list with per-column left & right handles + direct click-to-edit */}
+      {/* Column list with per-column handles, Star-Hub portal stubs, and click-to-edit */}
       <div>
-        {visibleCols.map((col) => {
+        {keyOnlyRows.map((col) => {
           const upper = col.name.toUpperCase();
           const isPk = pkSet.has(upper);
           const isFk = fkSet.has(upper);
           const isConnected = connectedColSet.has(upper);
           const isHighlighted = highlightedColSet.has(upper);
-          const editableCol = canEdit && !col.systemManaged && !isFk;
+          const stubs = portalStubsByCol?.get(upper);
+          const editableCol = canEdit && !col.systemManaged && !isFk && zoomTier === 'full';
           const handleCls = `sdg-col-handle${isHighlighted || isConnected || isPk || isFk ? ' sdg-col-handle--active' : ''}`;
           const rowCls = `sdg-er-node-row sdg-er-node-row--col${isHighlighted ? ' sdg-er-node-row--highlighted' : ''}${editableCol ? ' sdg-er-node-row--clickable nodrag' : ''}`;
           const colContent = (
@@ -146,9 +242,23 @@ export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Nod
                   {col.name}
                 </Text>
               </Group>
-              <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0, fontSize: 10.5 }}>
-                {formatSqlType(col, { lowercase: true })}
-              </Text>
+              {stubs && stubs.length > 0 ? (
+                <button
+                  type="button"
+                  className="sdg-er-portal-pill nodrag nopan"
+                  title={`Jump to Star Hub ${stubs[0].hubShortLabel}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onPortalJump?.(id, stubs[0].hubTableId);
+                  }}
+                >
+                  ← {stubs[0].hubShortLabel}
+                </button>
+              ) : (
+                <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0, fontSize: 10.5 }}>
+                  {formatSqlType(col, { lowercase: true })}
+                </Text>
+              )}
             </>
           );
           return (
@@ -161,13 +271,15 @@ export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Nod
                   : `${table.id.name}.${col.name} (${formatSqlType(col, { lowercase: true })})`
               }
             >
-              <Handle
-                id={`col:${col.name}:L`}
-                type="source"
-                position={Position.Left}
-                className={handleCls}
-                title={`Drag from ${table.id.name}.${col.name} to link`}
-              />
+              {zoomTier === 'full' && (
+                <Handle
+                  id={`col:${col.name}:L`}
+                  type="source"
+                  position={Position.Left}
+                  className={handleCls}
+                  title={`Drag from ${table.id.name}.${col.name} to link`}
+                />
+              )}
               {editableCol ? (
                 <button
                   type="button"
@@ -196,17 +308,24 @@ export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Nod
               ) : (
                 colContent
               )}
-              <Handle
-                id={`col:${col.name}:R`}
-                type="source"
-                position={Position.Right}
-                className={handleCls}
-                title={`Drag from ${table.id.name}.${col.name} to link`}
-              />
+              {zoomTier === 'full' && (
+                <Handle
+                  id={`col:${col.name}:R`}
+                  type="source"
+                  position={Position.Right}
+                  className={handleCls}
+                  title={`Drag from ${table.id.name}.${col.name} to link`}
+                />
+              )}
             </div>
           );
         })}
-        {canToggle && (
+        {zoomTier === 'keys' && hiddenNonKeyCount > 0 && (
+          <div className="sdg-er-node-row sdg-er-node-row--expand" style={{ fontSize: 11, opacity: 0.72 }}>
+            +{hiddenNonKeyCount} non-key column{hiddenNonKeyCount === 1 ? '' : 's'} (zoom in to edit)
+          </div>
+        )}
+        {zoomTier === 'full' && canToggle && (
           <button
             type="button"
             className="sdg-er-node-row sdg-er-node-row--expand nodrag nopan"
@@ -223,6 +342,7 @@ export const ErTableNode = memo(function ErTableNode({ id, data }: NodeProps<Nod
                 {expanded
                   ? 'Show fewer columns'
                   : `+${hiddenCount} more column${hiddenCount === 1 ? '' : 's'} · expand`}
+                {!expanded && (hiddenPortalStubCount ?? 0) > 0 ? ` · ${hiddenPortalStubCount} hub ref` : ''}
               </Text>
             </Group>
           </button>

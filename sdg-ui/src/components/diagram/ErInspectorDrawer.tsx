@@ -1,27 +1,65 @@
-import {
-  Badge,
-  Button,
-  Divider,
-  Drawer,
-  Group,
-  MultiSelect,
-  ScrollArea,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-} from '@mantine/core';
+import { Badge, Button, Divider, Group, MultiSelect, ScrollArea, Stack, Table, Text, TextInput } from '@mantine/core';
 import { ArrowLeftRight, ArrowRight, GitBranch, Link2, ShieldCheck, SlidersHorizontal } from 'lucide-react';
-import { type ForeignKeyDef, formatSqlTableName, formatTableId, type TableDef } from '../../types';
+import { lazy, Suspense } from 'react';
+import {
+  type ForeignKeyDef,
+  formatSqlTableName,
+  formatTableId,
+  type ProjectConfig,
+  type SchemaResponse,
+  type TableDef,
+} from '../../types';
 import { formatSqlType } from '../../utils/sqlTypeFormat';
 import type { BusinessRuleSectionId } from '../BusinessRulesPanel';
-import { dataSourceColor } from '../DataSourcesView';
+import { dataSourceColor } from '../sources/sourceHelpers';
 import { StudioDrawer } from '../ui';
 import type { EdgeMeta } from './erLayoutAndExport';
+
+const WorkspaceTableRulesDrawer = lazy(() =>
+  import('../rules/WorkspaceTableRulesDrawer').then((m) => ({ default: m.WorkspaceTableRulesDrawer }))
+);
 
 export interface LinkDraft {
   parentId: string;
   childId: string;
+}
+
+export interface ErDiagramModalsProps {
+  workspace: string;
+  schema: SchemaResponse;
+  config: ProjectConfig;
+  isDirty: boolean;
+  canEdit: boolean;
+  visibleTableIdSet: Set<string>;
+  inspectTable: TableDef | null;
+  inspectTableId: string | null;
+  inspectIncoming: IncomingRelationship[];
+  inspectEdgeMeta: EdgeMeta | null;
+  rulesDrawerTableKey: string | null;
+  dsIndexMap: Map<string, number>;
+  tableById: Map<string, TableDef>;
+  linkMapping: {
+    linkDraft: LinkDraft | null;
+    linkName: string;
+    linkParentCols: string[];
+    linkChildCols: string[];
+    linkSaving: boolean;
+    setLinkDraft: (d: LinkDraft | null) => void;
+    handleSwapLinkDirection: () => void;
+    setLinkName: (v: string) => void;
+    setLinkParentCols: (c: string[]) => void;
+    setLinkChildCols: (c: string[]) => void;
+    handleSaveDraggedLink: () => Promise<void>;
+  };
+  onCloseInspectTable: () => void;
+  onCloseInspectEdge: () => void;
+  onOpenRulesDrawer: (fq: string) => void;
+  onCloseRulesDrawer: () => void;
+  onSelectRulesDrawerTable: (fq: string) => void;
+  onIsolateCone: (fq: string, hops: 1 | 2) => void;
+  onSelectTable: (tableKey: string, focusSection?: BusinessRuleSectionId, focusColumn?: string) => void;
+  onConfigChange?: (updated: ProjectConfig) => void;
+  onSaveConfig?: (updated: ProjectConfig) => Promise<void>;
 }
 
 export interface IncomingRelationship {
@@ -37,6 +75,8 @@ export interface ErTableInspectorDrawerProps {
   canEdit: boolean;
   onClose: () => void;
   onSelectTable: (tableKey: string, focusSection?: BusinessRuleSectionId, focusColumn?: string) => void;
+  onOpenRulesDrawer?: (tableKey: string) => void;
+  onIsolateCone?: (tableKey: string, hops: 1 | 2) => void;
 }
 
 export function ErTableInspectorDrawer({
@@ -47,42 +87,65 @@ export function ErTableInspectorDrawer({
   canEdit,
   onClose,
   onSelectTable,
+  onOpenRulesDrawer,
+  onIsolateCone,
 }: ErTableInspectorDrawerProps) {
   return (
-    <Drawer
+    <StudioDrawer
       opened={inspectTable != null}
       onClose={onClose}
-      position="right"
-      size="md"
-      title={
-        inspectTable ? (
-          <Group gap="xs">
-            {inspectTable.id.dataSource && (
-              <Badge size="sm" color={dataSourceColor(dsIndexMap.get(inspectTable.id.dataSource) ?? 0)}>
-                {inspectTable.id.dataSource}
-              </Badge>
-            )}
-            <Text fw={700} size="md">
-              {formatSqlTableName(inspectTable.id)}
-            </Text>
-          </Group>
-        ) : null
+      tier="narrow"
+      withOverlay={false}
+      title={inspectTable ? formatSqlTableName(inspectTable.id) : 'Table Inspector'}
+      badge={
+        inspectTable?.id.dataSource ? (
+          <Badge size="xs" color={dataSourceColor(dsIndexMap.get(inspectTable.id.dataSource) ?? 0)}>
+            {inspectTable.id.dataSource}
+          </Badge>
+        ) : undefined
       }
     >
       {inspectTable && inspectTableId && (
         <Stack gap="md">
-          <Button
-            fullWidth
-            leftSection={<SlidersHorizontal size={15} />}
-            rightSection={<ArrowRight size={15} />}
-            onClick={() => {
-              const target = inspectTableId;
-              onClose();
-              onSelectTable(target);
-            }}
-          >
-            Edit Table &amp; Column Rules
-          </Button>
+          <Stack gap="xs">
+            <Button
+              fullWidth
+              leftSection={<SlidersHorizontal size={15} />}
+              rightSection={<ArrowRight size={15} />}
+              onClick={() => {
+                const target = inspectTableId;
+                onClose();
+                onSelectTable(target);
+              }}
+            >
+              Edit Table &amp; Column Rules
+            </Button>
+            {onOpenRulesDrawer && (
+              <Button
+                fullWidth
+                variant="light"
+                color="indigo"
+                leftSection={<ShieldCheck size={14} />}
+                onClick={() => {
+                  const target = inspectTableId;
+                  onClose();
+                  onOpenRulesDrawer(target);
+                }}
+              >
+                Edit Business Rules
+              </Button>
+            )}
+            {onIsolateCone && (
+              <Group gap="xs" grow>
+                <Button size="xs" variant="default" onClick={() => onIsolateCone(inspectTableId, 1)}>
+                  Lineage Cone ±1
+                </Button>
+                <Button size="xs" variant="default" onClick={() => onIsolateCone(inspectTableId, 2)}>
+                  Lineage Cone ±2
+                </Button>
+              </Group>
+            )}
+          </Stack>
 
           <Divider label={`Columns (${inspectTable.columns.length})`} labelPosition="left" />
           <ScrollArea.Autosize mah={360}>
@@ -172,7 +235,7 @@ export function ErTableInspectorDrawer({
           )}
         </Stack>
       )}
-    </Drawer>
+    </StudioDrawer>
   );
 }
 
@@ -188,21 +251,12 @@ export function ErRelationshipInspectorDrawer({
   onSelectTable,
 }: ErRelationshipInspectorDrawerProps) {
   return (
-    <Drawer
+    <StudioDrawer
       opened={inspectEdgeMeta != null}
       onClose={onClose}
-      position="right"
-      size="sm"
-      title={
-        inspectEdgeMeta ? (
-          <Group gap="xs">
-            <GitBranch size={15} color="var(--mantine-color-indigo-6)" />
-            <Text fw={700} size="sm">
-              Relationship Inspector
-            </Text>
-          </Group>
-        ) : null
-      }
+      tier="narrow"
+      icon={<GitBranch size={15} color="var(--mantine-color-indigo-6)" aria-hidden="true" />}
+      title="Relationship Inspector"
     >
       {inspectEdgeMeta && (
         <Stack gap="md">
@@ -283,7 +337,7 @@ export function ErRelationshipInspectorDrawer({
           </Stack>
         </Stack>
       )}
-    </Drawer>
+    </StudioDrawer>
   );
 }
 
@@ -390,5 +444,89 @@ export function ErLinkMappingModal({
         </Stack>
       )}
     </StudioDrawer>
+  );
+}
+
+export function ErDiagramOverlays(props: ErDiagramModalsProps) {
+  const {
+    workspace,
+    schema,
+    config,
+    isDirty,
+    canEdit,
+    visibleTableIdSet,
+    inspectTable,
+    inspectTableId,
+    inspectIncoming,
+    inspectEdgeMeta,
+    rulesDrawerTableKey,
+    dsIndexMap,
+    tableById,
+    linkMapping,
+    onCloseInspectTable,
+    onCloseInspectEdge,
+    onOpenRulesDrawer,
+    onCloseRulesDrawer,
+    onSelectRulesDrawerTable,
+    onIsolateCone,
+    onSelectTable,
+    onConfigChange,
+    onSaveConfig,
+  } = props;
+  return (
+    <>
+      <ErTableInspectorDrawer
+        inspectTable={inspectTable}
+        inspectTableId={inspectTableId}
+        inspectIncoming={inspectIncoming}
+        dsIndexMap={dsIndexMap}
+        canEdit={canEdit}
+        onClose={onCloseInspectTable}
+        onSelectTable={onSelectTable}
+        onOpenRulesDrawer={onConfigChange ? onOpenRulesDrawer : undefined}
+        onIsolateCone={onIsolateCone}
+      />
+      <ErRelationshipInspectorDrawer
+        inspectEdgeMeta={inspectEdgeMeta}
+        onClose={onCloseInspectEdge}
+        onSelectTable={onSelectTable}
+      />
+      <ErLinkMappingModal
+        linkDraft={linkMapping.linkDraft}
+        linkName={linkMapping.linkName}
+        linkParentCols={linkMapping.linkParentCols}
+        linkChildCols={linkMapping.linkChildCols}
+        linkSaving={linkMapping.linkSaving}
+        tableById={tableById}
+        onClose={() => linkMapping.setLinkDraft(null)}
+        onSwapDirection={linkMapping.handleSwapLinkDirection}
+        onLinkNameChange={linkMapping.setLinkName}
+        onLinkParentColsChange={linkMapping.setLinkParentCols}
+        onLinkChildColsChange={linkMapping.setLinkChildCols}
+        onSave={linkMapping.handleSaveDraggedLink}
+      />
+      {rulesDrawerTableKey && onConfigChange && (
+        <Suspense fallback={null}>
+          <WorkspaceTableRulesDrawer
+            opened
+            workspace={workspace}
+            tables={schema.tables.filter((t) => visibleTableIdSet.has(formatTableId(t.id)))}
+            allTables={schema.tables}
+            activeTableKey={rulesDrawerTableKey}
+            config={config}
+            isDirty={isDirty}
+            canEdit={canEdit}
+            onSelectActiveTable={onSelectRulesDrawerTable}
+            onConfigChange={onConfigChange}
+            onSaveConfig={onSaveConfig}
+            onOpenFullTable={(fq, sec) => {
+              onCloseRulesDrawer();
+              onSelectTable(fq, sec ?? undefined);
+            }}
+            onClose={onCloseRulesDrawer}
+          />
+        </Suspense>
+      )}
+    </>
   );
 }
