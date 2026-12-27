@@ -65,6 +65,14 @@ export function CopyMaskStep4Execution({
                   <Badge color="orange" variant="light">
                     Cancelling…
                   </Badge>
+                ) : activeRun.status === 'APPROVAL_PENDING' ? (
+                  <Badge color="orange" variant="light">
+                    Approval Pending
+                  </Badge>
+                ) : activeRun.status === 'REJECTED' ? (
+                  <Badge color="red" variant="light" leftSection={<XCircle size={12} />}>
+                    Rejected
+                  </Badge>
                 ) : activeRun.status === 'PENDING' || activeRun.status === 'QUEUED' ? (
                   <Badge color="blue" variant="light">
                     Queued

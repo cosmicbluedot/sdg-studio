@@ -148,6 +148,16 @@ public final class JdbcKeyProvider implements KeyProvider {
         }
     }
 
+    @Override
+    public WrappedDek issueDataKey(String keyScope, byte[] aad) {
+        return JdbcDataKeyHelper.issueDataKey(secretCipher, keyScope, aad);
+    }
+
+    @Override
+    public byte[] unwrapDataKey(String kid, byte[] encryptedDek, byte[] aad) {
+        return JdbcDataKeyHelper.unwrapDataKey(secretCipher, kid, encryptedDek, aad);
+    }
+
     /**
      * Rotates the active key in {@code sdg_crypto_keys} atomically across replicas. Existing active
      * rows transition to {@link KeyProvider#STATUS_VERIFY_ONLY} with private key material cleared.

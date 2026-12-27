@@ -20,6 +20,10 @@ public final class CompositeRowSink implements RowSink, AutoCloseable {
         this.delegates = List.copyOf(delegates);
     }
 
+    public List<RowSink> delegates() {
+        return delegates;
+    }
+
     @Override
     public void onTableStart(TableDef table, TableMode mode) {
         for (RowSink sink : delegates) sink.onTableStart(table, mode);

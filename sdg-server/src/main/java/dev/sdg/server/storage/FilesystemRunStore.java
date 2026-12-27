@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 /**
@@ -50,7 +51,15 @@ public class FilesystemRunStore implements RunStore {
             Map<String, Long> postLoadCounts,
             ApiDtos.CopyMaskAudit copyMaskAudit,
             BulkLoadReport bulkLoadReport,
-            String error
+            String error,
+            boolean approvalRequired,
+            String approvalReason,
+            String requestedByUserId,
+            String approvedBy,
+            Instant approvedAt,
+            String rejectionReason,
+            String deferredRequestJson,
+            boolean artifactsExpired
     ) {}
 
     public FilesystemRunStore(FilesystemArtifactStore artifactStore) {
@@ -65,7 +74,7 @@ public class FilesystemRunStore implements RunStore {
 
     @Override
     public void register(RunRecord record) {
-        runs.put(record.runId(), record);
+        persist(record);
     }
 
     @Override
@@ -75,6 +84,7 @@ public class FilesystemRunStore implements RunStore {
             return;
         }
         try {
+            Files.createDirectories(record.outputDir());
             Map<String, String> manifestStrings = new LinkedHashMap<>();
             record.manifestsByDataSource().forEach((k, p) -> manifestStrings.put(k, p.toAbsolutePath().toString()));
             PersistedRunMetadata meta = new PersistedRunMetadata(
@@ -91,7 +101,15 @@ public class FilesystemRunStore implements RunStore {
                     record.postLoadCounts(),
                     record.copyMaskAudit(),
                     record.bulkLoadReport(),
-                    record.error()
+                    record.error(),
+                    record.approvalRequired(),
+                    record.approvalReason(),
+                    record.requestedByUserId(),
+                    record.approvedBy(),
+                    record.approvedAt(),
+                    record.rejectionReason(),
+                    record.deferredRequestJson(),
+                    record.artifactsExpired()
             );
             String json = metaMapper.writerWithDefaultPrettyPrinter().writeValueAsString(meta);
             Files.writeString(record.outputDir().resolve(RUN_META_FILE), json, StandardCharsets.UTF_8);
@@ -242,6 +260,70 @@ public class FilesystemRunStore implements RunStore {
         return artifactStore.collectFileDetails(root);
     }
 
+    @Override
+    public void markCancelling(String runId) {
+        RunRecord r = runs.get(runId);
+        if (r == null) return;
+        synchronized (r) {
+            if ("PENDING".equals(r.status()) || "APPROVAL_PENDING".equals(r.status())) {
+                r.setStatus("CANCELLED");
+                r.setFinishedAt(Instant.now());
+                persist(r);
+            } else if ("RUNNING".equals(r.status())) {
+                r.setStatus("CANCELLING");
+            }
+        }
+    }
+
+    @Override
+    public boolean tryTransitionStatus(
+            String runId, String expectedStatus, String targetStatus, Consumer<RunRecord> mutator
+    ) {
+        RunRecord r = runs.get(runId);
+        if (r == null) return false;
+        synchronized (r) {
+            if (!expectedStatus.equals(r.status())) {
+                return false;
+            }
+            if (mutator != null) {
+                mutator.accept(r);
+            }
+            r.setStatus(targetStatus);
+            persist(r);
+            return true;
+        }
+    }
+
+    @Override
+    public int expirePendingApprovals(Instant createdBefore) {
+        int expired = 0;
+        Instant now = Instant.now();
+        for (RunRecord r : runs.values()) {
+            if ("APPROVAL_PENDING".equals(r.status()) && r.startedAt().isBefore(createdBefore)) {
+                synchronized (r) {
+                    if ("APPROVAL_PENDING".equals(r.status()) && r.startedAt().isBefore(createdBefore)) {
+                        r.setStatus("REJECTED");
+                        r.setFinishedAt(now);
+                        r.setRejectionReason("Approval request expired (TTL exceeded)");
+                        persist(r);
+                        expired++;
+                    }
+                }
+            }
+        }
+        return expired;
+    }
+
+    @Override
+    public List<RunRecord> findTerminalRunsForRetention(String projectFilter) {
+        return runs.values().stream()
+                .filter(r -> projectFilter == null || projectFilter.isBlank()
+                        || r.workspace().equalsIgnoreCase(projectFilter))
+                .filter(r -> r.isTerminal() && !r.artifactsExpired())
+                .sorted(Comparator.comparing(RunRecord::startedAt).thenComparing(RunRecord::runId))
+                .toList();
+    }
+
     private void loadPersistedRuns() {
         int loaded = 0;
         Path outputRoot = localStore.outputRoot();
@@ -265,7 +347,8 @@ public class FilesystemRunStore implements RunStore {
                                     meta.startedAt() != null ? meta.startedAt() : Instant.now()
                             );
                             String loadedStatus = meta.status() != null ? meta.status() : "COMPLETED";
-                            if ("RUNNING".equals(loadedStatus) || "PENDING".equals(loadedStatus)) {
+                            if ("RUNNING".equals(loadedStatus) || "PENDING".equals(loadedStatus)
+                                    || "CANCELLING".equals(loadedStatus)) {
                                 loadedStatus = "INTERRUPTED";
                             }
                             st.setTriggeredBy(meta.triggeredBy());
@@ -277,6 +360,14 @@ public class FilesystemRunStore implements RunStore {
                             st.setCopyMaskAudit(meta.copyMaskAudit());
                             st.setBulkLoadReport(meta.bulkLoadReport());
                             st.setError(meta.error());
+                            st.setApprovalRequired(meta.approvalRequired());
+                            st.setApprovalReason(meta.approvalReason());
+                            st.setRequestedByUserId(meta.requestedByUserId());
+                            st.setApprovedBy(meta.approvedBy());
+                            st.setApprovedAt(meta.approvedAt());
+                            st.setRejectionReason(meta.rejectionReason());
+                            st.setDeferredRequestJson(meta.deferredRequestJson());
+                            st.setArtifactsExpired(meta.artifactsExpired());
 
                             Map<String, Path> manifests = new LinkedHashMap<>();
                             if (meta.manifestsByDataSource() != null) {

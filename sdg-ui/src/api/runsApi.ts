@@ -5,6 +5,7 @@ import type {
   ChaosConfig,
   ColumnRuleConfig,
   CopyMaskDryRunPreview,
+  CopyMaskResumeFields,
   CorrelationPairConfig,
   CursorPage,
   DetectedPiiColumn,
@@ -136,7 +137,7 @@ export const runsApi = {
       bulkLoadMode?: BulkLoadMode;
       allowLocalInfile?: boolean;
       generateBulkScripts?: boolean;
-    }
+    } & CopyMaskResumeFields
   ) =>
     request<RunStatusResponse>(projectPath(name, '/copy-mask'), {
       method: 'POST',

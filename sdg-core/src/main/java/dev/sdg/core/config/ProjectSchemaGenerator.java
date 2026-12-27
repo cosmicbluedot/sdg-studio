@@ -320,6 +320,29 @@ public final class ProjectSchemaGenerator {
                         "Per-table, per-column PII masking policy exemptions with justification notes.");
                 default -> { }
             }
+        } else if (owner == SubsetConfig.class) {
+            if ("spillThresholdKeys".equals(fieldName)) {
+                schema.put("minimum", 1);
+                schema.put("default", 250_000);
+            } else if ("useCatalogRowEstimates".equals(fieldName)) {
+                schema.put("default", true);
+            }
+        } else if (owner == MaskingConfig.CopyMaskExecutionConfig.class) {
+            switch (fieldName) {
+                case "checkpointIntervalRows" -> {
+                    schema.put("minimum", 1);
+                    schema.put("default", 50_000);
+                }
+                case "queryTimeoutSeconds" -> {
+                    schema.put("minimum", 0);
+                    schema.put("default", 0);
+                }
+                case "deleteChunkSize" -> {
+                    schema.put("minimum", 1);
+                    schema.put("default", 50_000);
+                }
+                default -> { }
+            }
         } else if (owner == ShardConfig.class) {
             if ("shardIndex".equals(fieldName)) {
                 schema.put("minimum", 0);

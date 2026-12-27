@@ -1,5 +1,9 @@
 package dev.sdg.core.security;
 
+import javax.crypto.Cipher;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +19,7 @@ import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.security.SecureRandom;
 import java.security.Signature;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
@@ -52,6 +57,9 @@ public final class LocalEd25519KeyProvider implements KeyProvider {
             0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00
     };
     private static final int EXPECTED_SPKI_LENGTH = ED25519_SPKI_PREFIX.length + RAW_PUBLIC_KEY_LENGTH;
+    private static final int GCM_IV_BYTES = 12;
+    private static final int GCM_TAG_BITS = 128;
+    private static final SecureRandom DEK_RNG = new SecureRandom();
     private static final String PEM_PRIVATE_BEGIN = "-----BEGIN PRIVATE KEY-----";
     private static final String PEM_PRIVATE_END = "-----END PRIVATE KEY-----";
     private static final String PEM_PUBLIC_BEGIN = "-----BEGIN PUBLIC KEY-----";
@@ -221,6 +229,74 @@ public final class LocalEd25519KeyProvider implements KeyProvider {
             return sig.verify(signature);
         } catch (GeneralSecurityException e) {
             return false;
+        }
+    }
+
+    @Override
+    public WrappedDek issueDataKey(String scope, byte[] aad) {
+        KeyEntry activeEntry;
+        lock.readLock().lock();
+        try {
+            activeEntry = this.active;
+        } finally {
+            lock.readLock().unlock();
+        }
+        if (activeEntry.privateKey() == null) {
+            throw new IllegalStateException("Active key '" + activeEntry.kid() + "' has no private key material.");
+        }
+        byte[] plaintextDek = new byte[32];
+        DEK_RNG.nextBytes(plaintextDek);
+        byte[] iv = new byte[GCM_IV_BYTES];
+        DEK_RNG.nextBytes(iv);
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, deriveDekWrappingKey(activeEntry), new GCMParameterSpec(GCM_TAG_BITS, iv));
+            updateDekAad(cipher, activeEntry.kid(), aad);
+            byte[] encrypted = cipher.doFinal(plaintextDek);
+            byte[] combined = new byte[iv.length + encrypted.length];
+            System.arraycopy(iv, 0, combined, 0, iv.length);
+            System.arraycopy(encrypted, 0, combined, iv.length, encrypted.length);
+            return new WrappedDek(activeEntry.kid(), "AES-256-GCM", combined, plaintextDek);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Local DEK wrapping failed for kid=" + activeEntry.kid(), e);
+        }
+    }
+
+    @Override
+    public byte[] unwrapDataKey(String kid, byte[] encryptedDek, byte[] aad) {
+        if (kid == null || kid.isBlank()) throw new IllegalArgumentException("Wrapping key id (kid) must not be null or blank.");
+        if (encryptedDek == null || encryptedDek.length <= GCM_IV_BYTES + 16) throw new IllegalArgumentException("Malformed wrapped DEK payload.");
+        KeyEntry entry;
+        lock.readLock().lock();
+        try {
+            entry = keysById.get(kid);
+        } finally {
+            lock.readLock().unlock();
+        }
+        if (entry == null) throw new IllegalArgumentException("Unknown wrapping key id: " + kid);
+        if (entry.privateKey() == null) throw new IllegalStateException("Key '" + kid + "' is verify-only and cannot unwrap data keys.");
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, deriveDekWrappingKey(entry),
+                    new GCMParameterSpec(GCM_TAG_BITS, encryptedDek, 0, GCM_IV_BYTES));
+            updateDekAad(cipher, kid, aad);
+            return cipher.doFinal(encryptedDek, GCM_IV_BYTES, encryptedDek.length - GCM_IV_BYTES);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Failed to unwrap data key for kid=" + kid, e);
+        }
+    }
+
+    private static SecretKey deriveDekWrappingKey(KeyEntry entry) throws GeneralSecurityException {
+        MessageDigest sha = MessageDigest.getInstance("SHA-256");
+        sha.update(("sdg-local-dek-wrap-v1::" + entry.kid() + "::").getBytes(StandardCharsets.UTF_8));
+        byte[] keyBytes = sha.digest(entry.privateKey().getEncoded());
+        return new SecretKeySpec(keyBytes, "AES");
+    }
+
+    private static void updateDekAad(Cipher cipher, String kid, byte[] aad) {
+        cipher.updateAAD(("dek:" + kid + ":").getBytes(StandardCharsets.UTF_8));
+        if (aad != null && aad.length > 0) {
+            cipher.updateAAD(aad);
         }
     }
 
@@ -412,32 +488,21 @@ public final class LocalEd25519KeyProvider implements KeyProvider {
         int cursor = 0;
         while (true) {
             int start = pem.indexOf(beginMarker, cursor);
-            if (start < 0) {
-                break;
-            }
+            if (start < 0) break;
             int end = pem.indexOf(endMarker, start + beginMarker.length());
-            if (end <= start) {
-                throw new IllegalArgumentException("Malformed PEM block: missing " + endMarker);
-            }
-            String b64 = pem.substring(start + beginMarker.length(), end).replaceAll("\\s+", "");
-            blocks.add(Base64.getDecoder().decode(b64));
+            if (end <= start) throw new IllegalArgumentException("Malformed PEM block: missing " + endMarker);
+            blocks.add(Base64.getDecoder().decode(
+                    pem.substring(start + beginMarker.length(), end).replaceAll("\\s+", "")));
             cursor = end + endMarker.length();
         }
-        if (blocks.isEmpty()) {
-            throw new IllegalArgumentException("Missing PEM block: " + beginMarker);
-        }
+        if (blocks.isEmpty()) throw new IllegalArgumentException("Missing PEM block: " + beginMarker);
         return blocks;
     }
 
     private static void persistPemBundle(
-            Path keyFile,
-            KeyEntry activeEntry,
-            Collection<KeyEntry> retiredEntries
-    ) throws IOException {
+            Path keyFile, KeyEntry activeEntry, Collection<KeyEntry> retiredEntries) throws IOException {
         Path parent = keyFile.getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
+        if (parent != null) Files.createDirectories(parent);
         Base64.Encoder mime = Base64.getMimeEncoder(64, new byte[]{'\n'});
         StringBuilder pem = new StringBuilder();
         pem.append(PEM_PRIVATE_BEGIN).append('\n')
@@ -451,9 +516,7 @@ public final class LocalEd25519KeyProvider implements KeyProvider {
         seenKids.add(activeEntry.kid());
         if (retiredEntries != null) {
             for (KeyEntry retired : retiredEntries) {
-                if (retired == null || !seenKids.add(retired.kid())) {
-                    continue;
-                }
+                if (retired == null || !seenKids.add(retired.kid())) continue;
                 pem.append(PEM_PUBLIC_BEGIN).append('\n')
                         .append(mime.encodeToString(retired.publicKey().getEncoded())).append('\n')
                         .append(PEM_PUBLIC_END).append('\n');
@@ -467,9 +530,8 @@ public final class LocalEd25519KeyProvider implements KeyProvider {
         try {
             Files.writeString(tmpFile, pem.toString(), StandardCharsets.UTF_8);
             try {
-                Set<PosixFilePermission> ownerOnly = EnumSet.of(
-                        PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
-                Files.setPosixFilePermissions(tmpFile, ownerOnly);
+                Files.setPosixFilePermissions(tmpFile, EnumSet.of(
+                        PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
             } catch (UnsupportedOperationException ignored) {
                 // Non-POSIX filesystems (e.g. Windows)
             }

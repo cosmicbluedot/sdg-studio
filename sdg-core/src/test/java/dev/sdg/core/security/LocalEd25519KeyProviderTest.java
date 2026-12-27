@@ -154,10 +154,37 @@ class LocalEd25519KeyProviderTest {
     }
 
     @Test
-    void defaultIssueDataKeyThrowsUnsupportedOperationAndWrappedDekClonesArrays() {
-        LocalEd25519KeyProvider provider = LocalEd25519KeyProvider.ephemeral();
-        assertThatThrownBy(() -> provider.issueDataKey("secrets", "aad".getBytes(StandardCharsets.UTF_8)))
+    void defaultKeyProviderMethodsThrowUnsupportedAndLocalProviderWrapsAndUnwrapsDeks() {
+        KeyProvider bareProvider = new KeyProvider() {
+            @Override public SigningKey activeSigningKey(String scope) { return null; }
+            @Override public List<PublicJwk> verificationKeys() { return List.of(); }
+            @Override public byte[] sign(String kid, byte[] canonicalBytes) { return new byte[0]; }
+            @Override public boolean verify(String kid, byte[] canonicalBytes, byte[] signature) { return false; }
+        };
+        byte[] aad = "tenant-aad".getBytes(StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> bareProvider.issueDataKey("secrets", aad))
                 .isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> bareProvider.unwrapDataKey("k1", new byte[]{1}, aad))
+                .isInstanceOf(UnsupportedOperationException.class);
+
+        LocalEd25519KeyProvider provider = LocalEd25519KeyProvider.ephemeral();
+        KeyProvider.WrappedDek wrapped = provider.issueDataKey("secrets", aad);
+        assertThat(wrapped.kid()).isEqualTo(provider.activeSigningKey("secrets").kid());
+        assertThat(wrapped.algorithm()).isEqualTo("AES-256-GCM");
+        assertThat(wrapped.plaintextDek()).hasSize(32);
+        assertThat(provider.unwrapDataKey(wrapped.kid(), wrapped.encryptedDek(), aad))
+                .isEqualTo(wrapped.plaintextDek());
+
+        // Wrong AAD, unknown kid, and rotated verify-only key fail
+        assertThatThrownBy(() -> provider.unwrapDataKey(wrapped.kid(), wrapped.encryptedDek(),
+                "wrong-aad".getBytes(StandardCharsets.UTF_8)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> provider.unwrapDataKey("unknown-kid", wrapped.encryptedDek(), aad))
+                .isInstanceOf(IllegalArgumentException.class);
+        provider.rotateKey();
+        assertThatThrownBy(() -> provider.unwrapDataKey(wrapped.kid(), wrapped.encryptedDek(), aad))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("verify-only");
 
         byte[] enc = new byte[]{1, 2, 3};
         byte[] plain = new byte[]{4, 5, 6};

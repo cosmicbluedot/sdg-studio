@@ -25,6 +25,8 @@ public interface ArtifactStore {
 
     record ArtifactMetadata(String filename, long totalLength) {}
 
+    record DeletedArtifactsResult(int filesDeleted, long bytesReclaimed) {}
+
     record ArtifactStream(String filename, long contentLength, long totalLength, InputStream inputStream)
             implements AutoCloseable {
         public ArtifactStream(String filename, long contentLength, InputStream inputStream) {
@@ -256,6 +258,14 @@ public interface ArtifactStore {
     }
 
     void deleteWorkspaceOutputs(String safeWorkspace);
+
+    default DeletedArtifactsResult deleteRunArtifacts(
+            String safeWorkspace,
+            String runId,
+            Path runOutputDir
+    ) throws IOException {
+        return new DeletedArtifactsResult(0, 0L);
+    }
 
     static String categorize(String rel) {
         String lower = rel == null ? "" : rel.toLowerCase(Locale.ROOT);

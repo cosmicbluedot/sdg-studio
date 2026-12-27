@@ -1,0 +1,134 @@
+databaseChangeLog:
+  # v0.10.0 Enterprise Governance, Hash-Chained SIEM Audit & Resumable Copy-Mask Checkpoints (Apache License 2.0)
+  # Portable across PostgreSQL, MySQL 8+, SQL Server, IBM DB2 LUW/z/OS, Oracle, and H2:
+  #  - All identifiers <= 28 chars, lowercase snake_case, zero SQL reserved words
+  #  - Large JSON blobs use CLOB; all timestamps use BIGINT UTC epoch millis
+
+  - changeSet:
+      id: 021-add-runs-approval-retention-cols
+      author: sdg-platform
+      changes:
+        - addColumn:
+            tableName: sdg_runs
+            columns:
+              - column:
+                  name: approval_required
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: approval_reason
+                  type: VARCHAR(512)
+              - column:
+                  name: requested_by_user_id
+                  type: VARCHAR(255)
+              - column:
+                  name: approved_by
+                  type: VARCHAR(255)
+              - column:
+                  name: approved_at
+                  type: BIGINT
+              - column:
+                  name: rejection_reason
+                  type: VARCHAR(512)
+              - column:
+                  name: deferred_request_json
+                  type: CLOB
+              - column:
+                  name: artifacts_expired
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+        - createIndex:
+            tableName: sdg_runs
+            indexName: idx_sdg_runs_status_time
+            columns:
+              - column:
+                  name: run_status
+              - column:
+                  name: started_at
+
+  - changeSet:
+      id: 022-add-audit-chain-ocsf-cols
+      author: sdg-platform
+      changes:
+        - addColumn:
+            tableName: sdg_audit_log
+            columns:
+              - column:
+                  name: seq_no
+                  type: BIGINT
+              - column:
+                  name: prev_hash
+                  type: VARCHAR(64)
+              - column:
+                  name: entry_hash
+                  type: VARCHAR(64)
+              - column:
+                  name: ocsf_class_uid
+                  type: INT
+              - column:
+                  name: severity_id
+                  type: INT
+              - column:
+                  name: checkpoint_sig
+                  type: VARCHAR(512)
+        - addUniqueConstraint:
+            tableName: sdg_audit_log
+            columnNames: seq_no
+            constraintName: uq_sdg_audit_seq_no
+
+  - changeSet:
+      id: 023-create-sdg-copy-checkpoints
+      author: sdg-platform
+      changes:
+        - createTable:
+            tableName: sdg_copy_checkpoints
+            columns:
+              - column:
+                  name: run_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: table_name
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: table_status
+                  type: VARCHAR(24)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_pk_cursor
+                  type: CLOB
+              - column:
+                  name: last_watermark
+                  type: VARCHAR(255)
+              - column:
+                  name: rows_copied
+                  type: BIGINT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: schema_fingerprint
+                  type: VARCHAR(64)
+              - column:
+                  name: updated_at
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+        - addPrimaryKey:
+            tableName: sdg_copy_checkpoints
+            columnNames: run_id, table_name
+            constraintName: pk_sdg_copy_checkpoints
+        - createIndex:
+            tableName: sdg_copy_checkpoints
+            indexName: idx_sdg_cp_tbl_stat
+            columns:
+              - column:
+                  name: table_name
+              - column:
+                  name: table_status
+              - column:
+                  name: updated_at

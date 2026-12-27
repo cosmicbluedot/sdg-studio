@@ -1,6 +1,8 @@
 package dev.sdg.server.storage;
 
 import dev.sdg.core.security.AwsSigV4Signer;
+import dev.sdg.core.security.s3.S3MultipartClient;
+import dev.sdg.core.security.s3.S3XmlHelper;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.SdgProperties;
 import org.slf4j.Logger;
@@ -12,47 +14,33 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
  * Stateless multi-replica S3-compatible implementation of {@link ArtifactStore} backed by pure-Java
- * AWS SigV4 over {@link HttpClient}. Works seamlessly with AWS S3, MinIO, Cloudflare R2, Google
- * Cloud Storage S3-interop, Ceph, and Azure Blob S3 gateways with zero SDK bloat.
- *
- * <p>Exporters stage files in a local scratch directory during generation; on run completion
- * {@link #publishRunArtifacts(String, String, Path)} uploads every file to
- * {@code s3://<bucket>/<prefix>/<workspace>/<runId>/<relPath>} and optionally deletes local scratch
- * files so any replica can serve artifacts and ZIP downloads without a shared PVC.</p>
+ * {@link S3MultipartClient} (AWS SigV4 over {@link HttpClient}). Works seamlessly with AWS S3,
+ * MinIO, Cloudflare R2, Google Cloud Storage S3-interop, Ceph, and Azure Blob S3 gateways with
+ * streaming uploads (single-PUT below threshold, multipart {@code FileChannel} streaming above).
  */
 public class S3ArtifactStore implements ArtifactStore {
 
     private static final Logger log = LoggerFactory.getLogger(S3ArtifactStore.class);
-    private static final Pattern CONTENTS_BLOCK = Pattern.compile("<Contents>(.*?)</Contents>", Pattern.DOTALL);
-    private static final Pattern KEY_TAG = Pattern.compile("<Key>(.*?)</Key>", Pattern.DOTALL);
-    private static final Pattern SIZE_TAG = Pattern.compile("<Size>(\\d+)</Size>");
-    private static final Pattern TRUNCATED_TAG = Pattern.compile("<IsTruncated>(true|false)</IsTruncated>");
-    private static final Pattern NEXT_TOKEN_TAG = Pattern.compile("<NextContinuationToken>(.*?)</NextContinuationToken>", Pattern.DOTALL);
+    public static final long DEFAULT_MULTIPART_THRESHOLD_BYTES = S3MultipartClient.MIN_PART_SIZE_BYTES;
 
     private final FilesystemArtifactStore localStaging;
-    private final URI endpoint;
     private final String bucket;
-    private final String region;
     private final String prefix;
-    private final boolean pathStyle;
     private final boolean deleteLocalAfterUpload;
-    private final AwsSigV4Signer.Credentials credentials;
-    private final HttpClient http;
+    private final long multipartThresholdBytes;
+    private final int partSizeBytes;
+    private final S3MultipartClient s3Client;
 
     public S3ArtifactStore(
             FilesystemArtifactStore localStaging,
@@ -69,21 +57,33 @@ public class S3ArtifactStore implements ArtifactStore {
             SdgProperties.S3Properties s3,
             HttpClient http
     ) {
+        this(localStaging, s3, http, DEFAULT_MULTIPART_THRESHOLD_BYTES, S3MultipartClient.DEFAULT_PART_SIZE_BYTES);
+    }
+
+    public S3ArtifactStore(
+            FilesystemArtifactStore localStaging,
+            SdgProperties.S3Properties s3,
+            HttpClient http,
+            long multipartThresholdBytes,
+            int partSizeBytes
+    ) {
         this.localStaging = Objects.requireNonNull(localStaging);
         if (s3 == null || s3.bucket().isBlank()) {
             throw new IllegalStateException("sdg.artifacts.s3.bucket (SDG_S3_BUCKET) is required when sdg.artifacts.backend=s3");
         }
         this.bucket = s3.bucket().trim();
-        this.region = s3.region().isBlank() ? "us-east-1" : s3.region().trim();
+        String region = s3.region().isBlank() ? "us-east-1" : s3.region().trim();
         this.prefix = trimSlashes(s3.prefix());
-        this.pathStyle = s3.isPathStyle();
         this.deleteLocalAfterUpload = s3.isDeleteLocalAfterUpload();
         String ep = s3.endpoint().isBlank()
-                ? "https://s3." + this.region + ".amazonaws.com"
+                ? "https://s3." + region + ".amazonaws.com"
                 : trimTrailingSlash(s3.endpoint().trim());
-        this.endpoint = URI.create(ep);
-        this.credentials = new AwsSigV4Signer.Credentials(s3.accessKey(), s3.secretKey(), s3.sessionToken());
-        this.http = Objects.requireNonNull(http);
+        AwsSigV4Signer.Credentials credentials = new AwsSigV4Signer.Credentials(
+                s3.accessKey(), s3.secretKey(), s3.sessionToken());
+        this.multipartThresholdBytes = Math.max(S3MultipartClient.MIN_PART_SIZE_BYTES, multipartThresholdBytes);
+        this.partSizeBytes = Math.max(S3MultipartClient.MIN_PART_SIZE_BYTES, partSizeBytes);
+        this.s3Client = new S3MultipartClient(
+                URI.create(ep), this.bucket, region, s3.isPathStyle(), credentials, true, http);
     }
 
     @Override
@@ -95,8 +95,7 @@ public class S3ArtifactStore implements ArtifactStore {
     @Override
     public boolean isHealthy() {
         try {
-            URI uri = buildBucketUri(null);
-            HttpResponse<Void> resp = sendSigned("HEAD", uri, new byte[0], Map.of(), HttpResponse.BodyHandlers.discarding());
+            HttpResponse<Void> resp = s3Client.headBucket();
             return resp.statusCode() >= 200 && resp.statusCode() < 400;
         } catch (Exception e) {
             log.warn("S3 artifact bucket health check failed for '{}': {}", bucket, e.getMessage());
@@ -135,17 +134,12 @@ public class S3ArtifactStore implements ArtifactStore {
         for (Path file : files) {
             String rel = localRunOutputDir.relativize(file).toString().replace('\\', '/');
             String key = objectKey(safeWorkspace, runId, rel);
-            byte[] bytes = Files.readAllBytes(file);
-            URI uri = buildObjectUri(key);
-            HttpResponse<String> resp = sendSigned(
-                    "PUT",
-                    uri,
-                    bytes,
-                    Map.of("Content-Type", detectContentType(rel)),
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
-            );
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                throw new IOException("S3 PUT failed for key '" + key + "' (HTTP " + resp.statusCode() + ")");
+            String contentType = detectContentType(rel);
+            long size = Files.size(file);
+            if (size >= multipartThresholdBytes) {
+                s3Client.uploadFileMultipart(key, file, contentType, partSizeBytes);
+            } else {
+                s3Client.putObject(key, file, contentType);
             }
             uploaded++;
         }
@@ -177,8 +171,7 @@ public class S3ArtifactStore implements ArtifactStore {
             }
         }
         String key = objectKey(safeWorkspace, runId, safeRel);
-        URI uri = buildObjectUri(key);
-        HttpResponse<InputStream> resp = sendSigned("GET", uri, new byte[0], Map.of(), HttpResponse.BodyHandlers.ofInputStream());
+        HttpResponse<InputStream> resp = s3Client.getObject(key, Map.of());
         if (resp.statusCode() == 404) {
             closeQuietly(resp.body());
             throw new NoSuchElementException("Artifact not found in S3: " + safeRel);
@@ -208,8 +201,7 @@ public class S3ArtifactStore implements ArtifactStore {
             }
         }
         String key = objectKey(safeWorkspace, runId, safeRel);
-        HttpResponse<Void> resp = sendSigned("HEAD", buildObjectUri(key), new byte[0], Map.of(),
-                HttpResponse.BodyHandlers.discarding());
+        HttpResponse<Void> resp = s3Client.headObject(key);
         if (resp.statusCode() == 404) {
             throw new NoSuchElementException("Artifact not found in S3: " + safeRel);
         }
@@ -240,9 +232,8 @@ public class S3ArtifactStore implements ArtifactStore {
             }
         }
         String key = objectKey(safeWorkspace, runId, safeRel);
-        URI uri = buildObjectUri(key);
         Map<String, String> rangeHeaders = Map.of("Range", "bytes=" + startInclusive + "-" + endInclusive);
-        HttpResponse<InputStream> resp = sendSigned("GET", uri, new byte[0], rangeHeaders, HttpResponse.BodyHandlers.ofInputStream());
+        HttpResponse<InputStream> resp = s3Client.getObject(key, rangeHeaders);
         int status = resp.statusCode();
         String filename = safeRel.contains("/") ? safeRel.substring(safeRel.lastIndexOf('/') + 1) : safeRel;
         long requestedLen = ArtifactStore.requestedRangeLength(startInclusive, endInclusive);
@@ -339,98 +330,50 @@ public class S3ArtifactStore implements ArtifactStore {
     public void deleteWorkspaceOutputs(String safeWorkspace) {
         localStaging.deleteWorkspaceOutputs(safeWorkspace);
         try {
-            String wsPrefix = workspacePrefix(safeWorkspace);
-            List<ApiDtos.ExportedFileInfo> objects = listObjectsUnder(wsPrefix);
-            for (ApiDtos.ExportedFileInfo obj : objects) {
-                String key = wsPrefix + obj.path();
-                sendSigned("DELETE", buildObjectUri(key), new byte[0], Map.of(), HttpResponse.BodyHandlers.discarding());
-            }
+            deleteObjectsByPrefix(workspacePrefix(safeWorkspace));
         } catch (Exception e) {
             log.warn("Could not delete S3 artifacts for workspace '{}': {}", safeWorkspace, e.getMessage());
         }
     }
 
+    @Override
+    public DeletedArtifactsResult deleteRunArtifacts(
+            String safeWorkspace,
+            String runId,
+            Path runOutputDir
+    ) throws IOException {
+        DeletedArtifactsResult local = localStaging.deleteRunArtifacts(safeWorkspace, runId, runOutputDir);
+        S3MultipartClient.DeletedObjectsResult remote = deleteObjectsByPrefix(runPrefix(safeWorkspace, runId));
+        int totalFiles = (int) Math.min(Integer.MAX_VALUE, local.filesDeleted() + remote.filesDeleted());
+        return new DeletedArtifactsResult(
+                totalFiles,
+                local.bytesReclaimed() + remote.bytesReclaimed()
+        );
+    }
+
+    /**
+     * Deletes all objects under {@code keyPrefix} and reports deleted object count and reclaimed bytes.
+     */
+    public S3MultipartClient.DeletedObjectsResult deleteObjectsByPrefix(String keyPrefix) throws IOException {
+        return s3Client.deleteObjectsByPrefix(keyPrefix);
+    }
+
+    public String runKeyPrefix(String safeWorkspace, String runId) {
+        return runPrefix(safeWorkspace, runId);
+    }
+
     private List<ApiDtos.ExportedFileInfo> listObjectsUnder(String keyPrefix) throws IOException {
-        List<ApiDtos.ExportedFileInfo> out = new ArrayList<>();
-        String continuationToken = null;
-        while (true) {
-            StringBuilder q = new StringBuilder("list-type=2&prefix=").append(AwsSigV4Signer.uriEncode(keyPrefix));
-            if (continuationToken != null && !continuationToken.isEmpty()) {
-                q.append("&continuation-token=").append(AwsSigV4Signer.uriEncode(continuationToken));
-            }
-            URI uri = buildBucketUri(q.toString());
-            HttpResponse<String> resp = sendSigned("GET", uri, new byte[0], Map.of(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (resp.statusCode() == 404) {
-                return List.of();
-            }
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                throw new IOException("S3 ListObjectsV2 failed for prefix '" + keyPrefix + "' (HTTP " + resp.statusCode() + ")");
-            }
-            String xml = resp.body();
-            Matcher m = CONTENTS_BLOCK.matcher(xml);
-            while (m.find()) {
-                String block = m.group(1);
-                Matcher km = KEY_TAG.matcher(block);
-                if (!km.find()) continue;
-                String fullKey = unescapeXml(km.group(1));
-                if (!fullKey.startsWith(keyPrefix)) continue;
-                String rel = fullKey.substring(keyPrefix.length());
-                if (rel.isEmpty() || rel.endsWith("/") || rel.startsWith(".")) continue;
-                long size = 0L;
-                Matcher sm = SIZE_TAG.matcher(block);
-                if (sm.find()) {
-                    size = Long.parseLong(sm.group(1));
-                }
-                out.add(new ApiDtos.ExportedFileInfo(rel, ArtifactStore.categorize(rel), size));
-            }
-            Matcher trunc = TRUNCATED_TAG.matcher(xml);
-            boolean isTruncated = trunc.find() && "true".equalsIgnoreCase(trunc.group(1));
-            if (!isTruncated) break;
-            Matcher nt = NEXT_TOKEN_TAG.matcher(xml);
-            if (!nt.find()) break;
-            continuationToken = unescapeXml(nt.group(1));
+        List<S3XmlHelper.S3ObjectSummary> summaries = s3Client.listObjectsV2(keyPrefix);
+        List<ApiDtos.ExportedFileInfo> out = new ArrayList<>(summaries.size());
+        for (S3XmlHelper.S3ObjectSummary summary : summaries) {
+            String fullKey = summary.key();
+            if (!fullKey.startsWith(keyPrefix)) continue;
+            String rel = fullKey.substring(keyPrefix.length());
+            if (rel.isEmpty() || rel.endsWith("/") || rel.startsWith(".")) continue;
+            out.add(new ApiDtos.ExportedFileInfo(rel, ArtifactStore.categorize(rel), summary.sizeBytes()));
         }
         out.sort(Comparator.comparing(ApiDtos.ExportedFileInfo::path));
         return List.copyOf(out);
-    }
-
-    private <T> HttpResponse<T> sendSigned(
-            String method,
-            URI uri,
-            byte[] body,
-            Map<String, String> extraHeaders,
-            HttpResponse.BodyHandler<T> handler
-    ) throws IOException {
-        Map<String, String> signed = AwsSigV4Signer.signHeaders(
-                method, uri, region, "s3", credentials, body, extraHeaders
-        );
-        HttpRequest.Builder req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(60));
-        signed.forEach(req::header);
-        HttpRequest.BodyPublisher pub = (body == null || body.length == 0)
-                ? HttpRequest.BodyPublishers.noBody()
-                : HttpRequest.BodyPublishers.ofByteArray(body);
-        req.method(method, pub);
-        try {
-            return http.send(req.build(), handler);
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted during S3 " + method + " " + uri, ie);
-        }
-    }
-
-    private URI buildBucketUri(String rawQuery) {
-        String base = pathStyle
-                ? endpoint + "/" + AwsSigV4Signer.uriEncode(bucket)
-                : endpoint.getScheme() + "://" + bucket + "." + endpoint.getAuthority();
-        return URI.create(rawQuery == null || rawQuery.isBlank() ? base + "/" : base + "/?" + rawQuery);
-    }
-
-    private URI buildObjectUri(String key) {
-        String encodedKey = encodeKeyPath(key);
-        String base = pathStyle
-                ? endpoint + "/" + AwsSigV4Signer.uriEncode(bucket) + "/" + encodedKey
-                : endpoint.getScheme() + "://" + bucket + "." + endpoint.getAuthority() + "/" + encodedKey;
-        return URI.create(base);
     }
 
     private String workspacePrefix(String safeWorkspace) {
@@ -459,16 +402,6 @@ public class S3ArtifactStore implements ArtifactStore {
         return norm;
     }
 
-    private static String encodeKeyPath(String key) {
-        String[] parts = key.split("/", -1);
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < parts.length; i++) {
-            if (i > 0) sb.append('/');
-            sb.append(AwsSigV4Signer.uriEncode(parts[i]));
-        }
-        return sb.toString();
-    }
-
     private static String trimSlashes(String s) {
         if (s == null) return "";
         String t = s.trim();
@@ -481,19 +414,12 @@ public class S3ArtifactStore implements ArtifactStore {
         return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
     }
 
-    private static String unescapeXml(String s) {
-        return s.replace("&amp;", "&")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&quot;", "\"")
-                .replace("&apos;", "'");
-    }
-
     private static String detectContentType(String rel) {
         String lower = rel.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".json") || lower.endsWith(".ndjson")) return "application/json";
         if (lower.endsWith(".csv")) return "text/csv";
         if (lower.endsWith(".sql") || lower.endsWith(".sh") || lower.endsWith(".ctl")) return "text/plain; charset=utf-8";
+        if (lower.endsWith(".parquet")) return "application/vnd.apache.parquet";
         return "application/octet-stream";
     }
 

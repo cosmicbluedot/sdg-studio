@@ -753,6 +753,106 @@ class CopyMaskAndProfileCommandTest {
         return new ExecResult(exitCode, stdout, stderr);
     }
 
+    @Test
+    void copyMaskExercisesV10CheckpointIncrementalAndOutOfCoreSubsetFlags(@TempDir Path tempDir) throws Exception {
+        String dbId = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String srcUrl = BRIDGE_PREFIX + "v10_" + dbId;
+        String ddl = "CREATE TABLE USERS (ID INT PRIMARY KEY, UPDATED_AT TIMESTAMP NOT NULL, EMAIL VARCHAR(80));";
+        try (Connection c = DriverManager.getConnection(srcUrl, PG_USER, PG_PASS); Statement st = c.createStatement()) {
+            st.execute(ddl);
+            st.execute("INSERT INTO USERS VALUES (1, TIMESTAMP '2026-01-01 00:00:00', 'a@example.com')");
+            st.execute("INSERT INTO USERS VALUES (2, TIMESTAMP '2026-02-01 00:00:00', 'b@example.com')");
+        }
+        Files.writeString(tempDir.resolve("schema.sql"), ddl);
+        ProjectConfig cfg = new ProjectConfig();
+        cfg.setName("cm-v10-cli");
+        cfg.setDialect(DialectType.POSTGRESQL);
+        cfg.setDdlFiles(List.of("schema.sql"));
+        Path proj = tempDir.resolve("sdg-project.yaml");
+        new ProjectConfigLoader().save(cfg, proj);
+
+        Path cpDir = tempDir.resolve("cpdir");
+        Path outDir = tempDir.resolve("out");
+        ExecResult dryRes = execCli(
+                "copy-mask",
+                "-p", proj.toString(),
+                "--source-url", srcUrl,
+                "--source-user", PG_USER,
+                "--source-password", PG_PASS,
+                "--anchor-table", "USERS",
+                "--subset-mode", "PERCENT",
+                "--subset-percent", "100",
+                "--execution-mode", "OUT_OF_CORE",
+                "--subset-dry-run"
+        );
+        assertThat(dryRes.exitCode()).as("stderr=%s", dryRes.stderr()).isZero();
+        assertThat(dryRes.stdout()).contains("Smart Subset Estimate");
+
+        ExecResult res = execCli(
+                "--json",
+                "copy-mask",
+                "-p", proj.toString(),
+                "--source-url", srcUrl,
+                "--source-user", PG_USER,
+                "--source-password", PG_PASS,
+                "-f", "CSV",
+                "-o", outDir.toString(),
+                "--checkpoint-dir", cpDir.toString(),
+                "--incremental-column", "UPDATED_AT",
+                "--since", "2026-01-15T00:00:00",
+                "--query-timeout-seconds", "30",
+                "--anchor-table", "USERS",
+                "--subset-mode", "PERCENT",
+                "--subset-percent", "100",
+                "--execution-mode", "OUT_OF_CORE"
+        );
+        assertThat(res.exitCode()).as("stderr=%s", res.stderr()).isZero();
+        assertThat(Files.isDirectory(cpDir)).isTrue();
+
+        // --resume without --resume-run-id on empty checkpointDir must fail fast instead of silent FRESH_COPY
+        Path emptyCp = tempDir.resolve("empty_cp");
+        ExecResult missingResume = execCli(
+                "copy-mask",
+                "-p", proj.toString(),
+                "--source-url", srcUrl,
+                "--source-user", PG_USER,
+                "--source-password", PG_PASS,
+                "--checkpoint-dir", emptyCp.toString(),
+                "--resume"
+        );
+        assertThat(missingResume.exitCode()).isNotZero();
+        assertThat(missingResume.stderr()).contains("no checkpoint ledger");
+
+        // Save IN_PROGRESS checkpoint in latestCpDir and run --resume WITHOUT --resume-run-id
+        Path latestCp = tempDir.resolve("latest_cp");
+        var cpStore = new dev.sdg.exporters.copymask.FileCheckpointStore(latestCp);
+        var schema = dev.sdg.cli.CliContext.loadSchema(
+                proj, null, dev.sdg.core.dialect.DialectRegistry.detectFromJdbcUrl(srcUrl), null, null, null, null, null);
+        String fp = dev.sdg.exporters.copymask.CopyMaskCheckpointStore.computeSchemaFingerprint(
+                schema.findTable("USERS").orElseThrow());
+        cpStore.save(new dev.sdg.exporters.copymask.CopyMaskCheckpointStore.TableCheckpoint(
+                "cm-prior-run", "USERS", dev.sdg.exporters.copymask.CopyMaskCheckpointStore.TableStatus.IN_PROGRESS,
+                "[\"1\"]", null, 1L, fp, java.time.Instant.now()));
+
+        Path resumedOut = tempDir.resolve("resumed_out");
+        ExecResult resumedRes = execCli(
+                "--json",
+                "copy-mask",
+                "-p", proj.toString(),
+                "--source-url", srcUrl,
+                "--source-user", PG_USER,
+                "--source-password", PG_PASS,
+                "-f", "CSV",
+                "-o", resumedOut.toString(),
+                "--checkpoint-dir", latestCp.toString(),
+                "--resume"
+        );
+        assertThat(resumedRes.exitCode()).as("stderr=%s", resumedRes.stderr()).isZero();
+        assertThat(Files.readAllLines(resumedOut.resolve("csv").resolve("USERS.csv")))
+                .hasSize(2) // header + ID=2 only (ID=1 skipped by resumed cursor)
+                .noneMatch(line -> line.startsWith("1,"));
+    }
+
     private static String captureStdout(Runnable action) {
         PrintStream origOut = System.out;
         ByteArrayOutputStream buf = new ByteArrayOutputStream();

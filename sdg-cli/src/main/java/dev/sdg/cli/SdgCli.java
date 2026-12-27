@@ -12,7 +12,7 @@ import picocli.CommandLine.Mixin;
 @Command(
         name = "sdg",
         mixinStandardHelpOptions = true,
-        version = "sdg 0.9.0",
+        version = "sdg 0.10.0",
         description = "Constraint-aware synthetic data generator for enterprise relational databases.",
         subcommands = {
                 InitCommand.class,
@@ -33,6 +33,7 @@ import picocli.CommandLine.Mixin;
                 ReleaseCommand.class,
                 McpCommand.class,
                 BenchmarkCommand.class,
+                SupportBundleCommand.class,
                 AutoComplete.GenerateCompletion.class
         }
 )

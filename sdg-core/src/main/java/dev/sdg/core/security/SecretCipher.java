@@ -9,34 +9,43 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
  * Authenticated AES-256-GCM envelope cipher for encrypting sensitive platform secrets
- * (such as outbound webhook HMAC signing secrets) at rest in metadata stores.
+ * at rest in metadata stores with zero-downtime multi-key rotation.
  *
  * <p>Versioned ciphertext format: {@code enc:v2:<kid>:<base64(12-byte-iv || ciphertext || 16-byte-gcm-tag)>}.
- * Legacy {@code enc:v1:<base64(...)>} ciphertexts remain 100% transparently decryptable alongside
- * unencrypted legacy plaintext rows, enabling zero-downtime key rollout and rotation.</p>
+ * Legacy {@code enc:v1:<base64(...)>} ciphertexts remain transparently decryptable alongside
+ * retired keyring entries.</p>
  */
 public final class SecretCipher {
 
     public static final String PREFIX_V1 = "enc:v1:";
     public static final String PREFIX_V2 = "enc:v2:";
     public static final String DEFAULT_KEY_ID = "local-aes256-v1";
+    public static final String ENV_SECRET_KEYRING = "SDG_SECRET_KEYRING";
 
     private static final Pattern VALID_KEY_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
+    private static final int AES_256_BYTES = 32;
     private static final int GCM_IV_BYTES = 12;
     private static final int GCM_TAG_BITS = 128;
     private static final SecureRandom RNG = new SecureRandom();
-    private static final SecretCipher NOOP = new SecretCipher(null, null);
+    private static final SecretCipher NOOP = new SecretCipher(null, null, Map.of());
 
     private final SecretKey key;
     private final String keyId;
+    private final Map<String, SecretKey> keysByKid;
 
-    private SecretCipher(SecretKey key, String keyId) {
+    private SecretCipher(SecretKey key, String keyId, Map<String, SecretKey> keysByKid) {
         this.key = key;
         this.keyId = keyId;
+        this.keysByKid = keysByKid;
     }
 
     /** Returns a pass-through cipher (no encryption at rest configured). */
@@ -62,24 +71,104 @@ public final class SecretCipher {
             return NOOP;
         }
         String normalizedKeyId = normalizeKeyId(keyId);
-        String trimmed = keyMaterial.trim();
-        byte[] rawKey;
-        if (trimmed.startsWith("base64:")) {
-            rawKey = Base64.getDecoder().decode(trimmed.substring("base64:".length()).trim());
-            if (rawKey.length != 32) {
-                throw new IllegalArgumentException(
-                        "SDG_ENCRYPTION_KEY with base64: prefix must decode to exactly 32 bytes (256 bits).");
+        byte[] rawKey = parseSingleKeyMaterial(keyMaterial, true);
+        SecretKey active = new SecretKeySpec(rawKey, "AES");
+        return new SecretCipher(active, normalizedKeyId, Map.of(normalizedKeyId, active));
+    }
+
+    /**
+     * Builds a multi-key rotating {@link SecretCipher}. Encryption always uses {@code activeKid};
+     * decryption resolves any key present in {@code keysByKid} (active or retired).
+     */
+    public static SecretCipher fromKeyring(String activeKid, Map<String, byte[]> keysByKid) {
+        if (activeKid == null || activeKid.isBlank()) {
+            throw new IllegalArgumentException("activeKid must not be blank.");
+        }
+        if (keysByKid == null || keysByKid.isEmpty()) {
+            throw new IllegalArgumentException("keysByKid must not be empty.");
+        }
+        String normalizedActive = requireValidKeyId(activeKid.trim());
+        LinkedHashMap<String, SecretKey> map = new LinkedHashMap<>();
+        for (Map.Entry<String, byte[]> entry : keysByKid.entrySet()) {
+            if (entry.getKey() == null || entry.getKey().isBlank()) {
+                throw new IllegalArgumentException("Keyring keyId must not be blank.");
             }
-        } else {
-            try {
-                MessageDigest sha = MessageDigest.getInstance("SHA-256");
-                sha.update("sdg-envelope-aes256-gcm-v1::".getBytes(StandardCharsets.UTF_8));
-                rawKey = sha.digest(trimmed.getBytes(StandardCharsets.UTF_8));
-            } catch (GeneralSecurityException e) {
-                throw new IllegalStateException("SHA-256 unavailable in JVM", e);
+            String kid = requireValidKeyId(entry.getKey().trim());
+            byte[] raw = entry.getValue();
+            if (raw == null || raw.length != AES_256_BYTES) {
+                throw new IllegalArgumentException(
+                        "Keyring entry '" + kid + "' must be exactly 32 bytes (256 bits).");
+            }
+            map.put(kid, new SecretKeySpec(raw.clone(), "AES"));
+        }
+        SecretKey activeKey = map.get(normalizedActive);
+        if (activeKey == null) {
+            throw new IllegalArgumentException("Active keyId '" + normalizedActive + "' is not present in keyring.");
+        }
+        return new SecretCipher(activeKey, normalizedActive, Collections.unmodifiableMap(map));
+    }
+
+    /**
+     * Parses a {@code SDG_SECRET_KEYRING} specification ({@code kid1=base64:...,kid2=hex:...} or
+     * comma-separated {@code kid=<base64>} entries), using the first entry as active key.
+     */
+    public static SecretCipher fromKeyringSpec(String keyringSpec) {
+        return fromKeyringSpec(null, keyringSpec);
+    }
+
+    /**
+     * Parses a {@code SDG_SECRET_KEYRING} specification using {@code explicitActiveKid} if non-blank,
+     * or the first entry's keyId otherwise. Returns {@link #noop()} if {@code keyringSpec} is blank.
+     */
+    public static SecretCipher fromKeyringSpec(String explicitActiveKid, String keyringSpec) {
+        if (keyringSpec == null || keyringSpec.isBlank()) {
+            return NOOP;
+        }
+        String[] entries = keyringSpec.split("[,;]");
+        LinkedHashMap<String, byte[]> parsed = new LinkedHashMap<>();
+        String firstKid = null;
+        for (String rawEntry : entries) {
+            String trimmed = rawEntry.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            int eq = trimmed.indexOf('=');
+            if (eq <= 0 || eq >= trimmed.length() - 1) {
+                throw new IllegalArgumentException(
+                        "Malformed SDG_SECRET_KEYRING entry (expected kid=keyMaterial).");
+            }
+            String kid = requireValidKeyId(trimmed.substring(0, eq).trim());
+            String material = trimmed.substring(eq + 1).trim();
+            byte[] rawKey = parseKeyringEntryMaterial(kid, material);
+            if (parsed.containsKey(kid)) {
+                throw new IllegalArgumentException("Duplicate keyId '" + kid + "' in SDG_SECRET_KEYRING.");
+            }
+            parsed.put(kid, rawKey);
+            if (firstKid == null) {
+                firstKid = kid;
             }
         }
-        return new SecretCipher(new SecretKeySpec(rawKey, "AES"), normalizedKeyId);
+        if (parsed.isEmpty()) {
+            return NOOP;
+        }
+        String active = (explicitActiveKid != null && !explicitActiveKid.isBlank())
+                ? explicitActiveKid.trim() : firstKid;
+        return fromKeyring(active, parsed);
+    }
+
+    /**
+     * Resolves encryption configuration preferring {@code SDG_SECRET_KEYRING} when present,
+     * falling back to single {@code keyMaterial}.
+     */
+    public static SecretCipher fromConfigOrEnv(String keyMaterial, String keyringSpec) {
+        if (keyringSpec != null && !keyringSpec.isBlank()) {
+            return fromKeyringSpec(keyringSpec);
+        }
+        String envKeyring = System.getenv(ENV_SECRET_KEYRING);
+        if (envKeyring != null && !envKeyring.isBlank()) {
+            return fromKeyringSpec(envKeyring);
+        }
+        return fromKeyMaterial(keyMaterial);
     }
 
     public boolean isEnabled() {
@@ -89,6 +178,11 @@ public final class SecretCipher {
     /** Returns the active envelope key ID, or {@code null} for {@link #noop()}. */
     public String keyId() {
         return keyId;
+    }
+
+    /** Returns all key IDs available for decryption (active + retired). */
+    public Set<String> keyIds() {
+        return keysByKid.keySet();
     }
 
     public static boolean isEncrypted(String value) {
@@ -139,8 +233,8 @@ public final class SecretCipher {
     }
 
     /**
-     * Decrypts a {@code enc:v2:<kid>:<b64>} or legacy {@code enc:v1:<b64>} value; returns
-     * non-prefixed legacy plaintext values untouched.
+     * Decrypts a {@code enc:v2:<kid>:<b64>} or legacy {@code enc:v1:<b64>} value across active
+     * and retired keyring entries; returns non-prefixed legacy plaintext values untouched.
      */
     public String decrypt(String stored, String aad) {
         if (stored == null || !isEncrypted(stored)) {
@@ -160,12 +254,37 @@ public final class SecretCipher {
             }
             String envelopeKid = rest.substring(0, colon);
             String payloadB64 = rest.substring(colon + 1);
-            return decryptPayload(payloadB64, "v2:" + envelopeKid + ":", aad);
+            byte[] combined = decodeAndValidatePayload(payloadB64);
+            SecretKey targetKey = keysByKid.get(envelopeKid);
+            if (targetKey == null) {
+                throw new IllegalStateException(
+                        "Failed to decrypt secret value (unknown key id '" + envelopeKid + "').");
+            }
+            return decryptCombined(targetKey, combined, "v2:" + envelopeKid + ":", aad);
         }
-        return decryptPayload(stored.substring(PREFIX_V1.length()), null, aad);
+        return decryptLegacyV1(stored.substring(PREFIX_V1.length()), aad);
     }
 
-    private String decryptPayload(String payloadB64, String headerAad, String callerAad) {
+    private String decryptLegacyV1(String payloadB64, String aad) {
+        byte[] combined = decodeAndValidatePayload(payloadB64);
+        try {
+            return decryptCombined(key, combined, null, aad);
+        } catch (IllegalStateException primaryErr) {
+            for (Map.Entry<String, SecretKey> entry : keysByKid.entrySet()) {
+                if (entry.getKey().equals(keyId)) {
+                    continue;
+                }
+                try {
+                    return decryptCombined(entry.getValue(), combined, null, aad);
+                } catch (IllegalStateException ignored) {
+                    // Try next retired key in ring
+                }
+            }
+            throw primaryErr;
+        }
+    }
+
+    private static byte[] decodeAndValidatePayload(String payloadB64) {
         byte[] combined;
         try {
             combined = Base64.getDecoder().decode(payloadB64);
@@ -175,11 +294,15 @@ public final class SecretCipher {
         if (combined.length <= GCM_IV_BYTES + 16) {
             throw new IllegalStateException("Malformed encrypted secret payload.");
         }
+        return combined;
+    }
+
+    private static String decryptCombined(SecretKey decryptKey, byte[] combined, String headerAad, String callerAad) {
         byte[] iv = new byte[GCM_IV_BYTES];
         System.arraycopy(combined, 0, iv, 0, GCM_IV_BYTES);
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(GCM_TAG_BITS, iv));
+            cipher.init(Cipher.DECRYPT_MODE, decryptKey, new GCMParameterSpec(GCM_TAG_BITS, iv));
             if (headerAad != null) {
                 cipher.updateAAD(headerAad.getBytes(StandardCharsets.UTF_8));
             }
@@ -194,11 +317,59 @@ public final class SecretCipher {
         }
     }
 
+    private static byte[] parseSingleKeyMaterial(String keyMaterial, boolean allowPassphrase) {
+        String trimmed = keyMaterial.trim();
+        if (trimmed.startsWith("base64:")) {
+            byte[] rawKey = Base64.getDecoder().decode(trimmed.substring("base64:".length()).trim());
+            if (rawKey.length != AES_256_BYTES) {
+                throw new IllegalArgumentException(
+                        "SDG_ENCRYPTION_KEY with base64: prefix must decode to exactly 32 bytes (256 bits).");
+            }
+            return rawKey;
+        }
+        if (trimmed.startsWith("hex:")) {
+            byte[] rawKey = HexFormat.of().parseHex(trimmed.substring("hex:".length()).trim());
+            if (rawKey.length != AES_256_BYTES) {
+                throw new IllegalArgumentException(
+                        "Encryption key with hex: prefix must decode to exactly 32 bytes (256 bits).");
+            }
+            return rawKey;
+        }
+        if (!allowPassphrase) {
+            byte[] rawKey = Base64.getDecoder().decode(trimmed);
+            if (rawKey.length != AES_256_BYTES) {
+                throw new IllegalArgumentException("Keyring entry must decode to exactly 32 bytes (256 bits).");
+            }
+            return rawKey;
+        }
+        try {
+            MessageDigest sha = MessageDigest.getInstance("SHA-256");
+            sha.update("sdg-envelope-aes256-gcm-v1::".getBytes(StandardCharsets.UTF_8));
+            return sha.digest(trimmed.getBytes(StandardCharsets.UTF_8));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("SHA-256 unavailable in JVM", e);
+        }
+    }
+
+    private static byte[] parseKeyringEntryMaterial(String kid, String material) {
+        try {
+            if (material.startsWith("passphrase:")) {
+                return parseSingleKeyMaterial(material.substring("passphrase:".length()), true);
+            }
+            return parseSingleKeyMaterial(material, false);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid key material for keyring entry '" + kid + "'.", e);
+        }
+    }
+
     private static String normalizeKeyId(String keyId) {
         if (keyId == null || keyId.isBlank()) {
             return DEFAULT_KEY_ID;
         }
-        String trimmed = keyId.trim();
+        return requireValidKeyId(keyId.trim());
+    }
+
+    private static String requireValidKeyId(String trimmed) {
         if (!VALID_KEY_ID.matcher(trimmed).matches()) {
             throw new IllegalArgumentException(
                     "SecretCipher keyId must match [A-Za-z0-9._-]{1,64}: " + trimmed);

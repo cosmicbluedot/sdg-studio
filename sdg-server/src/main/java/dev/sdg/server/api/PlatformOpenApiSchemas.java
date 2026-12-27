@@ -205,7 +205,9 @@ final class PlatformOpenApiSchemas {
                 prop("parquetCompression", enumStr("UNCOMPRESSED", "SNAPPY", "GZIP", "ZSTD")),
                 prop("parquetLogicalTypes", bool()),
                 prop("noManifest", bool()),
-                prop("chaosConfig", ref("ChaosConfig"))
+                prop("chaosConfig", ref("ChaosConfig")),
+                prop("requireApproval", bool()),
+                prop("approvalReason", str())
         )));
         s.put("CopyMaskPolicyReportRequest", obj(Map.of(
                 "includedTables", arrayOf(str()),
@@ -236,18 +238,27 @@ final class PlatformOpenApiSchemas {
                         prop("findings", arrayOf(ref("PiiColumnFinding")))
                 )
         ));
-        s.put("CopyMaskStartRequest", obj(List.of("sourceJdbcUrl"), Map.of(
-                "sourceDataSourceId", str(), "sourceJdbcUrl", str(),
-                "sourceUsername", str(), "sourcePassword", str(),
-                "targetJdbcUrl", str(), "targetUsername", str(), "targetPassword", str(),
-                "formats", arrayOf(str()), "fkMode", str(), "seed", integer()
+        s.put("CopyMaskStartRequest", obj(List.of("sourceJdbcUrl"), Map.ofEntries(
+                prop("sourceDataSourceId", str()), prop("sourceJdbcUrl", str()),
+                prop("sourceUsername", str()), prop("sourcePassword", str()),
+                prop("targetJdbcUrl", str()), prop("targetUsername", str()), prop("targetPassword", str()),
+                prop("formats", arrayOf(str())), prop("fkMode", str()), prop("seed", integer()),
+                prop("executionMode", enumStr("AUTO", "TEMP_TABLE", "OUT_OF_CORE")),
+                prop("resume", bool()), prop("resumeRunId", str()),
+                prop("incrementalColumn", str()), prop("since", str()),
+                prop("requireApproval", bool()), prop("approvalReason", str()),
+                prop("queryTimeoutSeconds", integer())
         )));
         s.put("RunStatus", obj(List.of("runId", "workspace", "status", "startedAt", "rowsEmitted"), Map.ofEntries(
                 prop("runId", str()), prop("workspace", str()), prop("triggeredBy", str()), prop("status", str()),
                 prop("startedAt", str()), prop("finishedAt", nullableStr()), prop("formats", arrayOf(str())),
                 prop("currentTable", nullableStr()), prop("rowsEmitted", integer()), prop("error", nullableStr()),
                 prop("estimatedTargetRows", integer()), prop("completedTables", integer()), prop("totalTables", integer()),
-                prop("qualityReport", objSchema()), prop("chaosManifest", ref("ChaosManifest"))
+                prop("qualityReport", objSchema()), prop("chaosManifest", ref("ChaosManifest")),
+                prop("approvalRequired", bool()), prop("approvalReason", nullableStr()),
+                prop("requestedByUserId", nullableStr()), prop("approvedBy", nullableStr()),
+                prop("approvedAt", nullableStr()), prop("rejectionReason", nullableStr()),
+                prop("artifactsExpired", bool())
         )));
         s.put("ParquetColumnSchema", obj(List.of("name", "type", "nullable"), Map.of(
                 "name", str(), "type", str(), "nullable", bool()
@@ -352,6 +363,44 @@ final class PlatformOpenApiSchemas {
                         "integrityAlgorithm", str(), "integrityDigest", str(), "zeroPiiGuaranteed", bool()
                 )
         ));
+        addOpsSchemas(s);
+    }
+
+    private static void addOpsSchemas(Map<String, Object> s) {
+        s.put("ApprovalPending", obj(List.of("runId", "workspace", "status", "startedAt"), Map.of(
+                "runId", str(), "workspace", str(), "status", str(),
+                "approvalReason", nullableStr(), "requestedByUserId", nullableStr(),
+                "triggeredBy", nullableStr(), "startedAt", str(), "formats", arrayOf(str())
+        )));
+        s.put("ApproveRunRequest", obj(Map.of("comment", str())));
+        s.put("RejectRunRequest", obj(Map.of("reason", str())));
+        s.put("AuditVerificationResult", obj(List.of("valid", "entriesChecked"), Map.of(
+                "valid", bool(), "entriesChecked", integer(), "checkpointsVerified", integer(),
+                "latestSeqNo", nullableInt(), "latestEntryHash", nullableStr(),
+                "firstBrokenSeqNo", nullableInt(), "message", nullableStr(), "verifiedAt", nullableStr()
+        )));
+        s.put("RetentionGcReport", obj(List.of("dryRun", "runsEvaluated", "runsPruned", "filesDeleted", "bytesReclaimed"), Map.of(
+                "dryRun", bool(), "runsEvaluated", integer(), "runsPruned", integer(),
+                "filesDeleted", integer(), "bytesReclaimed", integer(),
+                "prunedRunIds", arrayOf(str()), "executedAt", nullableStr(), "notes", arrayOf(str())
+        )));
+        s.put("RetentionStatus", obj(List.of("enabled", "maxAgeDays", "maxRunsPerProject", "maxArtifactBytesPerProject", "dryRun", "cron"), Map.of(
+                "enabled", bool(), "maxAgeDays", integer(), "maxRunsPerProject", integer(),
+                "maxArtifactBytesPerProject", integer(), "dryRun", bool(), "cron", str(),
+                "lastRunAt", nullableStr(), "lastReport", ref("RetentionGcReport")
+        )));
+        s.put("ConcurrencyQuotaStatus", obj(List.of("maxActiveRunsPerProject", "clusterActiveRuns", "maxClusterActiveRuns"), Map.of(
+                "project", nullableStr(), "projectActiveRuns", nullableInt(),
+                "maxActiveRunsPerProject", integer(), "clusterActiveRuns", integer(),
+                "maxClusterActiveRuns", integer(), "projects", arrayOf(objSchema())
+        )));
+        s.put("KmsStatus", obj(List.of("provider"), Map.ofEntries(
+                prop("provider", str()), prop("activeKeyId", nullableStr()),
+                prop("signingAlgorithm", nullableStr()), prop("keyringEnabled", bool()),
+                prop("activeSecretKid", nullableStr()), prop("totalKeys", integer()),
+                prop("retiredVerifyKeys", integer()), prop("dynamicCredentialsEnabled", bool()),
+                prop("vaultAddr", nullableStr()), prop("awsRegion", nullableStr())
+        )));
     }
 
     static Map<String, Object> profileResponseSchema() {

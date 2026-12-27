@@ -637,6 +637,15 @@ class FilesystemAndJdbcStoresParityTest {
         assertThat(inFlight.isTerminal()).isFalse();
         runStore.persist(inFlight);
 
+        Path dirPendingAppr = runStore.allocateOutputDir("ws-1", "run-appr-pending");
+        RunRecord pendingAppr = new RunRecord("run-appr-pending", "ws-1", List.of(ExportFormat.SQL), dirPendingAppr);
+        pendingAppr.setStatus("APPROVAL_PENDING");
+        pendingAppr.setApprovalRequired(true);
+        pendingAppr.setApprovalReason("Prod gate");
+        pendingAppr.setRequestedByUserId("u-req");
+        pendingAppr.setDeferredRequestJson("{\"kind\":\"GENERATE\"}");
+        runStore.register(pendingAppr);
+
         Path dirCorrupt = runStore.allocateOutputDir("ws-1", "run-corrupt");
         Files.writeString(dirCorrupt.resolve(".sdg-run-meta.json"), "{corrupt-json", StandardCharsets.UTF_8);
 
@@ -649,6 +658,14 @@ class FilesystemAndJdbcStoresParityTest {
                 });
         assertThat(reloadedStore.findById("run-inflight")).isPresent()
                 .get().extracting(RunRecord::status).isEqualTo("INTERRUPTED");
+        assertThat(reloadedStore.findById("run-appr-pending")).isPresent()
+                .get().satisfies(r -> {
+                    assertThat(r.status()).isEqualTo("APPROVAL_PENDING");
+                    assertThat(r.approvalRequired()).isTrue();
+                    assertThat(r.approvalReason()).isEqualTo("Prod gate");
+                    assertThat(r.requestedByUserId()).isEqualTo("u-req");
+                    assertThat(r.deferredRequestJson()).isEqualTo("{\"kind\":\"GENERATE\"}");
+                });
         assertThat(reloadedStore.findById("run-corrupt")).isEmpty();
 
         assertThat(reloadedStore.resolveArtifact("run-done", "out.sql")).isRegularFile();

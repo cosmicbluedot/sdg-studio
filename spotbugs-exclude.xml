@@ -40,6 +40,8 @@
             <Package name="dev.sdg.core.parser"/>
             <Package name="dev.sdg.core.profiler"/>
             <Package name="dev.sdg.exporters"/>
+            <Package name="dev.sdg.exporters.subset"/>
+            <Package name="dev.sdg.exporters.copymask"/>
             <Class name="dev.sdg.server.storage.JdbcWorkspaceStore"/>
             <Class name="dev.sdg.server.storage.JdbcRunStore"/>
             <Class name="dev.sdg.server.storage.JdbcAuditStore"/>

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * Storage Service Provider Interface (Repository Port) for run metadata, rollback manifests,
@@ -99,4 +100,67 @@ public interface RunStore {
     default void markCancelling(String runId) {}
 
     default boolean isCancelledExternally(String runId) { return false; }
+
+    default int countActiveRuns(String projectNameOrNull) {
+        int count = 0;
+        for (RunRecord r : findAll(projectNameOrNull)) {
+            if (!r.isTerminal() && !"APPROVAL_PENDING".equals(r.status())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    default Map<String, Integer> countActiveRunsByWorkspace() {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (RunRecord r : findAll(null)) {
+            if (r.workspace() != null && !r.isTerminal() && !"APPROVAL_PENDING".equals(r.status())) {
+                counts.merge(r.workspace(), 1, Integer::sum);
+            }
+        }
+        return counts;
+    }
+
+    default List<RunRecord> findPendingApprovals(String projectFilter) {
+        return findAll(projectFilter).stream()
+                .filter(r -> "APPROVAL_PENDING".equals(r.status()))
+                .toList();
+    }
+
+    default boolean tryTransitionStatus(
+            String runId,
+            String expectedStatus,
+            String targetStatus,
+            Consumer<RunRecord> mutator
+    ) {
+        Optional<RunRecord> found = findById(runId);
+        if (found.isEmpty()) return false;
+        RunRecord rec = found.get();
+        synchronized (rec) {
+            if (!expectedStatus.equals(rec.status())) {
+                return false;
+            }
+            if (mutator != null) {
+                mutator.accept(rec);
+            }
+            rec.setStatus(targetStatus);
+            persist(rec);
+            return true;
+        }
+    }
+
+    default int expirePendingApprovals(Instant createdBefore) { return 0; }
+
+    default List<RunRecord> findTerminalRunsForRetention(String projectFilter) {
+        return findAll(projectFilter).stream()
+                .filter(r -> r.isTerminal() && !r.artifactsExpired())
+                .toList();
+    }
+
+    default void markArtifactsExpired(String runId) {
+        findById(runId).ifPresent(r -> {
+            r.setArtifactsExpired(true);
+            persist(r);
+        });
+    }
 }

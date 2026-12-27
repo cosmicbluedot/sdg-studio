@@ -1,6 +1,7 @@
 import { Badge, Box, Button, Group, Paper, SegmentedControl, Stack, Switch, Text } from '@mantine/core';
 import { Database, PlugZap, Settings2 } from 'lucide-react';
 import type {
+  CopyMaskResumeFields,
   DataSourceConfig,
   ExportFormat,
   FkHandlingMode,
@@ -9,6 +10,7 @@ import type {
   TableDef,
 } from '../../types';
 import { type ConnectionDrawerKind, CopyMaskConnectionDrawer } from './CopyMaskConnectionDrawer';
+import { CopyMaskResumeOptions } from './CopyMaskResumeOptions';
 import { CopyMaskScopeSection } from './CopyMaskScopeSection';
 import { FORMAT_OPTIONS, type SessionCreds } from './copyMaskConstants';
 
@@ -26,6 +28,7 @@ interface CopyMaskStep1ConnectionsProps {
   bulkLoadMode: 'AUTO' | 'NATIVE_ONLY' | 'JDBC_BATCH';
   allowLocalInfile: boolean;
   generateBulkScripts: boolean;
+  resumeOptions?: CopyMaskResumeFields;
   testingSource: boolean;
   testingTarget: boolean;
   sourceTestMsg: { ok: boolean; msg: string } | null;
@@ -44,6 +47,7 @@ interface CopyMaskStep1ConnectionsProps {
   onBulkLoadModeChange: (val: 'AUTO' | 'NATIVE_ONLY' | 'JDBC_BATCH') => void;
   onAllowLocalInfileChange: (val: boolean) => void;
   onGenerateBulkScriptsChange: (val: boolean) => void;
+  onResumeOptionsChange?: (next: CopyMaskResumeFields) => void;
   onTableScopeChoiceChange: (choice: 'project' | 'all' | 'custom') => void;
   onTestConnection: (which: 'source' | 'target') => void;
   onOpenProvisionModal?: () => void;
@@ -63,6 +67,7 @@ export function CopyMaskStep1Connections({
   bulkLoadMode,
   allowLocalInfile,
   generateBulkScripts,
+  resumeOptions,
   testingSource,
   testingTarget,
   sourceTestMsg,
@@ -81,6 +86,7 @@ export function CopyMaskStep1Connections({
   onBulkLoadModeChange,
   onAllowLocalInfileChange,
   onGenerateBulkScriptsChange,
+  onResumeOptionsChange,
   onTableScopeChoiceChange,
   onTestConnection,
   onOpenProvisionModal,
@@ -335,6 +341,10 @@ export function CopyMaskStep1Connections({
         onGenerateBulkScriptsChange={onGenerateBulkScriptsChange}
         onTableScopeChoiceChange={onTableScopeChoiceChange}
       />
+
+      {resumeOptions && onResumeOptionsChange && (
+        <CopyMaskResumeOptions value={resumeOptions} onChange={onResumeOptionsChange} />
+      )}
 
       <CopyMaskConnectionDrawer
         kind={activeConnectionDrawer}

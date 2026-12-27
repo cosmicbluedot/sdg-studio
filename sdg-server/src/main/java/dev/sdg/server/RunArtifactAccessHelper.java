@@ -1,8 +1,12 @@
 package dev.sdg.server;
 
+import dev.sdg.core.config.ProjectConfig;
+import dev.sdg.core.security.JdbcSecurityValidator;
 import dev.sdg.exporters.ExportFormat;
+import dev.sdg.server.jobs.RunEventBroadcaster;
 import dev.sdg.server.security.AuthorizationService;
 import dev.sdg.server.security.Permission;
+import dev.sdg.server.security.SdgPrincipal;
 import dev.sdg.server.storage.ArtifactStore;
 import dev.sdg.server.storage.IdempotencyStore;
 import dev.sdg.server.storage.RunRecord;
@@ -159,5 +163,115 @@ final class RunArtifactAccessHelper {
         } finally {
             MDC.remove(RequestIdFilter.MDC_KEY);
         }
+    }
+
+    RunRecord newRunRecord(String prefix, String safeWs, List<ExportFormat> formats, SdgPrincipal caller)
+            throws IOException {
+        String runId = generateReadableRunId(prefix);
+        RunRecord record = new RunRecord(runId, safeWs, formats, runStore.allocateOutputDir(safeWs, runId));
+        record.setTriggeredBy(caller.actorLabel());
+        record.setRequestedByUserId(caller.userId());
+        return record;
+    }
+
+    ApiDtos.RunStatusResponse registerPendingApprovalRun(
+            String prefix, String safeWs, List<ExportFormat> formats, SdgPrincipal caller, String approvalReason,
+            java.util.function.Function<String, String> encoder, String idemScope, String cleanKey, String reqHash,
+            dev.sdg.server.storage.AuditStore auditStore, RunEventBroadcaster broadcaster
+    ) throws IOException {
+        RunRecord record = newRunRecord(prefix, safeWs, formats, caller);
+        record.setStatus("APPROVAL_PENDING");
+        record.setApprovalRequired(true);
+        record.setApprovalReason(approvalReason != null && !approvalReason.isBlank()
+                ? approvalReason.trim() : "Four-eyes approval required");
+        record.setDeferredRequestJson(encoder.apply(record.runId()));
+        runStore.register(record);
+        ApiDtos.RunStatusResponse initial = record.toResponse();
+        saveIdempotentRun(idemScope, cleanKey, reqHash, initial);
+        auditStore.record(caller.userId(), caller.email(), "RUN_APPROVAL_REQUESTED", safeWs, null,
+                java.util.Map.of("runId", record.runId(), "formats", formats.toString()));
+        broadcaster.broadcast(record);
+        return initial;
+    }
+
+    static ProjectConfig applyGenerationOverrides(ProjectConfig cfg, ApiDtos.GenerateRequest effectiveReq) {
+        if (effectiveReq.seedOverride() != null) cfg.setSeed(effectiveReq.seedOverride());
+        if (effectiveReq.workers() != null) cfg.setWorkers(effectiveReq.workers());
+        if (effectiveReq.subsetTables() != null && !effectiveReq.subsetTables().isEmpty()) {
+            cfg.setSubsetTables(List.copyOf(effectiveReq.subsetTables()));
+            if (effectiveReq.includeChildTables() != null) cfg.setIncludeChildTables(effectiveReq.includeChildTables());
+        }
+        if (effectiveReq.chaosConfig() != null) cfg.setChaos(effectiveReq.chaosConfig());
+        return cfg;
+    }
+
+    void markDispatchFailed(RunRecord record, Throwable t, RunEventBroadcaster broadcaster) {
+        record.setStatus("FAILED");
+        record.setFinishedAt(Instant.now());
+        record.setError(JdbcSecurityValidator.sanitizeErrorMessage(
+                t.getMessage() != null ? t.getMessage() : "Run dispatch failed"));
+        runStore.persist(record);
+        broadcaster.complete(record);
+    }
+
+    CursorPage<ApiDtos.RunStatusResponse> listRunsPage(String workspaceFilter, String cursor, Integer limit) {
+        int effLimit = limit == null ? CursorPage.DEFAULT_LIMIT : Math.clamp(limit, 1, CursorPage.MAX_LIMIT);
+        int dbOffset = CursorPage.decodeOffset(cursor);
+        if (workspaceFilter != null && !workspaceFilter.isBlank()) {
+            String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceFilter);
+            authz.requirePermission(safeWs, Permission.RUN_READ);
+            return buildSimpleRunsPage(safeWs, dbOffset, effLimit);
+        }
+        SdgPrincipal caller = authz.currentPrincipalOptional().orElse(null);
+        boolean unfilteredAdmin = props.auth().isNone()
+                || (caller != null && caller.authMethod() != SdgPrincipal.AuthMethod.API_TOKEN && caller.appAdmin());
+        if (unfilteredAdmin) {
+            return buildSimpleRunsPage(null, dbOffset, effLimit);
+        }
+        java.util.Map<String, Boolean> readCache = new java.util.HashMap<>();
+        long totalLong = 0L;
+        long allRunsCount = 0L;
+        for (java.util.Map.Entry<String, Integer> e : runStore.countRunsByWorkspace().entrySet()) {
+            int wsCount = Math.max(0, e.getValue());
+            allRunsCount += wsCount;
+            if (readCache.computeIfAbsent(e.getKey(), ws -> authz.hasPermission(ws, Permission.RUN_READ))) {
+                totalLong += wsCount;
+            }
+        }
+        int total = (int) Math.min(Integer.MAX_VALUE, totalLong);
+        if (total == 0 || dbOffset >= allRunsCount) return new CursorPage<>(List.of(), null, false, total);
+        java.util.List<ApiDtos.RunStatusResponse> collected = new java.util.ArrayList<>(effLimit + 1);
+        int batchSize = Math.clamp(effLimit * 2, 100, CursorPage.MAX_LIMIT);
+        long scanOffset = dbOffset;
+        long nextDbOffset = dbOffset;
+        while (collected.size() <= effLimit && scanOffset < Integer.MAX_VALUE) {
+            int effBatch = (int) Math.min(batchSize, (long) Integer.MAX_VALUE - scanOffset);
+            java.util.List<RunRecord> batch = runStore.findPage(null, (int) scanOffset, effBatch);
+            if (batch.isEmpty()) break;
+            for (int i = 0; i < batch.size(); i++) {
+                RunRecord r = batch.get(i);
+                if (readCache.computeIfAbsent(r.workspace(), ws -> authz.hasPermission(ws, Permission.RUN_READ))) {
+                    collected.add(r.toResponse());
+                    if (collected.size() == effLimit) nextDbOffset = scanOffset + i + 1L;
+                    else if (collected.size() > effLimit) break;
+                }
+            }
+            if (batch.size() < effBatch) break;
+            scanOffset += batch.size();
+        }
+        boolean hasMore = collected.size() > effLimit && nextDbOffset <= Integer.MAX_VALUE;
+        List<ApiDtos.RunStatusResponse> page = hasMore ? List.copyOf(collected.subList(0, effLimit)) : List.copyOf(collected);
+        int safeNextOffset = (int) Math.clamp(nextDbOffset, 0L, Integer.MAX_VALUE);
+        return new CursorPage<>(page, hasMore ? CursorPage.encodeOffset(safeNextOffset) : null, hasMore, total);
+    }
+
+    private CursorPage<ApiDtos.RunStatusResponse> buildSimpleRunsPage(String safeWs, int offset, int limit) {
+        int total = runStore.countRuns(safeWs);
+        if (offset >= total) return new CursorPage<>(List.of(), null, false, total);
+        List<ApiDtos.RunStatusResponse> page = runStore.findPage(safeWs, offset, limit).stream()
+                .map(RunRecord::toResponse).toList();
+        int nextOffset = (int) Math.min(total, (long) offset + page.size());
+        boolean hasMore = nextOffset < total && !page.isEmpty();
+        return new CursorPage<>(page, hasMore ? CursorPage.encodeOffset(nextOffset) : null, hasMore, total);
     }
 }

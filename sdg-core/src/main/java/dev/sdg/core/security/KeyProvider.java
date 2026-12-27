@@ -101,4 +101,12 @@ public interface KeyProvider {
         throw new UnsupportedOperationException(
                 "Data key wrapping requires a KMS-backed KeyProvider (e.g., Vault Transit or AWS KMS).");
     }
+
+    /**
+     * Unwraps a previously issued Data Encryption Key (DEK) using the provider key identified by
+     * {@code kid} and matching {@code aad}.
+     */
+    default byte[] unwrapDataKey(String kid, byte[] encryptedDek, byte[] aad) {
+        throw new UnsupportedOperationException("Key provider does not support unwrapDataKey");
+    }
 }

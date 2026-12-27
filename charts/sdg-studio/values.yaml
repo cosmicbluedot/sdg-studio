@@ -287,6 +287,46 @@ secrets:
     sessionTokenKey: ""
 
 # ==============================================================================
+# Day-2 Enterprise Governance: KMS, Audit Chain, Retention GC, Quotas & Approval
+# ==============================================================================
+kms:
+  # Key provider: local | jdbc | vault-transit | aws-kms
+  provider: "local"
+  vaultTransit:
+    mount: "transit"
+    keyName: "sdg-signing"
+    dataKeyName: "sdg-dek"
+  awsKms:
+    region: "us-east-1"
+    endpoint: ""
+    signingKeyId: ""
+    dataKeyId: ""
+
+audit:
+  # Fail closed when audit log persistence fails (SDG_AUDIT_FAIL_CLOSED).
+  failClosed: true
+  # Periodic Ed25519/KMS signature checkpoint interval (SDG_AUDIT_CHECKPOINT_INTERVAL).
+  checkpointInterval: 100
+
+retention:
+  enabled: true
+  maxAgeDays: 30
+  maxRunsPerProject: 100
+  maxArtifactBytesPerProject: 0
+  dryRun: false
+  cron: "0 0 3 * * *"
+
+quotas:
+  maxActiveRunsPerProject: 4
+  maxClusterActiveRuns: 16
+
+approval:
+  requiredForProd: false
+  requiredForCopyMask: false
+  ttlHours: 72
+  allowSelfApprovalInNoneMode: false
+
+# ==============================================================================
 # Cross-Replica SSE Relay (Redis / Valkey Pub/Sub)
 # ==============================================================================
 # Required for instant cross-replica SSE on Oracle, DB2, SQL Server, and MySQL metadata DBs.

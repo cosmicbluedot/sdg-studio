@@ -1,5 +1,6 @@
 package dev.sdg.cli;
 
+import dev.sdg.core.security.DynamicDbCredentialClient;
 import dev.sdg.core.security.SecretReferenceResolver;
 
 import java.io.BufferedReader;
@@ -10,20 +11,17 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * Resolves CLI passwords and API keys without exposing secrets in process argument lists.
- *
- * <p>Precedence order:
- * <ol>
- *   <li>{@code --password-stdin} (reads first line from stdin, trimmed of trailing CR/LF)</li>
- *   <li>{@code --password-env VAR} (process environment, then {@code .env} in project dir / CWD)</li>
- *   <li>Inline {@code env:VAR} reference on the explicit flag value</li>
- *   <li>Direct explicit flag value</li>
- * </ol>
+ * Supports {@code --password-stdin}, {@code --password-env}, {@code env:}, {@code file:},
+ * {@code vault:}, {@code aws-sm:}, {@code rds-iam:}, and {@code vault-db:} references.
  */
 public final class SecretResolver {
+
+    public record ResolvedDbAuth(String username, String password) {}
 
     private SecretResolver() {}
 
@@ -64,23 +62,57 @@ public final class SecretResolver {
             return val;
         }
         if (SecretReferenceResolver.isSecretReference(directValue)) {
-            SecretReferenceResolver resolver = new SecretReferenceResolver(new SecretReferenceResolver.Config(
-                    true,
-                    java.util.List.of(),
-                    true,
-                    Path.of(System.getenv().getOrDefault("SDG_SECRET_FILES_DIR", "/run/secrets")),
-                    System.getenv().getOrDefault("SDG_VAULT_ADDR", ""),
-                    System.getenv().getOrDefault("SDG_VAULT_TOKEN", ""),
-                    System.getenv().getOrDefault("SDG_VAULT_NAMESPACE", ""),
-                    System.getenv().getOrDefault("SDG_AWS_SECRETS_REGION", System.getenv().getOrDefault("AWS_REGION", "us-east-1")),
-                    System.getenv().getOrDefault("SDG_AWS_SECRETS_ACCESS_KEY", System.getenv().getOrDefault("AWS_ACCESS_KEY_ID", "")),
-                    System.getenv().getOrDefault("SDG_AWS_SECRETS_SECRET_KEY", System.getenv().getOrDefault("AWS_SECRET_ACCESS_KEY", "")),
-                    System.getenv().getOrDefault("SDG_AWS_SECRETS_SESSION_TOKEN", System.getenv().getOrDefault("AWS_SESSION_TOKEN", "")),
-                    System.getenv().getOrDefault("SDG_AWS_SECRETS_ENDPOINT", "")
-            ));
-            return resolver.resolve(directValue);
+            return createReferenceResolver().resolve(directValue);
         }
         return directValue;
+    }
+
+    /**
+     * Resolves a CLI DB username/password pair, supporting dynamic {@code rds-iam:} and
+     * {@code vault-db:} references that supply both username and short-lived password/token.
+     */
+    public static ResolvedDbAuth resolveDbAuth(
+            String explicitUser,
+            String directPassword,
+            String passwordEnvVar,
+            Path projectDir
+    ) throws IOException {
+        String user = SecretReferenceResolver.isSecretReference(explicitUser)
+                ? createReferenceResolver().resolve(explicitUser)
+                : explicitUser;
+        if ((passwordEnvVar == null || passwordEnvVar.isBlank())
+                && SecretReferenceResolver.isDynamicDbReference(directPassword)) {
+            DynamicDbCredentialClient.DbCredentials creds =
+                    createReferenceResolver().resolveDbCredentials(directPassword);
+            String effectiveUser = (user == null || user.isBlank()) ? creds.username() : user;
+            return new ResolvedDbAuth(effectiveUser, creds.password());
+        }
+        String pass = resolve(directPassword, passwordEnvVar, false, projectDir);
+        return new ResolvedDbAuth(user, pass);
+    }
+
+    static SecretReferenceResolver createReferenceResolver() {
+        boolean allowPrivate = Boolean.parseBoolean(
+                System.getenv().getOrDefault("SDG_ALLOW_PRIVATE_JDBC_HOSTS", "true"));
+        return new SecretReferenceResolver(new SecretReferenceResolver.Config(
+                true,
+                List.of(),
+                true,
+                Path.of(System.getenv().getOrDefault("SDG_SECRET_FILES_DIR", "/run/secrets")),
+                System.getenv().getOrDefault("SDG_VAULT_ADDR", ""),
+                System.getenv().getOrDefault("SDG_VAULT_TOKEN", ""),
+                System.getenv().getOrDefault("SDG_VAULT_NAMESPACE", ""),
+                System.getenv().getOrDefault("SDG_VAULT_K8S_ROLE", ""),
+                System.getenv().getOrDefault("SDG_VAULT_K8S_AUTH_MOUNT", "kubernetes"),
+                Path.of(System.getenv().getOrDefault(
+                        "SDG_VAULT_K8S_TOKEN_PATH", "/var/run/secrets/kubernetes.io/serviceaccount/token")),
+                System.getenv().getOrDefault("SDG_AWS_SECRETS_REGION", System.getenv().getOrDefault("AWS_REGION", "us-east-1")),
+                System.getenv().getOrDefault("SDG_AWS_SECRETS_ACCESS_KEY", System.getenv().getOrDefault("AWS_ACCESS_KEY_ID", "")),
+                System.getenv().getOrDefault("SDG_AWS_SECRETS_SECRET_KEY", System.getenv().getOrDefault("AWS_SECRET_ACCESS_KEY", "")),
+                System.getenv().getOrDefault("SDG_AWS_SECRETS_SESSION_TOKEN", System.getenv().getOrDefault("AWS_SESSION_TOKEN", "")),
+                System.getenv().getOrDefault("SDG_AWS_SECRETS_ENDPOINT", ""),
+                allowPrivate
+        ));
     }
 
     public static String lookupVar(String key, Path projectDir) {

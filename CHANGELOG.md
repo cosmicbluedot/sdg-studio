@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-27
+
+### Added & Changed
+- **50 TB Dual-Mode Subsetting (`sdg-core`, `sdg-exporters`):**
+  - Added `SubsetExecutionMode` (`AUTO`, `TEMP_TABLE`, `OUT_OF_CORE`), `spillThresholdKeys`, and `useCatalogRowEstimates` to `SubsetConfig`, along with dialect-specific `catalogRowEstimateQuery()` implementations in `DatabaseDialect` and `DialectRegistry` so row-count estimation uses catalog statistics before falling back to `SELECT COUNT(*)`.
+  - Implemented zero-dependency `Roaring64Bitmap` (48-bit unsigned prefixes + unsigned `char[]`/`long[1024]` containers with signed-`BIGINT`-safe key handling) and type-tagged `SpillableKeySet` / `ResolvedSubset` (`AutoCloseable`) under `dev.sdg.exporters.subset`.
+  - Split `RelationalSubsetResolver` into `TempTableSubsetExecutor` (dialect-native session temp tables for PostgreSQL, MySQL, SQL Server `#`, DB2 `SESSION.*`, Oracle `ORA$PTT_*`, and H2) and `StandbyReplicaDetector`, falling back automatically to keyset-cursor `OUT_OF_CORE` resolution on read-only standbys or missing temp DDL privileges without calling `setReadOnly(true)` prematurely.
+- **Resumable Checkpointed & Incremental Delta Copy & Mask (`sdg-exporters`, `sdg-cli`, `sdg-server`):**
+  - Replaced unbounded heap key sets and `fileBuffer` row accumulation in `JdbcCopyAndMaskRunner` and `CopyMaskTableCopier` with `SpillableKeySet`, per-table isolated `StreamingRowSink` instances, configurable `queryTimeoutSeconds`, and extracted `CopyMaskPreflightPlanner` and `WatermarkDeltaPlanner`.
+  - Added `CopyMaskCheckpointStore`, `FileCheckpointStore` (atomic temp-file + `ATOMIC_MOVE`), `JdbcCopyCheckpointStore` (`sdg_copy_checkpoints`), cross-dialect lexicographical composite-PK keyset `--resume` / `--resume-run-id`, `WatermarkSpec` (`--incremental-column`, `--since`, including `AUTO` from completed checkpoints), and idempotent `JdbcUpsertSupport` (including all-PK junction table `DO NOTHING` / `WHEN NOT MATCHED` handling).
+  - Extracted `ChunkedTargetCleaner` and `JdbcBatchSqlHelper` from `JdbcBatchExporter` to delete `CLEAN_AND_LOAD` targets in committed chunks across all supported dialects while preserving nullable self-referencing FK nulling.
+- **Pure-Java SigV4 Multipart S3 Streaming & Parquet `OutputFile` (`sdg-core`, `sdg-exporter-parquet`, `sdg-server`):**
+  - Extended `AwsSigV4Signer` with pre-computed SHA-256 / `UNSIGNED-PAYLOAD` chunk signing and `presignQuery(...)` for `rds-iam:` auth tokens, and added `S3MultipartClient` + XXE-hardened `S3XmlHelper` using `java.net.http.HttpClient` and SSRF host validation via `JdbcSecurityValidator`.
+  - Replaced `Files.readAllBytes` in `S3ArtifactStore` with `FileChannel` streaming multipart uploads and prefix deletion (`deleteObjectsByPrefix`), and added `S3MultipartOutputFile` in `sdg-exporter-parquet` (deferring `createMultipartUpload` until the first chunk fills, single-`putObject` for small/empty Parquet files, and `abortMultipartUpload` on failure).
+- **KMS/Vault Key Providers, Keyring Rotation & Dynamic DB Credentials (`sdg-core`, `sdg-server`, `sdg-cli`):**
+  - Added `KeyProvider.unwrapDataKey`, `JdbcDataKeyHelper`, `VaultTransitKeyProvider` (Transit sign/verify/datakey/decrypt), `AwsKmsKeyProvider` (separate `signingKeyId` and `dataKeyId`), and `KeyProviderFactory` wired into `SecurityConfig`.
+  - Added multi-key `SecretCipher.fromKeyring` (`SDG_SECRET_KEYRING`) keeping `"local-aes256-v1"` as the default active `kid` while retaining retired keys for envelope decryption.
+  - Added `DynamicDbCredentialClient` resolving `rds-iam:<region>/<dbUser>@<host>:<port>` and `vault-db:<mount>/creds/<role>` with TTL caching, SSRF host checks, and error-message redaction.
+- **Enterprise Governance: Four-Eyes Approvals, Hash-Chained SIEM Audit, Retention GC & Concurrency Quotas (`sdg-server`, `sdg-cli`, `sdg-ui`, `charts/sdg-studio`):**
+  - Added Liquibase changelog `010-v010-enterprise-ops.yaml` (and `MetaSchemaDdlExporter` registration for `sdg_copy_checkpoints`), adding `APPROVAL_PENDING` and `REJECTED` run states, `RunApprovalController` (`/api/v1/runs/{runId}/approve`, `/reject`, `/api/v1/approvals/pending`), `RunApprovalService`, `DeferredRunPayloadCodec` (encrypting inline passwords before DB storage), strict `userId` + `email`/`triggeredBy` four-eyes separation checks, and full `FilesystemRunStore` parity.
+  - Added fail-closed SHA-256 hash-chained audit logging (`AuditChainHasher`, `AuditSiemFormatter`, `JdbcAuditStore`, `AdminOpsController`) with periodic `KeyProvider` checkpoints and `/api/admin/audit/verify` + `/api/admin/audit/export?format=ocsf|cef|json`.
+  - Added `ArtifactRetentionService` (`/api/admin/retention/gc`, `/status`) across `FilesystemArtifactStore` and `S3ArtifactStore`, `RunQuotaService` / `QuotaExceededException` (`429 Too Many Requests` + `Retry-After`) under `DistributedLockStore("run_quota_check")`, and `sdg support-bundle` (`SupportBundleCommand`, `SupportBundleScrubber`, `SupportBundleService`, `/api/admin/support-bundle`).
+  - Added `RunApprovalBanner`, `CopyMaskResumeOptions`, lazy-loaded `AdminOpsTab` (`AdminOpsCards`), Helm `kms`/`audit`/`retention`/`quotas`/`approval` configuration, GraalVM `reflect-config.json` entries, and `v10-ops-approval-and-resume.spec.ts` Playwright E2E coverage.
+- **Code Hygiene Ratchet (`4 → 1`) & `0.10.0` Version Sync (`sdg-exporters`, `scripts`):**
+  - Graduated `RelationalSubsetResolver.java`, `JdbcCopyAndMaskRunner.java`, and `JdbcBatchExporter.java` below the 550-LOC ceiling, tightening `scripts/code-hygiene-baseline.json` from `4` down to `1` entry (`JdbcSchemaIntrospector.java` deferred to `v0.11.0`).
+  - Synchronized `0.10.0` across all 19 release manifests (23 version-sync targets), OpenAPI 3.1 JSON, and generated TypeScript types.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added & Changed
@@ -258,7 +285,8 @@ Initial open-source SemVer baseline of **SDG Studio** (Apache License 2.0) — a
 - **Sandboxed SpEL, SQL & Vault Guards:** Bounded 1,024-entry SpEL compilation cache inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; `SqlSafetyGuard` blocks `\'`, `$$`, `#`, and `SELECT` subqueries; `SecretReferenceResolver` confines `file:` via `toRealPath()`, allowlists `env:` prefixes, and rejects encoded traversal/query tokens in Vault paths.
 - **Static Analysis, Coverage & Supply-Chain Gates:** `maven-enforcer-plugin`, `spotbugs-maven-plugin`, script-only Maven Wrapper (`./mvnw`), ArchUnit bytecode boundary rules, per-module & per-package JaCoCo Line+Branch gates, optional PITest mutation profile (`-Pmutation`), strict Biome & TypeScript checks, full-UI Vitest coverage, least-privilege SHA-pinned GitHub Actions, Trivy `CRITICAL` image gates, CodeQL SAST, CycloneDX SBOMs, and keyless Sigstore provenance & SBOM attestations.
 
-[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.6.0...v0.7.0

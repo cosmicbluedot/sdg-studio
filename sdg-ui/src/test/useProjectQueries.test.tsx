@@ -286,4 +286,37 @@ describe('useProjectQueries hooks & React Query cache invalidation', () => {
       expect(result.current.leases.data?.[0].status).toBe('AVAILABLE');
     });
   });
+
+  it('always refetches project runs on mount even when QueryClient default staleTime is 15s', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: {
+          staleTime: 15_000,
+          retry: false,
+          gcTime: 60_000,
+        },
+      },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    const pendingRun: RunStatusResponse = {
+      ...SAMPLE_RUN,
+      runId: 'run-pending-oob',
+      status: 'APPROVAL_PENDING',
+      finishedAt: null,
+    };
+    const runsSpy = vi.spyOn(api, 'listWorkspaceRuns').mockResolvedValueOnce([]).mockResolvedValueOnce([pendingRun]);
+
+    // First mount (simulates useWorkspaceSession pre-fetch returning [])
+    const first = renderHook(() => useProjectRunsQuery('billing'), { wrapper });
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    expect(first.result.current.data).toEqual([]);
+
+    // Second mount immediately after out-of-band run creation (simulates navigating to Runs)
+    const second = renderHook(() => useProjectRunsQuery('billing'), { wrapper });
+    await waitFor(() => expect(second.result.current.data).toEqual([pendingRun]));
+    expect(runsSpy).toHaveBeenCalledTimes(2);
+  });
 });

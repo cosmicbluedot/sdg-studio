@@ -30,6 +30,82 @@ public class MaskingConfig {
         IGNORE_FKS
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class WatermarkConfig {
+        private String column;
+        private String since;
+        private String until;
+
+        public String getColumn() { return column; }
+        public void setColumn(String column) {
+            this.column = (column == null || column.isBlank()) ? null : column.trim();
+        }
+        public String getSince() { return since; }
+        public void setSince(String since) {
+            this.since = (since == null || since.isBlank()) ? null : since.trim();
+        }
+        public String getUntil() { return until; }
+        public void setUntil(String until) {
+            this.until = (until == null || until.isBlank()) ? null : until.trim();
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class CopyMaskExecutionConfig {
+        private String checkpointDir;
+        private Integer checkpointIntervalRows = 50_000;
+        private Integer queryTimeoutSeconds = 0;
+        private Integer deleteChunkSize = 50_000;
+        private String incrementalColumn;
+        private String since;
+        private String until;
+        private Map<String, WatermarkConfig> tableWatermarks = new LinkedHashMap<>();
+        private boolean resumeRecreateNoPk = false;
+        private boolean upsertOnResume = true;
+
+        public String getCheckpointDir() { return checkpointDir; }
+        public void setCheckpointDir(String checkpointDir) {
+            this.checkpointDir = (checkpointDir == null || checkpointDir.isBlank()) ? null : checkpointDir.trim();
+        }
+        public Integer getCheckpointIntervalRows() { return checkpointIntervalRows; }
+        public int effectiveCheckpointIntervalRows() {
+            return checkpointIntervalRows == null || checkpointIntervalRows <= 0 ? 50_000 : checkpointIntervalRows;
+        }
+        public void setCheckpointIntervalRows(Integer checkpointIntervalRows) { this.checkpointIntervalRows = checkpointIntervalRows; }
+        public Integer getQueryTimeoutSeconds() { return queryTimeoutSeconds; }
+        public int effectiveQueryTimeoutSeconds() {
+            return queryTimeoutSeconds == null || queryTimeoutSeconds < 0 ? 0 : queryTimeoutSeconds;
+        }
+        public void setQueryTimeoutSeconds(Integer queryTimeoutSeconds) { this.queryTimeoutSeconds = queryTimeoutSeconds; }
+        public Integer getDeleteChunkSize() { return deleteChunkSize; }
+        public int effectiveDeleteChunkSize() {
+            return deleteChunkSize == null || deleteChunkSize <= 0 ? 50_000 : deleteChunkSize;
+        }
+        public void setDeleteChunkSize(Integer deleteChunkSize) { this.deleteChunkSize = deleteChunkSize; }
+        public String getIncrementalColumn() { return incrementalColumn; }
+        public void setIncrementalColumn(String incrementalColumn) {
+            this.incrementalColumn = (incrementalColumn == null || incrementalColumn.isBlank()) ? null : incrementalColumn.trim();
+        }
+        public String getSince() { return since; }
+        public void setSince(String since) {
+            this.since = (since == null || since.isBlank()) ? null : since.trim();
+        }
+        public String getUntil() { return until; }
+        public void setUntil(String until) {
+            this.until = (until == null || until.isBlank()) ? null : until.trim();
+        }
+        public Map<String, WatermarkConfig> getTableWatermarks() {
+            return tableWatermarks == null ? Map.of() : tableWatermarks;
+        }
+        public void setTableWatermarks(Map<String, WatermarkConfig> tableWatermarks) {
+            this.tableWatermarks = tableWatermarks == null ? new LinkedHashMap<>() : tableWatermarks;
+        }
+        public boolean isResumeRecreateNoPk() { return resumeRecreateNoPk; }
+        public void setResumeRecreateNoPk(boolean resumeRecreateNoPk) { this.resumeRecreateNoPk = resumeRecreateNoPk; }
+        public boolean isUpsertOnResume() { return upsertOnResume; }
+        public void setUpsertOnResume(boolean upsertOnResume) { this.upsertOnResume = upsertOnResume; }
+    }
+
     private FkHandlingMode fkMode = FkHandlingMode.FK_COHERENT;
     private boolean revalidateConstraints = false;
     private boolean preserveSourceIds = true;
@@ -48,6 +124,7 @@ public class MaskingConfig {
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     private Map<String, Map<String, String>> exemptions = new LinkedHashMap<>();
     private SubsetConfig subset;
+    private CopyMaskExecutionConfig execution;
 
     public FkHandlingMode getFkMode() {
         return fkMode == null ? FkHandlingMode.FK_COHERENT : fkMode;
@@ -162,5 +239,13 @@ public class MaskingConfig {
 
     public void setSubset(SubsetConfig subset) {
         this.subset = subset;
+    }
+
+    public CopyMaskExecutionConfig getExecution() {
+        return execution;
+    }
+
+    public void setExecution(CopyMaskExecutionConfig execution) {
+        this.execution = execution;
     }
 }

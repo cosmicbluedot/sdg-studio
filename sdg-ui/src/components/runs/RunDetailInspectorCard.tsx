@@ -3,6 +3,7 @@ import { useReducedMotion } from '@mantine/hooks';
 import { Check, Copy, FileSpreadsheet, Play, ShieldAlert } from 'lucide-react';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { formatRunTitle, isCopyMaskRun, type RunStatusResponse } from '../../types';
+import { RunApprovalBanner } from './RunApprovalBanner';
 import { RunDownloadsPanel, RunHeaderActionButtons, RunRollbackPanel } from './RunArtifactsAndModals';
 import { RunStatusBadge } from './RunHistoryList';
 import { RunQualityReport } from './RunQualityReport';
@@ -14,12 +15,16 @@ export interface RunDetailInspectorCardProps {
   selectedRun: RunStatusResponse | null;
   runNumber: number;
   canRun: boolean;
+  canApprove?: boolean;
+  currentUserId?: string | null;
+  currentUserEmail?: string | null;
   previewLoadingPath: string | null;
   rollingBack: boolean;
   throughputHistoryRef?: RefObject<Float64Array>;
   getThroughputSamples?: () => number[];
   throughputSamples?: readonly number[];
   onCancelRun: (runId: string) => void;
+  onRunUpdated?: (updated: RunStatusResponse) => void;
   onInspectArtifact: (runId: string, path: string) => void;
   onOpenSqlWorkbench?: (runId: string, path: string) => void;
   onRollback: (run: RunStatusResponse) => void;
@@ -30,12 +35,16 @@ export function RunDetailInspectorCard({
   selectedRun,
   runNumber,
   canRun,
+  canApprove,
+  currentUserId,
+  currentUserEmail,
   previewLoadingPath,
   rollingBack,
   throughputHistoryRef: _throughputHistoryRef,
   getThroughputSamples,
   throughputSamples,
   onCancelRun,
+  onRunUpdated,
   onInspectArtifact,
   onOpenSqlWorkbench,
   onRollback,
@@ -237,6 +246,14 @@ export function RunDetailInspectorCard({
                 </Stack>
               );
             })()}
+
+          <RunApprovalBanner
+            run={selectedRun}
+            currentUserId={currentUserId}
+            currentUserEmail={currentUserEmail}
+            canApprove={canApprove}
+            onRunUpdated={onRunUpdated}
+          />
 
           {selectedRun.error && (
             <Alert color="red" title="Run Failed">

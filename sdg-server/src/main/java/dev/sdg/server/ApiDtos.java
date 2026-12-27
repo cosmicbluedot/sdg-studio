@@ -184,8 +184,38 @@ public final class ApiDtos {
             Map<String, Map<String, dev.sdg.core.config.FpeColumnConfig>> fpeOptions,
             BulkLoadMode bulkLoadMode,
             Boolean allowLocalInfile,
-            Boolean generateBulkScripts
-    ) {}
+            Boolean generateBulkScripts,
+            dev.sdg.core.config.SubsetConfig.SubsetExecutionMode executionMode,
+            Boolean resume,
+            String resumeRunId,
+            String incrementalColumn,
+            String since,
+            Boolean requireApproval,
+            String approvalReason,
+            Integer queryTimeoutSeconds
+    ) {
+        public CopyMaskRequest(
+                String sourceDataSourceId, String sourceJdbcUrl, String sourceUsername, String sourcePassword,
+                DialectType sourceDialect, String targetJdbcUrl, String targetUsername, String targetPassword,
+                JdbcBatchExporter.LoadMode targetLoadMode, Boolean allowProdOverride, Boolean allowSameDatabase,
+                dev.sdg.core.config.MaskingConfig.FkHandlingMode fkMode, Boolean revalidateConstraints,
+                Boolean preserveSourceIds, List<ExportFormat> formats, Long seed, String maskSecret,
+                Integer maxRowsPerTable, Integer batchCommitSize, Integer parallelism,
+                List<String> includedTables, Map<String, String> tableWhereClauses,
+                Map<String, Integer> tableRowLimits,
+                Map<String, Map<String, dev.sdg.core.generator.DataMasker.MaskStrategy>> masksByTable,
+                dev.sdg.core.config.SubsetConfig subset,
+                Map<String, Map<String, dev.sdg.core.config.FpeColumnConfig>> fpeOptions,
+                BulkLoadMode bulkLoadMode, Boolean allowLocalInfile, Boolean generateBulkScripts
+        ) {
+            this(sourceDataSourceId, sourceJdbcUrl, sourceUsername, sourcePassword, sourceDialect,
+                    targetJdbcUrl, targetUsername, targetPassword, targetLoadMode, allowProdOverride,
+                    allowSameDatabase, fkMode, revalidateConstraints, preserveSourceIds, formats, seed,
+                    maskSecret, maxRowsPerTable, batchCommitSize, parallelism, includedTables,
+                    tableWhereClauses, tableRowLimits, masksByTable, subset, fpeOptions, bulkLoadMode,
+                    allowLocalInfile, generateBulkScripts, null, null, null, null, null, null, null, null);
+        }
+    }
 
     public record CopyMaskPreviewRequest(
             String sourceDataSourceId,
@@ -317,86 +347,67 @@ public final class ApiDtos {
             String parquetCompression,
             Boolean parquetLogicalTypes,
             Boolean noManifest,
-            ChaosConfig chaosConfig
+            ChaosConfig chaosConfig,
+            Boolean requireApproval,
+            String approvalReason
     ) {
         public static GenerateRequest empty() {
             return new GenerateRequest(
                     null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
 
         public GenerateRequest(
-                List<ExportFormat> formats,
-                Long seedOverride,
-                String jdbcUrl,
-                String username,
-                String password,
-                JdbcBatchExporter.LoadMode loadMode,
-                Boolean allowProdOverride,
-                Boolean introspectLive,
-                List<String> schemas,
-                Map<String, JdbcTargetSpec> jdbcTargets,
-                List<String> subsetTables,
-                Boolean includeChildTables,
-                BulkLoadMode bulkLoadMode,
-                Boolean allowLocalInfile,
+                List<ExportFormat> formats, Long seedOverride, String jdbcUrl, String username, String password,
+                JdbcBatchExporter.LoadMode loadMode, Boolean allowProdOverride, Boolean introspectLive,
+                List<String> schemas, Map<String, JdbcTargetSpec> jdbcTargets, List<String> subsetTables,
+                Boolean includeChildTables, BulkLoadMode bulkLoadMode, Boolean allowLocalInfile,
+                Boolean generateBulkScripts, Boolean provisionMissingTables, Integer workers,
+                String parquetCompression, Boolean parquetLogicalTypes, Boolean noManifest, ChaosConfig chaosConfig
+        ) {
+            this(formats, seedOverride, jdbcUrl, username, password, loadMode, allowProdOverride,
+                    introspectLive, schemas, jdbcTargets, subsetTables, includeChildTables,
+                    bulkLoadMode, allowLocalInfile, generateBulkScripts, provisionMissingTables,
+                    workers, parquetCompression, parquetLogicalTypes, noManifest, chaosConfig, null, null);
+        }
+
+        public GenerateRequest(
+                List<ExportFormat> formats, Long seedOverride, String jdbcUrl, String username, String password,
+                JdbcBatchExporter.LoadMode loadMode, Boolean allowProdOverride, Boolean introspectLive,
+                List<String> schemas, Map<String, JdbcTargetSpec> jdbcTargets, List<String> subsetTables,
+                Boolean includeChildTables, BulkLoadMode bulkLoadMode, Boolean allowLocalInfile,
                 Boolean generateBulkScripts
         ) {
             this(formats, seedOverride, jdbcUrl, username, password, loadMode, allowProdOverride,
                     introspectLive, schemas, jdbcTargets, subsetTables, includeChildTables,
-                    bulkLoadMode, allowLocalInfile, generateBulkScripts, null, null, null, null, null, null);
+                    bulkLoadMode, allowLocalInfile, generateBulkScripts, null, null, null, null, null, null, null, null);
         }
 
         public GenerateRequest(
-                List<ExportFormat> formats,
-                Long seedOverride,
-                String jdbcUrl,
-                String username,
-                String password,
-                JdbcBatchExporter.LoadMode loadMode,
-                Boolean allowProdOverride,
-                Boolean introspectLive,
-                List<String> schemas,
-                Map<String, JdbcTargetSpec> jdbcTargets,
-                List<String> subsetTables,
-                Boolean includeChildTables,
-                BulkLoadMode bulkLoadMode,
-                Boolean allowLocalInfile,
-                Boolean generateBulkScripts,
-                Boolean provisionMissingTables
+                List<ExportFormat> formats, Long seedOverride, String jdbcUrl, String username, String password,
+                JdbcBatchExporter.LoadMode loadMode, Boolean allowProdOverride, Boolean introspectLive,
+                List<String> schemas, Map<String, JdbcTargetSpec> jdbcTargets, List<String> subsetTables,
+                Boolean includeChildTables, BulkLoadMode bulkLoadMode, Boolean allowLocalInfile,
+                Boolean generateBulkScripts, Boolean provisionMissingTables
         ) {
             this(formats, seedOverride, jdbcUrl, username, password, loadMode, allowProdOverride,
                     introspectLive, schemas, jdbcTargets, subsetTables, includeChildTables,
                     bulkLoadMode, allowLocalInfile, generateBulkScripts, provisionMissingTables,
-                    null, null, null, null, null);
+                    null, null, null, null, null, null, null);
         }
 
         public GenerateRequest(
-                List<ExportFormat> formats,
-                Long seedOverride,
-                String jdbcUrl,
-                String username,
-                String password,
-                JdbcBatchExporter.LoadMode loadMode,
-                Boolean allowProdOverride,
-                Boolean introspectLive,
-                List<String> schemas,
-                Map<String, JdbcTargetSpec> jdbcTargets,
-                List<String> subsetTables,
-                Boolean includeChildTables,
-                BulkLoadMode bulkLoadMode,
-                Boolean allowLocalInfile,
-                Boolean generateBulkScripts,
-                Boolean provisionMissingTables,
-                Integer workers,
-                String parquetCompression,
-                Boolean parquetLogicalTypes,
-                Boolean noManifest
+                List<ExportFormat> formats, Long seedOverride, String jdbcUrl, String username, String password,
+                JdbcBatchExporter.LoadMode loadMode, Boolean allowProdOverride, Boolean introspectLive,
+                List<String> schemas, Map<String, JdbcTargetSpec> jdbcTargets, List<String> subsetTables,
+                Boolean includeChildTables, BulkLoadMode bulkLoadMode, Boolean allowLocalInfile,
+                Boolean generateBulkScripts, Boolean provisionMissingTables, Integer workers,
+                String parquetCompression, Boolean parquetLogicalTypes, Boolean noManifest
         ) {
             this(formats, seedOverride, jdbcUrl, username, password, loadMode, allowProdOverride,
                     introspectLive, schemas, jdbcTargets, subsetTables, includeChildTables,
                     bulkLoadMode, allowLocalInfile, generateBulkScripts, provisionMissingTables,
-                    workers, parquetCompression, parquetLogicalTypes, noManifest, null);
+                    workers, parquetCompression, parquetLogicalTypes, noManifest, null, null, null);
         }
     }
 
@@ -436,63 +447,58 @@ public final class ApiDtos {
             long estimatedTargetRows,
             int completedTables,
             int totalTables,
-            QualityReport.ChaosManifest chaosManifest
+            QualityReport.ChaosManifest chaosManifest,
+            boolean approvalRequired,
+            String approvalReason,
+            String requestedByUserId,
+            String approvedBy,
+            Instant approvedAt,
+            String rejectionReason,
+            boolean artifactsExpired
     ) {
         public RunStatusResponse(
-                String runId,
-                String workspace,
-                String triggeredBy,
-                String status,
-                Instant startedAt,
-                Instant finishedAt,
-                List<ExportFormat> formats,
-                String currentTable,
-                long rowsEmitted,
-                boolean hasManifest,
-                List<String> manifestDataSources,
-                List<String> exportedFiles,
-                List<ExportedFileInfo> fileDetails,
-                QualityReport qualityReport,
-                Map<String, Long> postLoadCounts,
-                CopyMaskAudit copyMaskAudit,
-                BulkLoadReport bulkLoadReport,
-                String error
+                String runId, String workspace, String triggeredBy, String status, Instant startedAt, Instant finishedAt,
+                List<ExportFormat> formats, String currentTable, long rowsEmitted, boolean hasManifest,
+                List<String> manifestDataSources, List<String> exportedFiles, List<ExportedFileInfo> fileDetails,
+                QualityReport qualityReport, Map<String, Long> postLoadCounts, CopyMaskAudit copyMaskAudit,
+                BulkLoadReport bulkLoadReport, String error
         ) {
             this(runId, workspace, triggeredBy, status, startedAt, finishedAt, formats,
                     currentTable, rowsEmitted, hasManifest, manifestDataSources,
                     exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit,
                     bulkLoadReport, error, 0L, 0, 0,
-                    qualityReport != null ? qualityReport.chaosManifest() : null);
+                    qualityReport != null ? qualityReport.chaosManifest() : null,
+                    false, null, null, null, null, null, false);
         }
 
         public RunStatusResponse(
-                String runId,
-                String workspace,
-                String triggeredBy,
-                String status,
-                Instant startedAt,
-                Instant finishedAt,
-                List<ExportFormat> formats,
-                String currentTable,
-                long rowsEmitted,
-                boolean hasManifest,
-                List<String> manifestDataSources,
-                List<String> exportedFiles,
-                List<ExportedFileInfo> fileDetails,
-                QualityReport qualityReport,
-                Map<String, Long> postLoadCounts,
-                CopyMaskAudit copyMaskAudit,
-                BulkLoadReport bulkLoadReport,
-                String error,
-                long estimatedTargetRows,
-                int completedTables,
-                int totalTables
+                String runId, String workspace, String triggeredBy, String status, Instant startedAt, Instant finishedAt,
+                List<ExportFormat> formats, String currentTable, long rowsEmitted, boolean hasManifest,
+                List<String> manifestDataSources, List<String> exportedFiles, List<ExportedFileInfo> fileDetails,
+                QualityReport qualityReport, Map<String, Long> postLoadCounts, CopyMaskAudit copyMaskAudit,
+                BulkLoadReport bulkLoadReport, String error, long estimatedTargetRows, int completedTables, int totalTables
         ) {
             this(runId, workspace, triggeredBy, status, startedAt, finishedAt, formats,
                     currentTable, rowsEmitted, hasManifest, manifestDataSources,
                     exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit,
                     bulkLoadReport, error, estimatedTargetRows, completedTables, totalTables,
-                    qualityReport != null ? qualityReport.chaosManifest() : null);
+                    qualityReport != null ? qualityReport.chaosManifest() : null,
+                    false, null, null, null, null, null, false);
+        }
+
+        public RunStatusResponse(
+                String runId, String workspace, String triggeredBy, String status, Instant startedAt, Instant finishedAt,
+                List<ExportFormat> formats, String currentTable, long rowsEmitted, boolean hasManifest,
+                List<String> manifestDataSources, List<String> exportedFiles, List<ExportedFileInfo> fileDetails,
+                QualityReport qualityReport, Map<String, Long> postLoadCounts, CopyMaskAudit copyMaskAudit,
+                BulkLoadReport bulkLoadReport, String error, long estimatedTargetRows, int completedTables,
+                int totalTables, QualityReport.ChaosManifest chaosManifest
+        ) {
+            this(runId, workspace, triggeredBy, status, startedAt, finishedAt, formats,
+                    currentTable, rowsEmitted, hasManifest, manifestDataSources,
+                    exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit,
+                    bulkLoadReport, error, estimatedTargetRows, completedTables, totalTables, chaosManifest,
+                    false, null, null, null, null, null, false);
         }
     }
 

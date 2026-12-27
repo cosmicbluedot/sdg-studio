@@ -2,6 +2,7 @@ package dev.sdg.server;
 
 import dev.sdg.core.safety.ProductionGuard;
 import dev.sdg.core.security.JdbcSecurityValidator;
+import dev.sdg.server.jobs.QuotaExceededException;
 import dev.sdg.server.storage.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
@@ -10,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -51,6 +53,23 @@ public class GlobalExceptionHandler {
         pd.setProperty("currentVersion", ex.currentVersion());
         pd.setProperty("expectedVersion", ex.expectedVersion());
         return respond(HttpStatus.CONFLICT, pd);
+    }
+
+    @ExceptionHandler(QuotaExceededException.class)
+    public ResponseEntity<ProblemDetail> handleQuotaExceeded(QuotaExceededException ex, HttpServletRequest request) {
+        String safeMsg = JdbcSecurityValidator.sanitizeErrorMessage(ex.getMessage());
+        log.warn("Run concurrency quota exceeded: {}", safeMsg);
+        ProblemDetail pd = problem(HttpStatus.TOO_MANY_REQUESTS, "quota_exceeded", "Too Many Requests", safeMsg, request);
+        pd.setProperty("scope", ex.scope());
+        pd.setProperty("active", ex.active());
+        pd.setProperty("limit", ex.limit());
+        if (ex.projectName() != null) {
+            pd.setProperty("project", ex.projectName());
+        }
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.retryAfterSeconds()))
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(pd);
     }
 
     @ExceptionHandler(ProductionGuard.ProductionSafetyException.class)

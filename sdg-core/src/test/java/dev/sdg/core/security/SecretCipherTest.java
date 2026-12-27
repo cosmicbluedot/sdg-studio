@@ -8,6 +8,8 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
+import java.util.HexFormat;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -119,6 +121,74 @@ class SecretCipherTest {
         assertThatThrownBy(() -> cipher.decrypt("enc:v2:k1:!!!not-base64!!!", "p:1"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Malformed");
+    }
+
+    @Test
+    void supportsMultiKeyRotationDecryptingRetiredKeysAndLegacyV1Ciphertexts() throws Exception {
+        byte[] key1 = new byte[32];
+        byte[] key2 = new byte[32];
+        for (int i = 0; i < 32; i++) {
+            key1[i] = (byte) (i + 1);
+            key2[i] = (byte) (i + 101);
+        }
+        SecretCipher v1Ring = SecretCipher.fromKeyring("k-2025", Map.of("k-2025", key1));
+        String ctOld = v1Ring.encrypt("retired-db-secret", "proj:db");
+        String legacyV1 = encryptLegacyV1(key1, "legacy-v1-secret", "proj:db");
+        assertThat(ctOld).startsWith("enc:v2:k-2025:");
+
+        // Rotate active key to k-2026 while retaining k-2025 for decryption
+        SecretCipher rotated = SecretCipher.fromKeyring("k-2026", Map.of("k-2025", key1, "k-2026", key2));
+        assertThat(rotated.keyId()).isEqualTo("k-2026");
+        assertThat(rotated.keyIds()).containsExactlyInAnyOrder("k-2025", "k-2026");
+
+        String ctNew = rotated.encrypt("active-db-secret", "proj:db");
+        assertThat(ctNew).startsWith("enc:v2:k-2026:");
+        assertThat(rotated.decrypt(ctNew, "proj:db")).isEqualTo("active-db-secret");
+        assertThat(rotated.decrypt(ctOld, "proj:db")).isEqualTo("retired-db-secret");
+        assertThat(rotated.decrypt(legacyV1, "proj:db")).isEqualTo("legacy-v1-secret");
+
+        // Keyring spec parser supports base64:, hex:, raw base64, and passphrase:
+        String spec = "k-2026=hex:" + HexFormat.of().formatHex(key2)
+                + ",k-2025=base64:" + Base64.getEncoder().encodeToString(key1)
+                + ",k-raw=" + Base64.getEncoder().encodeToString(key1);
+        SecretCipher fromSpec = SecretCipher.fromKeyringSpec(spec);
+        assertThat(fromSpec.keyId()).isEqualTo("k-2026");
+        assertThat(fromSpec.decrypt(ctOld, "proj:db")).isEqualTo("retired-db-secret");
+        assertThat(fromSpec.decrypt(ctNew, "proj:db")).isEqualTo("active-db-secret");
+
+        assertThatThrownBy(() -> rotated.decrypt("enc:v2:missing-kid:" + Base64.getEncoder().encodeToString(new byte[36]), "proj:db"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("unknown key id");
+        assertThatThrownBy(() -> SecretCipher.fromKeyringSpec("bad-entry-without-equals"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> SecretCipher.fromKeyringSpec("k1=base64:AAAA"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> SecretCipher.fromKeyring("missing", Map.of("k-2025", key1)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        // Additional keyring edge branches: empty/blank, duplicate, passphrase:, hex mismatch, config fallback
+        assertThat(SecretCipher.fromKeyringSpec("   ").isEnabled()).isFalse();
+        assertThat(SecretCipher.fromConfigOrEnv("fallback-passphrase", "").keyId())
+                .isEqualTo(SecretCipher.DEFAULT_KEY_ID);
+        assertThat(SecretCipher.fromConfigOrEnv("ignored", "k-p=passphrase:my-passphrase").keyId())
+                .isEqualTo("k-p");
+        assertThatThrownBy(() -> SecretCipher.fromKeyring("", Map.of("k1", key1)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> SecretCipher.fromKeyring("k1", Map.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> SecretCipher.fromKeyring("k1", Map.of("k1", new byte[16])))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> SecretCipher.fromKeyringSpec("k1=hex:deadbeef"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> SecretCipher.fromKeyringSpec("k1=base64:" + Base64.getEncoder().encodeToString(key1)
+                + ";k1=base64:" + Base64.getEncoder().encodeToString(key2)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        // Legacy enc:v1 encrypted with key1 decrypts even when key2 is active in keyring
+        SecretCipher rotatedV1 = SecretCipher.fromKeyring("k-2026", Map.of("k-2026", key2, "k-2025", key1));
+        assertThat(rotatedV1.decrypt(legacyV1, "proj:db")).isEqualTo("legacy-v1-secret");
+        assertThatThrownBy(() -> rotatedV1.decrypt(legacyV1, "wrong-aad"))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     private static String encryptLegacyV1(byte[] rawKey, String plaintext, String aad) throws Exception {

@@ -48,6 +48,8 @@ interface RunPanelProps {
   onUpdateDraftConfig?: (next: ProjectConfig) => void;
   canRun?: boolean;
   canEdit?: boolean;
+  currentUserId?: string | null;
+  currentUserEmail?: string | null;
   hasUnsavedChanges?: boolean;
   onSaveDraft?: () => Promise<void>;
   validationIssues?: ValidationIssue[];
@@ -67,6 +69,8 @@ export function RunPanel({
   onUpdateDraftConfig,
   canRun = true,
   canEdit = false,
+  currentUserId = null,
+  currentUserEmail = null,
   hasUnsavedChanges = false,
   onSaveDraft,
   validationIssues = [],
@@ -121,11 +125,10 @@ export function RunPanel({
   const [pendingRollbackRun, setPendingRollbackRun] = useState<RunStatusResponse | null>(null);
   const { subscribe, throughputHistoryRef, getThroughputSamples } = useRunStream(workspace);
 
-  // In-browser artifact file preview modal & SQL Workbench
+  // In-browser artifact preview modal & SQL Workbench
   const [previewFile, setPreviewFile] = useState<ArtifactPreviewFile | null>(null);
   const [previewLoadingPath, setPreviewLoadingPath] = useState<string | null>(null);
   const [workbenchTarget, setWorkbenchTarget] = useState<{ runId: string; filePath: string } | null>(null);
-
   const effectiveSources: DataSourceConfig[] =
     dataSources.length > 0
       ? dataSources
@@ -230,6 +233,13 @@ export function RunPanel({
       message: `Copied credentials from ${effectiveSources[0].name} to all databases.`,
       color: 'indigo',
     });
+  }
+
+  function applyRunUpdate(updated: RunStatusResponse, invalidate = false) {
+    queryClient.setQueryData<RunStatusResponse[]>(queryKeys.projectRuns(workspace), (prev = []) =>
+      prev.map((r) => (r.runId === updated.runId ? updated : r))
+    );
+    if (invalidate) void queryClient.invalidateQueries({ queryKey: queryKeys.projectRuns(workspace) });
   }
 
   async function handleInspectArtifact(runId: string, path: string) {
@@ -348,11 +358,7 @@ export function RunPanel({
       setStreamingRunId(created.runId);
 
       subscribe(created.runId, {
-        onUpdate: (update) => {
-          queryClient.setQueryData<RunStatusResponse[]>(queryKeys.projectRuns(workspace), (prev = []) =>
-            prev.map((r) => (r.runId === update.runId ? update : r))
-          );
-        },
+        onUpdate: (update) => applyRunUpdate(update),
         onTerminal: (update) => {
           setStreamingRunId((prev) => (prev === update.runId ? null : prev));
           void queryClient.invalidateQueries({ queryKey: queryKeys.projectRuns(workspace) });
@@ -401,10 +407,7 @@ export function RunPanel({
   async function handleCancelRun(runId: string) {
     try {
       const updated = await api.cancelRun(runId);
-      queryClient.setQueryData<RunStatusResponse[]>(queryKeys.projectRuns(workspace), (prev = []) =>
-        prev.map((r) => (r.runId === updated.runId ? updated : r))
-      );
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projectRuns(workspace) });
+      applyRunUpdate(updated, true);
       notifications.show({
         title: 'Cancellation requested',
         message: `Stopping ${runId}.`,
@@ -492,11 +495,14 @@ export function RunPanel({
             selectedRun={selectedRun}
             runNumber={selectedRunNumber}
             canRun={canRun}
+            currentUserId={currentUserId}
+            currentUserEmail={currentUserEmail}
             previewLoadingPath={previewLoadingPath}
             rollingBack={rollingBack}
             throughputHistoryRef={selectedRun?.runId === streamingRunId ? throughputHistoryRef : undefined}
             getThroughputSamples={selectedRun?.runId === streamingRunId ? getThroughputSamples : undefined}
             onCancelRun={(runId) => void handleCancelRun(runId)}
+            onRunUpdated={(updated) => applyRunUpdate(updated, true)}
             onInspectArtifact={(runId, path) => void handleInspectArtifact(runId, path)}
             onOpenSqlWorkbench={(runId, filePath) => setWorkbenchTarget({ runId, filePath })}
             onRollback={(r) => setPendingRollbackRun(r)}

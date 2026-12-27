@@ -9,7 +9,11 @@ import dev.sdg.core.schema.SchemaDriftAnalyzer;
 import dev.sdg.core.schema.SchemaDriftHealer;
 import dev.sdg.core.schema.TableId;
 import dev.sdg.core.vending.LocalSliceVendor;
+import dev.sdg.exporters.JdbcCopyAndMaskRunner;
 import dev.sdg.exporters.LocalSliceFormatter;
+import dev.sdg.exporters.RelationalSubsetResolver;
+import dev.sdg.exporters.copymask.CopyMaskCheckpointStore;
+import dev.sdg.exporters.copymask.FileCheckpointStore;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -83,7 +87,11 @@ class NativeReflectConfigCoverageTest {
                 SchemaDriftAnalyzer.class,
                 SchemaDiff.class,
                 TableId.class,
-                McpModels.class
+                McpModels.class,
+                CopyMaskCheckpointStore.class,
+                FileCheckpointStore.class,
+                RelationalSubsetResolver.SubsetEstimate.class,
+                JdbcCopyAndMaskRunner.CopyMaskSummary.class
         );
 
         List<String> missing = new ArrayList<>();
