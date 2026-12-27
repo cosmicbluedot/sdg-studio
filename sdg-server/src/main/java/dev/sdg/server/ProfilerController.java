@@ -2,8 +2,8 @@ package dev.sdg.server;
 
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ValidationIssue;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
-import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.parser.JdbcSchemaIntrospector;
 import dev.sdg.core.profiler.CsvProfileExtractor;
 import dev.sdg.core.profiler.PiiClassifier;
@@ -113,9 +113,9 @@ public class ProfilerController {
         WorkspaceService.WorkspaceContext ctx = workspaceService.loadWorkspaceContext(
                 name, req.configOverride(), Permission.SCHEMA_EDIT
         );
-        DialectType effectiveDialect = connReq.dialect() != null
+        DialectId effectiveDialect = connReq.dialect() != null
                 ? connReq.dialect()
-                : DialectRegistry.detectFromJdbcUrl(connReq.jdbcUrl());
+                : DialectRegistry.detectDialectIdFromJdbcUrl(connReq.jdbcUrl());
         StatisticalProfile.PrivacySettings privacy = normalizeForServerProfiling(req.privacy());
 
         SchemaModel introspected;

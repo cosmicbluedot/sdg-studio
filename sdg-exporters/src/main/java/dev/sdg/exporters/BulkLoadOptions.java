@@ -1,5 +1,6 @@
 package dev.sdg.exporters;
 
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectType;
 
 import java.util.Locale;
@@ -40,6 +41,10 @@ public record BulkLoadOptions(
      * always binds an in-memory {@code InputStream} rather than reading local filesystem paths).</p>
      */
     public static String optimizeJdbcUrl(String jdbcUrl, DialectType dialect, BulkLoadOptions options) {
+        return optimizeJdbcUrlForDialect(jdbcUrl, dialect == null ? null : DialectId.from(dialect), options);
+    }
+
+    public static String optimizeJdbcUrlForDialect(String jdbcUrl, DialectId dialect, BulkLoadOptions options) {
         if (jdbcUrl == null || jdbcUrl.isBlank() || dialect == null) {
             return jdbcUrl;
         }
@@ -48,17 +53,17 @@ public record BulkLoadOptions(
         if (lower.startsWith("jdbc:h2:")) {
             return jdbcUrl;
         }
-        return switch (dialect) {
-            case POSTGRESQL -> appendQueryParam(jdbcUrl, "reWriteBatchedInserts", "true");
-            case MYSQL -> {
+        return switch (dialect.id()) {
+            case "POSTGRESQL", "COCKROACHDB" -> appendQueryParam(jdbcUrl, "reWriteBatchedInserts", "true");
+            case "MYSQL", "MARIADB" -> {
                 String out = appendQueryParam(jdbcUrl, "rewriteBatchedStatements", "true");
                 if (opts.allowLocalInfile() && opts.mode() != BulkLoadMode.JDBC_BATCH) {
                     out = appendQueryParam(out, "allowLoadLocalInfile", "true");
                 }
                 yield out;
             }
-            case SQL_SERVER -> appendSemicolonParam(jdbcUrl, "useBulkCopyForBatchInsert", "true");
-            case ORACLE, DB2_LUW, DB2_ZOS, GENERIC -> jdbcUrl;
+            case "SQL_SERVER" -> appendSemicolonParam(jdbcUrl, "useBulkCopyForBatchInsert", "true");
+            default -> jdbcUrl;
         };
     }
 
@@ -66,12 +71,16 @@ public record BulkLoadOptions(
      * Returns {@code true} when the given JDBC URL carries a dialect-specific batch-rewriting hint.
      */
     public static boolean isTunedJdbcUrl(String jdbcUrl, DialectType dialect) {
+        return isTunedJdbcUrlForDialect(jdbcUrl, dialect == null ? null : DialectId.from(dialect));
+    }
+
+    public static boolean isTunedJdbcUrlForDialect(String jdbcUrl, DialectId dialect) {
         if (jdbcUrl == null || dialect == null) return false;
         String lower = jdbcUrl.toLowerCase(Locale.ROOT);
-        return switch (dialect) {
-            case POSTGRESQL -> lower.contains("rewritebatchedinserts=true");
-            case MYSQL -> lower.contains("rewritebatchedstatements=true");
-            case SQL_SERVER -> lower.contains("usebulkcopyforbatchinsert=true");
+        return switch (dialect.id()) {
+            case "POSTGRESQL", "COCKROACHDB" -> lower.contains("rewritebatchedinserts=true");
+            case "MYSQL", "MARIADB" -> lower.contains("rewritebatchedstatements=true");
+            case "SQL_SERVER" -> lower.contains("usebulkcopyforbatchinsert=true");
             default -> false;
         };
     }

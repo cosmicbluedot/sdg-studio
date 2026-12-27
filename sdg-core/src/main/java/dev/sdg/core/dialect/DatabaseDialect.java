@@ -10,24 +10,38 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collection;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 /**
- * Pluggable SPI encapsulating SQL dialect quirks across DB2 z/OS, DB2 LUW, SQL Server,
- * PostgreSQL, MySQL, and Oracle.
+ * Pluggable SPI encapsulating SQL dialect behavior across built-in, Tier-A, and external plugin engines.
  */
 @PublicApi
 public interface DatabaseDialect {
 
-    DialectType type();
+    default DialectId dialectId() {
+        return DialectId.from(type());
+    }
+
+    default DialectCapabilities capabilities() {
+        return DialectCapabilities.defaults();
+    }
+
+    default DialectType type() {
+        return dialectId().toLegacyTypeOrGeneric();
+    }
 
     default String defaultSchema() {
         return null;
     }
 
     default String quoteIdentifier(String identifier) {
-        return "\"" + identifier.replace("\"", "\"\"") + "\"";
+        DialectCapabilities caps = capabilities();
+        String open = caps.identifierQuoteOpen();
+        String close = caps.identifierQuoteClose();
+        return open + identifier.replace(close, close + close) + close;
     }
 
     default String formatTableName(TableId tableId) {
@@ -50,18 +64,33 @@ public interface DatabaseDialect {
      */
     default LogicalType mapSqlType(String rawTypeName) {
         if (rawTypeName == null) return LogicalType.STRING;
-        String upper = rawTypeName.trim().toUpperCase(Locale.ROOT)
+        String trimmed = rawTypeName.trim();
+        String upper = trimmed.toUpperCase(Locale.ROOT)
                 .replaceAll("\\s*\\(\\s*\\)", "")
                 .replaceAll("\\s+(UNSIGNED|IDENTITY)$", "")
                 .trim();
+
+        if (upper.endsWith("[]") || upper.equals("ARRAY") || upper.startsWith("ARRAY<")
+                || upper.startsWith("ARRAY(") || upper.equals("LIST") || upper.startsWith("LIST<")) {
+            return LogicalType.ARRAY;
+        }
+        if (upper.equals("STRUCT") || upper.startsWith("STRUCT<") || upper.startsWith("STRUCT(")
+                || upper.startsWith("ROW(") || upper.startsWith("TUPLE(")) {
+            return LogicalType.STRUCT;
+        }
+        if (upper.equals("VECTOR") || upper.startsWith("VECTOR(")
+                || upper.matches("^(?:FLOAT|DOUBLE|REAL)\\s*\\[\\s*\\d+\\s*]$")) {
+            return LogicalType.VECTOR;
+        }
+
         return switch (upper) {
             case "CHAR", "CHARACTER", "BPCHAR", "NCHAR", "GRAPHIC" -> LogicalType.CHAR;
             case "VARCHAR", "VARCHAR2", "NVARCHAR", "NVARCHAR2", "VARGRAPHIC", "CHARACTER VARYING",
                  "TEXT", "NTEXT", "TINYTEXT", "ENUM", "SET" -> LogicalType.STRING;
             case "CLOB", "NCLOB", "LONGTEXT", "MEDIUMTEXT", "DBCLOB" -> LogicalType.CLOB;
             case "INT", "INTEGER", "SMALLINT", "TINYINT", "MEDIUMINT", "SERIAL", "SMALLSERIAL",
-                 "INT2", "INT4" -> LogicalType.INTEGER;
-            case "BIGINT", "BIGSERIAL", "INT8" -> LogicalType.BIGINT;
+                 "INT2", "INT4", "UTINYINT", "USMALLINT", "UINTEGER" -> LogicalType.INTEGER;
+            case "BIGINT", "BIGSERIAL", "INT8", "HUGEINT", "UBIGINT" -> LogicalType.BIGINT;
             case "DECIMAL", "DEC", "NUMERIC", "NUMBER", "MONEY", "SMALLMONEY" -> LogicalType.DECIMAL;
             case "FLOAT", "FLOAT4", "FLOAT8", "DOUBLE", "DOUBLE PRECISION", "REAL",
                  "BINARY_FLOAT", "BINARY_DOUBLE" -> LogicalType.DOUBLE;
@@ -102,8 +131,76 @@ public interface DatabaseDialect {
             case LocalDate d -> formatDateLiteral(d);
             case LocalTime t -> "'" + DateTimeFormatter.ISO_LOCAL_TIME.format(t) + "'";
             case LocalDateTime dt -> formatTimestampLiteral(dt);
-            default -> "'" + value.toString().replace("\u0000", "").replace("'", "''") + "'";
+            case float[] fa -> formatNumericArrayString(fa);
+            case double[] da -> formatNumericArrayString(da);
+            case Collection<?> col -> formatCollectionLiteral(col);
+            case Map<?, ?> map -> "'" + escapeSingleQuotes(toCompactJson(map)) + "'";
+            default -> "'" + escapeSingleQuotes(value.toString()) + "'";
         };
+    }
+
+    private static String escapeSingleQuotes(String raw) {
+        return raw.replace("\u0000", "").replace("'", "''");
+    }
+
+    private static String formatNumericArrayString(float[] fa) {
+        StringBuilder sb = new StringBuilder("'[");
+        for (int i = 0; i < fa.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(fa[i]);
+        }
+        return sb.append("]'").toString();
+    }
+
+    private static String formatNumericArrayString(double[] da) {
+        StringBuilder sb = new StringBuilder("'[");
+        for (int i = 0; i < da.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(da[i]);
+        }
+        return sb.append("]'").toString();
+    }
+
+    private static String formatCollectionLiteral(Collection<?> col) {
+        StringBuilder sb = new StringBuilder("[");
+        int idx = 0;
+        for (Object item : col) {
+            if (idx++ > 0) sb.append(',');
+            sb.append(toJsonValue(item));
+        }
+        sb.append(']');
+        return "'" + escapeSingleQuotes(sb.toString()) + "'";
+    }
+
+    private static String toCompactJson(Map<?, ?> map) {
+        StringBuilder sb = new StringBuilder("{");
+        int idx = 0;
+        for (Map.Entry<?, ?> e : map.entrySet()) {
+            if (idx++ > 0) sb.append(',');
+            sb.append('"').append(escapeJsonString(String.valueOf(e.getKey()))).append("\":");
+            sb.append(toJsonValue(e.getValue()));
+        }
+        return sb.append('}').toString();
+    }
+
+    private static String toJsonValue(Object v) {
+        if (v == null) return "null";
+        if (v instanceof Number || v instanceof Boolean) return v.toString();
+        if (v instanceof Map<?, ?> m) return toCompactJson(m);
+        if (v instanceof Collection<?> c) {
+            StringBuilder sb = new StringBuilder("[");
+            int i = 0;
+            for (Object item : c) {
+                if (i++ > 0) sb.append(',');
+                sb.append(toJsonValue(item));
+            }
+            return sb.append(']').toString();
+        }
+        return "\"" + escapeJsonString(v.toString()) + "\"";
+    }
+
+    private static String escapeJsonString(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     default String formatBooleanLiteral(boolean value) {
@@ -118,46 +215,22 @@ public interface DatabaseDialect {
         return "'" + DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").format(ts) + "'";
     }
 
-    /**
-     * Optional dialect-specific SQL query to inspect CHECK constraints from system catalogs.
-     * Expected result columns: TABLE_SCHEMA, TABLE_NAME, CONSTRAINT_NAME, CHECK_CLAUSE.
-     */
     default Optional<String> catalogCheckConstraintQuery() {
         return Optional.empty();
     }
 
-    /**
-     * Optional dialect-specific SQL query to inspect native database ENUM column allowed values.
-     * Expected result columns: TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, ENUM_VALUES.
-     */
     default Optional<String> catalogEnumQuery() {
         return Optional.empty();
     }
 
-    /**
-     * Optional dialect-specific SQL query to inspect system-maintained / temporal / hidden columns
-     * that must not be supplied in INSERT statements.
-     * Expected result columns: TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME.
-     */
     default Optional<String> catalogSystemMaintainedColumnsQuery() {
         return Optional.empty();
     }
 
-    /**
-     * Optional dialect-specific SQL query returning read-only temporal history tables that should be
-     * excluded from schema discovery and introspection.
-     * Expected result columns: TABLE_SCHEMA, TABLE_NAME.
-     */
     default Optional<String> catalogHistoryTablesQuery() {
         return Optional.empty();
     }
 
-    /**
-     * Optional dialect-specific SQL query returning an approximate row count from system catalog
-     * statistics without scanning the table ({@code SELECT COUNT(*)}).
-     * Expects two positional {@code ?} parameters: {@code (schema, table)} and a single numeric
-     * column ({@code estimated_rows}), returning {@code < 0} when statistics are unavailable.
-     */
     default Optional<String> catalogRowEstimateQuery() {
         return Optional.empty();
     }

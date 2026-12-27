@@ -8,8 +8,8 @@ import dev.sdg.core.config.MaskingConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
 import dev.sdg.core.config.SubsetConfig;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
-import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.DataMasker;
 import dev.sdg.core.generator.RowSink;
 import dev.sdg.core.parser.DriverLoader;
@@ -24,6 +24,7 @@ import dev.sdg.exporters.copymask.CopyMaskCheckpointStore;
 import dev.sdg.exporters.copymask.FileCheckpointStore;
 import dev.sdg.exporters.copymask.WatermarkDeltaPlanner;
 import dev.sdg.exporters.parquet.ParquetExporter;
+import org.apache.parquet.hadoop.metadata.CompressionCodecName;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.ParentCommand;
@@ -59,6 +60,8 @@ public final class CopyMaskCommand implements Callable<Integer> {
     @Option(names = "--allow-prod-override", defaultValue = "false") boolean allowProdOverride;
     @Option(names = "--allow-same-db", defaultValue = "false") boolean allowSameDb;
     @Option(names = {"-f", "--format"}, split = ",", defaultValue = "SQL") List<ExportFormat> formats;
+    @Option(names = "--plugin-format", split = ",", description = "Custom RowSinkProvider plugin format ID(s)")
+    List<String> pluginFormats;
     @Option(names = {"-o", "--output"}, defaultValue = "./output/copy-mask") Path outputDir;
     @Option(names = "--seed") Long seedOverride;
     @Option(names = "--mask-secret", description = "Masking secret (or env:VAR)") String maskSecret;
@@ -91,6 +94,7 @@ public final class CopyMaskCommand implements Callable<Integer> {
     @Override
     public Integer call() throws Exception {
         CliContext ctx = parent.ctx;
+        ctx.ensurePluginsLoaded();
         if (driversDir != null) DriverLoader.loadDriversFromDirectory(driversDir);
         JdbcSecurityValidator.validateJdbcUrl(sourceUrl);
         if (formats.contains(ExportFormat.JDBC)) {
@@ -106,8 +110,8 @@ public final class CopyMaskCommand implements Callable<Integer> {
         String resolvedMaskSecret = SecretResolver.resolve(maskSecret, maskSecretEnv, false, projectDir);
 
         ProjectConfig cfg = new ProjectConfigLoader().load(projectFile);
-        DialectType srcDialect = DialectRegistry.detectFromJdbcUrl(sourceUrl);
-        SchemaModel schema = CliContext.loadSchema(projectFile, null, srcDialect, null, null, null, null, driversDir);
+        DialectId srcDialect = DialectRegistry.detectDialectIdFromJdbcUrl(sourceUrl);
+        SchemaModel schema = CliContext.loadSchemaForDialect(projectFile, null, srcDialect, null, null, null, null, driversDir);
         GenerationPlan plan = new DependencyPlanner().plan(schema, cfg);
         MaskingConfig saved = cfg.getMasking();
         long seed = seedOverride != null ? seedOverride : (saved != null && saved.getSeed() != null ? saved.getSeed() : cfg.getSeed());
@@ -135,7 +139,7 @@ public final class CopyMaskCommand implements Callable<Integer> {
             }
             try (Connection srcConn = DriverManager.getConnection(sourceUrl, srcAuth.username(), srcAuth.password());
                  RelationalSubsetResolver.ResolvedSubset resolved = new RelationalSubsetResolver()
-                         .resolve(srcConn, srcDialect, schema, cfg, subset, sourceDataSourceId, seed)) {
+                         .resolveForDialect(srcConn, srcDialect, schema, cfg, subset, sourceDataSourceId, seed)) {
                 printSubsetEstimate(ctx, resolved.toEstimate());
             }
             return 0;
@@ -153,15 +157,15 @@ public final class CopyMaskCommand implements Callable<Integer> {
         Connection targetConn = null;
         TargetFkManager fkManager = null;
         JdbcBatchExporter jdbcExporter = null;
-        DialectType tgtDialect = srcDialect;
+        DialectId tgtDialect = srcDialect;
         try (Connection srcConn = DriverManager.getConnection(sourceUrl, srcAuth.username(), srcAuth.password())) {
             if (formats.contains(ExportFormat.JDBC)) {
-                tgtDialect = DialectRegistry.detectFromJdbcUrl(targetUrl);
+                tgtDialect = DialectRegistry.detectDialectIdFromJdbcUrl(targetUrl);
                 BulkLoadOptions bulkOpts = BulkLoadOptions.of(bulkMode, effectiveBatch, preserveIds, allowLocalInfile);
-                String optimizedTargetUrl = BulkLoadOptions.optimizeJdbcUrl(targetUrl, tgtDialect, bulkOpts);
+                String optimizedTargetUrl = BulkLoadOptions.optimizeJdbcUrlForDialect(targetUrl, tgtDialect, bulkOpts);
                 targetConn = DriverManager.getConnection(optimizedTargetUrl, tgtAuth.username(), tgtAuth.password());
                 if (effectiveFkMode == MaskingConfig.FkHandlingMode.DISABLE_TARGET_FKS) {
-                    fkManager = new TargetFkManager(targetConn, tgtDialect, scopedTables, revalidateFks);
+                    fkManager = TargetFkManager.forDialect(targetConn, tgtDialect, scopedTables, revalidateFks);
                     fkManager.suspendForeignKeys();
                 }
                 jdbcExporter = new JdbcBatchExporter(
@@ -171,15 +175,15 @@ public final class CopyMaskCommand implements Callable<Integer> {
                 jdbcExporter.setBulkLoadOptions(bulkOpts);
                 sinks.add(jdbcExporter);
             }
-            addFileSinks(sinks, srcDialect, schema, cfg.getChunkCommitSize());
+            addFileSinks(sinks, srcDialect, schema, cfg);
             JdbcCopyAndMaskRunner.CopyMaskSummary summary;
             try (CompositeRowSink composite = new CompositeRowSink(sinks)) {
                 summary = runner.execute(srcConn, srcDialect, plan, opts, masks, masker, composite, null);
             }
             if (generateBulkScripts && formats.contains(ExportFormat.CSV)) {
-                List<Path> scripts = BulkLoadScriptGenerator.writeScripts(
+                List<Path> scripts = BulkLoadScriptGenerator.writeScriptsWithIds(
                         outputDir.resolve("bulk-loaders"), outputDir.resolve("csv"),
-                        plan, tgtDialect, schema.dataSourceDialects(), scopedTables);
+                        plan, tgtDialect, schema.dataSourceDialectIds(), scopedTables);
                 ctx.info(String.format("Wrote %d offline bulk-loader script(s) to %s",
                         scripts.size(), outputDir.resolve("bulk-loaders")));
             }
@@ -233,17 +237,10 @@ public final class CopyMaskCommand implements Callable<Integer> {
                 tableWms, interval, timeout);
     }
 
-    private void addFileSinks(List<RowSink> sinks, DialectType srcDialect, SchemaModel schema, int commitSize) throws Exception {
-        for (ExportFormat fmt : formats) {
-            switch (fmt) {
-                case JDBC -> {}
-                case SQL -> sinks.add(new SqlScriptExporter(outputDir.resolve("sql"), srcDialect, schema.dataSourceDialects(), true, commitSize));
-                case CSV -> sinks.add(new CsvExporter(outputDir.resolve("csv")));
-                case JSON -> sinks.add(new JsonExporter(outputDir.resolve("json"), false));
-                case NDJSON -> sinks.add(new JsonExporter(outputDir.resolve("ndjson"), true));
-                case PARQUET -> sinks.add(new ParquetExporter(outputDir.resolve("parquet")));
-            }
-        }
+    private void addFileSinks(List<RowSink> sinks, DialectId srcDialect, SchemaModel schema, ProjectConfig cfg) throws Exception {
+        ExportSinkFactory.addNonJdbcSinks(
+                sinks, formats, pluginFormats, outputDir, srcDialect, schema, cfg,
+                CompressionCodecName.UNCOMPRESSED, ParquetExporter.ParquetTypeMode.STRING_COMPAT);
     }
 
     private static void printSubsetEstimate(CliContext ctx, RelationalSubsetResolver.SubsetEstimate est) {

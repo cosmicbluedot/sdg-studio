@@ -3,7 +3,11 @@ package dev.sdg.server;
 import dev.sdg.core.config.GeneratorType;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.TableMode;
-import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.dialect.DialectRegistry;
+import dev.sdg.core.parser.SchemaInputDetector;
+import dev.sdg.core.plugin.PluginRegistry;
+import dev.sdg.exporters.ExportFormat;
+import dev.sdg.exporters.WarehouseDdlGenerator;
 import dev.sdg.server.storage.AuditStore;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
@@ -42,17 +46,22 @@ public class WorkspaceController {
 
     @GetMapping("/metadata")
     public Map<String, Object> metadata() {
-        return Map.of(
-                "dialects", DialectType.values(),
-                "generatorTypes", GeneratorType.values(),
-                "tableModes", TableMode.values(),
-                "allowProjectDelete", props.isProjectDeleteAllowed(),
-                "storageMode", workspaceService.storageMode(),
-                "storageEngine", workspaceService.storageEngineLabel(),
-                "authMode", props.auth().mode(),
-                "correlatedGroupTypes", List.of("US_ADDRESS", "PERSON_EMAIL"),
-                "fakerPresets", dev.sdg.core.generator.FakerProviderRegistry.allPresetIds()
-        );
+        Map<String, Object> meta = new java.util.LinkedHashMap<>();
+        meta.put("dialects", DialectRegistry.registeredIds());
+        meta.put("supportedSchemaImportFormats", java.util.Arrays.stream(SchemaInputDetector.InputFormat.values())
+                .map(Enum::name).toList());
+        meta.put("exportFormats", ExportFormat.values());
+        meta.put("pluginExportFormats", PluginRegistry.registeredSinkFormats().stream().sorted().toList());
+        meta.put("warehouseTargets", WarehouseDdlGenerator.WarehouseTarget.values());
+        meta.put("generatorTypes", GeneratorType.values());
+        meta.put("tableModes", TableMode.values());
+        meta.put("allowProjectDelete", props.isProjectDeleteAllowed());
+        meta.put("storageMode", workspaceService.storageMode());
+        meta.put("storageEngine", workspaceService.storageEngineLabel());
+        meta.put("authMode", props.auth().mode());
+        meta.put("correlatedGroupTypes", List.of("US_ADDRESS", "PERSON_EMAIL"));
+        meta.put("fakerPresets", dev.sdg.core.generator.FakerProviderRegistry.allPresetIds());
+        return java.util.Collections.unmodifiableMap(meta);
     }
 
     @PostMapping("/v1/projects/{project}/datasources")
@@ -161,9 +170,10 @@ public class WorkspaceController {
         return workspaceService.uploadDdl(project, filename, sqlContent, dataSourceId);
     }
 
-    @GetMapping(value = "/v1/projects/{project}/ddls/{filename}", produces = MediaType.TEXT_PLAIN_VALUE)
+    @GetMapping(value = "/v1/projects/{project}/ddls/{*filename}", produces = MediaType.TEXT_PLAIN_VALUE)
     public String getDdlContent(@PathVariable String project, @PathVariable String filename) throws IOException {
-        return workspaceService.getDdlContent(project, filename);
+        String normalized = filename != null && filename.startsWith("/") ? filename.substring(1) : filename;
+        return workspaceService.getDdlContent(project, normalized);
     }
 
     @PostMapping(value = "/v1/projects/{project}/seed-files", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

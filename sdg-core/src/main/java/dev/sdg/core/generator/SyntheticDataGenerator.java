@@ -95,11 +95,11 @@ public final class SyntheticDataGenerator {
             List<QualityReport.TableQualityStats> tableStats = outcome.reportAccumulators().values().stream()
                     .map(QualityReport.Accumulator::build)
                     .toList();
+            StatisticalFidelityMonitor.FidelitySummary fidelitySummary = outcome.fidelityMonitor().summarize();
             List<QualityReport.AssertionResult> assertionResults = new ArrayList<>(
-                    QualityAssertionEvaluator.evaluate(config.getAssertions(), tableStats));
+                    QualityAssertionEvaluator.evaluate(config.getAssertions(), tableStats, fidelitySummary));
             assertionResults.addAll(outcome.invariantAssertions());
             boolean allAssertionsPassed = assertionResults.stream().allMatch(QualityReport.AssertionResult::passed);
-            StatisticalFidelityMonitor.FidelitySummary fidelitySummary = outcome.fidelityMonitor().summarize();
             return new QualityReport(
                     config.getName(),
                     config.getSeed(),
@@ -143,7 +143,7 @@ public final class SyntheticDataGenerator {
                 totalRows += executeParallelWave(
                         wave, tableOrdinals, config, workspaceDir, runReferenceTime, projectionPlan,
                         parentPools, marginalsByTable, deferredRowsByTable, rollupTracker,
-                        invariantEvaluator, activeSink, reportAccumulators, isCancelled);
+                        invariantEvaluator, fidelityMonitor, activeSink, reportAccumulators, isCancelled);
             } else {
                 for (int i = 0; i < wave.tables().size(); i++) {
                     if (isCancelled.getAsBoolean()) {
@@ -216,11 +216,11 @@ public final class SyntheticDataGenerator {
                 .map(QualityReport.Accumulator::build)
                 .toList();
 
+        StatisticalFidelityMonitor.FidelitySummary fidelitySummary = fidelityMonitor.summarize();
         List<QualityReport.AssertionResult> assertionResults = new ArrayList<>(
-                QualityAssertionEvaluator.evaluate(config.getAssertions(), tableStats));
+                QualityAssertionEvaluator.evaluate(config.getAssertions(), tableStats, fidelitySummary));
         assertionResults.addAll(invariantEvaluator.evaluate());
         boolean allAssertionsPassed = assertionResults.stream().allMatch(QualityReport.AssertionResult::passed);
-        StatisticalFidelityMonitor.FidelitySummary fidelitySummary = fidelityMonitor.summarize();
 
         return new QualityReport(
                 config.getName(),
@@ -292,7 +292,8 @@ public final class SyntheticDataGenerator {
             QualityReport.Accumulator accumulator,
             List<GeneratedRow> rows,
             List<Map<String, Object>> ownPool,
-            Map<String, ConditionalGaussianCopula.MarginalAdapter> marginals
+            Map<String, ConditionalGaussianCopula.MarginalAdapter> marginals,
+            StatisticalFidelityMonitor fidelityMonitor
     ) {}
 
     private long executeParallelWave(
@@ -307,6 +308,7 @@ public final class SyntheticDataGenerator {
             Map<TableId, List<RowGenerationPipeline.DeferredRowRef>> deferredRowsByTable,
             RollupTracker rollupTracker,
             InvariantEvaluator invariantEvaluator,
+            StatisticalFidelityMonitor rootFidelity,
             RowSink sink,
             Map<TableId, QualityReport.Accumulator> reportAccumulators,
             BooleanSupplier isCancelled
@@ -337,7 +339,8 @@ public final class SyntheticDataGenerator {
                     return new ParallelTableResult(
                             tp, emitted, acc, buffer.rowsFor(table.id()),
                             localParents.getOrDefault(table.id(), List.of()),
-                            localMarginals.getOrDefault(table.id(), Map.of()));
+                            localMarginals.getOrDefault(table.id(), Map.of()),
+                            localFidelity);
                 }));
             }
 
@@ -367,6 +370,7 @@ public final class SyntheticDataGenerator {
                 reportAccumulators.put(table.id(), res.accumulator());
                 parentPools.put(table.id(), res.ownPool());
                 marginalsByTable.put(table.id(), res.marginals());
+                rootFidelity.mergeFrom(res.fidelityMonitor());
                 sink.onTableStart(table, res.plan().mode());
                 for (GeneratedRow row : res.rows()) {
                     sink.onRow(row);

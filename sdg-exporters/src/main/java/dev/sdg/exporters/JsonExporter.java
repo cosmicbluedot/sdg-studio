@@ -14,10 +14,13 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Streaming JSON / NDJSON exporter using a single reused Jackson 3 {@link JsonGenerator} per table
@@ -79,23 +82,69 @@ public final class JsonExporter implements RowSink, AutoCloseable {
             ColumnDef col = currentCols.get(i);
             Object val = row.get(col.name());
             gen.writeName(col.name());
-            if (val == null) {
-                gen.writeNull();
-            } else if (val instanceof Integer iv) {
-                gen.writeNumber(iv);
-            } else if (val instanceof Long lv) {
-                gen.writeNumber(lv);
-            } else if (val instanceof BigDecimal bd) {
-                gen.writeNumber(bd);
-            } else if (val instanceof Double dv) {
-                gen.writeNumber(dv);
-            } else if (val instanceof Boolean bv) {
-                gen.writeBoolean(bv);
-            } else {
-                gen.writeString(val.toString());
-            }
+            writeJsonValue(gen, val);
         }
         gen.writeEndObject();
+    }
+
+    private static void writeJsonValue(JsonGenerator gen, Object val) {
+        switch (val) {
+            case null -> gen.writeNull();
+            case Integer iv -> gen.writeNumber(iv);
+            case Long lv -> gen.writeNumber(lv);
+            case BigDecimal bd -> gen.writeNumber(bd);
+            case BigInteger bi -> gen.writeNumber(bi);
+            case Double dv -> gen.writeNumber(dv);
+            case Float fv -> gen.writeNumber(fv);
+            case Short sv -> gen.writeNumber(sv);
+            case Byte bv -> gen.writeNumber(bv);
+            case Boolean b -> gen.writeBoolean(b);
+            case byte[] bytes -> gen.writeBinary(bytes);
+            case float[] fa -> {
+                gen.writeStartArray();
+                for (float f : fa) {
+                    gen.writeNumber(f);
+                }
+                gen.writeEndArray();
+            }
+            case double[] da -> {
+                gen.writeStartArray();
+                for (double d : da) {
+                    gen.writeNumber(d);
+                }
+                gen.writeEndArray();
+            }
+            case int[] ia -> {
+                gen.writeStartArray();
+                for (int v : ia) {
+                    gen.writeNumber(v);
+                }
+                gen.writeEndArray();
+            }
+            case long[] la -> {
+                gen.writeStartArray();
+                for (long v : la) {
+                    gen.writeNumber(v);
+                }
+                gen.writeEndArray();
+            }
+            case Collection<?> col -> {
+                gen.writeStartArray();
+                for (Object item : col) {
+                    writeJsonValue(gen, item);
+                }
+                gen.writeEndArray();
+            }
+            case Map<?, ?> map -> {
+                gen.writeStartObject();
+                for (Map.Entry<?, ?> entry : map.entrySet()) {
+                    gen.writeName(String.valueOf(entry.getKey()));
+                    writeJsonValue(gen, entry.getValue());
+                }
+                gen.writeEndObject();
+            }
+            default -> gen.writeString(val.toString());
+        }
     }
 
     @Override

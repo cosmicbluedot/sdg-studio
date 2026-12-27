@@ -1,8 +1,8 @@
 package dev.sdg.server.vending;
 
 import dev.sdg.core.config.ProjectConfig;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
-import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.safety.ProductionGuard;
@@ -167,12 +167,12 @@ final class VendingExecutionHelper {
         ProductionGuard.assertSafeTarget(target.jdbcUrl(), cfg.getProtectedHostPatterns(),
                 Boolean.TRUE.equals(target.allowProdOverride()));
         GenerationPlan plan = new DependencyPlanner().plan(schema, cfg);
-        DialectType tgtDialect = target.dialect() != null
+        DialectId tgtDialect = target.dialect() != null
                 ? target.dialect()
-                : (cfg.getDialect() != null ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(target.jdbcUrl()));
+                : (cfg.getDialectId() != null ? cfg.getDialectId() : DialectRegistry.detectDialectIdFromJdbcUrl(target.jdbcUrl()));
         BulkLoadOptions bulkOpts = BulkLoadOptions.of(
                 target.bulkLoadMode(), cfg.getChunkCommitSize(), false, Boolean.TRUE.equals(target.allowLocalInfile()));
-        String optUrl = BulkLoadOptions.optimizeJdbcUrl(target.jdbcUrl(), tgtDialect, bulkOpts);
+        String optUrl = BulkLoadOptions.optimizeJdbcUrlForDialect(target.jdbcUrl(), tgtDialect, bulkOpts);
 
         String runId = "vend-" + RUN_ID_TIME.format(Instant.now()) + "-" + UUID.randomUUID().toString().substring(0, 4);
         Path outDir = runStore.allocateOutputDir(safeWs, runId);
@@ -185,7 +185,7 @@ final class VendingExecutionHelper {
              JdbcBatchExporter exporter = new JdbcBatchExporter(
                      conn, optUrl, cfg, tgtDialect, plan, JdbcBatchExporter.LoadMode.APPEND,
                      Boolean.TRUE.equals(target.allowProdOverride()),
-                     runStore.resolveRunsDir(safeWs), null)) {
+                     runStore.resolveRunsDir(safeWs), null, false, null)) {
             exporter.setBulkLoadOptions(bulkOpts);
             long totalRows = LocalSliceVendor.replayIntoSink(plan, toCoreResult(payload), schema, exporter, true);
             record.rowsEmitted().set(totalRows);

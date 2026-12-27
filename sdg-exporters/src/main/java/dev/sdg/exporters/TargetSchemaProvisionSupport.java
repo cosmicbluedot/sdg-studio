@@ -1,6 +1,8 @@
 package dev.sdg.exporters;
 
 import dev.sdg.core.dialect.DatabaseDialect;
+import dev.sdg.core.dialect.DialectId;
+import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.TableDef;
@@ -52,7 +54,11 @@ final class TargetSchemaProvisionSupport {
     }
 
     static void applyOracleCrossSchemaGrantIfNeeded(Statement st, DialectType dialect, String fkSql) {
-        if (dialect != DialectType.ORACLE) {
+        applyOracleCrossSchemaGrantIfNeeded(st, DialectId.from(dialect), fkSql);
+    }
+
+    static void applyOracleCrossSchemaGrantIfNeeded(Statement st, DialectId dialect, String fkSql) {
+        if (!DialectId.ORACLE.equals(dialect)) {
             return;
         }
         buildOracleCrossSchemaGrant(fkSql).ifPresent(grantSql -> {
@@ -67,6 +73,12 @@ final class TargetSchemaProvisionSupport {
     static Set<String> loadExistingSchemasUpper(
             Connection targetConn, DialectType dialectType
     ) throws SQLException {
+        return loadExistingSchemasUpper(targetConn, DialectId.from(dialectType));
+    }
+
+    static Set<String> loadExistingSchemasUpper(
+            Connection targetConn, DialectId dialectId
+    ) throws SQLException {
         DatabaseMetaData md = targetConn.getMetaData();
         Set<String> schemas = new HashSet<>();
         try (ResultSet rs = md.getSchemas()) {
@@ -77,7 +89,7 @@ final class TargetSchemaProvisionSupport {
                 }
             }
         }
-        if (dialectType == DialectType.MYSQL) {
+        if (DialectRegistry.get(dialectId).capabilities().catalogIsSchema()) {
             try (ResultSet rs = md.getCatalogs()) {
                 while (rs.next()) {
                     String name = rs.getString("TABLE_CAT");
@@ -93,12 +105,18 @@ final class TargetSchemaProvisionSupport {
     static Set<String> inspectLiveColumns(
             Connection targetConn, DialectType dialectType, TableDef table
     ) throws SQLException {
+        return inspectLiveColumns(targetConn, DialectId.from(dialectType), table);
+    }
+
+    static Set<String> inspectLiveColumns(
+            Connection targetConn, DialectId dialectId, TableDef table
+    ) throws SQLException {
         DatabaseMetaData md = targetConn.getMetaData();
         String defaultCatalog = targetConn.getCatalog();
         String defaultSchema = safeGetSchema(targetConn);
         String schema = table.id().schema();
         String name = table.id().name();
-        boolean isMySql = dialectType == DialectType.MYSQL;
+        boolean isMySql = DialectRegistry.get(dialectId).capabilities().catalogIsSchema();
         Set<String> cols = new HashSet<>();
 
         if (isMySql && schema != null) {
@@ -188,13 +206,20 @@ final class TargetSchemaProvisionSupport {
             DialectType type, DatabaseDialect dialect, List<TableDef> tables,
             List<String> schemaStatements, Set<String> existingSchemasUpper
     ) {
+        return filterExistingSchemas(DialectId.from(type), dialect, tables, schemaStatements, existingSchemasUpper);
+    }
+
+    static List<String> filterExistingSchemas(
+            DialectId dialectId, DatabaseDialect dialect, List<TableDef> tables,
+            List<String> schemaStatements, Set<String> existingSchemasUpper
+    ) {
         if (schemaStatements.isEmpty()) {
             return List.of();
         }
         Map<String, String> distinct = new LinkedHashMap<>();
         for (TableDef table : tables) {
             String schema = table.id().schema();
-            if (schema != null && !isDefaultSchema(type, dialect, schema)) {
+            if (schema != null && !isDefaultSchema(dialectId, dialect, schema)) {
                 distinct.putIfAbsent(schema.toUpperCase(Locale.ROOT), schema);
             }
         }
@@ -211,10 +236,10 @@ final class TargetSchemaProvisionSupport {
         return filtered;
     }
 
-    private static boolean isDefaultSchema(DialectType type, DatabaseDialect dialect, String schema) {
+    private static boolean isDefaultSchema(DialectId dialectId, DatabaseDialect dialect, String schema) {
         String defaultSchema = dialect.defaultSchema();
         return (defaultSchema != null && defaultSchema.equalsIgnoreCase(schema))
-                || ((type == DialectType.DB2_LUW || type == DialectType.DB2_ZOS)
+                || ((DialectId.DB2_LUW.equals(dialectId) || DialectId.DB2_ZOS.equals(dialectId))
                 && "SYSIBM".equalsIgnoreCase(schema));
     }
 
@@ -239,7 +264,12 @@ final class TargetSchemaProvisionSupport {
     }
 
     static boolean isIgnorableDropError(DialectType dialect, SQLException e) {
-        if (dialect != DialectType.DB2_LUW && dialect != DialectType.DB2_ZOS && dialect != DialectType.ORACLE) {
+        return isIgnorableDropError(DialectId.from(dialect), e);
+    }
+
+    static boolean isIgnorableDropError(DialectId dialect, SQLException e) {
+        if (!DialectId.DB2_LUW.equals(dialect) && !DialectId.DB2_ZOS.equals(dialect)
+                && !DialectId.ORACLE.equals(dialect)) {
             return false;
         }
         String sqlState = e.getSQLState();

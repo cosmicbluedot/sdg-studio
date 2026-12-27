@@ -80,6 +80,14 @@ final class PlatformOpenApiStudioPaths {
                         "403", mergeProblem(problemRef, "Insufficient RBAC permission or protected host/SSRF guard"),
                         "422", mergeProblem(problemRef, "Validation error"))
         )));
+        paths.put(base + "/warehouse-ddl", Map.of("post", operation(
+                "Generate deterministic Snowflake, BigQuery, Databricks Delta, or Redshift DDL and load statements",
+                proj, jsonBody("WarehouseDdlRequest", true),
+                Map.of("200", jsonResp("Generated warehouse DDL and bulk-load script bundle", ref("WarehouseDdlResponse")),
+                        "400", mergeProblem(problemRef, "Invalid warehouse target or empty schema"),
+                        "403", mergeProblem(problemRef, "Requires PROJECT_READ permission"),
+                        "422", mergeProblem(problemRef, "Validation error"))
+        )));
         Map<String, Object> listPacksOp = new LinkedHashMap<>();
         listPacksOp.put("tags", List.of("Projects"));
         listPacksOp.put("summary", "List built-in composable domain YAML packs");
@@ -306,6 +314,22 @@ final class PlatformOpenApiStudioPaths {
                         "tablesUpdated", integer(), "rulesAdded", integer(), "rulesOverwritten", integer(),
                         "appliedSummaries", arrayOf(str()), "saved", bool(), "version", nullableInt(),
                         "config", ref("ProjectConfigDocument"), "issues", arrayOf(ref("ValidationIssue"))
+                )
+        ));
+        s.put("WarehouseDdlRequest", obj(List.of("target"), Map.ofEntries(
+                prop("target", enumStr("SNOWFLAKE", "BIGQUERY", "DATABRICKS", "REDSHIFT")),
+                prop("catalog", nullableStr()), prop("schema", nullableStr()),
+                prop("stage", nullableStr()), prop("uriPrefix", nullableStr()),
+                prop("iamRole", nullableStr()), prop("copyIntoForDatabricks", bool()),
+                prop("dataSourceId", nullableStr()),
+                prop("subsetTables", arrayOf(str())), prop("includeChildTables", bool())
+        )));
+        s.put("WarehouseDdlResponse", obj(
+                List.of("target", "fileName", "sqlScript", "statementsByTable", "tableCount"),
+                Map.of(
+                        "target", enumStr("SNOWFLAKE", "BIGQUERY", "DATABRICKS", "REDSHIFT"),
+                        "fileName", str(), "sqlScript", str(),
+                        "statementsByTable", mapOf(str()), "tableCount", integer()
                 )
         ));
     }

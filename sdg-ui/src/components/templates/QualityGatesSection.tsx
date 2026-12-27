@@ -47,6 +47,7 @@ export function QualityGatesSection({
   const [asCol, setAsCol] = useState<string | null>(null);
   const [asMaxNullPct, setAsMaxNullPct] = useState<number | string>('');
   const [asMinDistinct, setAsMinDistinct] = useState<number | string>('');
+  const [asMaxSw2, setAsMaxSw2] = useState<number | string>('');
 
   const assertions = config.assertions ?? [];
   const invariants = config.invariants ?? [];
@@ -55,7 +56,8 @@ export function QualityGatesSection({
 
   const hasRowThreshold = asMinRows !== '' || asMaxRows !== '';
   const hasColThreshold = Boolean(asCol && (asMaxNullPct !== '' || asMinDistinct !== ''));
-  const hasValidThreshold = hasRowThreshold || hasColThreshold;
+  const hasSw2Threshold = asMaxSw2 !== '';
+  const hasValidThreshold = hasRowThreshold || hasColThreshold || hasSw2Threshold;
 
   function openNewAssertion() {
     setEditingIdx(null);
@@ -66,6 +68,7 @@ export function QualityGatesSection({
     setAsCol(null);
     setAsMaxNullPct('');
     setAsMinDistinct('');
+    setAsMaxSw2('');
     setDrawerOpen(true);
   }
 
@@ -78,6 +81,7 @@ export function QualityGatesSection({
     setAsCol(a.column ?? null);
     setAsMaxNullPct(a.maxNullRate != null ? Math.round(a.maxNullRate * 100) : '');
     setAsMinDistinct(a.minDistinct ?? '');
+    setAsMaxSw2(a.maxSlicedWasserstein ?? '');
     setDrawerOpen(true);
   }
 
@@ -91,6 +95,7 @@ export function QualityGatesSection({
       maxRows: asMaxRows !== '' ? Number(asMaxRows) : undefined,
       maxNullRate: asCol && asMaxNullPct !== '' ? Number(asMaxNullPct) / 100 : undefined,
       minDistinct: asCol && asMinDistinct !== '' ? Number(asMinDistinct) : undefined,
+      maxSlicedWasserstein: asMaxSw2 !== '' ? Number(asMaxSw2) : undefined,
     };
     const updated =
       editingIdx != null ? assertions.map((item, i) => (i === editingIdx ? next : item)) : [...assertions, next];
@@ -102,6 +107,7 @@ export function QualityGatesSection({
     setAsCol(null);
     setAsMaxNullPct('');
     setAsMinDistinct('');
+    setAsMaxSw2('');
     setDrawerOpen(false);
   }
 
@@ -214,6 +220,7 @@ export function QualityGatesSection({
                             ? `${a.column} null <= ${Math.round(a.maxNullRate * 100)}%`
                             : null,
                           a.column && a.minDistinct != null ? `${a.column} distinct >= ${a.minDistinct}` : null,
+                          a.maxSlicedWasserstein != null ? `max SW2 <= ${a.maxSlicedWasserstein}` : null,
                         ]
                           .filter(Boolean)
                           .join(' · ')}
@@ -451,10 +458,20 @@ export function QualityGatesSection({
               disabled={!asCol}
             />
           </Group>
+          <NumberInput
+            size="xs"
+            label="Max Sliced Wasserstein (SW₂)"
+            description="Multivariate distribution drift ceiling (e.g. 0.25)"
+            min={0.01}
+            step={0.05}
+            decimalScale={3}
+            value={asMaxSw2}
+            onChange={setAsMaxSw2}
+          />
           {asTable && !hasValidThreshold && (
             <Text size="xs" c="orange">
-              Specify at least one threshold (Min/Max Rows, or select a column and set Max Null % or Min Distinct) to
-              save this assertion.
+              Specify at least one threshold (Min/Max Rows, Max SW₂, or select a column and set Max Null % or Min
+              Distinct) to save this assertion.
             </Text>
           )}
         </Stack>

@@ -47,6 +47,9 @@ public final class McpCommand implements Callable<Integer> {
 
     @Override
     public Integer call() throws Exception {
+        if (parent != null && parent.ctx != null) {
+            parent.ctx.ensurePluginsLoaded();
+        }
         PrintStream rpcOut = System.out;
         PrintStream origErr = System.err;
         System.setOut(origErr);

@@ -172,7 +172,8 @@ public record QualityReport(
                     || statisticalFidelity.correlations().stream().anyMatch(c -> "LOW_SAMPLE".equals(c.status()))
                     || statisticalFidelity.categoricals().stream().anyMatch(c -> "LOW_SAMPLE".equals(c.status()))
                     || statisticalFidelity.seasonals().stream().anyMatch(c -> "LOW_SAMPLE".equals(c.status()))
-                    || statisticalFidelity.rules().stream().anyMatch(r -> "LOW_SAMPLE".equals(r.status()));
+                    || statisticalFidelity.rules().stream().anyMatch(r -> "LOW_SAMPLE".equals(r.status()))
+                    || statisticalFidelity.multivariateFidelity().stream().anyMatch(m -> "LOW_SAMPLE".equals(m.status()));
             String scoreLabel = statisticalFidelity.overallScorePct() != null
                     ? String.format(Locale.ROOT, "%.1f%%", statisticalFidelity.overallScorePct())
                     : (hasLowSample ? "LOW SAMPLE" : (!statisticalFidelity.rules().isEmpty() ? "RULE SUMMARY" : "DIAGNOSTICS"));
@@ -230,6 +231,17 @@ public record QualityReport(
                             "| `%s` | %s | %s | %s | %s | %d | %s | %s |%n",
                             rf.table(), rf.ruleType(), rf.ruleName(), rf.targetSummary(),
                             rf.observedSummary(), rf.sampleCount(), match, rf.status()));
+                }
+            }
+            if (!statisticalFidelity.multivariateFidelity().isEmpty()) {
+                sb.append("\n### Multivariate Sliced Wasserstein (SW2) Fidelity\n\n");
+                sb.append("| Table | Columns | Samples | SW2 Distance | Fidelity | Status |\n");
+                sb.append("|---|---|---:|---:|---:|---|\n");
+                for (var mv : statisticalFidelity.multivariateFidelity()) {
+                    sb.append(String.format(Locale.ROOT,
+                            "| `%s` | %s | %d | %.4f | %.1f%% | %s |%n",
+                            mv.table(), String.join(", ", mv.columns()), mv.sampleCount(),
+                            mv.sw2Distance(), mv.fidelityScorePct(), mv.status()));
                 }
             }
             if (!statisticalFidelity.diagnostics().isEmpty()) {

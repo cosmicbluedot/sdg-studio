@@ -1,19 +1,13 @@
 import { Alert, Button, Group, Modal, Select, Stack, Text, TextInput } from '@mantine/core';
 import { AlertTriangle, Trash2 } from 'lucide-react';
+import { useOptionalAppMetadata } from '../../hooks/useProjectQueries';
 import type { DialectType } from '../../types';
+import { buildDialectOptions, DIALECT_OPTIONS as SOURCE_DIALECT_OPTIONS } from '../sources/sourceHelpers';
 import { StudioDrawer } from '../ui';
 
 export { ProjectScopeModal } from './ProjectScopeModal';
 
-export const DIALECT_OPTIONS: { value: DialectType; label: string }[] = [
-  { value: 'DB2_ZOS', label: 'IBM DB2 for z/OS' },
-  { value: 'DB2_LUW', label: 'IBM DB2 LUW' },
-  { value: 'SQL_SERVER', label: 'SQL Server' },
-  { value: 'POSTGRESQL', label: 'PostgreSQL' },
-  { value: 'MYSQL', label: 'MySQL / MariaDB' },
-  { value: 'ORACLE', label: 'Oracle' },
-  { value: 'GENERIC', label: 'Generic SQL' },
-];
+export const DIALECT_OPTIONS = SOURCE_DIALECT_OPTIONS;
 
 export function DeleteProjectModal({
   opened,
@@ -75,6 +69,8 @@ export function NewProjectModal({
   onDialectChange: (val: DialectType) => void;
   onCreate: () => void;
 }) {
+  const metadata = useOptionalAppMetadata();
+  const dialectOptions = buildDialectOptions(metadata?.dialects);
   return (
     <StudioDrawer
       opened={opened}
@@ -103,7 +99,8 @@ export function NewProjectModal({
         <Select
           size="xs"
           label="Primary SQL Dialect (you can add more data sources after creation)"
-          data={DIALECT_OPTIONS}
+          searchable
+          data={dialectOptions}
           value={dialect}
           onChange={(v) => onDialectChange((v as DialectType) ?? 'DB2_ZOS')}
         />

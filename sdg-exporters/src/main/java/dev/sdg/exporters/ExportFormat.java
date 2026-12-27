@@ -9,5 +9,9 @@ public enum ExportFormat {
     CSV,
     JSON,
     NDJSON,
-    PARQUET
+    PARQUET,
+    DELTA,
+    CDC_DEBEZIUM,
+    DOCUMENT_NDJSON,
+    ELASTICSEARCH_BULK
 }

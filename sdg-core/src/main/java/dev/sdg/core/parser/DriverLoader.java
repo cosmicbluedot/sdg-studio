@@ -1,5 +1,6 @@
 package dev.sdg.core.parser;
 
+import dev.sdg.core.plugin.PluginRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -26,13 +27,29 @@ public final class DriverLoader {
     private DriverLoader() {}
 
     public static int loadDriversFromDirectory(Path driversDir) throws IOException {
-        if (driversDir == null || !Files.isDirectory(driversDir)) {
+        if (driversDir == null) {
             return 0;
         }
+        if (PluginRegistry.isNativeImageRuntime()) {
+            throw new UnsupportedOperationException(
+                    "Dynamic JDBC driver loading from --drivers-dir is not supported in GraalVM native-image runtime.");
+        }
+        if (!Files.isDirectory(driversDir)) {
+            return 0;
+        }
+        Path rootReal = driversDir.toRealPath();
         List<URL> jarUrls = new ArrayList<>();
-        try (Stream<Path> files = Files.list(driversDir)) {
-            for (Path p : files.filter(f -> f.toString().endsWith(".jar")).toList()) {
-                jarUrls.add(p.toUri().toURL());
+        try (Stream<Path> files = Files.list(rootReal)) {
+            for (Path p : files.toList()) {
+                Path fn = p.getFileName();
+                if (fn == null || !fn.toString().endsWith(".jar")) {
+                    continue;
+                }
+                Path realJar = p.toRealPath();
+                if (!realJar.startsWith(rootReal)) {
+                    throw new SecurityException("JDBC driver JAR escapes drivers directory: " + p);
+                }
+                jarUrls.add(realJar.toUri().toURL());
             }
         }
         if (jarUrls.isEmpty()) {

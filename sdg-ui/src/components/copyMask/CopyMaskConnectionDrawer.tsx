@@ -1,5 +1,6 @@
 import { Badge, Button, Chip, Group, PasswordInput, Select, Stack, Text, TextInput } from '@mantine/core';
 import { Database, PlugZap } from 'lucide-react';
+import { useOptionalAppMetadata } from '../../hooks/useProjectQueries';
 import { type DataSourceConfig, type ExportFormat, formatDialectLabel } from '../../types';
 import { StudioDrawer } from '../ui';
 import { FORMAT_OPTIONS, jdbcUrlPlaceholderForDialect, type SessionCreds } from './copyMaskConstants';
@@ -11,12 +12,14 @@ interface CopyMaskConnectionDrawerProps {
   effectiveSources: DataSourceConfig[];
   creds: SessionCreds;
   formats: ExportFormat[];
+  pluginFormats?: string[];
   testingSource: boolean;
   testingTarget: boolean;
   sourceTestMsg: { ok: boolean; msg: string } | null;
   targetTestMsg: { ok: boolean; msg: string } | null;
   onUpdateCreds: (patch: Partial<SessionCreds>) => void;
   onFormatsChange: (formats: ExportFormat[]) => void;
+  onPluginFormatsChange?: (formats: string[]) => void;
   onTestConnection: (which: 'source' | 'target') => void;
   onOpenProvisionModal?: () => void;
   onClose: () => void;
@@ -27,16 +30,20 @@ export function CopyMaskConnectionDrawer({
   effectiveSources,
   creds,
   formats,
+  pluginFormats = [],
   testingSource,
   testingTarget,
   sourceTestMsg,
   targetTestMsg,
   onUpdateCreds,
   onFormatsChange,
+  onPluginFormatsChange,
   onTestConnection,
   onOpenProvisionModal,
   onClose,
 }: CopyMaskConnectionDrawerProps) {
+  const metadata = useOptionalAppMetadata();
+  const availablePluginFormats = metadata?.pluginExportFormats ?? [];
   const isSource = kind === 'source';
   const needsJdbc = formats.includes('JDBC');
   const isCleanAndLoad = needsJdbc && creds.targetLoadMode === 'CLEAN_AND_LOAD';
@@ -188,6 +195,23 @@ export function CopyMaskConnectionDrawer({
               </Group>
             </Chip.Group>
           </Stack>
+
+          {availablePluginFormats.length > 0 && onPluginFormatsChange && (
+            <Stack gap={6}>
+              <Text size="xs" fw={600}>
+                Plugin Formats
+              </Text>
+              <Chip.Group multiple value={pluginFormats} onChange={onPluginFormatsChange}>
+                <Group gap={6}>
+                  {availablePluginFormats.map((fmt) => (
+                    <Chip key={fmt} value={fmt} size="xs" variant="outline" color="indigo">
+                      {fmt}
+                    </Chip>
+                  ))}
+                </Group>
+              </Chip.Group>
+            </Stack>
+          )}
 
           {needsJdbc && (
             <>

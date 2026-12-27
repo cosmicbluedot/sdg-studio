@@ -3,7 +3,7 @@ package dev.sdg.server;
 import dev.sdg.core.config.DataSourceConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
-import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.server.security.AuthorizationService;
 import dev.sdg.server.security.Permission;
@@ -99,16 +99,16 @@ final class WorkspaceLifecycleHelper {
         String safeName = WorkspaceService.sanitizeWorkspaceName(req.name());
         ProjectConfig cfg = new ProjectConfig();
         cfg.setName(safeName);
-        cfg.setDialect(req.dialect() != null ? req.dialect() : DialectType.DB2_ZOS);
+        cfg.setDialectId(req.dialect() != null ? req.dialect() : DialectId.DB2_ZOS);
         if (req.seed() != null) cfg.setSeed(req.seed());
         if (req.defaultRows() != null) cfg.setDefaultRows(req.defaultRows());
 
         store.createWorkspace(safeName, configLoader.toYaml(cfg));
         grantCreatorProjectAdmin(safeName, caller);
         auditStore.record(caller.userId(), caller.email(), "PROJECT_CREATE", safeName, null,
-                Map.of("dialect", cfg.getDialect().name()));
+                Map.of("dialect", cfg.getDialectId().id()));
         return new ApiDtos.WorkspaceSummary(
-                safeName, cfg.getDialect(), cfg.getSeed(), 0, 0, 1,
+                safeName, cfg.getDialectId(), cfg.getSeed(), 0, 0, 1,
                 List.of(), WorkspaceSchemaConfigHelper.effectiveDataSources(cfg), false, 1,
                 ProjectRole.PROJECT_ADMIN.name(),
                 permissionNames(ProjectRole.PROJECT_ADMIN)
@@ -210,7 +210,7 @@ final class WorkspaceLifecycleHelper {
                 ? cfg.getDdlFiles().size()
                 : cfg.getDataSources().stream().mapToInt(d -> d.getDdlFiles().size()).sum();
         return new ApiDtos.WorkspaceSummary(
-                name, cfg.getDialect(), cfg.getSeed(),
+                name, cfg.getDialectId(), cfg.getSeed(),
                 ddlCount, tableCount, dsList.size(),
                 List.copyOf(cfg.getDdlFiles()), dsList,
                 builtinSample,

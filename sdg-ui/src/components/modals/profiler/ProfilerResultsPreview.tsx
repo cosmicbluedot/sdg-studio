@@ -52,6 +52,7 @@ export function ProfilerResultsPreview({
     let curves = 0;
     let categories = 0;
     let relationships = 0;
+    let joinSketches = 0;
     let piiSuppressed = 0;
     for (const t of p.tables) {
       for (const c of t.columns) {
@@ -59,18 +60,23 @@ export function ProfilerResultsPreview({
         if (c.categoryCounts && Object.keys(c.categoryCounts).length > 0) categories++;
         if (c.histogramSuppressed && c.detectedPiiStrategy) piiSuppressed++;
       }
+      const tableSketches = t.joinSketches?.length ?? 0;
+      joinSketches += tableSketches;
       relationships +=
         t.correlations.length +
         t.nullGroups.length +
         t.cardinalities.length +
         t.categoricalDeps.length +
-        t.timeSeries.length;
+        t.timeSeries.length +
+        tableSketches;
     }
+    joinSketches += p.joinSketches?.length ?? 0;
     return {
       tables: p.tables.length,
       curves,
       categories,
       relationships,
+      joinSketches,
       piiFindings: p.piiFindings.length,
       piiSuppressed,
     };
@@ -250,11 +256,24 @@ export function ProfilerResultsPreview({
                         {t.cardinalities[0].recommendedDistribution}
                       </Badge>
                     )}
+                    {(t.joinSketches?.length ?? 0) > 0 && (
+                      <Badge size="xs" variant="light" color="indigo">
+                        {t.joinSketches!.length} join sketch{t.joinSketches!.length === 1 ? '' : 'es'}
+                      </Badge>
+                    )}
                   </Group>
                 </Group>
               </Accordion.Control>
               <Accordion.Panel>
                 <Stack gap={4}>
+                  {(t.joinSketches ?? []).map((js) => (
+                    <Text key={`${js.parentTable}:${js.fkColumns.join(',')}`} size="11px" c="dimmed" ff="monospace">
+                      Join {js.fkColumns.join(',')} → {js.parentTable}: match{' '}
+                      {(js.matchedChildRowRatio * 100).toFixed(1)}
+                      %, fanout p50/p95/max = {js.fanoutP50.toFixed(1)}/{js.fanoutP95.toFixed(1)}/
+                      {js.fanoutMax.toFixed(1)}
+                    </Text>
+                  ))}
                   {t.columns.map((c) => (
                     <Group key={c.column} justify="space-between" gap="xs" wrap="nowrap">
                       <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>

@@ -13,11 +13,11 @@
 
 An open-source (Apache 2.0), container-first synthetic data generator, Copy & Mask tool, and test-data vending platform for relational databases—built on **Java 25**, **Spring Boot 4**, **React 19 / TypeScript**, and **Podman / Docker Compose**.
 
-- **[Documentation Home](docs/index.md)** · **[User Guide](docs/USER_GUIDE.md)** — Field-by-field walkthrough of the Web UI, 15 generators, 12 cross-table rules, zero-PII profiler, NIST FF1 masking, data vending, webhooks, and CLI.
+- **[Documentation Home](docs/index.md)** · **[User Guide](docs/USER_GUIDE.md)** — Field-by-field walkthrough of the Web UI, 17 generator types, 12 cross-table rules, Tier-A dialects, `dbt`/Flyway/Liquibase parsers, Delta Lake / CDC / Document exports, zero-PII profiler, NIST FF1 masking, data vending, webhooks, and CLI.
 - **[Tutorials](docs/tutorials/)** — End-to-end guides: [Mask Postgres → Staging](docs/tutorials/mask-postgres-to-staging.md), [Generate 10M Rows (512 MB Heap)](docs/tutorials/generate-10m-rows-load-test.md), and [CI Schema Gate](docs/tutorials/ci-schema-gate-github-action.md).
-- **[Setup & Operations Guide](docs/SETUP_AND_OPERATIONS_GUIDE.md)** — Runtime modes, OIDC SSO (Keycloak / Entra ID), S3 artifact storage, secret references (`env:`, `file:`, `vault:`, `aws-sm:`), OpenTelemetry tracing, 18-panel Grafana dashboard, Helm chart, and Cosign verification.
+- **[Setup & Operations Guide](docs/SETUP_AND_OPERATIONS_GUIDE.md)** — Runtime modes, Two-Tier SPI `PluginRegistry`, OIDC SSO (Keycloak / Entra ID), S3 artifact storage, secret references (`env:`, `file:`, `vault:`, `aws-sm:`), OpenTelemetry tracing, 18-panel Grafana dashboard, Helm chart, and Cosign verification.
 - **[Benchmarks](docs/BENCHMARKS.md)** — Reproducible throughput harness (`sdg benchmark`), 10K-table / 100M-row `-Xmx512m` bounded-heap proofs, horizontal sharding numbers, and JMH hot-path micro-benchmarks.
-- **[GitHub Action](action.yml)** · **[Helm Chart](charts/sdg-studio/)** · **[Contributing](CONTRIBUTING.md)** · **[Changelog](CHANGELOG.md)** · **[Security](SECURITY.md)** · **[Threat Model](docs/THREAT_MODEL.md)** · **[ADRs](docs/adr/)**
+- **[Accessibility (WCAG 2.2 AA VPAT)](docs/accessibility-vpat.md)** · **[GitHub Action](action.yml)** · **[Helm Chart](charts/sdg-studio/)** · **[Contributing](CONTRIBUTING.md)** · **[Changelog](CHANGELOG.md)** · **[Security](SECURITY.md)** · **[Threat Model](docs/THREAT_MODEL.md)** · **[ADRs](docs/adr/)**
 
 ---
 
@@ -65,7 +65,7 @@ Open **http://localhost:8080**. Six sample projects (`enterprise-invariants`, `l
 
 ### Run the CLI (Container or Native Binary)
 
-Download Cosign-signed `sdg-linux-amd64`, `sdg-cli.jar`, or `sdg-server.jar` from [GitHub Releases](https://github.com/cosmicbluedot/sdg-studio/releases) (latest: **`v0.10.0`**), or build locally:
+Download Cosign-signed `sdg-linux-amd64`, `sdg-cli.jar`, or `sdg-server.jar` from [GitHub Releases](https://github.com/cosmicbluedot/sdg-studio/releases) (latest: **`v0.11.0`**), or build locally:
 
 ```bash
 podman build --target cli -t sdg-cli -f Containerfile .
@@ -86,27 +86,27 @@ podman run --rm -v ./examples:/app/examples -v ./output:/app/output sdg-cli \
 ## What SDG Studio Is — and What It Isn't
 
 **What it is:**
-- A **deterministic, rule- and statistics-driven relational test-data engine** designed for enterprise SQL schemas (PostgreSQL, MySQL, SQL Server, Oracle, IBM DB2 LUW, and DB2 z/OS), continuously integration-tested against real PostgreSQL, MySQL, SQL Server, Oracle, and Keycloak containers.
+- A **deterministic, rule- and statistics-driven relational test-data engine** designed for enterprise SQL schemas (PostgreSQL, MySQL, MariaDB, CockroachDB, DuckDB, ClickHouse, SQL Server, Oracle, IBM DB2 LUW, and DB2 z/OS), continuously integration-tested against real PostgreSQL, MySQL, SQL Server, Oracle, and Keycloak containers.
 - A single self-contained platform covering schema introspection, cross-table invariants (FK DAGs, lifecycles, state machines, non-overlapping windows, exact sibling splits, parent rollups), statistical distributions & copulas, Zero-PII profiling, relational subsetting + Copy & Mask with **NIST SP 800-38G FF1**, and TTL-leased test-data vending.
 - Deployable as a standalone JVM/GraalVM CLI, a single Spring Boot server JAR with an embedded React UI, multi-arch Cosign-signed GHCR containers, or a hardened Kubernetes Helm chart.
 
 **What it isn't:**
 - **Not a deep-learning / LLM generative model:** It uses explicit rules, parametric/empirical distributions, Gaussian/Student-*t* copulas, and deterministic PRNGs—not GANs, diffusion models, or foundation models.
 - **Not a FIPS 140-3 validated hardware cryptographic module:** Built-in Format-Preserving Encryption (`FPE_*`) defaults to standard **NIST SP 800-38G AES-FF1** via BouncyCastle (`bcprov-jdk18on`, verified against all 9 official NIST CAVP test vectors), retains `LEGACY_FEISTEL` for backward compatibility, and falls back to keyed Feistel cycle walking on small domains (`< 1,000,000`) per NIST SP 800-38G Rev. 1 (see [ADR-0001](docs/adr/0001-format-preserving-cipher.md)).
-- **Early release maturity (`v0.10`):** SDG Studio is an active open-source project still accumulating real-world production mileage. Test carefully against staging schemas before pointing it at sensitive environments, keep `SDG_AUTH_MODE=oidc` enabled on any networked deployment, and keep the production-host guard enabled.
-- **SDKs & test packages (`0.10.0` packaging ready):** `@sdg-studio/sdk`, `@sdg-studio/test`, `sdg-studio-client`, `pytest-sdg`, `sdg-spring-boot-starter`, and `sdg-junit5` are built, tested, and wired with OIDC Trusted Publishing workflows (`.github/workflows/publish-packages.yml`).
+- **Early release maturity (`v0.11.0` pre-GA):** SDG Studio is an active pre-GA open-source project still accumulating real-world production mileage. Test carefully against staging schemas before pointing it at sensitive environments, keep `SDG_AUTH_MODE=oidc` enabled on any networked deployment, and keep the production-host guard enabled.
+- **SDKs & test packages (`0.11.0` packaging ready):** `@sdg-studio/sdk`, `@sdg-studio/test`, `sdg-studio-client`, `pytest-sdg`, `sdg-spring-boot-starter`, and `sdg-junit5` are built, tested, and wired with OIDC Trusted Publishing workflows (`.github/workflows/publish-packages.yml`).
 
 ---
 
 ## Core Capabilities
 
-- **Multi-Database Dialects:** IBM DB2 z/OS, DB2 LUW, SQL Server, PostgreSQL, MySQL, and Oracle via a pluggable Dialect SPI, with real-database Testcontainers verification (`sdg-it`) and runtime/boot JDBC driver loading (`/app/ext-drivers:ro` or opt-in `SDG_ALLOW_DRIVER_UPLOAD=true`).
-- **Generators & Cross-Table Rules:** 15 column generators (`PATTERN`, `REGEX`, `SEQUENCE`, `STRING`, `CODE_SET`, `RANGE`, `RELATIVE_DATE`, `LEGACY_DATE`, `PAYLOAD`, `FAKER`, `CONDITIONAL`, `WEIGHTED_MIX`, sandboxed SpEL `COMPUTED`, `CONSTANT`, `AUTO`) plus 12 constructive cross-table rules (cardinality routing, lifecycles, weighted state machines, tenant-scoped FKs, non-overlapping date ranges, exact sibling splits, exclusive groups, logical unique keys, row invariants, tree depth limits, cascading rollups, and declarative quality assertions).
-- **Bounded-Heap Scale-Up, Multi-Core Parallelism & Stateless Sharding:** Zero-allocation indexed row pipeline with compiled column plans, O(1)-memory `VirtualSequencePool`, multi-core `--workers` component parallelism (bit-exact SHA-256 parity), and zero-coordinator horizontal sharding (`COMPONENT`, `FACT_RANGE`, `ROOT_RANGE` + Kubernetes `batch/v1` `Indexed` Job Helm chart) — verified at **10,000 tables / 10.71M rows in `8.83 s` (`1.21M rows/s`)** and **100M relational rows in `72.87 s` (`1.37M rows/s`) within `-Xmx512m`**, alongside parametric/empirical distributions, Gaussian/Student-*t* copulas, zero-inflation, seasonal weights, lag-1 drift, and an air-gapped Zero-PII profiler with optional differential privacy (ε) and *k*-anonymity suppression.
-- **Copy & Mask + 50 TB Subsetting + Resumable Delta:** Dual-mode out-of-core subsetting (`TEMP_TABLE` and read-only standby `OUT_OF_CORE` `Roaring64Bitmap`/`SpillableKeySet` with catalog row estimates), checkpointed `--resume` and incremental watermark delta migrations (`JdbcUpsertSupport`), chunked `CLEAN_AND_LOAD` deletes, HMAC-SHA256 & NIST SP 800-38G FF1 (`FPE_*`) masking, pre-flight schema checks, and surgical PK-manifest rollback.
+- **Open Dialect/Plugin SPI & Tier-A Dialects:** String-backed `DialectId` and capability-driven `DatabaseDialect` SPI supporting IBM DB2 z/OS, DB2 LUW, SQL Server, PostgreSQL, MySQL, Oracle, plus Tier-A verified **MariaDB**, **CockroachDB**, **DuckDB**, and **ClickHouse**; Two-Tier `PluginRegistry` (`ServiceLoader` AOT + isolated `URLClassLoader` via `--plugins-dir` with native-image guard across `RowSinkProvider`, `BulkWriterProvider`, `PayloadRenderer`, `CustomRuleProvider`, and `DatabaseDialect`); complex types (`ARRAY`, `STRUCT`, `JSONB`, `VECTOR`); `dbt manifest.json`, Flyway, and Liquibase XML/YAML schema parsers; and precision `maven-enforcer` bans (zero Jackson 2, Hadoop runtime, Guava, or Netty in compile/runtime).
+- **Generators & Cross-Table Rules:** 17 column generator types (`PATTERN`, `REGEX`, `SEQUENCE`, `STRING`, `CODE_SET`, `RANGE`, `RELATIVE_DATE`, `LEGACY_DATE`, `PAYLOAD`, `FAKER`, `CONDITIONAL`, `WEIGHTED_MIX`, sandboxed SpEL `COMPUTED`, `TIERED_BRACKET`, SPI `CUSTOM`, `CONSTANT`, `AUTO`) plus 12 constructive cross-table rules (cardinality routing, lifecycles, weighted state machines, tenant-scoped FKs, non-overlapping date ranges, exact sibling splits, exclusive groups, logical unique keys, row invariants, tree depth limits, cascading rollups, and declarative quality assertions including `maxSlicedWasserstein`).
+- **Bounded-Heap Scale-Up, Parallelism, Sharding & `sdg reduce-shards`:** Zero-allocation indexed row pipeline with compiled column plans, O(1)-memory `VirtualSequencePool`, multi-core `--workers` component parallelism (bit-exact SHA-256 parity), stateless horizontal sharding (`COMPONENT`, `FACT_RANGE`, `ROOT_RANGE` + Kubernetes `batch/v1` `Indexed` Job Helm chart), and `sdg reduce-shards` merging `QualityReport`s + `KllSketch` quantile sketches with signed RFC 8785 JCS SHA-256 `MerkleTreeDigest` attestations and Delta consolidation — verified at **10,000 tables / 10.71M rows in `8.83 s` (`1.21M rows/s`)** and **100M relational rows in `72.87 s` (`1.37M rows/s`) within `-Xmx512m`**, alongside parametric/empirical distributions, Gaussian/Student-*t* copulas, Sliced Wasserstein ($SW_2$) multivariate gates, cross-table join-sketches, and an air-gapped Zero-PII profiler with zCDP budget partitioning and *k*-anonymity suppression.
+- **Copy & Mask + 50 TB Subsetting + Resumable Delta:** Dual-mode out-of-core subsetting (`TEMP_TABLE` and read-only standby `OUT_OF_CORE` `Roaring64Bitmap`/`SpillableKeySet` with catalog row estimates), checkpointed `--resume` and incremental watermark delta migrations (`JdbcUpsertSupport`), chunked `CLEAN_AND_LOAD` deletes, HMAC-SHA256 & NIST SP 800-38G FF1 (`FPE_*`) masking (with 1:1 FPE parity across JDBC, files, Delta Lake, Debezium CDC, and Document/`_bulk` projections), pre-flight schema checks, and surgical PK-manifest rollback.
 - **KMS/Vault, Dynamic DB Creds & Day-2 Enterprise Ops:** `VaultTransitKeyProvider`, `AwsKmsKeyProvider`, multi-key `SecretCipher` keyring rotation, `rds-iam:` / `vault-db:` dynamic credentials, four-eyes `APPROVAL_PENDING` run gate, fail-closed hash-chained OCSF/CEF SIEM audit logs, artifact retention GC, per-project/cluster concurrency quotas, and `sdg support-bundle` scrubbed diagnostic archives.
-- **Output Formats & Bulk Loaders:** Direct JDBC (`APPEND` and `CLEAN_AND_LOAD` with chunked commits, `DeferredUpdateBatcher`, `--no-manifest`, and live identity key remapping), PostgreSQL `COPY FROM STDIN`, tuned JDBC batch, gated MySQL `LOAD DATA LOCAL INFILE`, offline bulk-loader scripts, atomic dialect-wrapped SQL scripts (with MySQL `SET NAMES utf8mb4;` + backslash escaping, SQL Server `N'...'` Unicode literals, and Oracle ANSI date literals), RFC-4180 streaming CSV (FastCSV), JSON, streaming NDJSON, and zero-Avro pure Java NIO **Apache Parquet** (`UNCOMPRESSED` / `SNAPPY` / `GZIP` / `ZSTD` + `--parquet-logical-types`).
-- **UI, Browser DuckDB-WASM & Preview:** Air-gapped `duckdb-eh.wasm` browser Worker (`0`-byte-upload CSV/Parquet CKS20 Profiler and CodeMirror **Ad-Hoc SQL Workbench** over RBAC HTTP `Range` requests with *"Promote Metric to Quality Gate"*), `⌘K /rule` deterministic NL-to-YAML compiler with Visual + YAML diff review, in-memory **Live Preview Drawer** (`Tabs` and `Parent → Child Flow`, including unsaved drafts and Run `Custom Slice`), paginated Schema Explorer with **Project Scope** and a dual-pane **Bulk Scope** drawer, in-place **Table Business Rules** drawer across `Schema`, `Graph`, and `Rules & Gates`, compound ER-DAG graph layout for 500–3,000+ table schemas, full-width 2-tab **Copy & Mask** page, SQL View synthesis, and target schema DDL provisioning across all 6 dialects.
+- **Output Formats, Delta Lake, Warehouses & Zero-Driver Projectors:** Direct JDBC (`APPEND` and `CLEAN_AND_LOAD` with chunked commits, `DeferredUpdateBatcher`, `--no-manifest`, and live identity key remapping), PostgreSQL `COPY FROM STDIN`, tuned JDBC batch, gated MySQL `LOAD DATA LOCAL INFILE`, offline bulk-loader scripts, atomic dialect-wrapped SQL scripts, RFC-4180 streaming CSV (FastCSV), JSON, streaming NDJSON, zero-Avro pure Java NIO **Apache Parquet** (`parquet.field.id` `1..N`, `UNCOMPRESSED`/`SNAPPY`/`GZIP`/`ZSTD`, `--parquet-logical-types`), pure-Jackson-3 **Delta Lake** (`_delta_log`), deterministic `--warehouse-ddl` scripts (**Snowflake**, **BigQuery**, **Databricks**, **Redshift**), and zero-driver **Debezium CDC** (`debezium-cdc`), **Document NDJSON**, and **Elasticsearch `_bulk`** projectors.
+- **UI, Browser DuckDB-WASM, Correlation Heatmap & WCAG 2.2 AA VPAT:** Air-gapped `duckdb-eh.wasm` browser Worker (`0`-byte-upload CSV/Parquet CKS20 Profiler and CodeMirror **Ad-Hoc SQL Workbench** over RBAC HTTP `Range` requests with *"Promote Metric to Quality Gate"*), `⌘K /rule` deterministic NL-to-YAML compiler with Visual + YAML diff review, `<canvas>` **Correlation Heatmap** with keyboard/pointer `aria-live` readouts and **"Show Accessible Matrix Table"** toggle, in-memory **Live Preview Drawer** (`Tabs` and `Parent → Child Flow`), paginated Schema Explorer with **Project Scope** and dual-pane **Bulk Scope** drawer, compound ER-DAG graph layout (`Graph | Table` accessible switcher), full-width 2-tab **Copy & Mask** page, SQL View synthesis, target schema DDL provisioning, and formal [WCAG 2.2 AA VPAT 2.5](docs/accessibility-vpat.md) (`0` ratcheted code-hygiene files remaining).
 - **Serverless Vending, `sdg mcp`, Drift Auto-Fix & Test Packages:** Sub-50 ms offline `LocalSliceVendor` (`sdg vend` without a running server), `stdio`-jailed `sdg mcp` JSON-RPC 2.0 server, `sdg diff --fix` (`action.yml` `auto-pr`), unified dual-mode test packages (`sdg-junit5`, `@sdg-studio/test`, `pytest-sdg`, and `sdg-spring-boot-starter`), OpenAPI 3.1 contract (`/api/v1/openapi.json` & `/api/v1/docs`), cursor pagination, `Idempotency-Key`, rate limiting, SSE run streaming, TTL-leased vending pools, durable Liquibase-backed webhook outbox, OIDC BFF SSO + RBAC, server-side secret references, OpenTelemetry tracing, and a Grafana dashboard.
 
 ---
@@ -117,7 +117,7 @@ podman run --rm -v ./examples:/app/examples -v ./output:/app/output sdg-cli \
 
 ```bash
 helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
-  --version 0.10.0 \
+  --version 0.11.0 \
   --namespace sdg-studio --create-namespace \
   -f values-prod.yaml
 ```
@@ -126,7 +126,7 @@ helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio 
 
 ```yaml
 - name: SDG Schema Drift & Quality Gate
-  uses: cosmicbluedot/sdg-studio@v0.10.0
+  uses: cosmicbluedot/sdg-studio@v0.11.0
   with:
     project: examples/enterprise-invariants/sdg-project.yaml
     command: validate-and-generate
@@ -142,7 +142,7 @@ Every `v*` release publishes keyless Cosign signatures (`.sigstore.json` + OCI i
 
 ```bash
 # Verify multi-arch container image signature
-cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.10.0 \
+cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.11.0 \
   --certificate-identity-regexp "^https://github\.com/cosmicbluedot/sdg-studio/" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 

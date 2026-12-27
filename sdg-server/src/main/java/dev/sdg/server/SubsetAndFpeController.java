@@ -4,6 +4,7 @@ import dev.sdg.core.config.FpeColumnConfig;
 import dev.sdg.core.config.MaskingConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.SubsetConfig;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.DataMasker;
@@ -47,12 +48,22 @@ public class SubsetAndFpeController {
             String sourceJdbcUrl,
             String sourceUsername,
             String sourcePassword,
-            DialectType sourceDialect,
+            DialectId sourceDialect,
             String sourceDataSourceId,
             Long seed,
             SubsetConfig subset,
             ProjectConfig configOverride
-    ) {}
+    ) {
+        public SubsetEstimateRequest(
+                String sourceJdbcUrl, String sourceUsername, String sourcePassword,
+                DialectType sourceDialect, String sourceDataSourceId, Long seed,
+                SubsetConfig subset, ProjectConfig configOverride
+        ) {
+            this(sourceJdbcUrl, sourceUsername, sourcePassword,
+                    sourceDialect != null ? DialectId.from(sourceDialect) : null,
+                    sourceDataSourceId, seed, subset, configOverride);
+        }
+    }
 
     public record FpePreviewRequest(
             DataMasker.MaskStrategy strategy,
@@ -118,13 +129,13 @@ public class SubsetAndFpeController {
                 ? req.seed()
                 : (req.subset().getSeed() != null ? req.subset().getSeed()
                 : (savedMask != null && savedMask.getSeed() != null ? savedMask.getSeed() : cfg.getSeed()));
-        DialectType dialect = req.sourceDialect() != null
+        DialectId dialect = req.sourceDialect() != null
                 ? req.sourceDialect()
-                : DialectRegistry.detectFromJdbcUrl(req.sourceJdbcUrl());
+                : DialectRegistry.detectDialectIdFromJdbcUrl(req.sourceJdbcUrl());
 
         try (Connection conn = liveDatabaseService.openValidatedConnection(
                 req.sourceJdbcUrl(), req.sourceUsername(), req.sourcePassword())) {
-            RelationalSubsetResolver.ResolvedSubset resolved = new RelationalSubsetResolver().resolve(
+            RelationalSubsetResolver.ResolvedSubset resolved = new RelationalSubsetResolver().resolveForDialect(
                     conn, dialect, ctx.schema(), cfg, req.subset(), req.sourceDataSourceId(), seed
             );
             return resolved.toEstimate();

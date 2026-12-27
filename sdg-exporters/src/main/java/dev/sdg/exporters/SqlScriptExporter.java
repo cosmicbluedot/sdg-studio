@@ -2,6 +2,7 @@ package dev.sdg.exporters;
 
 import dev.sdg.core.config.TableMode;
 import dev.sdg.core.dialect.DatabaseDialect;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.GeneratedRow;
@@ -35,11 +36,11 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
 
     private static final class WriterState {
         final BufferedWriter writer;
-        final DialectType dialect;
+        final DialectId dialect;
         boolean txnOpen;
         long stmtsSinceCommit;
 
-        WriterState(BufferedWriter writer, DialectType dialect) {
+        WriterState(BufferedWriter writer, DialectId dialect) {
             this.writer = writer;
             this.dialect = dialect;
         }
@@ -47,8 +48,8 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
 
     private final Path outputDir;
     private final Map<String, StringWriter> inMemoryBuffers;
-    private final DialectType defaultDialectType;
-    private final Map<String, DialectType> dataSourceDialects;
+    private final DialectId defaultDialectId;
+    private final Map<String, DialectId> dataSourceDialects;
     private final boolean singleFile;
     private final int commitInterval;
 
@@ -65,7 +66,11 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
     private String currentInsertPrefix;
 
     public SqlScriptExporter(Path outputDir, DialectType dialectType, boolean singleFile, int commitInterval) throws IOException {
-        this(outputDir, dialectType, Map.of(), singleFile, commitInterval);
+        this(outputDir, DialectId.from(dialectType), Map.of(), singleFile, commitInterval);
+    }
+
+    public SqlScriptExporter(Path outputDir, DialectId dialectId, boolean singleFile, int commitInterval) throws IOException {
+        this(outputDir, dialectId, Map.of(), singleFile, commitInterval);
     }
 
     public SqlScriptExporter(
@@ -75,7 +80,17 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
             boolean singleFile,
             int commitInterval
     ) throws IOException {
-        this(outputDir, null, defaultDialectType, dataSourceDialects, singleFile, commitInterval);
+        this(outputDir, null, DialectId.from(defaultDialectType), toIdMap(dataSourceDialects), singleFile, commitInterval);
+    }
+
+    public SqlScriptExporter(
+            Path outputDir,
+            DialectId defaultDialectId,
+            Map<String, DialectId> dataSourceDialects,
+            boolean singleFile,
+            int commitInterval
+    ) throws IOException {
+        this(outputDir, null, defaultDialectId, dataSourceDialects, singleFile, commitInterval);
     }
 
     /**
@@ -88,26 +103,42 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
             int commitInterval,
             Map<String, StringWriter> outBuffers
     ) {
+        return inMemoryWithIds(DialectId.from(defaultDialectType), toIdMap(dataSourceDialects), commitInterval, outBuffers);
+    }
+
+    public static SqlScriptExporter inMemoryWithIds(
+            DialectId defaultDialectId,
+            Map<String, DialectId> dataSourceDialects,
+            int commitInterval,
+            Map<String, StringWriter> outBuffers
+    ) {
         try {
             return new SqlScriptExporter(
                     null, Objects.requireNonNull(outBuffers, "outBuffers"),
-                    defaultDialectType, dataSourceDialects, true, commitInterval);
+                    defaultDialectId, dataSourceDialects, true, commitInterval);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
+    private static Map<String, DialectId> toIdMap(Map<String, DialectType> legacy) {
+        if (legacy == null || legacy.isEmpty()) return Map.of();
+        Map<String, DialectId> out = new LinkedHashMap<>(legacy.size());
+        legacy.forEach((k, v) -> out.put(k, DialectId.from(v)));
+        return out;
+    }
+
     private SqlScriptExporter(
             Path outputDir,
             Map<String, StringWriter> inMemoryBuffers,
-            DialectType defaultDialectType,
-            Map<String, DialectType> dataSourceDialects,
+            DialectId defaultDialectId,
+            Map<String, DialectId> dataSourceDialects,
             boolean singleFile,
             int commitInterval
     ) throws IOException {
         this.outputDir = outputDir;
         this.inMemoryBuffers = inMemoryBuffers;
-        this.defaultDialectType = defaultDialectType == null ? DialectType.GENERIC : defaultDialectType;
+        this.defaultDialectId = defaultDialectId == null ? DialectId.GENERIC : defaultDialectId;
         this.dataSourceDialects = dataSourceDialects == null ? Map.of() : Map.copyOf(dataSourceDialects);
         this.singleFile = singleFile;
         this.commitInterval = Math.max(0, commitInterval);
@@ -126,7 +157,7 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
         try {
             currentTable = table;
             currentCols = table.generatableColumns();
-            DialectType dt = dialectTypeFor(table.id());
+            DialectId dt = dialectIdFor(table.id());
             currentDialect = DialectRegistry.get(dt);
             currentIdentityCol = currentCols.stream().filter(ColumnDef::identity).findFirst().orElse(null);
             currentIdentityMaxVal = 0;
@@ -147,14 +178,14 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
             w.write("-- Table: " + table.id().sqlName()
                     + (table.id().dataSource() != null ? " [source: " + table.id().dataSource() + "]" : "")
                     + " (" + mode + ")\n");
-            if (!singleFile && dt == DialectType.MYSQL) {
+            if (!singleFile && currentDialect.capabilities().catalogIsSchema()) {
                 w.write("SET NAMES utf8mb4;\n");
             }
 
             if (currentIdentityCol != null) {
-                if (dt == DialectType.SQL_SERVER) {
+                if (dt.equals(DialectId.SQL_SERVER)) {
                     w.write("SET IDENTITY_INSERT " + currentDialect.formatTableName(table.id()) + " ON;\n");
-                } else if (dt == DialectType.DB2_LUW || dt == DialectType.DB2_ZOS) {
+                } else if (dt.equals(DialectId.DB2_LUW) || dt.equals(DialectId.DB2_ZOS)) {
                     w.write("ALTER TABLE " + currentDialect.formatTableName(table.id())
                             + " ALTER COLUMN " + currentDialect.quoteIdentifier(currentIdentityCol.name())
                             + " SET GENERATED BY DEFAULT;\n");
@@ -168,7 +199,7 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
                 if (i > 0) prefix.append(", ");
                 prefix.append(currentDialect.quoteIdentifier(currentCols.get(i).name()));
             }
-            if (currentIdentityCol != null && dt == DialectType.POSTGRESQL) {
+            if (currentIdentityCol != null && (dt.equals(DialectId.POSTGRESQL) || dt.equals(DialectId.COCKROACHDB))) {
                 prefix.append(") OVERRIDING SYSTEM VALUE VALUES (");
             } else {
                 prefix.append(") VALUES (");
@@ -240,7 +271,7 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
         TableDef table = tableLookup.get(tableId);
         if (table == null || pkValues.isEmpty() || fkUpdates.isEmpty()) return;
         try {
-            DialectType dt = dialectTypeFor(tableId);
+            DialectId dt = dialectIdFor(tableId);
             DatabaseDialect dialect = DialectRegistry.get(dt);
             WriterState state = singleFile
                     ? writerStateForBucket(tableId.dataSource(), dt)
@@ -285,7 +316,7 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
     public RowSink forkForComponent(int componentIndex) {
         if (!supportsParallelComponents()) return this;
         try {
-            return new SqlScriptExporter(outputDir, defaultDialectType, dataSourceDialects, false, commitInterval);
+            return new SqlScriptExporter(outputDir, defaultDialectId, dataSourceDialects, false, commitInterval);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -325,16 +356,25 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
     }
 
     static String beginTransactionStatement(DialectType dt) {
-        return switch (dt) {
-            case POSTGRESQL, GENERIC -> "BEGIN;\n";
-            case MYSQL -> "START TRANSACTION;\n";
-            case SQL_SERVER -> "BEGIN TRANSACTION;\n";
-            case DB2_LUW, DB2_ZOS, ORACLE -> null;
+        return beginTransactionStatement(DialectId.from(dt));
+    }
+
+    static String beginTransactionStatement(DialectId dt) {
+        if (dt == null) return "BEGIN;\n";
+        return switch (dt.id()) {
+            case "MYSQL", "MARIADB" -> "START TRANSACTION;\n";
+            case "SQL_SERVER" -> "BEGIN TRANSACTION;\n";
+            case "DB2_LUW", "DB2_ZOS", "ORACLE" -> null;
+            default -> "BEGIN;\n";
         };
     }
 
     static String commitTransactionStatement(DialectType dt) {
-        return dt == DialectType.SQL_SERVER ? "COMMIT TRANSACTION;\n" : "COMMIT;\n";
+        return commitTransactionStatement(DialectId.from(dt));
+    }
+
+    static String commitTransactionStatement(DialectId dt) {
+        return DialectId.SQL_SERVER.equals(dt) ? "COMMIT TRANSACTION;\n" : "COMMIT;\n";
     }
 
     private static void ensureTransactionOpen(WriterState state) throws IOException {
@@ -355,7 +395,7 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
         }
     }
 
-    private WriterState writerStateForBucket(String dataSourceId, DialectType dt) throws IOException {
+    private WriterState writerStateForBucket(String dataSourceId, DialectId dt) throws IOException {
         String key = (dataSourceId == null || dataSourceId.isBlank()) ? DEFAULT_BUCKET : dataSourceId;
         WriterState existing = writersByBucket.get(key);
         if (existing != null) return existing;
@@ -372,7 +412,7 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
         created.write("-- Generated by Synthetic Data Generator"
                 + (DEFAULT_BUCKET.equals(key) ? "" : " | Data Source: " + key)
                 + " | Dialect: " + dt + "\n");
-        if (dt == DialectType.MYSQL) {
+        if (DialectRegistry.get(dt).capabilities().catalogIsSchema()) {
             created.write("SET NAMES utf8mb4;\n");
         }
         created.write("\n");
@@ -381,7 +421,7 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
         return state;
     }
 
-    private WriterState deferredWriterState(DialectType dt) throws IOException {
+    private WriterState deferredWriterState(DialectId dt) throws IOException {
         if (deferredWriter == null) {
             BufferedWriter w = Files.newBufferedWriter(
                     outputDir.resolve("deferred_updates.sql"),
@@ -394,11 +434,11 @@ public final class SqlScriptExporter implements RowSink, AutoCloseable {
         return deferredWriter;
     }
 
-    private DialectType dialectTypeFor(TableId id) {
+    private DialectId dialectIdFor(TableId id) {
         if (id.dataSource() != null && dataSourceDialects.containsKey(id.dataSource())) {
             return dataSourceDialects.get(id.dataSource());
         }
-        return defaultDialectType;
+        return defaultDialectId;
     }
 
     private Path resolvePerTableFile(TableId id) {

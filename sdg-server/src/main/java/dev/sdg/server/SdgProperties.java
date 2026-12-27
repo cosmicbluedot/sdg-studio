@@ -32,7 +32,8 @@ public record SdgProperties(
         AuditProperties audit,
         RetentionProperties retention,
         QuotaProperties quotas,
-        ApprovalProperties approval
+        ApprovalProperties approval,
+        String pluginsDir
 ) {
     public record S3Properties(
             String endpoint,
@@ -379,6 +380,25 @@ public record SdgProperties(
         retention = retention == null ? RetentionProperties.defaults() : retention;
         quotas = quotas == null ? QuotaProperties.defaults() : quotas;
         approval = approval == null ? ApprovalProperties.defaults() : approval;
+        pluginsDir = (pluginsDir == null || pluginsDir.isBlank()) ? "./plugins" : pluginsDir.trim();
+    }
+
+    /** Backwards-compatible constructor omitting {@code pluginsDir}. */
+    public SdgProperties(
+            String appName, String workspacesDir, String driversDir, String outputDir,
+            String runsDir, String examplesDir, Boolean allowProjectDelete, Boolean allowDriverUpload,
+            Boolean allowMysqlLocalInfile, Boolean allowPrivateJdbcHosts, List<String> corsAllowedOrigins,
+            Integer maxConcurrentRuns, Integer runStaleTimeoutSeconds, String storageMode,
+            MetaDbProperties metaDb, AuthProperties auth, RateLimitProperties rateLimit,
+            ArtifactProperties artifacts, SecretProperties secrets, String redisUrl, Boolean allowInsecure,
+            KmsProperties kms, AuditProperties audit, RetentionProperties retention,
+            QuotaProperties quotas, ApprovalProperties approval
+    ) {
+        this(appName, workspacesDir, driversDir, outputDir, runsDir, examplesDir,
+                allowProjectDelete, allowDriverUpload, allowMysqlLocalInfile, allowPrivateJdbcHosts,
+                corsAllowedOrigins, maxConcurrentRuns, runStaleTimeoutSeconds, storageMode,
+                metaDb, auth, rateLimit, artifacts, secrets, redisUrl, allowInsecure,
+                kms, audit, retention, quotas, approval, "./plugins");
     }
 
     /** Backwards-compatible constructor omitting v0.10.0 governance sections. */
@@ -394,7 +414,7 @@ public record SdgProperties(
                 allowProjectDelete, allowDriverUpload, allowMysqlLocalInfile, allowPrivateJdbcHosts,
                 corsAllowedOrigins, maxConcurrentRuns, runStaleTimeoutSeconds, storageMode,
                 metaDb, auth, rateLimit, artifacts, secrets, redisUrl, allowInsecure,
-                null, null, null, null, null);
+                null, null, null, null, null, "./plugins");
     }
 
     /** Backwards-compatible constructor omitting {@code allowInsecure}. */
@@ -424,7 +444,7 @@ public record SdgProperties(
                 allowProjectDelete, allowDriverUpload, allowMysqlLocalInfile, allowPrivateJdbcHosts,
                 corsAllowedOrigins, maxConcurrentRuns, runStaleTimeoutSeconds, storageMode,
                 metaDb, auth, rateLimit, artifacts, secrets, redisUrl, Boolean.FALSE,
-                null, null, null, null, null);
+                null, null, null, null, null, "./plugins");
     }
 
     /** Backwards-compatible constructor omitting artifact, secret, redis &amp; allowInsecure fields. */
@@ -451,7 +471,7 @@ public record SdgProperties(
                 allowProjectDelete, allowDriverUpload, allowMysqlLocalInfile, allowPrivateJdbcHosts,
                 corsAllowedOrigins, maxConcurrentRuns, runStaleTimeoutSeconds, storageMode,
                 metaDb, auth, rateLimit, null, null, "", Boolean.FALSE,
-                null, null, null, null, null);
+                null, null, null, null, null, "./plugins");
     }
 
     public boolean isProjectDeleteAllowed() {

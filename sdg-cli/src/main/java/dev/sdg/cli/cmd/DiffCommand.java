@@ -1,12 +1,13 @@
 package dev.sdg.cli.cmd;
 
 import dev.sdg.cli.CliContext;
+import dev.sdg.cli.DialectIdConverter;
 import dev.sdg.cli.SdgCli;
 import dev.sdg.cli.SecretResolver;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
-import dev.sdg.core.dialect.DialectType;
-import dev.sdg.core.parser.DdlSchemaParser;
+import dev.sdg.core.dialect.DialectId;
+import dev.sdg.core.parser.SchemaInputDetector;
 import dev.sdg.core.schema.SchemaDiff;
 import dev.sdg.core.schema.SchemaDriftAnalyzer;
 import dev.sdg.core.schema.SchemaDriftHealer;
@@ -29,7 +30,7 @@ public final class DiffCommand implements Callable<Integer> {
     @Option(names = "--baseline", required = true, description = "Baseline DDL file(s)") List<Path> baselineDdls;
     @Option(names = "--current", description = "Updated DDL file(s)") List<Path> currentDdls;
     @Option(names = {"-p", "--project"}, description = "Optional sdg-project.yaml to list impacted rules or heal drift") Path projectFile;
-    @Option(names = "--dialect", defaultValue = "GENERIC") DialectType dialect;
+    @Option(names = "--dialect", defaultValue = "GENERIC", converter = DialectIdConverter.class) DialectId dialect;
     @Option(names = "--jdbc-url", description = "Compare baseline DDL against live DB") String jdbcUrl;
     @Option(names = "--user") String user;
     @Option(names = "--password") String password;
@@ -45,6 +46,7 @@ public final class DiffCommand implements Callable<Integer> {
     @Override
     public Integer call() throws Exception {
         CliContext ctx = parent.ctx;
+        ctx.ensurePluginsLoaded();
         boolean runFix = fix || write || patchOut != null;
         if (runFix && projectFile == null) {
             throw new IllegalArgumentException(
@@ -56,8 +58,8 @@ public final class DiffCommand implements Callable<Integer> {
 
         String pass = SecretResolver.resolve(password, passwordEnv, passwordStdin,
                 projectFile != null ? projectFile.toAbsolutePath().getParent() : null);
-        SchemaModel base = new DdlSchemaParser().parseFiles(baselineDdls, dialect);
-        SchemaModel cur = CliContext.loadSchema(null, currentDdls, dialect, jdbcUrl, user, pass, schemas, driversDir);
+        SchemaModel base = SchemaInputDetector.parse(baselineDdls, dialect);
+        SchemaModel cur = CliContext.loadSchemaForDialect(null, currentDdls, dialect, jdbcUrl, user, pass, schemas, driversDir);
         SchemaDiff diff = SchemaDiff.compare(base, cur);
 
         List<SchemaDriftAnalyzer.ImpactedRule> impacts = List.of();

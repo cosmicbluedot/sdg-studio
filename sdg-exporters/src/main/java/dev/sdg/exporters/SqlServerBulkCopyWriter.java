@@ -291,7 +291,7 @@ public final class SqlServerBulkCopyWriter implements BulkTableWriter {
             case DOUBLE -> Types.DOUBLE;
             case BOOLEAN -> Types.BIT;
             case CHAR -> Types.NCHAR;
-            case STRING, UUID, JSON, XML, CLOB -> Types.NVARCHAR;
+            case STRING, UUID, JSON, XML, CLOB, ARRAY, STRUCT, VECTOR -> Types.NVARCHAR;
             case BINARY -> Types.VARBINARY;
             case DATE -> Types.DATE;
             case TIME -> Types.TIME;

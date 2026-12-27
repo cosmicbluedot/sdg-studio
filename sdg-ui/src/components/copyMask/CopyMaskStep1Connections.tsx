@@ -22,6 +22,7 @@ interface CopyMaskStep1ConnectionsProps {
   masking: MaskingConfig;
   creds: SessionCreds;
   formats: ExportFormat[];
+  pluginFormats?: string[];
   maskSecret: string;
   allowProdOverride: boolean;
   allowSameDatabase: boolean;
@@ -41,6 +42,7 @@ interface CopyMaskStep1ConnectionsProps {
   onUpdateCreds: (patch: Partial<SessionCreds>) => void;
   onUpdateMasking: (patch: Partial<MaskingConfig>) => void;
   onFormatsChange: (formats: ExportFormat[]) => void;
+  onPluginFormatsChange?: (formats: string[]) => void;
   onMaskSecretChange: (secret: string) => void;
   onAllowProdOverrideChange: (val: boolean) => void;
   onAllowSameDatabaseChange: (val: boolean) => void;
@@ -61,6 +63,7 @@ export function CopyMaskStep1Connections({
   masking,
   creds,
   formats,
+  pluginFormats,
   maskSecret,
   allowProdOverride,
   allowSameDatabase,
@@ -80,6 +83,7 @@ export function CopyMaskStep1Connections({
   onUpdateCreds,
   onUpdateMasking,
   onFormatsChange,
+  onPluginFormatsChange,
   onMaskSecretChange,
   onAllowProdOverrideChange,
   onAllowSameDatabaseChange,
@@ -351,12 +355,14 @@ export function CopyMaskStep1Connections({
         effectiveSources={effectiveSources}
         creds={creds}
         formats={formats}
+        pluginFormats={pluginFormats}
         testingSource={testingSource}
         testingTarget={testingTarget}
         sourceTestMsg={sourceTestMsg}
         targetTestMsg={targetTestMsg}
         onUpdateCreds={onUpdateCreds}
         onFormatsChange={onFormatsChange}
+        onPluginFormatsChange={onPluginFormatsChange}
         onTestConnection={onTestConnection}
         onOpenProvisionModal={onOpenProvisionModal}
         onClose={() => onOpenConnectionDrawer(null)}

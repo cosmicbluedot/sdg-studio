@@ -6,7 +6,7 @@ Synthetic Data Generator (**SDG Studio**) is engineered for enterprise Dev/QA en
 
 | Version | Supported |
 |---|---|
-| `0.10.x` (current release) | Yes — actively receives security fixes |
+| `0.11.x` (current release) | Yes — actively receives security fixes |
 
 ---
 
@@ -23,7 +23,7 @@ Synthetic Data Generator (**SDG Studio**) is engineered for enterprise Dev/QA en
 - `JdbcSecurityValidator.redactJdbcUrl(...)` and `sanitizeErrorMessage(...)` strip embedded JDBC URL passwords and secret tokens before logging or returning REST responses.
 
 ### JDBC Injection, SSRF & SQL Script Escaping (`JdbcSecurityValidator`, `DatabaseDialect`)
-- Every JDBC connection across the server and CLI validates the URL against a strict scheme allowlist (`jdbc:postgresql:`, `jdbc:mysql:`, `jdbc:sqlserver:`, `jdbc:db2:`, `jdbc:oracle:`).
+- Every JDBC connection across the server and CLI validates the URL against a strict scheme allowlist (`jdbc:postgresql:`, `jdbc:mysql:`, `jdbc:mariadb:`, `jdbc:cockroachdb:`, `jdbc:sqlserver:`, `jdbc:db2:`, `jdbc:oracle:`, `jdbc:clickhouse:`, `jdbc:duckdb:` — with file-backed `jdbc:duckdb:<path>` blocked in server mode — plus registered plugin dialect prefixes).
 - Blocks known dangerous JDBC driver properties (`autoDeserialize`, `queryInterceptors`, `statementInterceptors`, `allowLoadLocalInfile`, `allowLoadLocalInfileInPath`, `allowUrlInLocalInfile`, `allowMultiQueries`, `socketFactory`, `customSocketFactory`, `sslfactory`, `sslPasswordCallback`, `authenticationPluginClassName`, `connectionLifecycleInterceptors`, `exceptionInterceptors`, `loggerFile`, `sslkey=`, `sslcert=`, `sslrootcert=`, `factory=`, `INIT=`, `RUNSCRIPT`, `javax.naming`, `org.springframework`, `ldap:`, `rmi:`, `jndi:`, `gopher:`, `jar:`, `file://`) inspected across the raw URL and up to **3 percent-decoded passes** (preserving `+` and rejecting encoded control characters).
 - Unconditionally blocks **cloud metadata endpoints** (`169.254.169.254`, `169.254.170.2`, `169.254.169.253`, `fd00:ec2::254`, `metadata.google.internal`, `metadata.goog`, `metadata.azure.internal`), including hex/decimal IPv4, IPv4-mapped IPv6 literals, multi-host strings, and Oracle TNS `(HOST=...)` descriptors, for both JDBC URLs and outbound webhook targets. Set `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false` in multi-tenant production to block loopback/RFC-1918 targets.
 - MySQL `LOAD DATA LOCAL INFILE` (in-memory stream only, never filesystem paths) is **disabled server-wide by default** and requires explicit `SDG_ALLOW_MYSQL_LOCAL_INFILE=true` opt-in.
@@ -41,7 +41,7 @@ Synthetic Data Generator (**SDG Studio**) is engineered for enterprise Dev/QA en
 
 ### Sandboxed Expression Evaluation & Upload Hardening
 - Custom `COMPUTED` and `CONDITIONAL` SpEL expressions execute exclusively inside Spring's `SimpleEvaluationContext.forReadOnlyDataBinding()` — the actual sandbox blocking Java type instantiation (`T(java.lang.Runtime)`), reflection, and method invocation.
-- Workspace ZIP imports enforce **Zip-Slip path canonicalization**, **Zip-Bomb bounds** (max 500 entries, max 50 MB decompressed), and a strict file extension allowlist (`.yaml`, `.yml`, `.sql`, `.ddl`, `.csv`, `.json`, `.txt`, `.md`).
+- Workspace ZIP imports enforce **Zip-Slip path canonicalization**, **Zip-Bomb bounds** (max 500 entries, max 50 MB decompressed), and a strict file extension allowlist (`.yaml`, `.yml`, `.sql`, `.ddl`, `.xml`, `.csv`, `.json`, `.txt`, `.md`).
 - Runtime JDBC driver JAR uploads verify PKZip magic bytes (`50 4B 03 04`) and are **disabled by default (`false`) in EVERY authentication mode** (`none`, `dev`, and `oidc`). Pre-mount vetted JDBC driver JARs read-only into `/app/ext-drivers:ro`, or explicitly opt in with `SDG_ALLOW_DRIVER_UPLOAD=true` only in trusted environments.
 - Official server and CLI container images execute as non-root **`USER 10001` (`sdg`)** on digest-pinned Eclipse Temurin JRE 25 Alpine with `-XX:+UseCompactObjectHeaders`. Releases are verified with SpotBugs (`Medium` + `find-sec-bugs`), Jazzer fuzzing, CodeQL (`security-extended`), Trivy `CRITICAL` image gates, OpenSSF Scorecard, keyless Cosign container & artifact signatures (`.sigstore.json`), SLSA build provenance (`.intoto.jsonl`), and CycloneDX SBOM attestations.
 

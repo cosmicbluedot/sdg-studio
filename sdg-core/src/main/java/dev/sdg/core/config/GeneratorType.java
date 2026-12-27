@@ -34,6 +34,8 @@ public enum GeneratorType {
     COMPUTED,
     /** Progressive marginal tax/fee/commission bracket calculator over a numeric input column. */
     TIERED_BRACKET,
+    /** Plugin-provided custom deterministic column generator ({@code CustomRuleProvider}). */
+    CUSTOM,
     /** Fixed constant value. */
     CONSTANT
 }

@@ -16,7 +16,7 @@ This guide is the complete engineering, security, and operations reference for d
 6. [Authentication Modes, Enterprise OIDC SSO & RBAC Operations](#6-authentication-modes-enterprise-oidc-sso--rbac-operations)
 7. [Platform API v1, Webhooks, Data Vending, Compliance Attestations & SDKs](#7-platform-api-v1-webhooks-data-vending-compliance-attestations--sdks)
 8. [Observability, Multi-Replica Scale & Run Lifecycle](#8-observability-multi-replica-scale--run-lifecycle)
-9. [External JDBC Drivers (Boot Classpath vs. Runtime Upload)](#9-external-jdbc-drivers-boot-classpath-vs-runtime-upload)
+9. [External JDBC Drivers & Two-Tier SPI Plugins](#9-external-jdbc-drivers--two-tier-spi-plugins)
 10. [Running With Containers, Bare Metal & CI/CD Pipelines](#10-running-with-containers-bare-metal--cicd-pipelines)
 11. [Kubernetes / OpenShift Deployment (Helm Chart & Raw Manifest)](#11-kubernetes--openshift-deployment-helm-chart--raw-manifest)
 12. [Security Architecture, Hardening Checklist & Troubleshooting](#12-security-architecture-hardening-checklist--troubleshooting)
@@ -83,10 +83,10 @@ flowchart TB
 | **Java Runtime / Compiler** | **Java 25 LTS** (`eclipse-temurin:25-jre-alpine`, `maven:3.9-eclipse-temurin-25`) | Virtual threads enabled (`spring.threads.virtual.enabled=true`), `-XX:+UseCompactObjectHeaders`, `-XX:MaxRAMPercentage=75.0`, non-root `USER 10001` |
 | **Framework & Security** | **Spring Boot `4.2.1`** (Tomcat `11.0.30`) + Spring Security 7 + Jackson 3 (`tools.jackson.*`) | OIDC BFF, SPA Cookie CSRF, Resource Server JWT, Spring `JdbcClient`, Actuator + Micrometer |
 | **Schema Migrations** | **Liquibase `4.33.0`** | 9 changelogs (`001`–`009`), 20 changesets, 17 tables, offline DBA DDL export |
-| **Core Engine Libraries** | **BouncyCastle `bcprov-jdk18on:1.87` (NIST SP 800-38G FF1)**, **Datafaker `3.0.0`**, **JSqlParser `5.4`**, **JGraphT `1.5.3`**, **FastCSV `4.4.1`**, **Picocli `4.7.7`**, **Apache Parquet `1.18.2`** (Avro `1.12.2`, Hadoop Client `3.5.0`, Snappy `1.1.10.12`) | 6 core Maven modules + standalone `sdg-it` Testcontainers module (`-Pit`) |
-| **Bundled JDBC Drivers** | **PostgreSQL `42.7.15`**, **MySQL Connector/J** (Spring Boot 4.2.1 BOM) | Proprietary DB2, SQL Server, and Oracle drivers load via `/app/ext-drivers:ro` or opt-in runtime upload |
-| **Quality & Supply-Chain Gates** | **Maven Enforcer `3.7.0`**, **SpotBugs `4.10.5.0` (`Medium`) + `find-sec-bugs:1.14.0`**, **ArchUnit `1.5.1`**, **JaCoCo `0.8.16`**, **`jqwik 1.10.2`**, **Jazzer `0.24.0`**, **PITest `1.31.0`** (`-Pmutation`), **JMH** (`-Pjmh`), **CycloneDX `2.9.3`**, **Cosign + SLSA Provenance**, **OpenSSF Scorecard** | Enforced in `./mvnw -B verify`, `ci.yml`, `security.yml`, `scorecard.yml`, and `release.yml` |
-| **Frontend Toolchain** | **Node `26` Active LTS** (`node:26-alpine`), **React `19`**, **TypeScript `5.8`**, **Vite `6`**, **Mantine `8.3`**, **CodeMirror `6`**, **React Flow `12`**, **TanStack Query `5`**, **Inter & JetBrains Mono Variable** | Verified with **Biome `1.9.4`** (`lint` + `format:check`), **Vitest `4.1.12`** (full-UI coverage `84.3%` lines / `72.3%` branches), 22 Playwright E2E + **WCAG 2.2 AA** flows, and bundle budget (`<= 40 kB` entry / `<= 260 kB` eager gzip) |
+| **Core Engine Libraries** | **BouncyCastle `bcprov-jdk18on:1.87` (NIST SP 800-38G FF1)**, **Datafaker `3.0.0`**, **JSqlParser `5.4`**, **JGraphT `1.5.3`**, **FastCSV `4.4.1`**, **Picocli `4.7.7`**, **Apache Parquet `1.18.2`** (`hadoop-client-api:3.5.0` signatures only; zero Hadoop runtime, zero Jackson 2 in compile/runtime, pure-Jackson-3 Delta Lake `_delta_log`) | 6 core Maven modules + standalone `sdg-it` Testcontainers module (`-Pit`) + `dev.sdg.core.plugin` Two-Tier SPI |
+| **Bundled JDBC Drivers** | **PostgreSQL `42.7.15`**, **MySQL Connector/J** (Spring Boot 4.2.1 BOM; wire-compatible with Tier-A `MARIADB` and `COCKROACHDB`) | Proprietary DB2, SQL Server, Oracle, DuckDB, and ClickHouse drivers load via `/app/ext-drivers:ro` or opt-in runtime upload |
+| **Quality & Supply-Chain Gates** | **Precision Maven Enforcer `3.7.0`** (bans Jackson 2, Hadoop runtime, Guava, Netty; test-scoped `avro:test` whitelist in `sdg-exporter-parquet` only), **SpotBugs `4.10.5.0` (`Medium`) + `find-sec-bugs:1.14.0`**, **ArchUnit `1.5.1`**, **JaCoCo `0.8.16`**, **`jqwik 1.10.2`**, **Jazzer `0.24.0`**, **PITest `1.31.0`** (`-Pmutation`), **JMH** (`-Pjmh`), **CycloneDX `2.9.3`**, **Cosign + SLSA Provenance**, **OpenSSF Scorecard**, **Code Hygiene Ratchet (`0` ratcheted files)** | Enforced in `./mvnw -B verify`, `ci.yml`, `security.yml`, `scorecard.yml`, and `release.yml` |
+| **Frontend Toolchain** | **Node `26` Active LTS** (`node:26-alpine`), **React `19`**, **TypeScript `5.8`**, **Vite `6`**, **Mantine `8.3`**, **CodeMirror `6`**, **React Flow `12`**, **TanStack Query `5`**, **Inter & JetBrains Mono Variable** | Verified with **Biome `1.9.4`** (`lint` + `format:check`), **Vitest `4.1.12`**, Playwright E2E + **WCAG 2.2 AA** (`axe-core`, [VPAT 2.5](accessibility-vpat.md)), and bundle budget (`<= 40 kB` entry / `<= 260 kB` eager gzip) |
 | **Local Compose Stack** | **PostgreSQL `19`** (`postgres:19-alpine`), **MySQL `8.4`** LTS, **Keycloak `26.8.2`** (`--profile auth`), **SQL Server `2025`** (`--profile mssql`), **IBM DB2 LUW CE** (`--profile db2`) | Multi-arch ARM64/AMD64 for SDG, PG 19, MySQL 8.4, Keycloak 26.8; `linux/amd64` for MSSQL/DB2 |
 
 ---
@@ -407,7 +407,7 @@ Inspect the complete machine-readable OpenAPI 3.1.0 spec at `GET /api/v1/openapi
 | Resource Group | Canonical Endpoints | Status Codes & Key Headers |
 |---|---|---|
 | **Docs & Schema** | `GET /api/v1/openapi.json` · `GET /api/v1/docs` | `200` (public, zero external JS) |
-| **Projects** | `GET/POST /api/v1/projects` · `GET/PATCH/DELETE /api/v1/projects/{project}` · `POST .../clone` | `200`/`201`/`204`/`422`, `Location`, `CursorPage` (`?cursor=&limit=`) |
+| **Projects** | `GET/POST /api/v1/projects` · `GET/PATCH/DELETE /api/v1/projects/{project}` · `POST .../clone` · `POST .../warehouse-ddl` | `200`/`201`/`204`/`422`, `Location`, `CursorPage` (`?cursor=&limit=`), `Permission.PROJECT_READ` on `/warehouse-ddl` |
 | **Config & Revisions** | `GET/PUT /api/v1/projects/{project}/config` · `GET .../schema` · `GET .../revisions` · `POST .../revisions/{revNo}/restore` | `200`/`409`, `ETag: "v<n>"`, `If-Match`, `X-SDG-Version` |
 | **Runs, Artifacts & Copy/Mask** | `POST/GET /api/v1/projects/{project}/runs` · `POST .../copy-mask` · `GET /api/v1/runs` · `GET /api/v1/runs/{runId}` · `POST .../cancel` · `POST .../rollback` · `GET .../events` · `GET .../download-zip` · `GET .../files/**` | `202` + `Location` + `Retry-After: 2`, `Idempotency-Key` (`409` on payload hash mismatch), `429`, SSE `Last-Event-ID`, streaming S3/disk ZIP |
 | **Attestations** | `GET /api/v1/runs/{runId}/attestation?format=json\|markdown\|html` · `POST /api/v1/projects/{project}/profile/attestation` | `200`, SHA-256 or HMAC-SHA256 (`SDG_MASK_SECRET`), zero raw rows |
@@ -492,9 +492,9 @@ curl -fsS -X POST "https://sdg.company.com/api/v1/projects/ecommerce-postgres/ru
 
 ---
 
-## 9. External JDBC Drivers (Boot Classpath vs. Runtime Upload)
+## 9. External JDBC Drivers & Two-Tier SPI Plugins
 
-PostgreSQL (`42.7.15`) and MySQL Connector/J are bundled out of the box. Proprietary enterprise drivers (**IBM DB2** `jcc-*.jar` + optional license JAR, **Microsoft SQL Server** `mssql-jdbc-*.jar`, **Oracle** `ojdbc11.jar`) load via two mechanisms:
+PostgreSQL (`42.7.15`) and MySQL Connector/J are bundled out of the box (providing wire-compatible drivers for `POSTGRESQL`, `COCKROACHDB`, `MYSQL`, and `MARIADB`). Proprietary enterprise drivers (**IBM DB2** `jcc-*.jar` + optional license JAR, **Microsoft SQL Server** `mssql-jdbc-*.jar`, **Oracle** `ojdbc11.jar`, **DuckDB**, **ClickHouse**) load via two mechanisms:
 
 1. **Boot Classpath (`/app/ext-drivers` — Required if Metadata DB is DB2 / SQL Server / Oracle, and Recommended for Hardened Prod):**
    * `sdg-server` builds with Spring Boot's `PropertiesLauncher` (`<layout>ZIP</layout>`) and launches with `-Dloader.path=/app/ext-drivers`.
@@ -503,6 +503,14 @@ PostgreSQL (`42.7.15`) and MySQL Connector/J are bundled out of the box. Proprie
    * When explicitly enabled (`SDG_ALLOW_DRIVER_UPLOAD=true`), `APP_ADMIN` users can upload `.jar` files under **`Settings → JDBC Drivers`** (verified for PKZip magic bytes `50 4B 03 04`, persisted in `SDG_DRIVERS_DIR`, hot-loaded with zero restart):
 
 ![Settings JDBC Drivers tab showing bundled drivers, bulk loader badges, and runtime upload](images/20b-settings-drivers.png)
+
+### Two-Tier `PluginRegistry` (`dev.sdg.core.plugin`)
+
+SDG Studio exposes five `@PublicApi` Service Provider Interfaces in `sdg-core`: `DatabaseDialect`, `RowSinkProvider`, `BulkWriterProvider`, `PayloadRenderer`, and `CustomRuleProvider`.
+
+1. **Tier 1 (AOT / Classpath `ServiceLoader`):** Discovers `META-INF/services/*` implementations bundled on the JVM classpath or compiled into GraalVM native images.
+2. **Tier 2 (JVM Isolated `URLClassLoader` via `--plugins-dir`):** Passing `--plugins-dir <dir>` on the `sdg` CLI scans `*.jar` and `<dir>/<plugin-name>/*.jar` after verifying canonical `toRealPath()` containment (rejecting symlink/path-traversal escapes), loads each plugin group in an isolated `URLClassLoader` parented to `PluginRegistry.class.getClassLoader()`, validates plugin JDBC prefixes against `^jdbc:[a-z0-9][a-z0-9_-]{1,30}:$` before registering into `DialectRegistry`, and closes all classloaders cleanly on exit.
+3. **GraalVM Native-Image Guard:** When `PluginRegistry.isNativeImageRuntime()` (`org.graalvm.nativeimage.imagecode=runtime`) is `true`, passing a non-null `--plugins-dir` (or `--drivers-dir`) fails fast with `UnsupportedOperationException`. Compile Tier-1 plugins into the binary or use the JVM `sdg-cli.jar` for dynamic Tier-2 plugins.
 
 ---
 
@@ -565,7 +573,7 @@ cp -R sdg-ui/dist sdg-server/src/main/resources/static
 
 # 3a. Run in local Filesystem + Open mode (binds 127.0.0.1 by default, zero DB needed)
 SDG_STORAGE_MODE=filesystem SDG_AUTH_MODE=none \
-  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-0.10.0.jar
+  java -XX:+UseCompactObjectHeaders -jar sdg-server/target/sdg-server-0.11.0.jar
 
 # 3b. Run against PostgreSQL 19 / DB2 / SQL Server with external boot drivers
 SDG_STORAGE_MODE=database \
@@ -573,7 +581,7 @@ SDG_META_DB_URL="jdbc:postgresql://localhost:5432/sdg_meta" \
 SDG_META_DB_USER="sdg" SDG_META_DB_PASSWORD="sdg_dev_password" \
 SDG_AUTH_MODE=dev \
   java -XX:+UseCompactObjectHeaders -Dloader.path=./ext-drivers \
-  -jar sdg-server/target/sdg-server-0.10.0.jar
+  -jar sdg-server/target/sdg-server-0.11.0.jar
 
 # Optional frontend hot-reload dev server (:5173 proxies /api & /oauth2 to :8080)
 cd sdg-ui && npm run dev
@@ -583,7 +591,7 @@ cd sdg-ui && npm run dev
 * **Reusable GitHub Action ([`action.yml`](https://github.com/cosmicbluedot/sdg-studio/blob/main/action.yml)):** Drop SDG Studio's rule validation, breaking DDL schema-drift detection, and synthetic generation quality gates directly into any repository workflow (posts Markdown findings & Quality Reports to `$GITHUB_STEP_SUMMARY`):
   ```yaml
   - name: SDG Schema Drift & Quality Gate
-    uses: cosmicbluedot/sdg-studio@v0.10.0
+    uses: cosmicbluedot/sdg-studio@v0.11.0
     with:
       project: examples/enterprise-invariants/sdg-project.yaml
       command: validate-and-generate      # validate | diff | generate | validate-and-generate
@@ -602,7 +610,7 @@ cd sdg-ui && npm run dev
 
 ```bash
 # Verify multi-arch GHCR container image with Cosign
-cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.10.0 \
+cosign verify ghcr.io/cosmicbluedot/sdg-server:v0.11.0 \
   --certificate-identity-regexp "^https://github\.com/cosmicbluedot/sdg-studio/" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
@@ -627,7 +635,7 @@ SDG Studio ships a hardened, production-ready Helm 3 chart ([`charts/sdg-studio/
 ```bash
 # Install from GHCR OCI registry
 helm upgrade --install sdg-studio oci://ghcr.io/cosmicbluedot/charts/sdg-studio \
-  --version 0.10.0 \
+  --version 0.11.0 \
   --namespace sdg-studio --create-namespace \
   -f values-prod.yaml
 
@@ -643,7 +651,7 @@ Example hardened `values-prod.yaml` (Entra ID OIDC + DBA `validate` mode + S3 ar
 replicaCount: 2
 image:
   repository: ghcr.io/cosmicbluedot/sdg-server
-  tag: "v0.10.0"
+  tag: "v0.11.0"
 
 config:
   logFormat: "ecs"
@@ -730,6 +738,8 @@ tracing:
   sampleRate: 0.25
 
 # Optional: Stateless Horizontal Sharding (Kubernetes batch/v1 Indexed Job)
+# Consolidate shard-0000..shard-N outputs, KLL sketches, Delta _delta_log, and signed Merkle attestation via:
+#   sdg reduce-shards -i /app/output -o /app/reduced --expected-shards 4 --delta
 shardedJob:
   enabled: false                              # Set true to launch N independent CLI shard pods
   shardCount: 4
@@ -769,7 +779,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sdg-server
-          image: ghcr.io/cosmicbluedot/sdg-server:v0.10.0
+          image: ghcr.io/cosmicbluedot/sdg-server:v0.11.0
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -861,8 +871,8 @@ spec:
 
 ### Built-In Security Controls Summary (See also [SECURITY.md](https://github.com/cosmicbluedot/sdg-studio/blob/main/SECURITY.md))
 * **HTTP Security Headers (`SecurityHeadersFilter`):** Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()`, strict `Content-Security-Policy` (`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`), `Strict-Transport-Security: max-age=31536000; includeSubDomains` when `request.isSecure()`, and `Cache-Control: no-store, no-cache, must-revalidate` + `Pragma: no-cache` on all `/api/**` routes.
-* **JDBC & Outbound SSRF Hardening (`JdbcSecurityValidator`):** Allowlists 5 JDBC schemes (`postgresql`, `mysql`, `sqlserver`, `db2`, `oracle`), enforces 2,048-char max URL & rejects control characters, scans **35 dangerous driver/JNDI/RCE tokens** across the raw URL and up to **3 percent-decoded passes** (preserving `+`), unconditionally blocks **7 cloud metadata hosts + AWS IPv6 metadata** (`169.254.169.254`, `169.254.170.2`, `169.254.169.253`, `fd00:ec2::254`, `metadata.google.internal`, `metadata.goog`, `metadata.azure.internal` including hex/decimal IPv4, IPv4-mapped IPv6, multi-host strings, and Oracle TNS descriptors), blocks private/loopback networks when `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false`, and enforces `ProductionGuard` + distinct Source/Target checks. ArchUnit enforces that zero `@RestController` classes call `DriverManager` directly.
-* **SQL, SpEL & Upload Sandboxing:** `SqlSafetyGuard` sanitizes `WHERE` subset predicates; SpEL formulas run strictly inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; project ZIP imports enforce Zip-Slip canonicalization, max **500 entries / 50 MB**, and extension allowlists; runtime driver JARs verify PKZip magic bytes and default off (`false`) in **every** auth mode.
+* **JDBC & Outbound SSRF Hardening (`JdbcSecurityValidator`):** Allowlists 10 built-in JDBC prefixes (`postgresql`, `mysql`, `mariadb`, `cockroachdb`, `sqlserver`, `db2`, `oracle`, `clickhouse`, `ch`, `duckdb`) plus validated plugin prefixes matching `^jdbc:[a-z0-9][a-z0-9_-]{1,30}:$`, explicitly denies `jdbc:h2:`, `jdbc:sqlite:`, `jdbc:derby:`, `jdbc:jndi:`, and `file:`, enforces a 2,048-char max URL & rejects control characters, scans **39 dangerous driver/JNDI/RCE/extension tokens** across the raw URL and up to **3 percent-decoded passes** (preserving `+`), enforces DuckDB local-file safety (allowing `jdbc:duckdb:` / `jdbc:duckdb::memory:` everywhere, rejecting file-backed `jdbc:duckdb:<path>` in server mode, and restricting CLI DuckDB paths against traversal/URIs/system paths), unconditionally blocks **7 cloud metadata hosts + AWS IPv6 metadata** (`169.254.169.254`, `169.254.170.2`, `169.254.169.253`, `fd00:ec2::254`, `metadata.google.internal`, `metadata.goog`, `metadata.azure.internal` including hex/decimal IPv4, IPv4-mapped IPv6, multi-host strings, and Oracle TNS descriptors), blocks private/loopback networks when `SDG_ALLOW_PRIVATE_JDBC_HOSTS=false`, and enforces `ProductionGuard` + distinct Source/Target checks. ArchUnit enforces that zero `@RestController` classes call `DriverManager` directly.
+* **SQL, SpEL & Upload Sandboxing:** `SqlSafetyGuard` sanitizes `WHERE` subset predicates; SpEL formulas run strictly inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; Liquibase XML parsing sets `FEATURE_SECURE_PROCESSING` and `disallow-doctype-decl=true` with `include` path-jailing and cycle/depth guard (`<= 16`); project ZIP imports enforce Zip-Slip canonicalization, max **500 entries / 50 MB**, and extension allowlists; runtime driver JARs verify PKZip magic bytes and default off (`false`) in **every** auth mode.
 
 ### Production Hardening Checklist
 - [ ] **`SDG_AUTH_MODE=oidc`** enabled (never `none` or `dev` on shared networks).

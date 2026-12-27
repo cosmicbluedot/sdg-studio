@@ -1,6 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
+import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query';
+import { useContext } from 'react';
 import { api } from '../api';
 import { queryKeys } from '../queryClient';
+import type { WorkspaceMetadataResponse } from '../types';
+
+const FALLBACK_QUERY_CLIENT = new QueryClient();
 
 export function useAuthMeQuery() {
   return useQuery({
@@ -19,6 +23,21 @@ export function useAppMetadataQuery(enabled = true) {
     staleTime: 60_000,
     retry: false,
   });
+}
+
+export function useOptionalAppMetadata(): WorkspaceMetadataResponse | undefined {
+  const client = useContext(QueryClientContext);
+  const { data } = useQuery(
+    {
+      queryKey: queryKeys.appMetadata,
+      queryFn: () => api.getMetadata(),
+      enabled: Boolean(client),
+      staleTime: 60_000,
+      retry: false,
+    },
+    client ?? FALLBACK_QUERY_CLIENT
+  );
+  return client ? data : undefined;
 }
 
 export function useSecretProvidersQuery(enabled = true) {

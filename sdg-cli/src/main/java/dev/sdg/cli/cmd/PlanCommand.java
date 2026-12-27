@@ -26,8 +26,9 @@ public final class PlanCommand implements Callable<Integer> {
     @Override
     public Integer call() throws Exception {
         CliContext ctx = parent.ctx;
+        ctx.ensurePluginsLoaded();
         ProjectConfig cfg = new ProjectConfigLoader().load(projectFile);
-        SchemaModel schema = CliContext.loadSchema(projectFile, ddlFiles, cfg.getDialect(), null, null, null, null, null);
+        SchemaModel schema = CliContext.loadSchemaForDialect(projectFile, ddlFiles, cfg.getDialectId(), null, null, null, null, null);
         GenerationPlan plan = new DependencyPlanner().plan(schema, cfg);
         if (ctx.json) {
             ctx.printJson(Map.of(

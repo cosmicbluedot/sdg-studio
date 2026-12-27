@@ -1,7 +1,7 @@
 package dev.sdg.exporters.subset;
 
 import dev.sdg.core.dialect.DatabaseDialect;
-import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.planner.CompositeKey;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.ForeignKeyDef;
@@ -204,10 +204,10 @@ public final class SubsetSqlSupport {
 
     public static String limitClause(DatabaseDialect dialect, int limit) {
         if (limit <= 0) return "";
-        return switch (dialect.type()) {
-            case MYSQL, POSTGRESQL, GENERIC -> "LIMIT " + limit;
-            case DB2_LUW, DB2_ZOS, ORACLE -> "FETCH FIRST " + limit + " ROWS ONLY";
-            case SQL_SERVER -> "OFFSET 0 ROWS FETCH NEXT " + limit + " ROWS ONLY";
+        return switch (dialect.dialectId().id()) {
+            case "DB2_LUW", "DB2_ZOS", "ORACLE" -> "FETCH FIRST " + limit + " ROWS ONLY";
+            case "SQL_SERVER" -> "OFFSET 0 ROWS FETCH NEXT " + limit + " ROWS ONLY";
+            default -> "LIMIT " + limit;
         };
     }
 
@@ -218,7 +218,7 @@ public final class SubsetSqlSupport {
      */
     public static String applyLimit(DatabaseDialect dialect, String selectSql, int limit) {
         if (limit <= 0 || selectSql == null) return selectSql;
-        if (dialect.type() == DialectType.SQL_SERVER) {
+        if (DialectId.SQL_SERVER.equals(dialect.dialectId())) {
             String trimmed = selectSql.stripLeading();
             if (trimmed.regionMatches(true, 0, "SELECT DISTINCT ", 0, 16)) {
                 return "SELECT DISTINCT TOP (" + limit + ") " + trimmed.substring(16);

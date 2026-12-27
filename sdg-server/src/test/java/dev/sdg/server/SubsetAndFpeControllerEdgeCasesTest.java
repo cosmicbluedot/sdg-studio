@@ -115,17 +115,17 @@ class SubsetAndFpeControllerEdgeCasesTest {
         assertThatThrownBy(() -> controller.estimateSubset("sub-ws", null))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> controller.estimateSubset("sub-ws",
-                new SubsetAndFpeController.SubsetEstimateRequest(null, null, null, null, null, null, null, null)))
+                new SubsetAndFpeController.SubsetEstimateRequest(null, null, null, (dev.sdg.core.dialect.DialectId) null, null, null, null, null)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> controller.estimateSubset("sub-ws",
-                new SubsetAndFpeController.SubsetEstimateRequest("  ", null, null, null, null, null, null, null)))
+                new SubsetAndFpeController.SubsetEstimateRequest("  ", null, null, (dev.sdg.core.dialect.DialectId) null, null, null, null, null)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> controller.estimateSubset("sub-ws",
-                new SubsetAndFpeController.SubsetEstimateRequest("jdbc:postgresql://localhost:5432/db", null, null, null, null, null, null, null)))
+                new SubsetAndFpeController.SubsetEstimateRequest("jdbc:postgresql://localhost:5432/db", null, null, (dev.sdg.core.dialect.DialectId) null, null, null, null, null)))
                 .isInstanceOf(IllegalArgumentException.class);
         SubsetConfig noAnchor = new SubsetConfig();
         assertThatThrownBy(() -> controller.estimateSubset("sub-ws",
-                new SubsetAndFpeController.SubsetEstimateRequest("jdbc:postgresql://localhost:5432/db", null, null, null, null, null, noAnchor, null)))
+                new SubsetAndFpeController.SubsetEstimateRequest("jdbc:postgresql://localhost:5432/db", null, null, (dev.sdg.core.dialect.DialectId) null, null, null, noAnchor, null)))
                 .isInstanceOf(IllegalArgumentException.class);
 
         // 1. Explicit seed + explicit dialect
@@ -145,7 +145,7 @@ class SubsetAndFpeControllerEdgeCasesTest {
         RelationalSubsetResolver.SubsetEstimate est2 = controller.estimateSubset("sub-ws",
                 new SubsetAndFpeController.SubsetEstimateRequest(
                         "jdbc:postgresql://localhost:5432/test", "sa", "",
-                        null, null, null, sub, null));
+                        (dev.sdg.core.dialect.DialectId) null, null, null, sub, null));
         assertThat(est2.totalSelectedRows()).isGreaterThanOrEqualTo(3);
 
         // 3. req.seed=null & subset.seed=null -> falls back to cfg.seed when masking is null

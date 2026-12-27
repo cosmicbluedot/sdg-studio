@@ -1,8 +1,8 @@
 import type { ChaosManifest } from './chaosAndPackTypes';
 import type { RunApprovalMetadata, SubsetExecutionMode } from './opsTypes';
-import type { PrivacyProfileEnvelope } from './privacyTypes';
-import type { ProjectConfig } from './rulesTypes';
-import type { DialectType, ExportFormat, TableMode, ValidationIssue } from './schemaTypes';
+import type { DialectType, ExportFormat, TableMode } from './schemaTypes';
+
+export * from './profilerTypes';
 
 export type FkHandlingMode = 'FK_COHERENT' | 'DISABLE_TARGET_FKS' | 'IGNORE_FKS';
 
@@ -213,6 +213,17 @@ export interface RuleFidelity {
   status: 'PASS' | 'DRIFT' | 'LOW_SAMPLE' | 'INFO';
 }
 
+export interface SlicedWassersteinFidelity {
+  table: string;
+  columns: string[];
+  sampleCount: number;
+  referenceCount: number;
+  projectionCount: number;
+  sw2Distance: number;
+  fidelityScorePct: number;
+  status: 'PASS' | 'DRIFT' | 'LOW_SAMPLE' | 'SKIPPED';
+}
+
 export interface StatisticalFidelitySummary {
   overallScorePct: number | null;
   columnCurves: ColumnFidelity[];
@@ -220,6 +231,7 @@ export interface StatisticalFidelitySummary {
   categoricals?: CategoricalFidelity[];
   seasonals?: SeasonalFidelity[];
   rules?: RuleFidelity[];
+  multivariateFidelity?: SlicedWassersteinFidelity[];
   diagnostics: string[];
 }
 
@@ -411,136 +423,4 @@ export function isCopyMaskRun(run: RunStatusResponse): boolean {
 export function formatRunTitle(run: RunStatusResponse, sequenceNumber?: number): string {
   const base = isCopyMaskRun(run) ? 'Copy & Mask' : 'Synthetic Generate';
   return sequenceNumber != null ? `${base} #${sequenceNumber}` : `${base} Run`;
-}
-
-// --- Zero-PII Profiler & Auto-PII ---
-
-export interface PrivacySettings {
-  differentialPrivacyEnabled: boolean;
-  epsilon?: number | null;
-  kAnonymityThreshold: number;
-  maxEnumCardinality: number;
-  maxSampleRowsPerTable: number;
-  suppressPiiHistograms: boolean;
-  seed: number;
-}
-
-export interface PiiFinding {
-  table: string;
-  column: string;
-  strategy: MaskStrategy;
-  category: string;
-  sensitivity: 'HIGH' | 'MEDIUM' | 'LOW' | string;
-  confidence: number;
-  source: 'NAME' | 'CONTENT' | 'NAME_AND_CONTENT' | string;
-  reason: string;
-  suggestedGeneratorType?: string | null;
-  suggestedProvider?: string | null;
-}
-
-export interface ColumnStatProfile {
-  column: string;
-  logicalType: string;
-  nonNullCount: number;
-  nullRate: number;
-  distinctCount: number;
-  zeroRate?: number | null;
-  min?: number | null;
-  max?: number | null;
-  mean?: number | null;
-  stdDev?: number | null;
-  quantiles?: { p: number; value: number }[] | null;
-  recommendedDistribution?: string | null;
-  fitScorePct?: number | null;
-  categoryCounts?: Record<string, number> | null;
-  minDate?: string | null;
-  maxDate?: string | null;
-  dayOfWeekWeights?: number[] | null;
-  monthOfYearWeights?: number[] | null;
-  hourOfDayWeights?: number[] | null;
-  detectedPiiStrategy?: string | null;
-  histogramSuppressed: boolean;
-}
-
-export interface TableStatProfile {
-  table: string;
-  rowCount: number;
-  profiledRows: number;
-  columns: ColumnStatProfile[];
-  correlations: { columnA: string; columnB: string; r: number; pairCount: number; crossTable: boolean }[];
-  nullGroups: { columns: string[]; coNullRate: number; jaccard: number; support: number }[];
-  cardinalities: {
-    parentTable: string;
-    fkColumns: string[];
-    min: number;
-    max: number;
-    mean: number;
-    variance: number;
-    recommendedDistribution: string;
-    dispersion?: number | null;
-    parentCount: number;
-  }[];
-  categoricalDeps: {
-    givenColumns: string[];
-    targetColumn: string;
-    conditionalCounts: Record<string, Record<string, number>>;
-    cramersV: number;
-    support: number;
-  }[];
-  timeSeries: {
-    column: string;
-    partitionBy?: string | null;
-    lag1Autocorrelation: number;
-    meanDelta: number;
-    shockStdDev: number;
-    pairCount: number;
-  }[];
-}
-
-export interface StatisticalProfile {
-  schemaVersion: number;
-  generatedAt: string;
-  sourceKind: string;
-  dialect?: string | null;
-  privacy: PrivacySettings;
-  tables: TableStatProfile[];
-  piiFindings: PiiFinding[];
-  notes: string[];
-  privacyEnvelope?: PrivacyProfileEnvelope | null;
-}
-
-export interface ProfileApplyOptions {
-  applyCurves: boolean;
-  applyCategories: boolean;
-  applyNullRates: boolean;
-  applySeasonality: boolean;
-  applyCorrelations: boolean;
-  applyNullGroups: boolean;
-  applyCardinalities: boolean;
-  applyCategoricalDeps: boolean;
-  applyTimeSeries: boolean;
-  applyAutoPii: boolean;
-  applyMaskingPolicy: boolean;
-  overwriteExisting: boolean;
-}
-
-export interface ApplyProfileResult {
-  updatedConfig: ProjectConfig;
-  countsByKind: Record<string, number>;
-  appliedSummaries: string[];
-  remainingIssues: ValidationIssue[];
-}
-
-export interface ProfileResponse {
-  profile: StatisticalProfile;
-  applyResult: ApplyProfileResult;
-  saved: boolean;
-}
-
-export interface AutoPiiResponse {
-  config: ProjectConfig;
-  generationRulesAdded: number;
-  maskingRulesAdded: number;
-  details: string[];
-  issues: ValidationIssue[];
 }

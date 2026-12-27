@@ -20,7 +20,7 @@ import java.util.random.RandomGenerator;
  */
 final class TableCopulaRuntime {
 
-    private record CompiledChild(
+    record CompiledChild(
             ColumnDef column,
             ColumnRuleConfig rule,
             double min,
@@ -31,7 +31,7 @@ final class TableCopulaRuntime {
             boolean skipCopulaAssignment
     ) {}
 
-    private record CompiledCopula(
+    record CompiledCopula(
             ConditionalGaussianCopula copula,
             List<CompiledChild> children,
             List<String> parentRefs,
@@ -61,6 +61,9 @@ final class TableCopulaRuntime {
     private final String[] trackedCatSeasNames;
     private final Map<String, Object> reusableCatSeasMap;
     private final boolean monitorTracksTable;
+    private int[] mvIndices;
+    private String[] mvColNames;
+    private double[] mvBuf;
 
     private TableCopulaRuntime(
             String tableName,
@@ -320,6 +323,25 @@ final class TableCopulaRuntime {
         return !copulas.isEmpty();
     }
 
+    List<CompiledCopula> compiledCopulas() {
+        return copulas;
+    }
+
+    void bindMultivariateColumns(List<String> columns, TableColumnLayout layout) {
+        if (columns == null || columns.size() < 2) return;
+        int[] idx = new int[columns.size()];
+        String[] names = new String[columns.size()];
+        for (int i = 0; i < columns.size(); i++) {
+            int pos = layout.indexOf(columns.get(i));
+            if (pos < 0) return;
+            idx[i] = pos;
+            names[i] = columns.get(i);
+        }
+        this.mvIndices = idx;
+        this.mvColNames = names;
+        this.mvBuf = new double[columns.size()];
+    }
+
     void populateRow(
             Map<String, Object> rowValues,
             ParentContext parentCtx,
@@ -356,7 +378,9 @@ final class TableCopulaRuntime {
                     observed[i] = Double.isFinite(num) ? num : null;
                 }
             }
-            Long parentEntitySeed = computeParentEntitySeed(cc, parentCtx, assignment, pickedParentOrdinals, tableSeed);
+            Long parentEntitySeed = TableCopulaMetadataHelper.computeParentEntitySeed(
+                    cc.drivingFk(), cc.drivingFkIndex(), cc.drivingParentPool(), cc.groupIndex(),
+                    parentCtx, assignment, pickedParentOrdinals, tableSeed);
             double[] sampled = counterRng != null
                     ? cc.copula().sampleRow(observed, parentEntitySeed, counterRng)
                     : cc.copula().sampleRow(observed, parentEntitySeed, rng);
@@ -409,6 +433,10 @@ final class TableCopulaRuntime {
                     rl.handle().record((int) java.time.temporal.ChronoUnit.DAYS.between(base, target));
                 }
             }
+        }
+        if (!monitorTracksTable && mvIndices == null) return;
+        if (mvIndices != null) {
+            TableCopulaMetadataHelper.recordMultivariate(tableName, mvIndices, mvBuf, mvColNames, rowValues, monitor);
         }
         if (!monitorTracksTable) return;
         if (copulas.isEmpty() && trackedParentRefs.isEmpty() && rowValues instanceof IndexedRow ir) {
@@ -478,39 +506,6 @@ final class TableCopulaRuntime {
             }
             default -> DistributionSampler.fitLength(Long.toString(Math.round(sampled)), col);
         };
-    }
-
-    private static Long computeParentEntitySeed(
-            CompiledCopula cc,
-            ParentContext parentCtx,
-            RowAssignmentPlanner.RowAssignment assignment,
-            int[] pickedParentOrdinals,
-            long tableSeed
-    ) {
-        if (cc.drivingFk() == null) return null;
-        int parentOrd = -1;
-        if (assignment != null && assignment.drivingFk() != null
-                && assignment.drivingFk().equals(cc.drivingFk()) && assignment.drivingParentOrdinal() >= 0) {
-            parentOrd = assignment.drivingParentOrdinal();
-        } else if (pickedParentOrdinals != null && cc.drivingFkIndex() >= 0
-                && cc.drivingFkIndex() < pickedParentOrdinals.length) {
-            parentOrd = pickedParentOrdinals[cc.drivingFkIndex()];
-        }
-        if (cc.drivingParentPool() != null && parentOrd >= 0 && parentOrd < cc.drivingParentPool().size()) {
-            long parentUid = cc.drivingParentPool().getLineageUid(parentOrd);
-            return CounterRng.mix64(tableSeed ^ ((cc.groupIndex() + 1L) * 0x9E3779B97F4A7C15L) ^ parentUid);
-        }
-        if (parentCtx == null || parentCtx.isEmpty()) return null;
-        Map<String, Object> parentRow = parentCtx.fkParentRow(cc.drivingFk().sourceColumns().getFirst());
-        if (parentRow == null) parentRow = parentCtx.fkParentRow(cc.drivingFk().targetTable().qualifiedName());
-        if (parentRow == null) parentRow = parentCtx.drivingParent();
-        if (parentRow == null || parentRow.isEmpty()) return null;
-        long h = tableSeed ^ ((cc.groupIndex() + 1L) * 0x9E3779B97F4A7C15L);
-        for (String pkCol : cc.drivingFk().targetColumns()) {
-            Object v = CaseInsensitiveRowView.getCI(parentRow, pkCol);
-            h = (h ^ (v == null ? 0L : v.toString().hashCode())) * 0xBF58476D1CE4E5B9L;
-        }
-        return h ^ (h >>> 31);
     }
 
     private static boolean hasOverride(

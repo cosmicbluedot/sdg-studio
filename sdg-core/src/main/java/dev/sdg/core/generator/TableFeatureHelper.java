@@ -2,11 +2,19 @@ package dev.sdg.core.generator;
 
 import dev.sdg.core.config.*;
 import dev.sdg.core.schema.ColumnDef;
+import dev.sdg.core.schema.LogicalType;
+import dev.sdg.core.schema.TableId;
+import dev.sdg.core.stats.DistributionFactory;
 import dev.sdg.core.stats.HolidayCalendarBitset;
+import dev.sdg.core.stats.UniformDistribution;
+import dev.sdg.core.stats.UnivariateDistribution;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.SplittableRandom;
 
 /**
  * Cold setup and stage-support helpers extracted from {@link TableExecutionContext} and
@@ -289,5 +297,139 @@ final class TableFeatureHelper {
                 state.xorSelection.isRequiredNonNull(col.name()),
                 ctx.holidayCalendar != null ? ctx.holidayCalendar : HolidayCalendarBitset.EMPTY);
         rowValues.putByIndex(idx, gv.value());
+    }
+
+    static void initMultivariateFidelity(TableExecutionContext ctx) {
+        if (ctx.fidelityMonitor == null) return;
+        boolean hasSw2Assertion = hasSw2Assertion(ctx.tableId, ctx.config);
+        boolean hasLinked = !ctx.tc.getLinkedColumns().isEmpty();
+        if (!hasSw2Assertion && !hasLinked) return;
+
+        final int maxCols = 16;
+        final int refSamples = 2048;
+        Map<String, ColumnDef> selected = new LinkedHashMap<>();
+        for (LinkedColumnsConfig g : ctx.tc.getLinkedColumns()) {
+            for (String rawCol : g.getColumns()) {
+                if (selected.size() >= maxCols) break;
+                ColumnDef col = ctx.table.findColumn(rawCol).orElse(null);
+                if (col != null && DistributionFactory.isNumericType(col.logicalType())) {
+                    selected.putIfAbsent(col.name().toLowerCase(Locale.ROOT), col);
+                }
+            }
+        }
+        for (ColumnDef col : ctx.table.generatableColumns()) {
+            if (selected.size() >= maxCols) break;
+            if (!DistributionFactory.isNumericType(col.logicalType())) continue;
+            ColumnRuleConfig rule = ctx.config.resolveColumnRule(ctx.tableId, col.name()).orElse(null);
+            if (rule != null && rule.getType() == GeneratorType.RANGE) {
+                selected.putIfAbsent(col.name().toLowerCase(Locale.ROOT), col);
+            }
+        }
+        if (hasSw2Assertion && selected.size() < 2) {
+            for (ColumnDef col : ctx.table.generatableColumns()) {
+                if (selected.size() >= maxCols) break;
+                if (!DistributionFactory.isNumericType(col.logicalType())) continue;
+                if (ctx.table.isPrimaryKeyColumn(col.name()) || col.identity()) continue;
+                ColumnRuleConfig rule = ctx.config.resolveColumnRule(ctx.tableId, col.name()).orElse(null);
+                if (rule == null || rule.getType() == GeneratorType.AUTO) {
+                    selected.putIfAbsent(col.name().toLowerCase(Locale.ROOT), col);
+                }
+            }
+        }
+        if (selected.size() < 2) return;
+
+        List<String> colNames = new ArrayList<>(selected.size());
+        Map<String, Integer> colIdxByLower = new LinkedHashMap<>();
+        for (Map.Entry<String, ColumnDef> e : selected.entrySet()) {
+            colIdxByLower.put(e.getKey(), colNames.size());
+            colNames.add(e.getValue().name());
+        }
+        int dims = colNames.size();
+        UnivariateDistribution[] marginalDists = new UnivariateDistribution[dims];
+        for (int j = 0; j < dims; j++) {
+            ColumnDef col = selected.get(colNames.get(j).toLowerCase(Locale.ROOT));
+            ColumnRuleConfig rule = ctx.config.resolveColumnRule(ctx.tableId, col.name()).orElse(null);
+            if (rule != null && rule.getType() == GeneratorType.RANGE) {
+                double[] bounds = DistributionFactory.resolveEffectiveNumericBounds(ctx.table, col, rule);
+                marginalDists[j] = DistributionFactory.fromRule(rule, bounds[0], bounds[1]);
+            } else {
+                marginalDists[j] = autoFallbackDistribution(col);
+            }
+        }
+
+        double[][] refMatrix = new double[refSamples][dims];
+        SplittableRandom refRng = new SplittableRandom(
+                TableGenerationPlanner.deriveSeed(ctx.config.getSeed(), "SW2_REF::" + ctx.tableId.canonicalKey()));
+        List<TableCopulaRuntime.CompiledCopula> copulas = ctx.copulaRuntime.compiledCopulas();
+        boolean[] filledByCopula = new boolean[dims];
+
+        for (int r = 0; r < refSamples; r++) {
+            if (r == 0) {
+                java.util.Arrays.fill(filledByCopula, false);
+            }
+            for (TableCopulaRuntime.CompiledCopula cc : copulas) {
+                Double[] observed = null;
+                if (!cc.parentRefs().isEmpty() && cc.drivingParentPool() != null && !cc.drivingParentPool().isEmpty()) {
+                    Map<String, Object> pRow = cc.drivingParentPool().get(refRng.nextInt(cc.drivingParentPool().size()));
+                    observed = new Double[cc.parentRefs().size()];
+                    for (int pi = 0; pi < cc.parentRefs().size(); pi++) {
+                        String pRef = cc.parentRefs().get(pi);
+                        int dot = pRef.lastIndexOf('.');
+                        String pCol = dot >= 0 && dot < pRef.length() - 1 ? pRef.substring(dot + 1) : pRef;
+                        double v = dev.sdg.core.stats.StatisticalFidelityMonitor.toNumeric(
+                                CaseInsensitiveRowView.getCI(pRow, pCol));
+                        observed[pi] = Double.isFinite(v) ? v : null;
+                    }
+                }
+                double[] sampled = cc.copula().sampleRow(observed, null, refRng);
+                for (int ci = 0; ci < cc.children().size(); ci++) {
+                    TableCopulaRuntime.CompiledChild ch = cc.children().get(ci);
+                    if (ch.skipCopulaAssignment()) continue;
+                    Integer pos = colIdxByLower.get(ch.column().name().toLowerCase(Locale.ROOT));
+                    if (pos != null) {
+                        refMatrix[r][pos] = sampled[ci];
+                        if (r == 0) filledByCopula[pos] = true;
+                    }
+                }
+            }
+            for (int j = 0; j < dims; j++) {
+                if (!filledByCopula[j]) {
+                    refMatrix[r][j] = marginalDists[j].sample(refRng);
+                }
+            }
+        }
+
+        ctx.fidelityMonitor.registerMultivariate(ctx.tableQualifiedName, colNames, refMatrix);
+        ctx.copulaRuntime.bindMultivariateColumns(colNames, ctx.layout);
+    }
+
+    private static boolean hasSw2Assertion(TableId tableId, ProjectConfig config) {
+        if (config.getAssertions().isEmpty()) return false;
+        String q = tableId.qualifiedName();
+        String s = tableId.sqlName();
+        String n = tableId.name();
+        for (ProjectConfig.AssertionConfig a : config.getAssertions()) {
+            if (a == null || a.getMaxSlicedWasserstein() == null || a.getTable() == null) continue;
+            String t = a.getTable().trim();
+            if (q.equalsIgnoreCase(t) || s.equalsIgnoreCase(t) || n.equalsIgnoreCase(t)
+                    || q.toLowerCase(Locale.ROOT).endsWith("::" + t.toLowerCase(Locale.ROOT))
+                    || q.toLowerCase(Locale.ROOT).endsWith("." + t.toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static UnivariateDistribution autoFallbackDistribution(ColumnDef col) {
+        return switch (col.logicalType()) {
+            case INTEGER -> new UniformDistribution(1.0, 99_999.0, 0.0);
+            case BIGINT -> new UniformDistribution(1.0, 999_999.0, 0.0);
+            case DECIMAL -> {
+                int scale = DistributionSampler.resolveScale(col, null);
+                int intDigits = col.precision() != null ? Math.max(1, Math.min(6, col.precision() - scale)) : 4;
+                yield new UniformDistribution(0.0, Math.pow(10.0, intDigits) - 1.0, 0.0);
+            }
+            default -> new UniformDistribution(0.0, 10_000.0, 0.0);
+        };
     }
 }

@@ -19,12 +19,34 @@ public record ColumnDef(
         String defaultExpression,
         boolean identity,
         boolean computed,
-        boolean temporal
+        boolean temporal,
+        ColumnTypeSpec typeSpec
 ) {
+    public ColumnDef(
+            String name,
+            String rawSqlType,
+            LogicalType logicalType,
+            Integer length,
+            Integer precision,
+            Integer scale,
+            boolean nullable,
+            String defaultExpression,
+            boolean identity,
+            boolean computed,
+            boolean temporal
+    ) {
+        this(name, rawSqlType, logicalType, length, precision, scale,
+                nullable, defaultExpression, identity, computed, temporal, null);
+    }
+
     public ColumnDef {
         Objects.requireNonNull(name, "Column name must not be null");
         Objects.requireNonNull(logicalType, "LogicalType must not be null");
         rawSqlType = rawSqlType == null ? logicalType.name() : rawSqlType.trim();
+    }
+
+    public ColumnTypeSpec effectiveTypeSpec() {
+        return typeSpec != null ? typeSpec : ColumnTypeSpec.deriveFrom(logicalType, rawSqlType);
     }
 
     /**
@@ -63,6 +85,7 @@ public record ColumnDef(
         private boolean identity;
         private boolean computed;
         private boolean temporal;
+        private ColumnTypeSpec typeSpec;
 
         private Builder(String name, LogicalType logicalType) {
             this.name = name;
@@ -79,10 +102,11 @@ public record ColumnDef(
         public Builder identity(boolean identity) { this.identity = identity; return this; }
         public Builder computed(boolean computed) { this.computed = computed; return this; }
         public Builder temporal(boolean temporal) { this.temporal = temporal; return this; }
+        public Builder typeSpec(ColumnTypeSpec typeSpec) { this.typeSpec = typeSpec; return this; }
 
         public ColumnDef build() {
             return new ColumnDef(name, rawSqlType, logicalType, length, precision, scale,
-                    nullable, defaultExpression, identity, computed, temporal);
+                    nullable, defaultExpression, identity, computed, temporal, typeSpec);
         }
     }
 }

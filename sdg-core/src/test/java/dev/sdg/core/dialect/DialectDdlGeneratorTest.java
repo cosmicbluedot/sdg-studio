@@ -407,7 +407,7 @@ class DialectDdlGeneratorTest {
         assertThat(pg.allStatementsInOrder()).hasSize(pg.preLoadStatements().size() + pg.foreignKeyStatements().size());
         assertThat(pg.toSqlScript()).endsWith(";\n");
 
-        GeneratedDdlBundle empty = DialectDdlGenerator.generate(null, null, null);
+        GeneratedDdlBundle empty = DialectDdlGenerator.generate((DialectType) null, null, null);
         assertThat(empty.dialect()).isEqualTo(DialectType.GENERIC);
         assertThat(empty.allStatementsInOrder()).isEmpty();
         assertThat(empty.toSqlScript()).isEmpty();

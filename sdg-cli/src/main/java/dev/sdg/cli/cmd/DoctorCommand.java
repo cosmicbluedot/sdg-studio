@@ -39,6 +39,7 @@ public final class DoctorCommand implements Callable<Integer> {
     @Override
     public Integer call() throws Exception {
         CliContext ctx = parent.ctx;
+        ctx.ensurePluginsLoaded();
         if (driversDir != null && Files.isDirectory(driversDir)) {
             DriverLoader.loadDriversFromDirectory(driversDir);
         }

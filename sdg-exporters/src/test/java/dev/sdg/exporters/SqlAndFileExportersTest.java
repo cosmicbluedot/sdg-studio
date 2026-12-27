@@ -169,7 +169,9 @@ class SqlAndFileExportersTest {
     void exportsPipeDelimitedHeaderlessAndInMemoryCsvAndPropagatesIoErrors(@TempDir Path tempDir) throws Exception {
         assertThat(ExportFormat.values()).containsExactly(
                 ExportFormat.JDBC, ExportFormat.SQL, ExportFormat.CSV,
-                ExportFormat.JSON, ExportFormat.NDJSON, ExportFormat.PARQUET
+                ExportFormat.JSON, ExportFormat.NDJSON, ExportFormat.PARQUET,
+                ExportFormat.DELTA, ExportFormat.CDC_DEBEZIUM,
+                ExportFormat.DOCUMENT_NDJSON, ExportFormat.ELASTICSEARCH_BULK
         );
         assertThat(ExportFormat.valueOf("PARQUET")).isEqualTo(ExportFormat.PARQUET);
 

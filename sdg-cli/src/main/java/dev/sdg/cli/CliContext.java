@@ -2,13 +2,15 @@ package dev.sdg.cli;
 
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.GeneratedRow;
 import dev.sdg.core.generator.RowSink;
-import dev.sdg.core.parser.DdlSchemaParser;
 import dev.sdg.core.parser.DriverLoader;
 import dev.sdg.core.parser.JdbcSchemaIntrospector;
+import dev.sdg.core.parser.SchemaInputDetector;
+import dev.sdg.core.plugin.PluginRegistry;
 import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.security.JdbcSecurityValidator;
 import dev.sdg.exporters.BulkLoadReport;
@@ -16,6 +18,7 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.ScopeType;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -50,6 +53,15 @@ public final class CliContext {
 
     @Option(names = "--no-color", scope = ScopeType.INHERIT, description = "Disable ANSI color escape sequences")
     public boolean noColor;
+
+    @Option(names = "--plugins-dir", scope = ScopeType.INHERIT, description = "Directory containing external SPI plugin JARs")
+    public Path pluginsDir;
+
+    public void ensurePluginsLoaded() throws IOException {
+        if (pluginsDir != null) {
+            PluginRegistry.loadFromDirectory(pluginsDir);
+        }
+    }
 
     public boolean colorEnabled() {
         if (noColor || json || quiet) return false;
@@ -160,12 +172,26 @@ public final class CliContext {
             List<String> schemas,
             Path driversDir
     ) throws Exception {
+        return loadSchemaForDialect(projectFile, ddlFiles, dialect != null ? DialectId.from(dialect) : null,
+                jdbcUrl, user, password, schemas, driversDir);
+    }
+
+    public static SchemaModel loadSchemaForDialect(
+            Path projectFile,
+            List<Path> ddlFiles,
+            DialectId dialect,
+            String jdbcUrl,
+            String user,
+            String password,
+            List<String> schemas,
+            Path driversDir
+    ) throws Exception {
         if (driversDir != null) {
             DriverLoader.loadDriversFromDirectory(driversDir);
         }
         if (jdbcUrl != null && !jdbcUrl.isBlank()) {
             JdbcSecurityValidator.validateJdbcUrl(jdbcUrl);
-            DialectType effective = (dialect != null) ? dialect : DialectRegistry.detectFromJdbcUrl(jdbcUrl);
+            DialectId effective = (dialect != null) ? dialect : DialectRegistry.detectDialectIdFromJdbcUrl(jdbcUrl);
             try (Connection conn = DriverManager.getConnection(jdbcUrl, user, password)) {
                 return new JdbcSchemaIntrospector().introspect(conn, effective, schemas);
             }
@@ -178,24 +204,26 @@ public final class CliContext {
             Path base = projectFile.toAbsolutePath().getParent();
             if (cfg.getDataSources() != null && !cfg.getDataSources().isEmpty()) {
                 Map<String, SchemaModel> byDs = new LinkedHashMap<>();
-                DdlSchemaParser ddlParser = new DdlSchemaParser();
                 for (var ds : cfg.getDataSources()) {
-                    List<Path> paths = ds.getDdlFiles().stream().map(base::resolve).toList();
+                    List<Path> paths = ds.getDdlFiles().stream()
+                            .map(rel -> base != null ? base.resolve(rel) : Path.of(rel))
+                            .toList();
+                    DialectId dsDialect = ds.getDialectId();
                     byDs.put(ds.getId(), paths.isEmpty()
-                            ? new SchemaModel(ds.getDialect(), List.of())
-                            : ddlParser.parseFiles(paths, ds.getDialect()));
+                            ? new SchemaModel(dsDialect, List.of())
+                            : SchemaInputDetector.parse(paths, dsDialect));
                 }
-                return SchemaModel.merge(cfg.getDialect(), byDs);
+                return SchemaModel.merge(cfg.getDialectId(), byDs);
             }
             for (String rel : cfg.getDdlFiles()) {
                 resolvedDdls.add(base != null ? base.resolve(rel) : Path.of(rel));
             }
-            if (dialect == null) dialect = cfg.getDialect();
+            if (dialect == null) dialect = cfg.getDialectId();
         }
         if (resolvedDdls.isEmpty()) {
             throw new IllegalArgumentException("Specify either --ddl, --project (with ddlFiles), or --jdbc-url");
         }
-        return new DdlSchemaParser().parseFiles(resolvedDdls, dialect == null ? DialectType.GENERIC : dialect);
+        return SchemaInputDetector.parse(resolvedDdls, dialect == null ? DialectId.GENERIC : dialect);
     }
 
     public static String resolveEnvOrDotEnv(String varName, Path projectDir) {

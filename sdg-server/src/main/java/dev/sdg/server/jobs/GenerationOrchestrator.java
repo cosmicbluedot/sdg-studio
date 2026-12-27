@@ -2,8 +2,8 @@ package dev.sdg.server.jobs;
 
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.TableMode;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
-import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.*;
 import dev.sdg.core.parser.JdbcSchemaIntrospector;
 import dev.sdg.core.planner.DependencyPlanner;
@@ -86,6 +86,7 @@ public class GenerationOrchestrator {
             throw new IllegalArgumentException("workers must be >= 0 (0 = auto, >= 1 explicit worker threads)");
         }
         resolveParquetCompression(req.parquetCompression());
+        ServerExportSinkHelper.validatePluginFormats(req.pluginFormats());
         GenerationChaosHelper.validateChaosRequest(req);
         enforceLocalInfilePolicy(Boolean.TRUE.equals(req.allowLocalInfile()));
         if (req.jdbcTargets() != null) {
@@ -120,7 +121,7 @@ public class GenerationOrchestrator {
     }
 
     public void execute(RunRecord record, ProjectConfig cfg, ApiDtos.GenerateRequest req) {
-        DialectType runDialect = cfg != null ? cfg.getDialect() : null;
+        DialectId runDialect = cfg != null ? cfg.getDialectId() : null;
         telemetry.observeRun(record, runDialect, record.formats(), () -> executeObserved(record, cfg, req, runDialect));
     }
 
@@ -128,7 +129,7 @@ public class GenerationOrchestrator {
             RunRecord record,
             ProjectConfig cfg,
             ApiDtos.GenerateRequest req,
-            DialectType runDialect
+            DialectId runDialect
     ) {
         record.setStatus("RUNNING");
         broadcaster.broadcast(record);
@@ -153,7 +154,7 @@ public class GenerationOrchestrator {
             List<RowSink> sinks = new ArrayList<>();
             Map<String, ExistingKeyProvider> existingProvidersByDs = new HashMap<>();
             Map<String, Connection> connectionsByDs = new LinkedHashMap<>();
-            Map<String, DialectType> dialectsByDs = new LinkedHashMap<>();
+            Map<String, DialectId> dialectsByDs = new LinkedHashMap<>();
             Map<Connection, TargetSchemaProvisioner.ProvisionPlan> deferredFkPlans = new LinkedHashMap<>();
             MultiDataSourceJdbcExporter multiJdbcExporter = null;
             JdbcBatchExporter singleJdbcExporter = null;
@@ -201,12 +202,12 @@ public class GenerationOrchestrator {
                 Files.writeString(record.outputDir().resolve("quality-report.md"), report.toMarkdown());
 
                 if (Boolean.TRUE.equals(req.generateBulkScripts()) && record.formats().contains(ExportFormat.CSV)) {
-                    BulkLoadScriptGenerator.writeScripts(
+                    BulkLoadScriptGenerator.writeScriptsWithIds(
                             record.outputDir().resolve("bulk-loaders"),
                             record.outputDir().resolve("csv"),
                             plan,
-                            cfg.getDialect(),
-                            schema.dataSourceDialects(),
+                            cfg.getDialectId(),
+                            schema.dataSourceDialectIds(),
                             null
                     );
                 }
@@ -307,7 +308,8 @@ public class GenerationOrchestrator {
         if (Boolean.TRUE.equals(req.introspectLive()) && req.jdbcUrl() != null && !req.jdbcUrl().isBlank()) {
             String resolvedUrl = secrets.resolve(req.jdbcUrl());
             JdbcSecurityValidator.validateJdbcUrl(resolvedUrl);
-            var dialect = cfg.getDialect() != null ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(resolvedUrl);
+            DialectId dialect = cfg.getDialectId() != null
+                    ? cfg.getDialectId() : DialectRegistry.detectDialectIdFromJdbcUrl(resolvedUrl);
             try (Connection introConn = DriverManager.getConnection(resolvedUrl, secrets.resolve(req.username()), secrets.resolve(req.password()))) {
                 return new JdbcSchemaIntrospector().introspect(introConn, dialect, req.schemas());
             }
@@ -320,7 +322,7 @@ public class GenerationOrchestrator {
             SchemaModel schema, GenerationPlan plan,
             List<Connection> openConnections,
             Map<String, Connection> connectionsByDs,
-            Map<String, DialectType> dialectsByDs,
+            Map<String, DialectId> dialectsByDs,
             Map<String, ExistingKeyProvider> existingProvidersByDs,
             Map<Connection, TargetSchemaProvisioner.ProvisionPlan> deferredFkPlans
     ) throws Exception {
@@ -335,8 +337,8 @@ public class GenerationOrchestrator {
             String resolvedSpecUrl = secrets.resolve(spec.jdbcUrl());
             JdbcSecurityValidator.validateJdbcUrl(resolvedSpecUrl);
 
-            DialectType dsDialect = schema.dataSourceDialects().getOrDefault(
-                    dsId, DialectRegistry.detectFromJdbcUrl(resolvedSpecUrl));
+            DialectId dsDialect = schema.dataSourceDialectIds().getOrDefault(
+                    dsId, DialectRegistry.detectDialectIdFromJdbcUrl(resolvedSpecUrl));
             boolean allowLocalInfile = spec.allowLocalInfile() != null
                     ? spec.allowLocalInfile()
                     : Boolean.TRUE.equals(req.allowLocalInfile());
@@ -347,7 +349,7 @@ public class GenerationOrchestrator {
                     false,
                     allowLocalInfile
             );
-            String targetUrl = BulkLoadOptions.optimizeJdbcUrl(resolvedSpecUrl, dsDialect, bulkOpts);
+            String targetUrl = BulkLoadOptions.optimizeJdbcUrlForDialect(resolvedSpecUrl, dsDialect, bulkOpts);
             Connection conn = DriverManager.getConnection(targetUrl, secrets.resolve(spec.username()), secrets.resolve(spec.password()));
             openConnections.add(conn);
 
@@ -374,10 +376,10 @@ public class GenerationOrchestrator {
             }
 
             JdbcBatchExporter exp = new JdbcBatchExporter(
-                    conn, targetUrl, cfg, dsDialect, plan, mode, prodOverride, runManifestDir, dsFilter);
+                    conn, targetUrl, cfg, dsDialect, plan, mode, prodOverride, runManifestDir, dsFilter, false, null);
             exp.setBulkLoadOptions(bulkOpts);
             exportersByDs.put(dsId, exp);
-            existingProvidersByDs.put(dsId, new JdbcExistingKeyProvider(conn, dsDialect));
+            existingProvidersByDs.put(dsId, new JdbcExistingKeyProvider(conn, dsDialect.toLegacyTypeOrGeneric()));
         }
         if (exportersByDs.isEmpty()) {
             throw new IllegalArgumentException("Provide at least one target JDBC URL for Direct DB export");
@@ -390,7 +392,7 @@ public class GenerationOrchestrator {
             GenerationPlan plan,
             List<Connection> openConnections,
             Map<String, Connection> connectionsByDs,
-            Map<String, DialectType> dialectsByDs,
+            Map<String, DialectId> dialectsByDs,
             Map<String, ExistingKeyProvider> existingProvidersByDs,
             Map<Connection, TargetSchemaProvisioner.ProvisionPlan> deferredFkPlans
     ) throws Exception {
@@ -399,13 +401,13 @@ public class GenerationOrchestrator {
         }
         String resolvedUrl = secrets.resolve(req.jdbcUrl());
         JdbcSecurityValidator.validateJdbcUrl(resolvedUrl);
-        DialectType targetDialect = cfg.getDialect() != null
-                ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(resolvedUrl);
+        DialectId targetDialect = cfg.getDialectId() != null
+                ? cfg.getDialectId() : DialectRegistry.detectDialectIdFromJdbcUrl(resolvedUrl);
         boolean allowLocalInfile = Boolean.TRUE.equals(req.allowLocalInfile());
         enforceLocalInfilePolicy(allowLocalInfile);
         BulkLoadOptions bulkOpts = BulkLoadOptions.of(
                 req.bulkLoadMode(), cfg.getChunkCommitSize(), false, allowLocalInfile);
-        String targetUrl = BulkLoadOptions.optimizeJdbcUrl(resolvedUrl, targetDialect, bulkOpts);
+        String targetUrl = BulkLoadOptions.optimizeJdbcUrlForDialect(resolvedUrl, targetDialect, bulkOpts);
         Connection conn = DriverManager.getConnection(targetUrl, secrets.resolve(req.username()), secrets.resolve(req.password()));
         openConnections.add(conn);
         connectionsByDs.put("default", conn);
@@ -427,9 +429,9 @@ public class GenerationOrchestrator {
                 ? null
                 : runStore.resolveRunsDir(record.workspace());
         JdbcBatchExporter exporter = new JdbcBatchExporter(
-                conn, targetUrl, cfg, targetDialect, plan, mode, prodOverride, manifestDir, null);
+                conn, targetUrl, cfg, targetDialect, plan, mode, prodOverride, manifestDir, null, false, null);
         exporter.setBulkLoadOptions(bulkOpts);
-        existingProvidersByDs.put("default", new JdbcExistingKeyProvider(conn, targetDialect));
+        existingProvidersByDs.put("default", new JdbcExistingKeyProvider(conn, targetDialect.toLegacyTypeOrGeneric()));
         return exporter;
     }
 
@@ -450,27 +452,19 @@ public class GenerationOrchestrator {
     private static void addFileExporters(
             RunRecord record, ProjectConfig cfg, ApiDtos.GenerateRequest req, SchemaModel schema, List<RowSink> sinks
     ) throws Exception {
-        for (ExportFormat fmt : record.formats()) {
-            switch (fmt) {
-                case JDBC -> {}
-                case SQL -> sinks.add(new SqlScriptExporter(
-                        record.outputDir().resolve("sql"),
-                        cfg.getDialect(),
-                        schema.dataSourceDialects(),
-                        true,
-                        cfg.getChunkCommitSize()));
-                case CSV -> sinks.add(new CsvExporter(record.outputDir().resolve("csv")));
-                case JSON -> sinks.add(new JsonExporter(record.outputDir().resolve("json"), false));
-                case NDJSON -> sinks.add(new JsonExporter(record.outputDir().resolve("ndjson"), true));
-                case PARQUET -> sinks.add(new ParquetExporter(
-                        record.outputDir().resolve("parquet"),
-                        resolveParquetCompression(req != null ? req.parquetCompression() : null),
-                        req != null && Boolean.TRUE.equals(req.parquetLogicalTypes())
-                                ? ParquetExporter.ParquetTypeMode.NATIVE_LOGICAL
-                                : ParquetExporter.ParquetTypeMode.STRING_COMPAT,
-                        GenerationChaosHelper.resolveChaos(cfg)));
-            }
-        }
+        ServerExportSinkHelper.addFileSinks(
+                sinks,
+                record.formats(),
+                req != null ? req.pluginFormats() : null,
+                record.outputDir(),
+                cfg.getDialectId(),
+                schema,
+                cfg,
+                resolveParquetCompression(req != null ? req.parquetCompression() : null),
+                req != null && Boolean.TRUE.equals(req.parquetLogicalTypes())
+                        ? ParquetExporter.ParquetTypeMode.NATIVE_LOGICAL
+                        : ParquetExporter.ParquetTypeMode.STRING_COMPAT
+        );
     }
 
     private RowSink progressSink(RunRecord record) {
@@ -509,7 +503,7 @@ public class GenerationOrchestrator {
     private static Map<String, Long> collectPostLoadRowCounts(
             GenerationPlan plan,
             Map<String, Connection> connectionsByDs,
-            Map<String, DialectType> dialectsByDs
+            Map<String, DialectId> dialectsByDs
     ) {
         Map<String, Long> counts = new LinkedHashMap<>();
         for (var tp : plan.insertOrder()) {
@@ -518,7 +512,7 @@ public class GenerationOrchestrator {
             String dsKey = table.id().dataSource() != null ? table.id().dataSource() : "default";
             Connection conn = connectionsByDs.getOrDefault(dsKey, connectionsByDs.get("default"));
             if (conn == null) continue;
-            DialectType dt = dialectsByDs.getOrDefault(dsKey, dialectsByDs.getOrDefault("default", DialectType.GENERIC));
+            DialectId dt = dialectsByDs.getOrDefault(dsKey, dialectsByDs.getOrDefault("default", DialectId.GENERIC));
             String fqTable = DialectRegistry.get(dt).formatTableName(table.id());
             try (Statement st = conn.createStatement();
                  ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM " + fqTable)) {

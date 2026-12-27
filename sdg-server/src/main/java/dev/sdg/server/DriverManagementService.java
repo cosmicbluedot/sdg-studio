@@ -1,6 +1,8 @@
 package dev.sdg.server;
 
-import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.dialect.DatabaseDialect;
+import dev.sdg.core.dialect.DialectId;
+import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.parser.DriverLoader;
 import dev.sdg.exporters.BulkLoadReport;
 import org.springframework.stereotype.Service;
@@ -12,9 +14,11 @@ import java.sql.Driver;
 import java.sql.DriverManager;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -34,13 +38,32 @@ public class DriverManagementService {
 
     public ApiDtos.DriversResponse listDrivers() throws IOException {
         List<Driver> registered = Collections.list(DriverManager.getDrivers());
-        List<ApiDtos.DriverDialectStatus> statuses = List.of(
-                probeDriver(DialectType.POSTGRESQL, "PostgreSQL", "jdbc:postgresql://localhost:5432/db", "Built-in (postgresql.jar)", registered),
-                probeDriver(DialectType.MYSQL, "MySQL / MariaDB", "jdbc:mysql://localhost:3306/db", "Built-in (mysql-connector-j.jar)", registered),
-                probeDriver(DialectType.SQL_SERVER, "Microsoft SQL Server", "jdbc:sqlserver://localhost:1433;databaseName=db", "Upload mssql-jdbc-*.jar", registered),
-                probeDriver(DialectType.DB2_ZOS, "IBM DB2 (z/OS & LUW)", "jdbc:db2://localhost:50000/DB", "Upload db2jcc4.jar (+ license JAR)", registered),
-                probeDriver(DialectType.ORACLE, "Oracle Database", "jdbc:oracle:thin:@localhost:1521:ORCL", "Upload ojdbc11.jar", registered)
+        List<ApiDtos.DriverDialectStatus> statuses = new ArrayList<>();
+        statuses.add(probeDriver(DialectId.POSTGRESQL, "PostgreSQL", "jdbc:postgresql://localhost:5432/db", "Built-in (postgresql.jar)", registered));
+        statuses.add(probeDriver(DialectId.MYSQL, "MySQL", "jdbc:mysql://localhost:3306/db", "Built-in (mysql-connector-j.jar)", registered));
+        statuses.add(probeDriver(DialectId.MARIADB, "MariaDB", "jdbc:mariadb://localhost:3306/db", "Built-in (mysql-connector-j.jar) or MariaDB Connector/J", registered));
+        statuses.add(probeDriver(DialectId.COCKROACHDB, "CockroachDB", "jdbc:cockroachdb://localhost:26257/defaultdb", "Built-in PostgreSQL wire-compatible or CockroachDB JAR", registered));
+        statuses.add(probeDriver(DialectId.SQL_SERVER, "Microsoft SQL Server", "jdbc:sqlserver://localhost:1433;databaseName=db", "Upload mssql-jdbc-*.jar", registered));
+        statuses.add(probeDriver(DialectId.DB2_ZOS, "IBM DB2 (z/OS & LUW)", "jdbc:db2://localhost:50000/DB", "Upload db2jcc4.jar (+ license JAR)", registered));
+        statuses.add(probeDriver(DialectId.ORACLE, "Oracle Database", "jdbc:oracle:thin:@localhost:1521:ORCL", "Upload ojdbc11.jar", registered));
+        statuses.add(probeDriver(DialectId.DUCKDB, "DuckDB", "jdbc:duckdb::memory:", "Upload duckdb_jdbc-*.jar", registered));
+        statuses.add(probeDriver(DialectId.CLICKHOUSE, "ClickHouse", "jdbc:clickhouse://localhost:8123/default", "Upload clickhouse-jdbc-*.jar", registered));
+
+        Set<String> covered = Set.of(
+                "POSTGRESQL", "MYSQL", "MARIADB", "COCKROACHDB", "SQL_SERVER",
+                "DB2_ZOS", "DB2_LUW", "ORACLE", "DUCKDB", "CLICKHOUSE", "GENERIC"
         );
+        Set<String> seenCustom = new LinkedHashSet<>();
+        for (DatabaseDialect dialect : DialectRegistry.allDialects()) {
+            String id = dialect.dialectId().id();
+            if (covered.contains(id) || !seenCustom.add(id)) {
+                continue;
+            }
+            List<String> prefixes = dialect.capabilities().jdbcUrlPrefixes();
+            String probeUrl = prefixes.isEmpty() ? "jdbc:" + id.toLowerCase(Locale.ROOT) + "://localhost/db" : prefixes.getFirst() + "//localhost/db";
+            statuses.add(probeDriver(dialect.dialectId(), dialect.capabilities().displayName(), probeUrl, "Plugin dialect (" + id + ")", registered));
+        }
+
         List<String> jars = new ArrayList<>();
         if (Files.isDirectory(driversRoot)) {
             try (Stream<Path> files = Files.list(driversRoot)) {
@@ -50,7 +73,7 @@ public class DriverManagementService {
                         .forEach(jars::add);
             }
         }
-        return new ApiDtos.DriversResponse(statuses, jars);
+        return new ApiDtos.DriversResponse(List.copyOf(statuses), jars);
     }
 
     public ApiDtos.DriversResponse uploadDriverJar(String filename, byte[] jarBytes) throws IOException {
@@ -77,13 +100,13 @@ public class DriverManagementService {
     }
 
     private static ApiDtos.DriverDialectStatus probeDriver(
-            DialectType dialect,
+            DialectId dialect,
             String displayName,
             String probeUrl,
             String hint,
             List<Driver> registered
     ) {
-        String capability = BulkLoadReport.capabilityLabel(dialect);
+        String capability = BulkLoadReport.capabilityLabelForDialect(dialect);
         for (Driver d : registered) {
             try {
                 if (d.acceptsURL(probeUrl)) {

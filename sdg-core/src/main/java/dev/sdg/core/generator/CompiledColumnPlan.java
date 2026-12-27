@@ -411,6 +411,7 @@ final class CompiledColumnPlan {
                 case BINARY -> new byte[]{(byte) rng.nextInt(256), (byte) rng.nextInt(256)};
                 case CHAR -> DistributionSampler.randomChars(ALPHANUM_UPPER, autoCharLen, rng);
                 case STRING, CLOB -> DistributionSampler.randomChars(ALPHANUM, autoCharLen, rng);
+                case ARRAY, STRUCT, VECTOR -> AutoValueGenerator.generateComplexFallback(column, rowIndex, rng);
             };
             case DELEGATE -> throw new IllegalStateException("DELEGATE handled before generateFast");
         };

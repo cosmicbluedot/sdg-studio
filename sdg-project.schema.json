@@ -123,6 +123,12 @@
         "$ref" : "#/$defs/TableConfig"
       }
     },
+    "targetProjections" : {
+      "type" : "array",
+      "items" : {
+        "$ref" : "#/$defs/TargetProjectionConfig"
+      }
+    },
     "templateColumnPatterns" : {
       "type" : "object",
       "additionalProperties" : {
@@ -172,6 +178,9 @@
         },
         "maxRows" : {
           "type" : "integer"
+        },
+        "maxSlicedWasserstein" : {
+          "type" : "number"
         },
         "minDistinct" : {
           "type" : "integer"
@@ -417,6 +426,13 @@
           "type" : "string"
         },
         "constantValue" : { },
+        "customRuleParams" : {
+          "type" : "object",
+          "additionalProperties" : { }
+        },
+        "customRuleType" : {
+          "type" : "string"
+        },
         "dispersion" : {
           "type" : "number"
         },
@@ -834,6 +850,7 @@
         "WEIGHTED_MIX",
         "COMPUTED",
         "TIERED_BRACKET",
+        "CUSTOM",
         "CONSTANT"
       ]
     },
@@ -1395,6 +1412,14 @@
           "type" : "string"
         }
       }
+    },
+    "ProjectionType" : {
+      "type" : "string",
+      "enum" : [
+        "CDC_DEBEZIUM",
+        "DOCUMENT_NDJSON",
+        "ELASTICSEARCH_BULK"
+      ]
     },
     "QuantilePoint" : {
       "type" : "object",
@@ -2021,6 +2046,45 @@
         "EXISTING_DB",
         "SEED_FILE"
       ]
+    },
+    "TargetProjectionConfig" : {
+      "type" : "object",
+      "additionalProperties" : false,
+      "properties" : {
+        "deleteEventRate" : {
+          "type" : "number"
+        },
+        "embedChildren" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "emitDeleteEvents" : {
+          "type" : "boolean"
+        },
+        "emitSchemaEnvelope" : {
+          "type" : "boolean"
+        },
+        "id" : {
+          "type" : "string"
+        },
+        "indexPrefix" : {
+          "type" : "string"
+        },
+        "maxEmbeddedChildren" : {
+          "type" : "integer"
+        },
+        "rootTable" : {
+          "type" : "string"
+        },
+        "topicPrefix" : {
+          "type" : "string"
+        },
+        "type" : {
+          "$ref" : "#/$defs/ProjectionType"
+        }
+      }
     },
     "TimeSeriesDriftConfig" : {
       "type" : "object",

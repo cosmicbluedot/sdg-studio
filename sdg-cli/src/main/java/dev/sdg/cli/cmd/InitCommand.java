@@ -1,10 +1,11 @@
 package dev.sdg.cli.cmd;
 
 import dev.sdg.cli.CliContext;
+import dev.sdg.cli.DialectIdConverter;
 import dev.sdg.cli.SdgCli;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
-import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.packs.DomainPack;
 import dev.sdg.core.packs.DomainPackApplier;
 import dev.sdg.core.packs.DomainPackId;
@@ -34,8 +35,9 @@ public final class InitCommand implements Callable<Integer> {
     @Option(names = {"-n", "--name"}, description = "Project name (defaults to directory name)")
     String name;
 
-    @Option(names = "--dialect", defaultValue = "POSTGRESQL", description = "SQL dialect (${COMPLETION-CANDIDATES})")
-    DialectType dialect;
+    @Option(names = "--dialect", defaultValue = "POSTGRESQL", converter = DialectIdConverter.class,
+            description = "SQL dialect (built-in, Tier-A, or plugin DialectId)")
+    DialectId dialect;
 
     @Option(names = "--pack", description = "Optional built-in domain pack ID or slug (e.g. BANKING_LEDGER, healthcare-claims)")
     String packId;
@@ -46,6 +48,7 @@ public final class InitCommand implements Callable<Integer> {
     @Override
     public Integer call() throws Exception {
         CliContext ctx = parent.ctx;
+        ctx.ensurePluginsLoaded();
         Path dir = directory.toAbsolutePath().normalize();
         Files.createDirectories(dir);
         Path dirName = dir.getFileName();
@@ -72,7 +75,7 @@ public final class InitCommand implements Callable<Integer> {
             ProjectConfig base = new ProjectConfig();
             base.setSchemaVersion(ProjectConfig.CURRENT_SCHEMA_VERSION);
             base.setName(projName);
-            base.setDialect(dialect);
+            base.setDialectId(dialect);
             base.setSeed(2026L);
             base.setDefaultRows(25);
             base.setChunkCommitSize(2000);
@@ -126,7 +129,7 @@ public final class InitCommand implements Callable<Integer> {
                           - { value: "PAID", weight: 75 }
                           - { value: "PENDING", weight: 15 }
                           - { value: "REFUNDED", weight: 10 }
-                """.formatted(projName, dialect.name());
+                """.formatted(projName, dialect.id());
         }
 
         Files.writeString(ddlPath, ddl, StandardCharsets.UTF_8);
@@ -135,7 +138,7 @@ public final class InitCommand implements Callable<Integer> {
         if (ctx.json) {
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("project", projName);
-            out.put("dialect", dialect.name());
+            out.put("dialect", dialect.id());
             if (resolvedPackId != null) {
                 out.put("pack", resolvedPackId);
             }

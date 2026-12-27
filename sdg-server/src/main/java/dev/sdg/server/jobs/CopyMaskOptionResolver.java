@@ -4,19 +4,16 @@ import dev.sdg.core.config.FpeColumnConfig;
 import dev.sdg.core.config.MaskingConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.SubsetConfig;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
-import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.DataMasker;
 import dev.sdg.core.generator.RowSink;
 import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.exporters.copymask.CopyMaskCheckpointStore;
 import dev.sdg.exporters.copymask.WatermarkDeltaPlanner;
-import dev.sdg.exporters.CsvExporter;
-import dev.sdg.exporters.ExportFormat;
 import dev.sdg.exporters.JdbcCopyAndMaskRunner;
-import dev.sdg.exporters.JsonExporter;
-import dev.sdg.exporters.SqlScriptExporter;
 import dev.sdg.exporters.parquet.ParquetExporter;
+import org.apache.parquet.hadoop.metadata.CompressionCodecName;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.security.ServerSecretService;
 import dev.sdg.server.storage.RunRecord;
@@ -36,7 +33,7 @@ final class CopyMaskOptionResolver {
     private CopyMaskOptionResolver() {}
 
     record ResolvedPreviewOptions(
-            DialectType srcDialect,
+            DialectId srcDialect,
             DataMasker masker,
             Map<String, Map<String, DataMasker.MaskStrategy>> masks,
             Map<String, Map<String, String>> exemptions,
@@ -44,7 +41,7 @@ final class CopyMaskOptionResolver {
     ) {}
 
     record ResolvedExecutionOptions(
-            DialectType srcDialect,
+            DialectId srcDialect,
             DataMasker masker,
             MaskingConfig.FkHandlingMode fkMode,
             boolean revalidate,
@@ -63,9 +60,9 @@ final class CopyMaskOptionResolver {
             ServerSecretService secrets
     ) {
         MaskingConfig saved = cfg.getMasking();
-        DialectType srcDialect = req.sourceDialect() != null
+        DialectId srcDialect = req.sourceDialect() != null
                 ? req.sourceDialect()
-                : DialectRegistry.detectFromJdbcUrl(req.sourceJdbcUrl());
+                : DialectRegistry.detectDialectIdFromJdbcUrl(req.sourceJdbcUrl());
         long seed = req.seed() != null
                 ? req.seed()
                 : (saved != null && saved.getSeed() != null ? saved.getSeed() : cfg.getSeed());
@@ -111,9 +108,9 @@ final class CopyMaskOptionResolver {
             String runId
     ) {
         MaskingConfig saved = cfg.getMasking();
-        DialectType srcDialect = req.sourceDialect() != null
+        DialectId srcDialect = req.sourceDialect() != null
                 ? req.sourceDialect()
-                : DialectRegistry.detectFromJdbcUrl(req.sourceJdbcUrl());
+                : DialectRegistry.detectDialectIdFromJdbcUrl(req.sourceJdbcUrl());
         long seed = req.seed() != null
                 ? req.seed()
                 : (saved != null && saved.getSeed() != null ? saved.getSeed() : cfg.getSeed());
@@ -191,20 +188,30 @@ final class CopyMaskOptionResolver {
     }
 
     static List<RowSink> buildFileSinks(
-            RunRecord record, DialectType srcDialect, SchemaModel schema, int batchSize
+            RunRecord record, DialectId srcDialect, SchemaModel schema, ProjectConfig cfg,
+            int batchSize, List<String> pluginFormats
     ) throws Exception {
-        List<RowSink> fileSinks = new ArrayList<>();
-        for (ExportFormat fmt : record.formats()) {
-            switch (fmt) {
-                case JDBC -> {}
-                case SQL -> fileSinks.add(new SqlScriptExporter(
-                        record.outputDir().resolve("sql"), srcDialect, schema.dataSourceDialects(), true, batchSize));
-                case CSV -> fileSinks.add(new CsvExporter(record.outputDir().resolve("csv")));
-                case JSON -> fileSinks.add(new JsonExporter(record.outputDir().resolve("json"), false));
-                case NDJSON -> fileSinks.add(new JsonExporter(record.outputDir().resolve("ndjson"), true));
-                case PARQUET -> fileSinks.add(new ParquetExporter(record.outputDir().resolve("parquet")));
-            }
+        ProjectConfig sinkCfg = cfg;
+        if (cfg.getChunkCommitSize() != batchSize) {
+            sinkCfg = new ProjectConfig();
+            sinkCfg.setDialectId(cfg.getDialectId());
+            sinkCfg.setSeed(cfg.getSeed());
+            sinkCfg.setChunkCommitSize(batchSize);
+            sinkCfg.setTargetProjections(cfg.getTargetProjections());
+            sinkCfg.setChaos(cfg.getChaos());
         }
+        List<RowSink> fileSinks = new ArrayList<>();
+        ServerExportSinkHelper.addFileSinks(
+                fileSinks,
+                record.formats(),
+                pluginFormats,
+                record.outputDir(),
+                srcDialect,
+                schema,
+                sinkCfg,
+                CompressionCodecName.UNCOMPRESSED,
+                ParquetExporter.ParquetTypeMode.STRING_COMPAT
+        );
         return fileSinks;
     }
 

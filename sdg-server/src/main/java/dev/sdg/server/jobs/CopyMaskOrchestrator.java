@@ -2,8 +2,8 @@ package dev.sdg.server.jobs;
 
 import dev.sdg.core.config.MaskingConfig;
 import dev.sdg.core.config.ProjectConfig;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
-import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.DataMasker;
 import dev.sdg.core.generator.RowSink;
 import dev.sdg.core.generator.RunCancelledException;
@@ -15,6 +15,7 @@ import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
 import dev.sdg.core.security.JdbcSecurityValidator;
+import dev.sdg.core.security.SecretReferenceResolver;
 import dev.sdg.exporters.BulkLoadOptions;
 import dev.sdg.exporters.BulkLoadReport;
 import dev.sdg.exporters.BulkLoadScriptGenerator;
@@ -107,7 +108,10 @@ public class CopyMaskOrchestrator {
     }
 
     public void validateRequest(ApiDtos.CopyMaskRequest req) {
-        JdbcSecurityValidator.validateJdbcUrl(req.sourceJdbcUrl());
+        if (!isSecretReference(req.sourceJdbcUrl())) {
+            JdbcSecurityValidator.validateJdbcUrl(req.sourceJdbcUrl(), allowPrivateJdbcHosts());
+        }
+        ServerExportSinkHelper.validatePluginFormats(req.pluginFormats());
         if (Boolean.TRUE.equals(req.allowLocalInfile()) && !props.isMysqlLocalInfileAllowed()) {
             throw new SecurityException(
                     "MySQL LOAD DATA LOCAL INFILE is disabled by server policy (set SDG_ALLOW_MYSQL_LOCAL_INFILE=true to enable).");
@@ -116,9 +120,13 @@ public class CopyMaskOrchestrator {
             if (req.targetJdbcUrl() == null || req.targetJdbcUrl().isBlank()) {
                 throw new IllegalArgumentException("targetJdbcUrl is required when Direct DB (JDBC) output is selected");
             }
-            JdbcSecurityValidator.validateJdbcUrl(req.targetJdbcUrl());
-            JdbcSecurityValidator.assertDistinctSourceAndTarget(
-                    req.sourceJdbcUrl(), req.targetJdbcUrl(), Boolean.TRUE.equals(req.allowSameDatabase()));
+            if (!isSecretReference(req.targetJdbcUrl())) {
+                JdbcSecurityValidator.validateJdbcUrl(req.targetJdbcUrl(), allowPrivateJdbcHosts());
+            }
+            if (!isSecretReference(req.sourceJdbcUrl()) && !isSecretReference(req.targetJdbcUrl())) {
+                JdbcSecurityValidator.assertDistinctSourceAndTarget(
+                        req.sourceJdbcUrl(), req.targetJdbcUrl(), Boolean.TRUE.equals(req.allowSameDatabase()));
+            }
         }
     }
 
@@ -155,9 +163,11 @@ public class CopyMaskOrchestrator {
         SchemaModel schema = workspaceService.resolveSchema(safeWs, cfg);
         GenerationPlan plan = new DependencyPlanner().plan(schema, cfg);
 
-        JdbcSecurityValidator.validateJdbcUrl(req.sourceJdbcUrl());
-        if (req.targetJdbcUrl() != null && !req.targetJdbcUrl().isBlank()) {
-            JdbcSecurityValidator.validateJdbcUrl(req.targetJdbcUrl());
+        if (!isSecretReference(req.sourceJdbcUrl())) {
+            JdbcSecurityValidator.validateJdbcUrl(req.sourceJdbcUrl(), allowPrivateJdbcHosts());
+        }
+        if (req.targetJdbcUrl() != null && !req.targetJdbcUrl().isBlank() && !isSecretReference(req.targetJdbcUrl())) {
+            JdbcSecurityValidator.validateJdbcUrl(req.targetJdbcUrl(), allowPrivateJdbcHosts());
         }
 
         CopyMaskOptionResolver.ResolvedPreviewOptions resolved =
@@ -169,22 +179,27 @@ public class CopyMaskOrchestrator {
         PiiPolicyGateEvaluator.PiiPolicyReport policyReport = PiiPolicyGateEvaluator.evaluate(
                 schema, resolved.masks(), resolved.exemptions(), scopedTableNames);
 
+        String resolvedSourceUrl = secrets.resolve(req.sourceJdbcUrl());
+        JdbcSecurityValidator.validateJdbcUrl(resolvedSourceUrl, allowPrivateJdbcHosts());
+
         Connection targetConn = null;
-        DialectType tgtDialect = resolved.srcDialect();
+        DialectId tgtDialect = resolved.srcDialect();
         try (Connection sourceConn = DriverManager.getConnection(
-                secrets.resolve(req.sourceJdbcUrl()),
+                resolvedSourceUrl,
                 secrets.resolve(req.sourceUsername()),
                 secrets.resolve(req.sourcePassword()))) {
             if (req.targetJdbcUrl() != null && !req.targetJdbcUrl().isBlank()) {
                 String resolvedTargetUrl = secrets.resolve(req.targetJdbcUrl());
-                tgtDialect = DialectRegistry.detectFromJdbcUrl(resolvedTargetUrl);
+                JdbcSecurityValidator.validateJdbcUrl(resolvedTargetUrl, allowPrivateJdbcHosts());
+                tgtDialect = DialectRegistry.detectDialectIdFromJdbcUrl(resolvedTargetUrl);
                 targetConn = DriverManager.getConnection(
                         resolvedTargetUrl,
                         secrets.resolve(req.targetUsername()),
                         secrets.resolve(req.targetPassword()));
             }
             JdbcCopyAndMaskRunner.DryRunPreview rawPreview = runner.previewAndPreflight(
-                    sourceConn, resolved.srcDialect(), targetConn, tgtDialect, plan,
+                    sourceConn, resolved.srcDialect().toLegacyTypeOrGeneric(),
+                    targetConn, tgtDialect.toLegacyTypeOrGeneric(), plan,
                     resolved.opts(), resolved.masks(), resolved.masker(),
                     req.sampleRows() != null ? req.sampleRows() : 5
             );
@@ -210,9 +225,14 @@ public class CopyMaskOrchestrator {
             authz.enforcePiiSeparationOfDuties(record.workspace(), cfg, req.masksByTable());
         }
 
+        String resolvedSourceUrl = secrets.resolve(req.sourceJdbcUrl());
+        JdbcSecurityValidator.validateJdbcUrl(resolvedSourceUrl, allowPrivateJdbcHosts());
         boolean hasTargetJdbc = record.formats().contains(ExportFormat.JDBC);
         String resolvedTargetUrl = hasTargetJdbc ? secrets.resolve(req.targetJdbcUrl()) : null;
         if (hasTargetJdbc) {
+            JdbcSecurityValidator.validateJdbcUrl(resolvedTargetUrl, allowPrivateJdbcHosts());
+            JdbcSecurityValidator.assertDistinctSourceAndTarget(
+                    resolvedSourceUrl, resolvedTargetUrl, Boolean.TRUE.equals(req.allowSameDatabase()));
             ProductionGuard.assertSafeTarget(
                     resolvedTargetUrl,
                     cfg.getProtectedHostPatterns(),
@@ -243,15 +263,17 @@ public class CopyMaskOrchestrator {
         List<TableId> scopedDeleteOrder = new ArrayList<>(scopedTables.stream().map(TableDef::id).toList());
         Collections.reverse(scopedDeleteOrder);
 
-        DialectType tgtDialect = hasTargetJdbc ? DialectRegistry.detectFromJdbcUrl(resolvedTargetUrl) : resolved.srcDialect();
+        DialectId tgtDialect = hasTargetJdbc ? DialectRegistry.detectDialectIdFromJdbcUrl(resolvedTargetUrl) : resolved.srcDialect();
         BulkLoadOptions bulkOpts = BulkLoadOptions.of(
                 req.bulkLoadMode(), resolved.effectiveBatchSize(), resolved.preserveIds(), allowLocalInfile);
         String optimizedTargetUrl = hasTargetJdbc
-                ? BulkLoadOptions.optimizeJdbcUrl(resolvedTargetUrl, tgtDialect, bulkOpts) : null;
+                ? BulkLoadOptions.optimizeJdbcUrlForDialect(resolvedTargetUrl, tgtDialect, bulkOpts) : null;
+        if (hasTargetJdbc) {
+            JdbcSecurityValidator.validateJdbcUrl(optimizedTargetUrl, allowPrivateJdbcHosts());
+        }
 
-        List<RowSink> fileSinks = CopyMaskOptionResolver.buildFileSinks(
-                record, resolved.srcDialect(), schema, resolved.effectiveBatchSize());
-
+        List<RowSink> fileSinks = List.of();
+        boolean fileSinksClosed = false;
         Connection coordTargetConn = null;
         TargetFkManager coordFkManager = null;
         Path manifestPathForRun = null;
@@ -264,12 +286,15 @@ public class CopyMaskOrchestrator {
                         secrets.resolve(req.targetUsername()),
                         secrets.resolve(req.targetPassword()));
                 if (resolved.fkMode() == MaskingConfig.FkHandlingMode.DISABLE_TARGET_FKS) {
-                    coordFkManager = new TargetFkManager(coordTargetConn, tgtDialect, scopedTables, resolved.revalidate());
+                    coordFkManager = TargetFkManager.forDialect(coordTargetConn, tgtDialect, scopedTables, resolved.revalidate());
                     coordFkManager.suspendForeignKeys();
                 }
             }
 
-            boolean useParallel = resolved.parallelism() > 1 && scopedTables.size() > 1;
+            fileSinks = CopyMaskOptionResolver.buildFileSinks(
+                    record, resolved.srcDialect(), schema, cfg, resolved.effectiveBatchSize(), req.pluginFormats());
+            boolean supportsParallelSinks = fileSinks.stream().allMatch(RowSink::supportsParallelComponents);
+            boolean useParallel = resolved.parallelism() > 1 && scopedTables.size() > 1 && supportsParallelSinks;
             JdbcCopyAndMaskRunner.CopyMaskSummary summary;
 
             if (useParallel) {
@@ -277,12 +302,13 @@ public class CopyMaskOrchestrator {
                         .resolve(record.runId() + ".manifest.jsonl.gz");
                 List<BulkLoadReport.TableLoadStats> parallelStats = new CopyOnWriteArrayList<>();
                 long wallStart = System.nanoTime();
+                fileSinksClosed = true;
                 summary = CopyMaskParallelExecutor.execute(
                         secrets, broadcaster, record, cfg, req, plan, resolved.opts(),
                         resolved.masks(), resolved.masker(), runner,
-                        resolved.srcDialect(), tgtDialect, optimizedTargetUrl, hasTargetJdbc,
-                        resolved.fkMode(), resolved.revalidate(), resolved.preserveIds(), bulkOpts,
-                        parallelStats, scopedDeleteOrder, fileSinks, coordTargetConn, manifestTarget);
+                        resolved.srcDialect(), tgtDialect, resolvedSourceUrl, optimizedTargetUrl, hasTargetJdbc,
+                        allowPrivateJdbcHosts(), resolved.fkMode(), resolved.revalidate(), resolved.preserveIds(),
+                        bulkOpts, parallelStats, scopedDeleteOrder, fileSinks, coordTargetConn, manifestTarget);
                 if (hasTargetJdbc) {
                     manifestPathForRun = manifestTarget;
                     bulkLoadReport = BulkLoadReport.fromEntries(
@@ -306,8 +332,9 @@ public class CopyMaskOrchestrator {
                     allSinks.add(singleJdbcExporter);
                     manifestPathForRun = singleJdbcExporter.manifestPath();
                 }
+                fileSinksClosed = true;
                 try (Connection sourceConn = DriverManager.getConnection(
-                        secrets.resolve(req.sourceJdbcUrl()),
+                        resolvedSourceUrl,
                         secrets.resolve(req.sourceUsername()),
                         secrets.resolve(req.sourcePassword()));
                      CompositeRowSink composite = new CompositeRowSink(allSinks)) {
@@ -328,12 +355,12 @@ public class CopyMaskOrchestrator {
             }
 
             if (Boolean.TRUE.equals(req.generateBulkScripts()) && record.formats().contains(ExportFormat.CSV)) {
-                BulkLoadScriptGenerator.writeScripts(
+                BulkLoadScriptGenerator.writeScriptsWithIds(
                         record.outputDir().resolve("bulk-loaders"),
                         record.outputDir().resolve("csv"),
                         plan,
                         tgtDialect,
-                        schema.dataSourceDialects(),
+                        schema.dataSourceDialectIds(),
                         scopedTables
                 );
             }
@@ -405,6 +432,13 @@ public class CopyMaskOrchestrator {
             broadcaster.complete(record);
             throw cancelled;
         } finally {
+            if (!fileSinksClosed) {
+                for (RowSink sink : fileSinks) {
+                    if (sink instanceof AutoCloseable closeable) {
+                        try { closeable.close(); } catch (Exception ignored) {}
+                    }
+                }
+            }
             if (coordFkManager != null) {
                 try { coordFkManager.close(); } catch (Exception ignored) {}
             }
@@ -425,7 +459,7 @@ public class CopyMaskOrchestrator {
     }
 
     private static Map<String, Long> collectTargetRowCounts(
-            Connection targetConn, DialectType tgtDialect, List<TableDef> scopedTables
+            Connection targetConn, DialectId tgtDialect, List<TableDef> scopedTables
     ) {
         Map<String, Long> liveCounts = new LinkedHashMap<>();
         var d = DialectRegistry.get(tgtDialect);
@@ -486,5 +520,20 @@ public class CopyMaskOrchestrator {
         return new JdbcCopyAndMaskRunner.DryRunPreview(
                 raw.fkMode(), raw.targetChecked(), raw.zeroPiiLeakVerified(), raw.plannedFkStatements(), List.copyOf(enriched)
         );
+    }
+
+    private boolean allowPrivateJdbcHosts() {
+        return props == null || props.isPrivateJdbcHostsAllowed();
+    }
+
+    private static boolean isSecretReference(String raw) {
+        if (raw == null || raw.isBlank()) return false;
+        String lower = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        return lower.startsWith(SecretReferenceResolver.PREFIX_ENV)
+                || lower.startsWith(SecretReferenceResolver.PREFIX_FILE)
+                || lower.startsWith(SecretReferenceResolver.PREFIX_VAULT)
+                || lower.startsWith(SecretReferenceResolver.PREFIX_AWS_SM)
+                || lower.startsWith(SecretReferenceResolver.PREFIX_RDS_IAM)
+                || lower.startsWith(SecretReferenceResolver.PREFIX_VAULT_DB);
     }
 }

@@ -5,6 +5,7 @@ import dev.sdg.core.config.MaskingConfig;
 import dev.sdg.core.config.SubsetConfig;
 import dev.sdg.core.config.TableMode;
 import dev.sdg.core.dialect.DatabaseDialect;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.DataMasker;
@@ -181,7 +182,16 @@ public final class JdbcCopyAndMaskRunner {
             CopyMaskOptions opts, Map<String, Map<String, DataMasker.MaskStrategy>> masksByTableAndCol,
             DataMasker masker, RowSink sink, BiConsumer<String, Long> progressCallback
     ) throws SQLException {
-        return execute(sourceConnection, sourceDialectType, plan, opts, masksByTableAndCol,
+        return execute(sourceConnection, DialectId.from(sourceDialectType), plan, opts, masksByTableAndCol,
+                masker, sink, progressCallback, () -> false);
+    }
+
+    public CopyMaskSummary execute(
+            Connection sourceConnection, DialectId sourceDialectId, GenerationPlan plan,
+            CopyMaskOptions opts, Map<String, Map<String, DataMasker.MaskStrategy>> masksByTableAndCol,
+            DataMasker masker, RowSink sink, BiConsumer<String, Long> progressCallback
+    ) throws SQLException {
+        return execute(sourceConnection, sourceDialectId, plan, opts, masksByTableAndCol,
                 masker, sink, progressCallback, () -> false);
     }
 
@@ -191,9 +201,19 @@ public final class JdbcCopyAndMaskRunner {
             DataMasker masker, RowSink sink, BiConsumer<String, Long> progressCallback,
             BooleanSupplier cancelled
     ) throws SQLException {
+        return execute(sourceConnection, DialectId.from(sourceDialectType), plan, opts,
+                masksByTableAndCol, masker, sink, progressCallback, cancelled);
+    }
+
+    public CopyMaskSummary execute(
+            Connection sourceConnection, DialectId sourceDialectId, GenerationPlan plan,
+            CopyMaskOptions opts, Map<String, Map<String, DataMasker.MaskStrategy>> masksByTableAndCol,
+            DataMasker masker, RowSink sink, BiConsumer<String, Long> progressCallback,
+            BooleanSupplier cancelled
+    ) throws SQLException {
         BooleanSupplier isCancelled = cancelled != null ? cancelled : () -> false;
         long startNanos = System.nanoTime();
-        DatabaseDialect dialect = DialectRegistry.get(sourceDialectType);
+        DatabaseDialect dialect = DialectRegistry.get(sourceDialectId);
         List<TableDef> scopedTables = resolveTargetTables(plan, opts);
         boolean trackParents = CopyMaskPreflightPlanner.requiresParentKeyTracking(
                 scopedTables, opts, opts.hasActiveSubset(), false, false);
@@ -206,7 +226,7 @@ public final class JdbcCopyAndMaskRunner {
         Map<TableId, Map<String, SpillableKeySet>> copiedKeyValues = new ConcurrentHashMap<>();
 
         try (RelationalSubsetResolver.ResolvedSubset resolvedSubset = opts.hasActiveSubset()
-                ? resolveSubsetForPlan(sourceConnection, sourceDialectType, plan, opts) : null) {
+                ? resolveSubsetForPlan(sourceConnection, sourceDialectId, plan, opts) : null) {
             if (!opts.hasActiveSubset()) {
                 CopyMaskSqlSupport.enforceReadOnlyBestEffort(sourceConnection);
             }
@@ -314,7 +334,7 @@ public final class JdbcCopyAndMaskRunner {
     ) throws SQLException {
         List<TableDef> scopedTables = resolveTargetTables(plan, opts);
         try (RelationalSubsetResolver.ResolvedSubset resolvedSubset = opts.hasActiveSubset()
-                ? resolveSubsetForPlan(sourceConnection, sourceDialectType, plan, opts) : null) {
+                ? resolveSubsetForPlan(sourceConnection, DialectId.from(sourceDialectType), plan, opts) : null) {
             return CopyMaskPreflightInspector.inspect(
                     sourceConnection, sourceDialectType, optionalTargetConnection, targetDialectType,
                     scopedTables, opts, masksByTableAndCol, masker, sampleRows, resolvedSubset);
@@ -325,19 +345,19 @@ public final class JdbcCopyAndMaskRunner {
             ConnectionSupplier factory, DialectType srcDialect, GenerationPlan plan, CopyMaskOptions opts
     ) throws Exception {
         try (Connection initConn = factory.open()) {
-            return resolveSubsetForPlan(initConn, srcDialect, plan, opts);
+            return resolveSubsetForPlan(initConn, DialectId.from(srcDialect), plan, opts);
         }
     }
 
     private RelationalSubsetResolver.ResolvedSubset resolveSubsetForPlan(
-            Connection sourceConnection, DialectType sourceDialectType, GenerationPlan plan, CopyMaskOptions opts
+            Connection sourceConnection, DialectId sourceDialectId, GenerationPlan plan, CopyMaskOptions opts
     ) throws SQLException {
         List<TableDef> allTables = plan.insertOrder().stream()
                 .filter(tp -> tp.mode() != TableMode.SKIP).map(TablePlan::table).toList();
-        SchemaModel schema = new SchemaModel(sourceDialectType != null ? sourceDialectType : DialectType.GENERIC, allTables);
+        SchemaModel schema = new SchemaModel(sourceDialectId != null ? sourceDialectId : DialectId.GENERIC, allTables);
         long seed = opts.subsetConfig().getSeed() != null ? opts.subsetConfig().getSeed() : 42L;
-        return new RelationalSubsetResolver().resolve(
-                sourceConnection, sourceDialectType, schema, null, opts.subsetConfig(), opts.sourceDataSourceId(), seed);
+        return new RelationalSubsetResolver().resolveForDialect(
+                sourceConnection, sourceDialectId, schema, null, opts.subsetConfig(), opts.sourceDataSourceId(), seed);
     }
 
     private static RowSink combineTableSinks(RowSink a, RowSink b) {

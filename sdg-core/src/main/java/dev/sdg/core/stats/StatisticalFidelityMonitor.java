@@ -101,6 +101,21 @@ public final class StatisticalFidelityMonitor {
             String status            // PASS, DRIFT, LOW_SAMPLE, INFO
     ) {}
 
+    public record SlicedWassersteinFidelity(
+            String table,
+            List<String> columns,
+            long sampleCount,
+            long referenceCount,
+            int projectionCount,
+            double sw2Distance,
+            double fidelityScorePct,
+            String status // PASS, DRIFT, LOW_SAMPLE, SKIPPED
+    ) {
+        public SlicedWassersteinFidelity {
+            columns = columns == null ? List.of() : List.copyOf(columns);
+        }
+    }
+
     public record FidelitySummary(
             Double overallScorePct,
             List<ColumnFidelity> columnCurves,
@@ -108,6 +123,7 @@ public final class StatisticalFidelityMonitor {
             List<CategoricalFidelity> categoricals,
             List<SeasonalFidelity> seasonals,
             List<RuleFidelity> rules,
+            List<SlicedWassersteinFidelity> multivariateFidelity,
             List<String> diagnostics
     ) {
         public FidelitySummary {
@@ -116,6 +132,7 @@ public final class StatisticalFidelityMonitor {
             categoricals = categoricals == null ? List.of() : List.copyOf(categoricals);
             seasonals = seasonals == null ? List.of() : List.copyOf(seasonals);
             rules = rules == null ? List.of() : List.copyOf(rules);
+            multivariateFidelity = multivariateFidelity == null ? List.of() : List.copyOf(multivariateFidelity);
             diagnostics = diagnostics == null ? List.of() : List.copyOf(diagnostics);
         }
 
@@ -125,7 +142,7 @@ public final class StatisticalFidelityMonitor {
                 List<CorrelationFidelity> correlations,
                 List<String> diagnostics
         ) {
-            this(overallScorePct, columnCurves, correlations, List.of(), List.of(), List.of(), diagnostics);
+            this(overallScorePct, columnCurves, correlations, List.of(), List.of(), List.of(), List.of(), diagnostics);
         }
 
         public FidelitySummary(
@@ -136,14 +153,26 @@ public final class StatisticalFidelityMonitor {
                 List<SeasonalFidelity> seasonals,
                 List<String> diagnostics
         ) {
-            this(overallScorePct, columnCurves, correlations, categoricals, seasonals, List.of(), diagnostics);
+            this(overallScorePct, columnCurves, correlations, categoricals, seasonals, List.of(), List.of(), diagnostics);
+        }
+
+        public FidelitySummary(
+                Double overallScorePct,
+                List<ColumnFidelity> columnCurves,
+                List<CorrelationFidelity> correlations,
+                List<CategoricalFidelity> categoricals,
+                List<SeasonalFidelity> seasonals,
+                List<RuleFidelity> rules,
+                List<String> diagnostics
+        ) {
+            this(overallScorePct, columnCurves, correlations, categoricals, seasonals, rules, List.of(), diagnostics);
         }
 
         @JsonIgnore
         public boolean isEmpty() {
             return columnCurves.isEmpty() && correlations.isEmpty()
                     && categoricals.isEmpty() && seasonals.isEmpty()
-                    && rules.isEmpty() && diagnostics.isEmpty();
+                    && rules.isEmpty() && multivariateFidelity.isEmpty() && diagnostics.isEmpty();
         }
     }
 
@@ -157,6 +186,8 @@ public final class StatisticalFidelityMonitor {
     private final Map<String, List<ColumnFidelityTrackers.SeasonalTracker>> seasonalTrackersByTable = new HashMap<>();
     private final List<RuleFidelitySupplier> ruleSuppliers = new ArrayList<>();
     private final List<RuleFidelity> staticRules = new ArrayList<>();
+    private final List<MultivariateFidelityTracker> multivariateTrackers = new ArrayList<>();
+    private final Map<String, MultivariateFidelityTracker> multivariateTrackersByTable = new HashMap<>();
     private final Map<String, RetryTracker> retryTrackers = new LinkedHashMap<>();
     private final long baseSeed;
 
@@ -203,6 +234,19 @@ public final class StatisticalFidelityMonitor {
         }
         ruleSuppliers.addAll(other.ruleSuppliers);
         staticRules.addAll(other.staticRules);
+        for (MultivariateFidelityTracker mv : other.multivariateTrackers) {
+            String key = mv.table.toLowerCase(Locale.ROOT);
+            MultivariateFidelityTracker existing = multivariateTrackersByTable.get(key);
+            if (existing == null) {
+                MultivariateFidelityTracker copy = new MultivariateFidelityTracker(
+                        mv.table, mv.columns, mv.referenceRows, trackerRng("MV", mv.table, String.join("|", mv.columns)), mv.metricSeed);
+                copy.merge(mv);
+                multivariateTrackers.add(copy);
+                multivariateTrackersByTable.put(key, copy);
+            } else {
+                existing.merge(mv);
+            }
+        }
         for (Map.Entry<String, RetryTracker> e : other.retryTrackers.entrySet()) {
             RetryTracker dst = retryTrackers.computeIfAbsent(e.getKey(), _ -> new RetryTracker());
             dst.totalRows += e.getValue().totalRows;
@@ -292,6 +336,39 @@ public final class StatisticalFidelityMonitor {
         seasonalTrackersByTable.computeIfAbsent(table.toLowerCase(Locale.ROOT), _ -> new ArrayList<>()).add(st);
     }
 
+    public void registerMultivariate(String table, List<String> columns, double[][] referenceRows) {
+        if (table == null || columns == null || columns.size() < 2 || referenceRows == null || referenceRows.length == 0) {
+            return;
+        }
+        String key = table.toLowerCase(Locale.ROOT);
+        if (multivariateTrackersByTable.containsKey(key)) {
+            return;
+        }
+        long metricSeed = baseSeed ^ mixString(baseSeed, key);
+        MultivariateFidelityTracker mv = new MultivariateFidelityTracker(
+                table, columns, referenceRows, trackerRng("MV", table, String.join("|", columns)), metricSeed);
+        multivariateTrackers.add(mv);
+        multivariateTrackersByTable.put(key, mv);
+    }
+
+    public boolean tracksMultivariate(String table) {
+        return table != null && multivariateTrackersByTable.containsKey(table.toLowerCase(Locale.ROOT));
+    }
+
+    public List<String> multivariateColumns(String table) {
+        if (table == null) return List.of();
+        MultivariateFidelityTracker mv = multivariateTrackersByTable.get(table.toLowerCase(Locale.ROOT));
+        return mv != null ? mv.columns : List.of();
+    }
+
+    public void recordMultivariateRow(String table, double[] alignedNumericValues) {
+        if (table == null) return;
+        MultivariateFidelityTracker mv = multivariateTrackersByTable.get(table.toLowerCase(Locale.ROOT));
+        if (mv != null) {
+            mv.addRow(alignedNumericValues);
+        }
+    }
+
     public void recordColumnValue(String table, String columnLower, Object rawValue) {
         List<ColumnFidelityTrackers.ColumnTracker> list = columnTrackersByTable.get(table.toLowerCase(Locale.ROOT));
         if (list == null) return;
@@ -322,6 +399,10 @@ public final class StatisticalFidelityMonitor {
                     pt.add(a, b);
                 }
             }
+        }
+        MultivariateFidelityTracker mv = multivariateTrackersByTable.get(key);
+        if (mv != null) {
+            mv.addFromMap(resolvedNumericValues);
         }
     }
 
@@ -355,7 +436,8 @@ public final class StatisticalFidelityMonitor {
     public boolean tracksTable(String table) {
         String key = table.toLowerCase(Locale.ROOT);
         return columnTrackersByTable.containsKey(key) || pairTrackersByTable.containsKey(key)
-                || catTrackersByTable.containsKey(key) || seasonalTrackersByTable.containsKey(key);
+                || catTrackersByTable.containsKey(key) || seasonalTrackersByTable.containsKey(key)
+                || multivariateTrackersByTable.containsKey(key);
     }
 
     public void recordRowAttempts(String table, int attempts) {
@@ -375,88 +457,9 @@ public final class StatisticalFidelityMonitor {
     }
 
     public FidelitySummary summarize() {
-        List<ColumnFidelity> colResults = new ArrayList<>();
-        List<CorrelationFidelity> corrResults = new ArrayList<>();
-        List<CategoricalFidelity> catResults = new ArrayList<>();
-        List<SeasonalFidelity> seasonalResults = new ArrayList<>();
-        List<RuleFidelity> ruleResults = new ArrayList<>();
-        List<String> diagnostics = new ArrayList<>();
-        double scoreSum = 0.0;
-        int scoreCount = 0;
-
-        for (ColumnFidelityTrackers.ColumnTracker ct : columnTrackers) {
-            ColumnFidelity cf = ct.evaluate();
-            if (cf != null) {
-                colResults.add(cf);
-                if (!"LOW_SAMPLE".equals(cf.status())) {
-                    scoreSum += cf.fidelityScorePct();
-                    scoreCount++;
-                }
-            }
-        }
-        for (ColumnFidelityTrackers.PairTracker pt : pairTrackers) {
-            CorrelationFidelity cf = pt.evaluate();
-            if (cf != null) {
-                corrResults.add(cf);
-                if (!"LOW_SAMPLE".equals(cf.status())) {
-                    scoreSum += cf.fidelityScorePct();
-                    scoreCount++;
-                }
-            }
-        }
-        for (ColumnFidelityTrackers.CategoricalTracker ct : catTrackers) {
-            CategoricalFidelity cf = ct.evaluate();
-            if (cf != null) {
-                catResults.add(cf);
-                if (!"LOW_SAMPLE".equals(cf.status())) {
-                    scoreSum += cf.fidelityScorePct();
-                    scoreCount++;
-                }
-            }
-        }
-        for (ColumnFidelityTrackers.SeasonalTracker st : seasonalTrackers) {
-            SeasonalFidelity sf = st.evaluate();
-            if (sf != null) {
-                seasonalResults.add(sf);
-                if (!"LOW_SAMPLE".equals(sf.status())) {
-                    scoreSum += sf.fidelityScorePct();
-                    scoreCount++;
-                }
-            }
-        }
-        for (RuleFidelitySupplier sup : ruleSuppliers) {
-            RuleFidelity rf = sup.evaluate();
-            if (rf != null) {
-                ruleResults.add(rf);
-                if (rf.fidelityScorePct() != null && ("PASS".equals(rf.status()) || "DRIFT".equals(rf.status()))) {
-                    scoreSum += rf.fidelityScorePct();
-                    scoreCount++;
-                }
-            }
-        }
-        for (RuleFidelity rf : staticRules) {
-            ruleResults.add(rf);
-            if (rf.fidelityScorePct() != null && ("PASS".equals(rf.status()) || "DRIFT".equals(rf.status()))) {
-                scoreSum += rf.fidelityScorePct();
-                scoreCount++;
-            }
-        }
-        for (Map.Entry<String, RetryTracker> e : retryTrackers.entrySet()) {
-            RetryTracker rt = e.getValue();
-            if (rt.totalRows >= 20 && rt.retriedRows > 0) {
-                double retryPct = (rt.retriedRows * 100.0) / rt.totalRows;
-                if (retryPct > 5.0) {
-                    diagnostics.add(String.format(Locale.ROOT,
-                            "%s: %.1f%% of rows required retry (%d/%d, avg %.2f attempts/row) — check whether a tight row check or unique key constraint conflicts with a column rule or curve.",
-                            e.getKey(), retryPct, rt.retriedRows, rt.totalRows,
-                            (double) rt.totalAttempts / rt.totalRows));
-                }
-            }
-        }
-
-        Double overall = scoreCount > 0 ? round1(scoreSum / scoreCount) : null;
-        return new FidelitySummary(overall, List.copyOf(colResults), List.copyOf(corrResults),
-                List.copyOf(catResults), List.copyOf(seasonalResults), List.copyOf(ruleResults), List.copyOf(diagnostics));
+        return FidelitySummaryHelper.buildSummary(
+                columnTrackers, pairTrackers, catTrackers, seasonalTrackers,
+                ruleSuppliers, staticRules, multivariateTrackers, retryTrackers);
     }
 
     /** Computes Spearman rank correlation and converts to latent Gaussian-copula correlation r. */
@@ -471,13 +474,13 @@ public final class StatisticalFidelityMonitor {
     static double round1(double v) { return Math.round(v * 10.0) / 10.0; }
     static double round3(double v) { return Math.round(v * 1000.0) / 1000.0; }
 
-    private static final class RetryTracker {
+    static final class RetryTracker {
         long totalRows;
         long retriedRows;
         long totalAttempts;
     }
 
-    private interface RuleFidelitySupplier {
+    interface RuleFidelitySupplier {
         RuleFidelity evaluate();
     }
 

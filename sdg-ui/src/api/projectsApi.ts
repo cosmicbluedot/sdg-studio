@@ -13,6 +13,7 @@ import type {
   SmartRuleSuggestionResult,
   ValidationIssue,
   ValidationQuickFix,
+  WorkspaceMetadataResponse,
   WorkspaceSummary,
 } from '../types';
 import { request, requestWithVersion } from './http';
@@ -22,10 +23,7 @@ function projectPath(name: string, suffix = ''): string {
 }
 
 export const projectsApi = {
-  getMetadata: () =>
-    request<{ allowProjectDelete: boolean; storageMode?: string; storageEngine?: string; authMode?: string }>(
-      '/api/metadata'
-    ),
+  getMetadata: () => request<WorkspaceMetadataResponse>('/api/metadata'),
 
   listWorkspaces: async (): Promise<WorkspaceSummary[]> => {
     const res = await request<CursorPage<WorkspaceSummary> | WorkspaceSummary[]>('/api/v1/projects?limit=200');
@@ -155,9 +153,14 @@ export const projectsApi = {
 
   listWorkspaceAudit: (name: string, limit = 50) => request<AuditEvent[]>(projectPath(name, `/audit?limit=${limit}`)),
 
-  uploadDdlFile: (name: string, file: File, dataSourceId?: string) => {
+  uploadDdlFile: (name: string, file: File, dataSourceId?: string, relativePath?: string) => {
     const fd = new FormData();
-    fd.append('file', file);
+    const cleanedPath = relativePath?.trim().replace(/^\/+|\/+$/g, '');
+    if (cleanedPath) {
+      fd.append('file', file, cleanedPath);
+    } else {
+      fd.append('file', file);
+    }
     const qs = dataSourceId ? `?dataSourceId=${encodeURIComponent(dataSourceId)}` : '';
     return request<SchemaResponse>(projectPath(name, `/ddls${qs}`), {
       method: 'POST',

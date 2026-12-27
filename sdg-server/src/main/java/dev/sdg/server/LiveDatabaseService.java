@@ -1,7 +1,7 @@
 package dev.sdg.server;
 
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
-import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.parser.JdbcSchemaIntrospector;
 import dev.sdg.core.security.JdbcSecurityValidator;
 import dev.sdg.server.security.ServerSecretService;
@@ -60,7 +60,7 @@ public class LiveDatabaseService {
     public ApiDtos.DbDiscoverResponse discoverSchemas(ApiDtos.DbConnectionRequest req) {
         String resolvedUrl = secrets.resolve(req.jdbcUrl());
         JdbcSecurityValidator.validateJdbcUrl(resolvedUrl);
-        DialectType effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectFromJdbcUrl(resolvedUrl);
+        DialectId effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectDialectIdFromJdbcUrl(resolvedUrl);
         try (Connection conn = DriverManager.getConnection(resolvedUrl, secrets.resolve(req.username()), secrets.resolve(req.password()))) {
             List<String> schemas = new JdbcSchemaIntrospector().discoverSchemas(conn, effective);
             return new ApiDtos.DbDiscoverResponse(schemas, null);
@@ -72,7 +72,7 @@ public class LiveDatabaseService {
     public ApiDtos.DbDiscoverResponse discoverTables(ApiDtos.DbConnectionRequest req) {
         String resolvedUrl = secrets.resolve(req.jdbcUrl());
         JdbcSecurityValidator.validateJdbcUrl(resolvedUrl);
-        DialectType effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectFromJdbcUrl(resolvedUrl);
+        DialectId effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectDialectIdFromJdbcUrl(resolvedUrl);
         try (Connection conn = DriverManager.getConnection(resolvedUrl, secrets.resolve(req.username()), secrets.resolve(req.password()))) {
             List<String> tables = new JdbcSchemaIntrospector().discoverTables(conn, effective, req.schemas());
             return new ApiDtos.DbDiscoverResponse(tables, null);
@@ -84,7 +84,7 @@ public class LiveDatabaseService {
     public ApiDtos.ResolveDependenciesResponse resolveTableDependencies(ApiDtos.ResolveDependenciesRequest req) {
         String resolvedUrl = secrets.resolve(req.jdbcUrl());
         JdbcSecurityValidator.validateJdbcUrl(resolvedUrl);
-        DialectType effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectFromJdbcUrl(resolvedUrl);
+        DialectId effective = req.dialect() != null ? req.dialect() : DialectRegistry.detectDialectIdFromJdbcUrl(resolvedUrl);
         boolean incParents = req.includeParents() == null || req.includeParents();
         boolean incChildren = Boolean.TRUE.equals(req.includeChildren());
         int depth = req.childDepth() != null ? Math.clamp(req.childDepth(), 1, 8) : 1;

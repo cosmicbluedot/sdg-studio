@@ -43,12 +43,13 @@ public final class ValidateCommand implements Callable<Integer> {
     @Override
     public Integer call() throws Exception {
         CliContext ctx = parent.ctx;
+        ctx.ensurePluginsLoaded();
         Path projectDir = projectFile.toAbsolutePath().getParent();
         String resolvedPass = SecretResolver.resolve(password, passwordEnv, passwordStdin, projectDir);
 
         ProjectConfigLoader loader = new ProjectConfigLoader();
         ProjectConfig cfg = loader.load(projectFile);
-        SchemaModel schema = CliContext.loadSchema(projectFile, ddlFiles, cfg.getDialect(), jdbcUrl, user, resolvedPass, schemas, driversDir);
+        SchemaModel schema = CliContext.loadSchemaForDialect(projectFile, ddlFiles, cfg.getDialectId(), jdbcUrl, user, resolvedPass, schemas, driversDir);
 
         List<String> appliedFixes = new ArrayList<>();
         if (fix) {

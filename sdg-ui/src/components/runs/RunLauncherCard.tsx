@@ -15,9 +15,10 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core';
-import { Play, SlidersHorizontal, Users } from 'lucide-react';
+import { Database, Play, SlidersHorizontal, Users } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { ParquetCompressionCodec } from '../../api/runsApi';
+import { useOptionalAppMetadata } from '../../hooks/useProjectQueries';
 import {
   type ChaosConfig,
   type DataSourceConfig,
@@ -40,6 +41,9 @@ import { ShardPlanControlsBand } from './ShardPlanControlsBand';
 const TargetSchemaProvisionModal = lazy(() =>
   import('../modals/TargetSchemaProvisionModal').then((m) => ({ default: m.TargetSchemaProvisionModal }))
 );
+const WarehouseDdlModal = lazy(() =>
+  import('../modals/WarehouseDdlModal').then((m) => ({ default: m.WarehouseDdlModal }))
+);
 
 const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
   { value: 'SQL', label: 'SQL Script' },
@@ -47,6 +51,10 @@ const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
   { value: 'JSON', label: 'JSON' },
   { value: 'NDJSON', label: 'NDJSON' },
   { value: 'PARQUET', label: 'Parquet' },
+  { value: 'DELTA', label: 'Delta Lake' },
+  { value: 'CDC_DEBEZIUM', label: 'Debezium CDC' },
+  { value: 'DOCUMENT_NDJSON', label: 'Document NDJSON' },
+  { value: 'ELASTICSEARCH_BULK', label: 'Elasticsearch _bulk' },
   { value: 'JDBC', label: 'Direct DB (JDBC)' },
 ];
 
@@ -94,6 +102,8 @@ export interface RunLauncherCardProps {
   onApplyFix?: (fix: ValidationQuickFix) => Promise<void>;
   formats: ExportFormat[];
   onFormatsChange: (formats: ExportFormat[]) => void;
+  pluginFormats?: string[];
+  onPluginFormatsChange?: (formats: string[]) => void;
   generateBulkScripts: boolean;
   onGenerateBulkScriptsChange: (checked: boolean) => void;
   seedOverride: number | undefined;
@@ -138,12 +148,15 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
   } = props;
   const [savingDraft, setSavingDraft] = useState(false);
   const [provisionDs, setProvisionDs] = useState<DataSourceConfig | null>(null);
+  const [warehouseOpen, setWarehouseOpen] = useState(false);
   const [showEngineOptions, setShowEngineOptions] = useState(false);
   const [localChaosConfig, setLocalChaosConfig] = useState<ChaosConfig>(DEFAULT_CHAOS_CONFIG);
+  const metadata = useOptionalAppMetadata();
+  const availablePluginFormats = metadata?.pluginExportFormats ?? [];
   const activeChaosConfig = props.chaosConfig ?? localChaosConfig;
   const handleChaosChange = props.onChaosConfigChange ?? setLocalChaosConfig;
   const needsJdbc = formats.includes('JDBC');
-  const hasParquet = formats.includes('PARQUET');
+  const hasParquet = formats.includes('PARQUET') || formats.includes('DELTA');
   const activeEngineSummary = [
     executionOptions.workers > 0 &&
       `${executionOptions.workers} ${executionOptions.workers === 1 ? 'worker' : 'workers'}`,
@@ -228,6 +241,14 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
             </Text>
           </div>
           <Group gap="xs" align="center" wrap="wrap" style={{ flexShrink: 0 }}>
+            <Button
+              size="xs"
+              variant="default"
+              leftSection={<Database size={14} aria-hidden="true" />}
+              onClick={() => setWarehouseOpen(true)}
+            >
+              Warehouse DDL
+            </Button>
             <NumberInput
               size="sm"
               aria-label="Deterministic Seed"
@@ -278,6 +299,23 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
               ))}
             </Group>
           </Chip.Group>
+
+          {availablePluginFormats.length > 0 && props.onPluginFormatsChange && (
+            <Group gap={6} align="center">
+              <Text size="xs" c="dimmed" fw={600}>
+                Plugins:
+              </Text>
+              <Chip.Group multiple value={props.pluginFormats ?? []} onChange={(v) => props.onPluginFormatsChange?.(v)}>
+                <Group gap={6}>
+                  {availablePluginFormats.map((fmt) => (
+                    <Chip key={fmt} value={fmt} variant="outline" size="xs" color="indigo">
+                      {fmt}
+                    </Chip>
+                  ))}
+                </Group>
+              </Chip.Group>
+            </Group>
+          )}
 
           {formats.includes('CSV') && (
             <Group gap={6}>
@@ -478,6 +516,18 @@ export function RunLauncherCard(props: RunLauncherCardProps) {
               includeChildTables={scopeMode === 'subset' && subsetTables.length > 0 ? includeChildTables : undefined}
               allowProtectedHost={Boolean(provisionSpec?.allowProdOverride)}
               canEdit={canEdit}
+            />
+          </Suspense>
+        )}
+        {warehouseOpen && (
+          <Suspense fallback={null}>
+            <WarehouseDdlModal
+              opened
+              onClose={() => setWarehouseOpen(false)}
+              workspace={workspace}
+              dataSources={effectiveSources}
+              subsetTables={effectiveSubsetTables}
+              includeChildTables={scopeMode === 'subset' && subsetTables.length > 0 ? includeChildTables : undefined}
             />
           </Suspense>
         )}

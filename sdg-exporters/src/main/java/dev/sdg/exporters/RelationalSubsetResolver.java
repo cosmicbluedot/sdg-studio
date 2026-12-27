@@ -5,6 +5,7 @@ import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.SubsetConfig;
 import dev.sdg.core.config.SubsetConfig.SubsetExecutionMode;
 import dev.sdg.core.dialect.DatabaseDialect;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.planner.CompositeKey;
@@ -83,11 +84,19 @@ public final class RelationalSubsetResolver {
             Connection connection, DialectType dialectType, SchemaModel rawSchema,
             ProjectConfig config, SubsetConfig subset, String dataSourceFilter, long defaultSeed
     ) throws SQLException {
+        return resolveForDialect(connection, dialectType != null ? DialectId.from(dialectType) : null,
+                rawSchema, config, subset, dataSourceFilter, defaultSeed);
+    }
+
+    public ResolvedSubset resolveForDialect(
+            Connection connection, DialectId dialectId, SchemaModel rawSchema,
+            ProjectConfig config, SubsetConfig subset, String dataSourceFilter, long defaultSeed
+    ) throws SQLException {
         Objects.requireNonNull(connection, "connection must not be null");
         Objects.requireNonNull(rawSchema, "schema must not be null");
         Objects.requireNonNull(subset, "subset must not be null");
 
-        DatabaseDialect dialect = DialectRegistry.get(dialectType != null ? dialectType : rawSchema.dialect());
+        DatabaseDialect dialect = DialectRegistry.get(dialectId != null ? dialectId : rawSchema.dialectId());
         SchemaModel schema = DependencyPlanner.enrichWithLogicalForeignKeys(rawSchema, config);
         StaticSubsetPlan staticPlan = SubsetGraphPlanner.plan(schema, config, subset, dataSourceFilter);
 

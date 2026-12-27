@@ -1,6 +1,7 @@
 package dev.sdg.server;
 
 import dev.sdg.core.parser.DriverLoader;
+import dev.sdg.core.plugin.PluginRegistry;
 import dev.sdg.server.storage.MetaSchemaDdlExporter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -72,6 +73,13 @@ public class SdgServerApplication {
                 int loaded = DriverLoader.loadDriversFromDirectory(driversDir);
                 if (loaded > 0) {
                     log.info("Loaded {} external JDBC driver(s) from {}", loaded, driversDir.toAbsolutePath());
+                }
+            }
+            Path pluginsDir = Path.of(props.pluginsDir());
+            if (Files.isDirectory(pluginsDir)) {
+                int loadedPlugins = PluginRegistry.loadFromDirectory(pluginsDir);
+                if (loadedPlugins > 0) {
+                    log.info("Loaded {} plugin SPI provider(s) from {}", loadedPlugins, pluginsDir.toAbsolutePath());
                 }
             }
             workspaceService.seedExamplesIfEmpty();

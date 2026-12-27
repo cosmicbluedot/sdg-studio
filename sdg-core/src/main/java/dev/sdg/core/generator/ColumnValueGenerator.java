@@ -75,6 +75,7 @@ public final class ColumnValueGenerator {
         strategies.put(GeneratorType.WEIGHTED_MIX, this::generateWeightedMix);
         strategies.put(GeneratorType.COMPUTED, this::generateComputed);
         strategies.put(GeneratorType.TIERED_BRACKET, this::generateTieredBracket);
+        strategies.put(GeneratorType.CUSTOM, AutoValueGenerator::generateCustom);
         strategies.put(GeneratorType.AUTO, ctx -> AutoValueGenerator.generate(ctx, rangeStrategy));
     }
 
@@ -158,6 +159,10 @@ public final class ColumnValueGenerator {
                     ? rule.getEdgeCaseRate()
                     : defaultEdgeCaseRate;
             GeneratorType type = (rule == null || rule.getType() == null) ? GeneratorType.AUTO : rule.getType();
+            if (type == GeneratorType.AUTO && rule != null
+                    && rule.getCustomRuleType() != null && !rule.getCustomRuleType().isBlank()) {
+                type = GeneratorType.CUSTOM;
+            }
 
             if (edgeRate > 0.0 && EdgeCaseValueGenerator.isEligible(type) && rng.nextDouble() < edgeRate) {
                 Object boundary = EdgeCaseValueGenerator.generate(table, column, rule, rng);

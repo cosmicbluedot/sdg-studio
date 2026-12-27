@@ -2,9 +2,11 @@ package dev.sdg.server.api;
 
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.view.ViewSynthesisModels;
+import dev.sdg.exporters.WarehouseDdlGenerator;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
@@ -239,5 +241,35 @@ public final class StudioFeaturesDtos {
             List<dev.sdg.core.config.ValidationIssue> issues,
             double confidence,
             List<String> warnings
+    ) {}
+
+    /** Request body for {@code POST /api/v1/projects/{project}/warehouse-ddl}. */
+    public record WarehouseDdlRequest(
+            @NotNull(message = "target warehouse is required")
+            WarehouseDdlGenerator.WarehouseTarget target,
+            @Size(max = 128, message = "must be at most 128 characters")
+            String catalog,
+            @Size(max = 128, message = "must be at most 128 characters")
+            String schema,
+            @Size(max = 256, message = "must be at most 256 characters")
+            String stage,
+            @Size(max = 512, message = "must be at most 512 characters")
+            String uriPrefix,
+            @Size(max = 256, message = "must be at most 256 characters")
+            String iamRole,
+            Boolean copyIntoForDatabricks,
+            String dataSourceId,
+            @Size(max = 500, message = "must contain at most 500 tables")
+            List<String> subsetTables,
+            Boolean includeChildTables
+    ) {}
+
+    /** Response payload for {@code POST /api/v1/projects/{project}/warehouse-ddl}. */
+    public record WarehouseDdlResponse(
+            WarehouseDdlGenerator.WarehouseTarget target,
+            String fileName,
+            String sqlScript,
+            Map<String, String> statementsByTable,
+            int tableCount
     ) {}
 }

@@ -164,7 +164,8 @@ public class GenerationJobService {
         }
 
         ProjectConfig cfg = RunArtifactAccessHelper.applyGenerationOverrides(workspaceService.getConfig(safeWs), effectiveReq);
-        List<ExportFormat> formats = RunArtifactAccessHelper.effectiveFormats(effectiveReq.formats());
+        List<ExportFormat> formats = RunArtifactAccessHelper.effectiveFormats(
+                effectiveReq.formats(), effectiveReq.pluginFormats());
 
         if (DeferredRunPayloadCodec.isApprovalRequiredForGeneration(props, cfg, effectiveReq)) {
             DeferredRunPayloadCodec codec = new DeferredRunPayloadCodec(secrets.secretCipher());
@@ -332,7 +333,7 @@ public class GenerationJobService {
             if (replay.isPresent()) return replay.get();
         }
 
-        List<ExportFormat> formats = RunArtifactAccessHelper.effectiveFormats(req.formats());
+        List<ExportFormat> formats = RunArtifactAccessHelper.effectiveFormats(req.formats(), req.pluginFormats());
         if (DeferredRunPayloadCodec.isApprovalRequiredForCopyMask(props, cfg, req)) {
             DeferredRunPayloadCodec codec = new DeferredRunPayloadCodec(secrets.secretCipher());
             return artifactAccess.registerPendingApprovalRun("mask", safeWs, formats, caller,
@@ -370,7 +371,7 @@ public class GenerationJobService {
         SdgPrincipal caller = authz.currentPrincipal();
         copyMaskOrchestrator.validateRequest(req);
 
-        List<ExportFormat> formats = RunArtifactAccessHelper.effectiveFormats(req.formats());
+        List<ExportFormat> formats = RunArtifactAccessHelper.effectiveFormats(req.formats(), req.pluginFormats());
         RunRecord record = artifactAccess.newRunRecord("mask", safeWs, formats, caller);
         quotaService.registerWithQuotaCheck(safeWs, record);
         boolean slotAcquired = false;

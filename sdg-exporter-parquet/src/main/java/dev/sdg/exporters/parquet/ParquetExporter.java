@@ -128,6 +128,25 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
         return new S3Target(bucket.trim(), trimSlashes(uri.getPath()));
     }
 
+    public static ParquetWriter<GeneratedRow> openWriter(
+            OutputFile outFile,
+            TableDef table,
+            CompressionCodecName compressionCodec,
+            ParquetTypeMode typeMode,
+            ChaosConfig chaosConfig
+    ) throws IOException {
+        List<ColumnDef> cols = table.generatableColumns();
+        boolean downgradeTemporal = isBadDateChaosActive(chaosConfig, table);
+        GeneratedRowWriteSupport writeSupport = new GeneratedRowWriteSupport(
+                table, cols, typeMode != null ? typeMode : ParquetTypeMode.STRING_COMPAT, downgradeTemporal);
+        return new DirectWriterBuilder(outFile, writeSupport)
+                .withConf(new PlainParquetConfiguration())
+                .withCodecFactory(PureJavaCodecFactory.INSTANCE)
+                .withCompressionCodec(compressionCodec != null ? compressionCodec : CompressionCodecName.UNCOMPRESSED)
+                .withWriteMode(ParquetFileWriter.Mode.OVERWRITE)
+                .build();
+    }
+
     @Override
     public void onTableStart(TableDef table, TableMode mode) {
         if (mode == TableMode.SKIP || mode == TableMode.EXISTING_DB) {
@@ -135,20 +154,10 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
         }
         try {
             closeActive();
-            List<ColumnDef> cols = table.generatableColumns();
             OutputFile outFile = s3Client != null
                     ? new S3MultipartOutputFile(s3Client, resolveS3Key(table), s3PartSizeBytes)
                     : new LocalOutputFile(resolveOutputFile(table));
-            boolean downgradeTemporal = isBadDateChaosActive(chaosConfig, table);
-            GeneratedRowWriteSupport writeSupport = new GeneratedRowWriteSupport(
-                    table, cols, typeMode, downgradeTemporal);
-
-            activeWriter = new DirectWriterBuilder(outFile, writeSupport)
-                    .withConf(new PlainParquetConfiguration())
-                    .withCodecFactory(PureJavaCodecFactory.INSTANCE)
-                    .withCompressionCodec(compressionCodec)
-                    .withWriteMode(ParquetFileWriter.Mode.OVERWRITE)
-                    .build();
+            activeWriter = openWriter(outFile, table, compressionCodec, typeMode, chaosConfig);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -251,6 +260,10 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
             sb.append(ok ? c : '_');
         }
         return sb.toString();
+    }
+
+    public static String sanitizeFieldName(String raw) {
+        return GeneratedRowWriteSupport.sanitizeFieldName(raw);
     }
 
     private void closeActive() throws IOException {

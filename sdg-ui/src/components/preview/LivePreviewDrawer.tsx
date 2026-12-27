@@ -270,6 +270,11 @@ export function LivePreviewDrawer({
               {result.durationMs} ms
             </Badge>
           )}
+          {(config?.targetProjections?.length ?? 0) > 0 && (
+            <Badge size="xs" color="teal" variant="light">
+              {config!.targetProjections!.length} projection{config!.targetProjections!.length === 1 ? '' : 's'}
+            </Badge>
+          )}
         </Group>
       }
     >

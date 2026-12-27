@@ -15,6 +15,10 @@ export const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
   { value: 'JSON', label: 'JSON' },
   { value: 'NDJSON', label: 'NDJSON' },
   { value: 'PARQUET', label: 'Parquet' },
+  { value: 'DELTA', label: 'Delta Lake' },
+  { value: 'CDC_DEBEZIUM', label: 'Debezium CDC' },
+  { value: 'DOCUMENT_NDJSON', label: 'Document NDJSON' },
+  { value: 'ELASTICSEARCH_BULK', label: 'Elasticsearch _bulk' },
 ];
 
 export const MASK_STRATEGIES: { group: string; items: { value: MaskStrategy; label: string }[] }[] = [
@@ -191,7 +195,7 @@ export function guessDefaultMaskStrategy(col: { name: string; logicalType: strin
 }
 
 export function jdbcUrlPlaceholderForDialect(dialect?: DialectType, role: 'source' | 'target' = 'source'): string {
-  switch (dialect) {
+  switch (String(dialect ?? '').toUpperCase()) {
     case 'DB2_ZOS':
     case 'DB2_LUW':
       return 'jdbc:db2://host:50000/DBNAME';
@@ -201,6 +205,14 @@ export function jdbcUrlPlaceholderForDialect(dialect?: DialectType, role: 'sourc
       return 'jdbc:sqlserver://host:1433;databaseName=app';
     case 'MYSQL':
       return 'jdbc:mysql://host:3306/app';
+    case 'MARIADB':
+      return 'jdbc:mariadb://host:3306/app';
+    case 'COCKROACHDB':
+      return 'jdbc:cockroachdb://host:26257/app';
+    case 'DUCKDB':
+      return 'jdbc:duckdb:';
+    case 'CLICKHOUSE':
+      return 'jdbc:clickhouse://host:8123/default';
     default:
       return role === 'target' ? 'jdbc:postgresql://qa-host:5432/appdb' : 'jdbc:postgresql://host:5432/app';
   }

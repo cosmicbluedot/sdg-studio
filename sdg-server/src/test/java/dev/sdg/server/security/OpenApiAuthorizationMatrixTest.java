@@ -566,6 +566,14 @@ class OpenApiAuthorizationMatrixTest {
                             () -> post("/api/v1/projects/" + SEEDED_PROJECT + "/rules/compile")
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content("{\"prompt\":\"rate must be between 0.05 and 0.15\"}")
+                    ),
+                    new RoleMatrixRow(
+                            "POST /api/v1/projects/{project}/warehouse-ddl (all 5 roles)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200,
+                                    AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200),
+                            () -> post("/api/v1/projects/" + SEEDED_PROJECT + "/warehouse-ddl")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"target\":\"SNOWFLAKE\",\"stage\":\"SDG_STAGE\",\"uriPrefix\":\"exports/v1\"}")
                     )
             );
 
@@ -645,6 +653,11 @@ class OpenApiAuthorizationMatrixTest {
             // 5. Cross-project tenant isolation: VIEWER assigned to enterprise-invariants cannot read ecommerce-postgres
             mvc.perform(get("/api/v1/projects/ecommerce-postgres/config")
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(Persona.VIEWER)))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post("/api/v1/projects/ecommerce-postgres/warehouse-ddl")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(Persona.VIEWER))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"target\":\"SNOWFLAKE\"}"))
                     .andExpect(status().isForbidden());
 
             // 6. Target-schema provisioning RBAC matrix in OIDC mode:

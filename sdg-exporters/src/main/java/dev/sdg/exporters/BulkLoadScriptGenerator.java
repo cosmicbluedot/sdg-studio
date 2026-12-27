@@ -2,6 +2,7 @@ package dev.sdg.exporters;
 
 import dev.sdg.core.config.TableMode;
 import dev.sdg.core.dialect.DatabaseDialect;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.planner.GenerationPlan;
@@ -50,6 +51,21 @@ public final class BulkLoadScriptGenerator {
             Map<String, DialectType> dataSourceDialects,
             List<TableDef> explicitTablesOrNull
     ) throws IOException {
+        Map<String, DialectId> idMap = new LinkedHashMap<>();
+        if (dataSourceDialects != null) {
+            dataSourceDialects.forEach((k, v) -> idMap.put(k, DialectId.from(v)));
+        }
+        return writeScriptsWithIds(bulkDir, csvDir, plan, DialectId.from(defaultDialect), idMap, explicitTablesOrNull);
+    }
+
+    public static List<Path> writeScriptsWithIds(
+            Path bulkDir,
+            Path csvDir,
+            GenerationPlan plan,
+            DialectId defaultDialect,
+            Map<String, DialectId> dataSourceDialects,
+            List<TableDef> explicitTablesOrNull
+    ) throws IOException {
         List<TableDef> orderedTables;
         if (explicitTablesOrNull != null && !explicitTablesOrNull.isEmpty()) {
             orderedTables = explicitTablesOrNull;
@@ -64,8 +80,8 @@ public final class BulkLoadScriptGenerator {
         }
 
         Files.createDirectories(bulkDir);
-        DialectType fallbackDialect = defaultDialect != null ? defaultDialect : DialectType.GENERIC;
-        Map<String, DialectType> dsDialects = dataSourceDialects != null ? dataSourceDialects : Map.of();
+        DialectId fallbackDialect = defaultDialect != null ? defaultDialect : DialectId.GENERIC;
+        Map<String, DialectId> dsDialects = dataSourceDialects != null ? dataSourceDialects : Map.of();
 
         Map<String, List<TableDef>> byBucket = new LinkedHashMap<>();
         for (TableDef t : orderedTables) {
@@ -79,22 +95,25 @@ public final class BulkLoadScriptGenerator {
         for (Map.Entry<String, List<TableDef>> entry : byBucket.entrySet()) {
             String bucket = entry.getKey();
             String prefix = multiBucket ? SqlScriptExporter.sanitizeFileName(bucket) + "-" : "";
-            DialectType dt = dsDialects.getOrDefault(bucket, fallbackDialect);
-            switch (dt) {
-                case POSTGRESQL -> written.add(writePostgres(bulkDir, csvDir, prefix, entry.getValue()));
-                case MYSQL -> written.add(writeMySql(bulkDir, csvDir, prefix, entry.getValue()));
-                case SQL_SERVER -> written.add(writeSqlServer(bulkDir, csvDir, prefix, entry.getValue()));
-                case ORACLE -> written.addAll(writeOracle(bulkDir, csvDir, prefix, entry.getValue()));
-                case DB2_LUW, DB2_ZOS -> written.add(writeDb2(bulkDir, csvDir, prefix, dt, entry.getValue()));
-                case GENERIC -> written.add(writeGeneric(bulkDir, csvDir, prefix, entry.getValue()));
+            DialectId dt = dsDialects.getOrDefault(bucket, fallbackDialect);
+            switch (dt.id()) {
+                case "POSTGRESQL", "COCKROACHDB" -> written.add(writePostgres(bulkDir, csvDir, prefix, dt, entry.getValue()));
+                case "MYSQL", "MARIADB" -> written.add(writeMySql(bulkDir, csvDir, prefix, dt, entry.getValue()));
+                case "SQL_SERVER" -> written.add(writeSqlServer(bulkDir, csvDir, prefix, entry.getValue()));
+                case "ORACLE" -> written.addAll(writeOracle(bulkDir, csvDir, prefix, entry.getValue()));
+                case "DB2_LUW", "DB2_ZOS" -> written.add(writeDb2(bulkDir, csvDir, prefix, dt, entry.getValue()));
+                case "DUCKDB" -> written.add(writeDuckDb(bulkDir, csvDir, prefix, entry.getValue()));
+                default -> written.add(writeGeneric(bulkDir, csvDir, prefix, entry.getValue()));
             }
         }
         return written;
     }
 
-    private static Path writePostgres(Path bulkDir, Path csvDir, String prefix, List<TableDef> tables) throws IOException {
-        DatabaseDialect d = DialectRegistry.get(DialectType.POSTGRESQL);
-        Path script = bulkDir.resolve(prefix + "load-postgresql.sql");
+    private static Path writePostgres(Path bulkDir, Path csvDir, String prefix, DialectId dt, List<TableDef> tables)
+            throws IOException {
+        DatabaseDialect d = DialectRegistry.get(dt);
+        String fileSuffix = dt.equals(DialectId.COCKROACHDB) ? "load-cockroachdb.sql" : "load-postgresql.sql";
+        Path script = bulkDir.resolve(prefix + fileSuffix);
         StringBuilder sb = new StringBuilder();
         sb.append("-- Run from the run output root or bulk-loaders/ directory:\n");
         sb.append("--   cd bulk-loaders && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f ")
@@ -110,9 +129,11 @@ public final class BulkLoadScriptGenerator {
         return script;
     }
 
-    private static Path writeMySql(Path bulkDir, Path csvDir, String prefix, List<TableDef> tables) throws IOException {
-        DatabaseDialect d = DialectRegistry.get(DialectType.MYSQL);
-        Path script = bulkDir.resolve(prefix + "load-mysql.sql");
+    private static Path writeMySql(Path bulkDir, Path csvDir, String prefix, DialectId dt, List<TableDef> tables)
+            throws IOException {
+        DatabaseDialect d = DialectRegistry.get(dt);
+        String fileSuffix = dt.equals(DialectId.MARIADB) ? "load-mariadb.sql" : "load-mysql.sql";
+        Path script = bulkDir.resolve(prefix + fileSuffix);
         StringBuilder sb = new StringBuilder();
         sb.append("-- Run with local_infile enabled on client and server:\n");
         sb.append("--   cd bulk-loaders && mysql --local-infile=1 -h \"$MYSQL_HOST\" -u \"$MYSQL_USER\" -p \"$MYSQL_DB\" < ")
@@ -203,7 +224,7 @@ public final class BulkLoadScriptGenerator {
         return written;
     }
 
-    private static Path writeDb2(Path bulkDir, Path csvDir, String prefix, DialectType dt, List<TableDef> tables) throws IOException {
+    private static Path writeDb2(Path bulkDir, Path csvDir, String prefix, DialectId dt, List<TableDef> tables) throws IOException {
         DatabaseDialect d = DialectRegistry.get(dt);
         Path script = bulkDir.resolve(prefix + "load-db2.sql");
         StringBuilder sb = new StringBuilder();
@@ -220,6 +241,23 @@ public final class BulkLoadScriptGenerator {
             sb.append("  NONRECOVERABLE;\n\n");
         }
         sb.append("COMMIT;\n");
+        Files.writeString(script, sb.toString(), StandardCharsets.UTF_8);
+        return script;
+    }
+
+    private static Path writeDuckDb(Path bulkDir, Path csvDir, String prefix, List<TableDef> tables) throws IOException {
+        DatabaseDialect d = DialectRegistry.get(DialectId.DUCKDB);
+        Path script = bulkDir.resolve(prefix + "load-duckdb.sql");
+        StringBuilder sb = new StringBuilder();
+        sb.append("-- Run via DuckDB CLI:\n");
+        sb.append("--   cd bulk-loaders && duckdb \"$DUCKDB_FILE\" < ").append(script.getFileName()).append("\n\n");
+        for (TableDef t : tables) {
+            String relCsv = relativeCsv(bulkDir, csvDir, t.id());
+            sb.append("COPY ").append(d.formatTableName(t.id())).append(" (")
+                    .append(quotedColumns(d, t.generatableColumns()))
+                    .append(") FROM '").append(relCsv)
+                    .append("' (AUTO_DETECT TRUE, HEADER TRUE);\n");
+        }
         Files.writeString(script, sb.toString(), StandardCharsets.UTF_8);
         return script;
     }

@@ -86,6 +86,7 @@ export function RunPanel({
   const hasBlockingErrors = validationIssues.some((i) => i.severity === 'ERROR');
   const projectScope = useMemo(() => resolveProjectScope(tables, projectTables), [tables, projectTables]);
   const [formats, setFormats] = useState<ExportFormat[]>(['SQL']);
+  const [pluginFormats, setPluginFormats] = useState<string[]>([]);
   const [generateBulkScripts, setGenerateBulkScripts] = useState(false);
   const [seedOverride, setSeedOverride] = useState<number | undefined>(defaultSeed);
   const [scopeMode, setScopeMode] = useState<'project' | 'all' | 'subset'>(() =>
@@ -160,7 +161,6 @@ export function RunPanel({
   }, [runs, onRunCountChange]);
 
   // Sync the Runs card's active seed & table slice to the single top-bar Live Preview button
-  // Deduplicated by serialized value signature so parent re-renders or fresh array props never loop.
   const onPreviewContextChangeRef = useRef(onPreviewContextChange);
   onPreviewContextChangeRef.current = onPreviewContextChange;
   const lastPreviewSigRef = useRef<string | null>(null);
@@ -307,7 +307,7 @@ export function RunPanel({
   }
 
   async function handleStartRun() {
-    if (formats.length === 0) {
+    if (formats.length === 0 && pluginFormats.length === 0) {
       notifications.show({ title: 'Select a format', message: 'Choose at least one output format.', color: 'orange' });
       return;
     }
@@ -329,6 +329,7 @@ export function RunPanel({
       const singleTarget = effectiveSources.length === 1 ? targets[effectiveSources[0].id] : undefined;
       const created = await api.startGeneration(workspace, {
         formats,
+        pluginFormats: pluginFormats.length > 0 ? pluginFormats : undefined,
         seedOverride,
         jdbcUrl: needsJdbc && singleTarget ? singleTarget.jdbcUrl : undefined,
         username: needsJdbc && singleTarget ? singleTarget.username : undefined,
@@ -435,12 +436,10 @@ export function RunPanel({
     <Stack gap="md">
       <StudioPageHeader
         title="Generate Data"
-        subtitle="Synthesize referentially intact datasets to SQL, CSV, JSON, Parquet, or direct JDBC targets."
+        subtitle="Synthesize referentially intact datasets to SQL, CSV, JSON, Parquet, Delta, CDC, or direct JDBC targets."
         workspace={workspace}
         icon={<Play size={16} color="var(--mantine-color-indigo-6)" aria-hidden="true" />}
       />
-
-      {/* Compact Run Launcher */}
       <RunLauncherCard
         workspace={workspace}
         tables={tables}
@@ -454,6 +453,8 @@ export function RunPanel({
         onApplyFix={onApplyFix}
         formats={formats}
         onFormatsChange={setFormats}
+        pluginFormats={pluginFormats}
+        onPluginFormatsChange={setPluginFormats}
         generateBulkScripts={generateBulkScripts}
         onGenerateBulkScriptsChange={setGenerateBulkScripts}
         seedOverride={seedOverride}
@@ -489,7 +490,6 @@ export function RunPanel({
             onSelectRun={setSelectedRunId}
           />
         </Grid.Col>
-
         <Grid.Col span={{ base: 12, lg: 7 }}>
           <RunDetailInspectorCard
             selectedRun={selectedRun}
@@ -510,8 +510,6 @@ export function RunPanel({
           />
         </Grid.Col>
       </Grid>
-
-      {/* In-Browser SQL/CSV/JSON Artifact Preview Modal */}
       <ArtifactPreviewModal previewFile={previewFile} onClose={() => setPreviewFile(null)} />
 
       {workbenchTarget && (

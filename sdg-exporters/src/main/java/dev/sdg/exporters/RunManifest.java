@@ -1,5 +1,6 @@
 package dev.sdg.exporters;
 
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.schema.TableId;
 import tools.jackson.databind.ObjectMapper;
@@ -26,8 +27,27 @@ public final class RunManifest {
             String runId,
             Instant createdAt,
             DialectType dialect,
+            DialectId dialectId,
             List<String> deleteOrder
-    ) {}
+    ) {
+        public Header(String runId, Instant createdAt, DialectType dialect, List<String> deleteOrder) {
+            this(runId, createdAt, dialect == null ? DialectType.GENERIC : dialect,
+                    DialectId.from(dialect), deleteOrder);
+        }
+
+        public Header(String runId, Instant createdAt, DialectId dialectId, List<String> deleteOrder) {
+            this(runId, createdAt,
+                    (dialectId == null ? DialectId.GENERIC : dialectId).toLegacyTypeOrGeneric(),
+                    dialectId == null ? DialectId.GENERIC : dialectId,
+                    deleteOrder);
+        }
+
+        public Header {
+            dialectId = dialectId == null ? DialectId.from(dialect) : dialectId;
+            dialect = dialect == null ? dialectId.toLegacyTypeOrGeneric() : dialect;
+            deleteOrder = deleteOrder == null ? List.of() : List.copyOf(deleteOrder);
+        }
+    }
 
     public record RowEntry(
             String table,
@@ -41,12 +61,18 @@ public final class RunManifest {
 
     private RunManifest() {}
 
-    public static Writer createWriter(Path manifestPath, String runId, DialectType dialect, List<TableId> deleteOrder) throws IOException {
+    public static Writer createWriter(Path manifestPath, String runId, DialectType dialect, List<TableId> deleteOrder)
+            throws IOException {
+        return createWriter(manifestPath, runId, DialectId.from(dialect), deleteOrder);
+    }
+
+    public static Writer createWriter(Path manifestPath, String runId, DialectId dialectId, List<TableId> deleteOrder)
+            throws IOException {
         Path parentDir = manifestPath.getParent();
         if (parentDir != null) {
             Files.createDirectories(parentDir);
         }
-        return new Writer(manifestPath, runId, dialect, deleteOrder);
+        return new Writer(manifestPath, runId, dialectId, deleteOrder);
     }
 
     public static LoadedManifest read(Path manifestPath) throws IOException {
@@ -64,10 +90,13 @@ public final class RunManifest {
                 if ("HEADER".equals(type)) {
                     @SuppressWarnings("unchecked")
                     List<String> delOrder = (List<String>) obj.getOrDefault("deleteOrder", List.of());
+                    String rawDialect = (String) obj.get("dialect");
+                    DialectId dialectId = (rawDialect == null || rawDialect.isBlank())
+                            ? DialectId.GENERIC : DialectId.of(rawDialect);
                     header = new Header(
                             (String) obj.get("runId"),
                             Instant.parse((String) obj.get("createdAt")),
-                            DialectType.valueOf((String) obj.get("dialect")),
+                            dialectId,
                             delOrder
                     );
                 } else if ("ROW".equals(type)) {
@@ -88,15 +117,16 @@ public final class RunManifest {
         private final Path path;
         private final BufferedWriter out;
 
-        Writer(Path path, String runId, DialectType dialect, List<TableId> deleteOrder) throws IOException {
+        Writer(Path path, String runId, DialectId dialectId, List<TableId> deleteOrder) throws IOException {
             this.path = path;
+            DialectId resolved = dialectId == null ? DialectId.GENERIC : dialectId;
             this.out = new BufferedWriter(new OutputStreamWriter(
                     new GZIPOutputStream(Files.newOutputStream(path)), StandardCharsets.UTF_8));
             Map<String, Object> hdr = new LinkedHashMap<>();
             hdr.put("type", "HEADER");
             hdr.put("runId", runId);
             hdr.put("createdAt", Instant.now().toString());
-            hdr.put("dialect", dialect.name());
+            hdr.put("dialect", resolved.id());
             hdr.put("deleteOrder", deleteOrder.stream().map(TableId::qualifiedName).toList());
             out.write(MAPPER.writeValueAsString(hdr));
             out.newLine();

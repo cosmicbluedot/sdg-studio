@@ -5,10 +5,12 @@ import dev.sdg.core.api.PublicApi;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -24,16 +26,35 @@ import java.util.regex.Pattern;
 public final class JdbcSecurityValidator {
 
     private static volatile boolean defaultAllowPrivateNetworks = true;
+    private static volatile boolean serverMode = false;
 
     private static final int MAX_DECODE_PASSES = 3;
 
-    private static final List<String> ALLOWED_PREFIXES = List.of(
+    private static final Set<String> BUILTIN_PREFIXES = Set.of(
             "jdbc:postgresql:",
             "jdbc:mysql:",
+            "jdbc:mariadb:",
+            "jdbc:cockroachdb:",
             "jdbc:sqlserver:",
             "jdbc:db2:",
-            "jdbc:oracle:"
+            "jdbc:oracle:",
+            "jdbc:clickhouse:",
+            "jdbc:ch:",
+            "jdbc:duckdb:"
     );
+
+    private static final Set<String> DENIED_PREFIXES = Set.of(
+            "jdbc:h2:",
+            "jdbc:sqlite:",
+            "jdbc:derby:",
+            "jdbc:jndi:",
+            "file:"
+    );
+
+    private static final Pattern PLUGIN_PREFIX_PATTERN =
+            Pattern.compile("^jdbc:[a-z0-9][a-z0-9_-]{1,30}:$");
+
+    private static final Set<String> PLUGIN_PREFIXES = ConcurrentHashMap.newKeySet();
 
     /**
      * Parameters known to enable code execution, deserialization, local file exfiltration, or
@@ -74,7 +95,11 @@ public final class JdbcSecurityValidator {
             "rmi:",
             "gopher:",
             "jar:",
-            "file://"
+            "file://",
+            "allow_unsigned_extensions",
+            "enable_external_access",
+            "autoinstall",
+            "autoload"
     );
 
     private static final Set<String> METADATA_HOSTS = Set.of(
@@ -112,6 +137,32 @@ public final class JdbcSecurityValidator {
         return defaultAllowPrivateNetworks;
     }
 
+    public static void setServerMode(boolean enabled) {
+        serverMode = enabled;
+    }
+
+    public static boolean isServerMode() {
+        return serverMode;
+    }
+
+    /**
+     * Registers a validated JDBC URL scheme prefix contributed by a {@code DatabaseDialect} plugin.
+     */
+    public static void registerPluginPrefix(String prefix) {
+        if (prefix == null || prefix.isBlank()) {
+            throw new IllegalArgumentException("JDBC plugin prefix must not be blank");
+        }
+        String normalized = prefix.trim().toLowerCase(Locale.ROOT);
+        if (DENIED_PREFIXES.contains(normalized) || !PLUGIN_PREFIX_PATTERN.matcher(normalized).matches()) {
+            throw new SecurityException("Disallowed or invalid JDBC plugin prefix: " + prefix);
+        }
+        PLUGIN_PREFIXES.add(normalized);
+    }
+
+    public static void clearPluginPrefixes() {
+        PLUGIN_PREFIXES.clear();
+    }
+
     /**
      * Validates a JDBC URL using the configured default private-network policy.
      */
@@ -138,10 +189,15 @@ public final class JdbcSecurityValidator {
         rejectControlChars(trimmed);
 
         String lower = trimmed.toLowerCase(Locale.ROOT);
-        boolean allowedScheme = ALLOWED_PREFIXES.stream().anyMatch(lower::startsWith);
+        if (DENIED_PREFIXES.stream().anyMatch(lower::startsWith)) {
+            throw new SecurityException("Explicitly denied JDBC URL scheme: " + redactJdbcUrl(trimmed));
+        }
+        boolean allowedScheme = BUILTIN_PREFIXES.stream().anyMatch(lower::startsWith)
+                || PLUGIN_PREFIXES.stream().anyMatch(lower::startsWith);
         if (!allowedScheme) {
             throw new SecurityException(
-                    "Unsupported or disallowed JDBC scheme. Allowed schemes: PostgreSQL, MySQL, SQL Server, IBM DB2, Oracle.");
+                    "Unsupported or disallowed JDBC scheme. Allowed schemes: PostgreSQL, MySQL, MariaDB, "
+                            + "CockroachDB, SQL Server, IBM DB2, Oracle, ClickHouse, DuckDB, or registered dialect plugins.");
         }
 
         // Inspect raw URL plus up to MAX_DECODE_PASSES percent-decoded layers (preserving '+')
@@ -160,6 +216,9 @@ public final class JdbcSecurityValidator {
 
         for (String layer : layers) {
             String layerLower = layer.toLowerCase(Locale.ROOT);
+            if (DENIED_PREFIXES.stream().anyMatch(layerLower::startsWith)) {
+                throw new SecurityException("Explicitly denied JDBC URL scheme after decoding.");
+            }
             for (String forbidden : FORBIDDEN_TOKENS) {
                 if (layerLower.contains(forbidden)) {
                     throw new SecurityException(
@@ -171,6 +230,9 @@ public final class JdbcSecurityValidator {
                     throw new SecurityException(
                             "JDBC URL targets a blocked cloud metadata endpoint ('" + meta + "').");
                 }
+            }
+            if (layerLower.startsWith("jdbc:duckdb:")) {
+                validateDuckDbLayer(layer, serverMode || !allowPrivateNetworks);
             }
         }
 
@@ -226,6 +288,34 @@ public final class JdbcSecurityValidator {
                 "***rds-iam-token***");
         redacted = redacted.replaceAll("(?i)\\b(rds-iam:|vault-db:)[^\\s,;'\"]+", "$1***");
         return redacted;
+    }
+
+    private static void validateDuckDbLayer(String layer, boolean effectiveServerMode) {
+        String rest = layer.substring("jdbc:duckdb:".length()).trim();
+        int q = rest.indexOf('?');
+        int semi = rest.indexOf(';');
+        int cut = (q >= 0 && semi >= 0) ? Math.min(q, semi) : Math.max(q, semi);
+        String target = (cut >= 0 ? rest.substring(0, cut) : rest).trim();
+        if (target.isEmpty() || ":memory:".equalsIgnoreCase(target)) {
+            return;
+        }
+        if (effectiveServerMode) {
+            throw new SecurityException("File-backed DuckDB JDBC URLs are blocked in server mode");
+        }
+        String lowerTarget = target.toLowerCase(Locale.ROOT);
+        if (lowerTarget.contains("://") || target.startsWith("~") || target.startsWith("/")
+                || target.contains("\\") || target.indexOf(':') >= 0 || lowerTarget.contains("..")) {
+            throw new SecurityException("Unsafe DuckDB database path: " + target);
+        }
+        Path candidate = Path.of(target);
+        if (candidate.isAbsolute() || !lowerTarget.endsWith(".duckdb")) {
+            throw new SecurityException("DuckDB CLI path must be a relative workspace .duckdb file: " + target);
+        }
+        Path cwd = Path.of("").toAbsolutePath().normalize();
+        Path resolved = cwd.resolve(candidate).normalize();
+        if (!resolved.startsWith(cwd)) {
+            throw new SecurityException("DuckDB database path escapes workspace directory: " + target);
+        }
     }
 
     private static void rejectControlChars(String s) {

@@ -46,6 +46,26 @@ export function useLiveDbModal({ activeWs, schema, config, onDriftDetected, onRe
       setUser('sdg');
       setPass('sdg_dev_password');
       setSchemas('sdg_analytics');
+    } else if (dialect === 'MARIADB') {
+      setUrl('jdbc:mariadb://host:3306/app');
+      setUser('sdg');
+      setPass('');
+      setSchemas('app');
+    } else if (dialect === 'COCKROACHDB') {
+      setUrl('jdbc:cockroachdb://host:26257/defaultdb');
+      setUser('root');
+      setPass('');
+      setSchemas('public');
+    } else if (dialect === 'DUCKDB') {
+      setUrl('jdbc:duckdb::memory:');
+      setUser('');
+      setPass('');
+      setSchemas('main');
+    } else if (dialect === 'CLICKHOUSE') {
+      setUrl('jdbc:clickhouse://host:8123/default');
+      setUser('default');
+      setPass('');
+      setSchemas('default');
     } else if (dialect === 'SQL_SERVER') {
       setUrl('jdbc:sqlserver://sdg-mssql:1433;databaseName=master;encrypt=false');
       setUser('sa');
@@ -211,3 +231,5 @@ export function useLiveDbModal({ activeWs, schema, config, onDriftDetected, onRe
     runAction,
   };
 }
+
+export type LiveDbController = ReturnType<typeof useLiveDbModal>;

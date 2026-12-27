@@ -1,6 +1,7 @@
 export { ApiConflictError, buildApiPath } from './api/http';
 export type { AuditExportFormat } from './api/opsApi';
 export type { ParquetColumnSchema, ParquetPreviewResponse } from './api/runsApi';
+export type { WarehouseDdlRequest, WarehouseDdlResponse } from './types/schemaTypes';
 export type {
   CompileRuleRequest,
   CompileRuleResponse,

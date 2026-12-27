@@ -62,7 +62,7 @@ export function RunStatusBadge({ status }: { status: string }) {
     case 'PENDING':
     case 'QUEUED':
       return (
-        <Badge color="blue" variant="light" leftSection={<Clock size={12} aria-hidden="true" />}>
+        <Badge color="indigo" variant="light" leftSection={<Clock size={12} aria-hidden="true" />}>
           Queued
         </Badge>
       );
