@@ -3,8 +3,8 @@ package dev.sdg.server;
 import dev.sdg.core.config.DataSourceConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
-import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.SeedFileLoader;
 import dev.sdg.core.parser.DatabaseProfiler;
 import dev.sdg.core.parser.JdbcSchemaIntrospector;
@@ -64,7 +64,9 @@ final class WorkspaceFileAssetHelper {
         ProjectConfig cfg = schemaConfig.getConfig(safeName);
 
         SchemaModel previous = schemaConfig.safeResolveSchema(safeName, cfg).orElse(null);
-        String safeFile = sanitizeFileName(filename, "schema.sql");
+        String relUnderDdls = sanitizeRelativeDdlPath(filename);
+        verifyDdlsContainment(safeName, relUnderDdls);
+        String safeFile = "ddls/" + relUnderDdls;
         store.writeFile(safeName, safeFile, sqlContent);
         schemaConfig.bumpSchemaEpoch(safeName);
 
@@ -94,7 +96,12 @@ final class WorkspaceFileAssetHelper {
             store.deleteSchemaSnapshot(safeName, null);
         }
 
-        SchemaModel current = schemaConfig.resolveSchema(safeName, cfg);
+        SchemaModel current;
+        try {
+            current = schemaConfig.resolveSchema(safeName, cfg);
+        } catch (java.nio.file.NoSuchFileException pendingInclude) {
+            current = new SchemaModel(cfg.getDialectId(), List.of());
+        }
         SchemaDiff diff = hasPriorBaseline(previous, effectiveDsId) ? SchemaDiff.compare(previous, current) : null;
         publishDriftIfChanged(safeName, effectiveDsId, diff);
         return schemaConfig.buildSchemaResponse(safeName, current, cfg, diff);
@@ -103,9 +110,18 @@ final class WorkspaceFileAssetHelper {
     String getDdlContent(String name, String filename) throws IOException {
         String safeName = WorkspaceService.sanitizeWorkspaceName(name);
         authz.requirePermission(safeName, Permission.PROJECT_READ);
-        String safeFile = sanitizeFileName(filename, "schema.sql");
-        return store.readFile(safeName, safeFile)
+        String rel = sanitizeRelativeDdlPath(filename);
+        return store.readFile(safeName, "ddls/" + rel)
+                .or(() -> readLegacyDdl(safeName, rel))
                 .orElseThrow(() -> new NoSuchElementException("DDL file not found: " + filename));
+    }
+
+    private java.util.Optional<String> readLegacyDdl(String safeName, String rel) {
+        try {
+            return store.readFile(safeName, rel);
+        } catch (IOException e) {
+            return java.util.Optional.empty();
+        }
     }
 
     String uploadSeedFile(String name, String filename, String csvContent) throws IOException {
@@ -138,9 +154,9 @@ final class WorkspaceFileAssetHelper {
         ProjectConfig cfg = schemaConfig.getConfig(safeName);
         SchemaModel previous = schemaConfig.safeResolveSchema(safeName, cfg).orElse(null);
 
-        DialectType effective = req.dialect() != null
+        DialectId effective = req.dialect() != null
                 ? req.dialect()
-                : DialectRegistry.detectFromJdbcUrl(req.jdbcUrl());
+                : DialectRegistry.detectDialectIdFromJdbcUrl(req.jdbcUrl());
         SchemaModel liveSchema;
         try (Connection conn = liveDatabaseService.openValidatedConnection(req.jdbcUrl(), req.username(), req.password())) {
             liveSchema = new JdbcSchemaIntrospector().introspect(conn, effective, req.schemas(), req.includeTables());
@@ -170,9 +186,9 @@ final class WorkspaceFileAssetHelper {
         String safeName = WorkspaceService.sanitizeWorkspaceName(name);
         authz.requirePermission(safeName, Permission.SCHEMA_EDIT);
         ProjectConfig cfg = schemaConfig.getConfig(safeName);
-        DialectType effective = req.dialect() != null
+        DialectId effective = req.dialect() != null
                 ? req.dialect()
-                : DialectRegistry.detectFromJdbcUrl(req.jdbcUrl());
+                : DialectRegistry.detectDialectIdFromJdbcUrl(req.jdbcUrl());
 
         try (Connection conn = liveDatabaseService.openValidatedConnection(req.jdbcUrl(), req.username(), req.password())) {
             SchemaModel schema = new JdbcSchemaIntrospector().introspect(conn, effective, req.schemas(), req.includeTables());
@@ -233,6 +249,60 @@ final class WorkspaceFileAssetHelper {
         if (dataSourceId == null || dataSourceId.isBlank()) return true;
         return previous.allTables().stream()
                 .anyMatch(t -> dataSourceId.equalsIgnoreCase(t.id().dataSource()));
+    }
+
+    private void verifyDdlsContainment(String safeName, String relUnderDdls) throws IOException {
+        Path wsDir = schemaConfig.resolveWorkspaceDir(safeName);
+        Path ddlsDir = wsDir.resolve("ddls");
+        Files.createDirectories(ddlsDir);
+        Path ddlsReal = ddlsDir.toRealPath();
+        Path target = ddlsReal.resolve(relUnderDdls).normalize();
+        if (!target.startsWith(ddlsReal)) {
+            throw new SecurityException("DDL path escapes workspace ddls directory: " + relUnderDdls);
+        }
+        Path parent = target.getParent();
+        if (parent != null) {
+            Path existing = parent;
+            while (existing != null && !Files.exists(existing)) {
+                existing = existing.getParent();
+            }
+            if (existing == null || !existing.toRealPath().startsWith(ddlsReal)) {
+                throw new SecurityException("DDL ancestor directory escapes workspace ddls directory: " + relUnderDdls);
+            }
+            Files.createDirectories(parent);
+            if (!parent.toRealPath().startsWith(ddlsReal)) {
+                throw new SecurityException("DDL parent directory escapes workspace ddls directory: " + relUnderDdls);
+            }
+        }
+        if (Files.exists(target) && !target.toRealPath().startsWith(ddlsReal)) {
+            throw new SecurityException("DDL target symlink escapes workspace ddls directory: " + relUnderDdls);
+        }
+    }
+
+    static String sanitizeRelativeDdlPath(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "schema.sql";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.indexOf('\0') >= 0 || trimmed.indexOf('\\') >= 0) {
+            throw new SecurityException("Invalid characters or backslash escape in DDL path: " + raw);
+        }
+        if (trimmed.startsWith("/") || (trimmed.length() >= 2 && Character.isLetter(trimmed.charAt(0)) && trimmed.charAt(1) == ':')) {
+            throw new SecurityException("Absolute DDL file paths are forbidden: " + raw);
+        }
+        String[] rawSegments = trimmed.split("/", -1);
+        List<String> sanitized = new ArrayList<>(rawSegments.length);
+        for (String seg : rawSegments) {
+            if (seg.isEmpty() || ".".equals(seg) || "..".equals(seg)) {
+                throw new SecurityException("Invalid or traversal path segment in DDL path: " + raw);
+            }
+            String clean = seg.replaceAll("[^A-Za-z0-9._-]", "_");
+            if (clean.isEmpty() || ".".equals(clean) || "..".equals(clean)) {
+                throw new SecurityException("Invalid path segment in DDL path: " + raw);
+            }
+            sanitized.add(clean);
+        }
+        return String.join("/", sanitized);
     }
 
     private static String sanitizeFileName(String raw, String fallback) {

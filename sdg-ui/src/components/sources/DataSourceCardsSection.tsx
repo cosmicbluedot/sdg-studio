@@ -15,6 +15,7 @@ import { notifications } from '@mantine/notifications';
 import { Database, Trash2, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../api';
+import { useOptionalAppMetadata } from '../../hooks/useProjectQueries';
 import {
   type DataSourceConfig,
   type DialectType,
@@ -24,7 +25,7 @@ import {
 } from '../../types';
 import { StudioDrawer } from '../ui';
 import { SourcesHeaderSection } from './SourcesHeaderSection';
-import { DIALECT_OPTIONS, dataSourceColor, summarizeJdbcUrl } from './sourceHelpers';
+import { buildDialectOptions, dataSourceColor, summarizeJdbcUrl } from './sourceHelpers';
 
 interface DataSourceCardsSectionProps {
   workspace: string;
@@ -79,6 +80,8 @@ export function DataSourceCardsSection({
   const [dsName, setDsName] = useState('');
   const [dsDialect, setDsDialect] = useState<DialectType>('SQL_SERVER');
   const [busy, setBusy] = useState(false);
+  const metadata = useOptionalAppMetadata();
+  const dialectOptions = buildDialectOptions(metadata?.dialects);
 
   async function handleAddDataSource() {
     setBusy(true);
@@ -319,7 +322,8 @@ export function DataSourceCardsSection({
           <Select
             size="xs"
             label="Database Dialect"
-            data={DIALECT_OPTIONS}
+            searchable
+            data={dialectOptions}
             value={dsDialect}
             onChange={(v) => setDsDialect((v as DialectType) ?? 'SQL_SERVER')}
           />

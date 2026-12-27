@@ -471,7 +471,7 @@ class CopyMaskOrchestratorTest {
         // 2. Preview without target DB and explicit includedTables + whereClause + masks
         ApiDtos.CopyMaskPreviewRequest sourceOnlyReq = new ApiDtos.CopyMaskPreviewRequest(
                 null,
-                srcBridge, "sa", "", null,
+                srcBridge, "sa", "", (dev.sdg.core.dialect.DialectId) null,
                 null, null, null,
                 MaskingConfig.FkHandlingMode.IGNORE_FKS, 123L, "preview-secret", 2,
                 List.of("CUSTOMERS"), Map.of("CUSTOMERS", "ID <= 1002"),
@@ -494,7 +494,7 @@ class CopyMaskOrchestratorTest {
         );
         assertThatThrownBy(() -> orchestrator.preview("cm-ws", badUrlReq))
                 .isInstanceOf(SecurityException.class)
-                .hasMessageContaining("Unsupported or disallowed JDBC scheme");
+                .hasMessageMatching(".*(Explicitly denied JDBC URL scheme|Unsupported or disallowed JDBC scheme).*");
     }
 
     @Test
@@ -503,7 +503,7 @@ class CopyMaskOrchestratorTest {
         assertThatThrownBy(() -> orchestrator.validateRequest(requestWithUrls(
                 "jdbc:h2:mem:not_allowed", null, List.of(ExportFormat.SQL), false, false)))
                 .isInstanceOf(SecurityException.class)
-                .hasMessageContaining("Unsupported or disallowed JDBC scheme");
+                .hasMessageMatching(".*(Explicitly denied JDBC URL scheme|Unsupported or disallowed JDBC scheme).*");
 
         // 2. Blocked cloud metadata SSRF host
         assertThatThrownBy(() -> orchestrator.validateRequest(requestWithUrls(
@@ -619,7 +619,7 @@ class CopyMaskOrchestratorTest {
         runStore.register(connFailRec);
         ApiDtos.CopyMaskRequest missingDbReq = new ApiDtos.CopyMaskRequest(
                 null,
-                "jdbc:h2:mem:nonexistent_db_" + UUID.randomUUID().toString().replace("-", "") + ";IFEXISTS=TRUE",
+                freshBridgeUrl("nonexistent_db") + ";IFEXISTS=TRUE",
                 "sa", "", DialectType.GENERIC,
                 null, null, null,
                 null, true, false,
@@ -711,7 +711,7 @@ class CopyMaskOrchestratorTest {
     }
 
     private static String freshH2Url(String prefix) {
-        return "jdbc:h2:mem:cm_" + prefix + "_" + UUID.randomUUID().toString().replace("-", "") + ";DB_CLOSE_DELAY=-1";
+        return freshBridgeUrl(prefix);
     }
 
     private static String freshBridgeUrl(String prefix) {

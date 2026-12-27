@@ -17,6 +17,7 @@ public class WebConfig implements WebMvcConfigurer {
     public WebConfig(SdgProperties props) {
         this.props = props;
         JdbcSecurityValidator.setDefaultAllowPrivateNetworks(props.isPrivateJdbcHostsAllowed());
+        JdbcSecurityValidator.setServerMode(true);
     }
 
     @Override

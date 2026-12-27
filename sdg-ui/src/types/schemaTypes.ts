@@ -1,4 +1,17 @@
-export type DialectType = 'DB2_ZOS' | 'DB2_LUW' | 'SQL_SERVER' | 'POSTGRESQL' | 'MYSQL' | 'ORACLE' | 'GENERIC';
+export type BuiltinDialectType =
+  | 'DB2_ZOS'
+  | 'DB2_LUW'
+  | 'SQL_SERVER'
+  | 'POSTGRESQL'
+  | 'MYSQL'
+  | 'MARIADB'
+  | 'COCKROACHDB'
+  | 'DUCKDB'
+  | 'CLICKHOUSE'
+  | 'ORACLE'
+  | 'GENERIC';
+
+export type DialectType = BuiltinDialectType | (string & {});
 
 export type TableMode = 'GENERATE' | 'SKIP' | 'EXISTING_DB' | 'SEED_FILE';
 
@@ -18,9 +31,61 @@ export type GeneratorType =
   | 'WEIGHTED_MIX'
   | 'COMPUTED'
   | 'TIERED_BRACKET'
+  | 'CUSTOM'
   | 'CONSTANT';
 
-export type ExportFormat = 'JDBC' | 'SQL' | 'CSV' | 'JSON' | 'NDJSON' | 'PARQUET';
+export type ExportFormat =
+  | 'JDBC'
+  | 'SQL'
+  | 'CSV'
+  | 'JSON'
+  | 'NDJSON'
+  | 'PARQUET'
+  | 'DELTA'
+  | 'CDC_DEBEZIUM'
+  | 'DOCUMENT_NDJSON'
+  | 'ELASTICSEARCH_BULK';
+
+export type SchemaImportFormat = 'SQL_DDL' | 'DBT_MANIFEST' | 'FLYWAY_SQL' | 'LIQUIBASE_CHANGELOG';
+
+export type WarehouseTarget = 'SNOWFLAKE' | 'BIGQUERY' | 'DATABRICKS' | 'REDSHIFT';
+
+export interface WarehouseDdlRequest {
+  target: WarehouseTarget;
+  catalog?: string | null;
+  schema?: string | null;
+  stage?: string | null;
+  uriPrefix?: string | null;
+  iamRole?: string | null;
+  copyIntoForDatabricks?: boolean | null;
+  dataSourceId?: string | null;
+  subsetTables?: string[] | null;
+  includeChildTables?: boolean | null;
+}
+
+export interface WarehouseDdlResponse {
+  target: WarehouseTarget;
+  fileName: string;
+  sqlScript: string;
+  statementsByTable: Record<string, string>;
+  tableCount: number;
+}
+
+export interface WorkspaceMetadataResponse {
+  dialects?: string[];
+  supportedSchemaImportFormats?: SchemaImportFormat[];
+  exportFormats?: ExportFormat[];
+  pluginExportFormats?: string[];
+  warehouseTargets?: WarehouseTarget[];
+  generatorTypes?: string[];
+  tableModes?: string[];
+  allowProjectDelete?: boolean;
+  storageMode?: string;
+  storageEngine?: string;
+  authMode?: string;
+  correlatedGroupTypes?: string[];
+  fakerPresets?: string[];
+}
 
 export interface TableId {
   dataSource: string | null;
@@ -46,10 +111,28 @@ export interface LogicalForeignKeyConfig {
   targetColumns: string[];
 }
 
+export type ColumnTypeSpecKind = 'SCALAR' | 'ARRAY' | 'STRUCT' | 'JSONB' | 'VECTOR';
+
+export interface ColumnTypeSpecField {
+  name: string;
+  type: ColumnTypeSpec;
+  nullable: boolean;
+}
+
+export interface ColumnTypeSpec {
+  kind: ColumnTypeSpecKind;
+  scalarType?: string | null;
+  elementType?: ColumnTypeSpec | null;
+  fields?: ColumnTypeSpecField[];
+  vectorDimensions?: number | null;
+  vectorElementType?: string | null;
+}
+
 export interface ColumnDef {
   name: string;
   rawSqlType: string;
   logicalType: string;
+  typeSpec?: ColumnTypeSpec | null;
   length: number | null;
   precision: number | null;
   scale: number | null;
@@ -248,7 +331,7 @@ export function formatDurationBoth(ms: number): string {
 }
 
 export function formatDialectLabel(d: DialectType): string {
-  switch (d) {
+  switch (String(d).trim().toUpperCase()) {
     case 'DB2_ZOS':
       return 'DB2 z/OS';
     case 'DB2_LUW':
@@ -259,9 +342,19 @@ export function formatDialectLabel(d: DialectType): string {
       return 'PostgreSQL';
     case 'MYSQL':
       return 'MySQL';
+    case 'MARIADB':
+      return 'MariaDB';
+    case 'COCKROACHDB':
+      return 'CockroachDB';
+    case 'DUCKDB':
+      return 'DuckDB';
+    case 'CLICKHOUSE':
+      return 'ClickHouse';
     case 'ORACLE':
       return 'Oracle';
-    default:
+    case 'GENERIC':
       return 'Generic SQL';
+    default:
+      return String(d).trim() || 'Generic SQL';
   }
 }

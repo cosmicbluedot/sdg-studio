@@ -106,6 +106,7 @@ public final class PoolMemoryEstimator {
                         : (lt == LogicalType.UUID ? 36 : 32);
                 yield 64L + Math.min(len, 128);
             }
+            case ARRAY, STRUCT, VECTOR -> 256L;
         };
     }
 

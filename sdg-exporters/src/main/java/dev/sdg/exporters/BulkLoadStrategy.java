@@ -1,5 +1,6 @@
 package dev.sdg.exporters;
 
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.LogicalType;
@@ -37,6 +38,19 @@ public final class BulkLoadStrategy {
             boolean ownsManifest,
             boolean hasActiveParentRemap
     ) {
+        return trySelectNative(connection, DialectId.from(dialect), table, options, manifestWriter,
+                ownsManifest, hasActiveParentRemap);
+    }
+
+    public static Selection trySelectNative(
+            Connection connection,
+            DialectId dialect,
+            TableDef table,
+            BulkLoadOptions options,
+            RunManifest.Writer manifestWriter,
+            boolean ownsManifest,
+            boolean hasActiveParentRemap
+    ) {
         BulkLoadOptions opts = options != null ? options : BulkLoadOptions.defaults();
         if (opts.mode() == BulkLoadMode.JDBC_BATCH) {
             return new Selection(null, null);
@@ -60,8 +74,8 @@ public final class BulkLoadStrategy {
         }
 
         String[] reason = new String[1];
-        BulkTableWriter writer = switch (dialect) {
-            case POSTGRESQL -> {
+        BulkTableWriter writer = switch (dialect.id()) {
+            case "POSTGRESQL", "COCKROACHDB" -> {
                 PostgresCopyBulkWriter pg = PostgresCopyBulkWriter.tryCreate(
                         connection, opts.batchSize(), manifestWriter, ownsManifest, opts.preserveSourceIds());
                 if (pg == null) {
@@ -69,18 +83,22 @@ public final class BulkLoadStrategy {
                 }
                 yield pg;
             }
-            case MYSQL -> MySqlLoadDataBulkWriter.tryCreate(connection, opts, manifestWriter, ownsManifest, reason);
-            case SQL_SERVER -> SqlServerBulkCopyWriter.tryCreate(connection, opts, manifestWriter, ownsManifest, reason);
-            case ORACLE -> {
+            case "MYSQL", "MARIADB" -> MySqlLoadDataBulkWriter.tryCreate(connection, opts, manifestWriter, ownsManifest, reason);
+            case "SQL_SERVER" -> SqlServerBulkCopyWriter.tryCreate(connection, opts, manifestWriter, ownsManifest, reason);
+            case "ORACLE" -> {
                 reason[0] = "Oracle uses tuned JDBC batch over JDBC (use CSV + native loader scripts for sqlldr DIRECT=TRUE)";
                 yield null;
             }
-            case DB2_LUW, DB2_ZOS -> {
+            case "DB2_LUW", "DB2_ZOS" -> {
                 reason[0] = "DB2 uses tuned JDBC batch over JDBC (use CSV + native loader scripts for LOAD OF DEL)";
                 yield null;
             }
-            case GENERIC -> {
+            case "GENERIC" -> {
                 reason[0] = "Generic dialect uses JDBC batch";
+                yield null;
+            }
+            default -> {
+                reason[0] = dialect.id() + " dialect uses JDBC batch";
                 yield null;
             }
         };
@@ -94,13 +112,15 @@ public final class BulkLoadStrategy {
                 .orElse(null);
     }
 
-    private static String findUnsupportedColumnReason(TableDef table, DialectType dialect, boolean includeIdentity) {
+    private static String findUnsupportedColumnReason(TableDef table, DialectId dialect, boolean includeIdentity) {
         List<ColumnDef> cols = table.directInsertColumns(includeIdentity);
+        boolean isMySql = dialect.matches(DialectType.MYSQL) || dialect.equals(DialectId.MARIADB);
+        boolean isSqlServer = dialect.matches(DialectType.SQL_SERVER);
         for (ColumnDef col : cols) {
-            if (dialect == DialectType.MYSQL && col.logicalType() == LogicalType.BINARY) {
+            if (isMySql && col.logicalType() == LogicalType.BINARY) {
                 return "Column '" + col.name() + "' is BINARY; using JDBC batch for MySQL";
             }
-            if (dialect == DialectType.SQL_SERVER && col.logicalType() == LogicalType.XML) {
+            if (isSqlServer && col.logicalType() == LogicalType.XML) {
                 return "Column '" + col.name() + "' is XML; using JDBC batch for SQL Server";
             }
         }

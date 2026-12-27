@@ -18,5 +18,8 @@ public enum LogicalType {
     BINARY,
     JSON,
     XML,
-    CLOB
+    CLOB,
+    ARRAY,
+    STRUCT,
+    VECTOR
 }

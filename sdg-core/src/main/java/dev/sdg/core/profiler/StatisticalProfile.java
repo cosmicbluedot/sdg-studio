@@ -212,8 +212,24 @@ public record StatisticalProfile(
             List<NullGroupEstimate> nullGroups,
             List<CardinalityEstimate> cardinalities,
             List<CategoricalDepEstimate> categoricalDeps,
-            List<TimeSeriesEstimate> timeSeries
+            List<TimeSeriesEstimate> timeSeries,
+            List<JoinSketchEstimate> joinSketches
     ) {
+        public TableStatProfile(
+                String table,
+                long rowCount,
+                long profiledRows,
+                List<ColumnStatProfile> columns,
+                List<CorrelationEstimate> correlations,
+                List<NullGroupEstimate> nullGroups,
+                List<CardinalityEstimate> cardinalities,
+                List<CategoricalDepEstimate> categoricalDeps,
+                List<TimeSeriesEstimate> timeSeries
+        ) {
+            this(table, rowCount, profiledRows, columns, correlations, nullGroups,
+                    cardinalities, categoricalDeps, timeSeries, List.of());
+        }
+
         public TableStatProfile {
             Objects.requireNonNull(table, "table must not be null");
             rowCount = Math.max(0L, rowCount);
@@ -224,6 +240,7 @@ public record StatisticalProfile(
             cardinalities = cardinalities == null ? List.of() : List.copyOf(cardinalities);
             categoricalDeps = categoricalDeps == null ? List.of() : List.copyOf(categoricalDeps);
             timeSeries = timeSeries == null ? List.of() : List.copyOf(timeSeries);
+            joinSketches = joinSketches == null ? List.of() : List.copyOf(joinSketches);
         }
     }
 
@@ -335,6 +352,30 @@ public record StatisticalProfile(
             mean = Math.max(0.0, mean);
             variance = Math.max(0.0, variance);
             parentCount = Math.max(0L, parentCount);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record JoinSketchEstimate(
+            String parentTable,
+            List<String> fkColumns,
+            long distinctChildFkValues,
+            long distinctParentPkValues,
+            long nullFkCount,
+            double matchedChildRowRatio,
+            double fanoutP50,
+            double fanoutP95,
+            double fanoutMax
+    ) {
+        public JoinSketchEstimate {
+            fkColumns = fkColumns == null ? List.of() : List.copyOf(fkColumns);
+            distinctChildFkValues = Math.max(0L, distinctChildFkValues);
+            distinctParentPkValues = Math.max(0L, distinctParentPkValues);
+            nullFkCount = Math.max(0L, nullFkCount);
+            matchedChildRowRatio = Math.clamp(Double.isFinite(matchedChildRowRatio) ? matchedChildRowRatio : 0.0, 0.0, 1.0);
+            fanoutP50 = Math.max(0.0, Double.isFinite(fanoutP50) ? fanoutP50 : 0.0);
+            fanoutP95 = Math.max(fanoutP50, Double.isFinite(fanoutP95) ? fanoutP95 : fanoutP50);
+            fanoutMax = Math.max(fanoutP95, Double.isFinite(fanoutMax) ? fanoutMax : fanoutP95);
         }
     }
 

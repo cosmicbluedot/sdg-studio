@@ -4,7 +4,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Declarative rule for a single column (or a reusable named template).
@@ -82,6 +84,10 @@ public class ColumnRuleConfig {
     // TIERED_BRACKET
     private String inputColumn;
     private List<BracketTier> brackets;
+
+    // CUSTOM (PluginRegistry CustomRuleProvider)
+    private String customRuleType;
+    private Map<String, Object> customRuleParams;
 
     // CONSTANT
     private Object constantValue;
@@ -266,6 +272,10 @@ public class ColumnRuleConfig {
         merged.variants = this.variants != null ? new ArrayList<>(this.variants) : base.variants;
         merged.inputColumn = this.inputColumn != null ? this.inputColumn : base.inputColumn;
         merged.brackets = this.brackets != null ? new ArrayList<>(this.brackets) : base.brackets;
+        merged.customRuleType = this.customRuleType != null ? this.customRuleType : base.customRuleType;
+        merged.customRuleParams = this.customRuleParams != null
+                ? new LinkedHashMap<>(this.customRuleParams)
+                : (base.customRuleParams != null ? new LinkedHashMap<>(base.customRuleParams) : null);
         merged.constantValue = this.constantValue != null ? this.constantValue : base.constantValue;
         return merged;
     }
@@ -369,6 +379,12 @@ public class ColumnRuleConfig {
     public List<BracketTier> getBrackets() { return brackets; }
     public void setBrackets(List<BracketTier> brackets) {
         this.brackets = brackets == null ? null : new ArrayList<>(brackets);
+    }
+    public String getCustomRuleType() { return customRuleType; }
+    public void setCustomRuleType(String customRuleType) { this.customRuleType = customRuleType; }
+    public Map<String, Object> getCustomRuleParams() { return customRuleParams; }
+    public void setCustomRuleParams(Map<String, Object> customRuleParams) {
+        this.customRuleParams = customRuleParams == null ? null : new LinkedHashMap<>(customRuleParams);
     }
     public Object getConstantValue() { return constantValue; }
     public void setConstantValue(Object constantValue) { this.constantValue = constantValue; }

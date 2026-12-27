@@ -3,17 +3,24 @@ package dev.sdg.cli;
 import dev.sdg.cli.cmd.McpModels;
 import dev.sdg.core.compiler.RuleNlCompiler;
 import dev.sdg.core.config.*;
+import dev.sdg.core.dialect.DialectCapabilities;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.packs.*;
+import dev.sdg.core.profiler.StatisticalProfile;
+import dev.sdg.core.schema.ColumnTypeSpec;
 import dev.sdg.core.schema.SchemaDiff;
 import dev.sdg.core.schema.SchemaDriftAnalyzer;
 import dev.sdg.core.schema.SchemaDriftHealer;
 import dev.sdg.core.schema.TableId;
+import dev.sdg.core.stats.KllSketch;
+import dev.sdg.core.stats.StatisticalFidelityMonitor;
 import dev.sdg.core.vending.LocalSliceVendor;
 import dev.sdg.exporters.JdbcCopyAndMaskRunner;
 import dev.sdg.exporters.LocalSliceFormatter;
 import dev.sdg.exporters.RelationalSubsetResolver;
 import dev.sdg.exporters.copymask.CopyMaskCheckpointStore;
 import dev.sdg.exporters.copymask.FileCheckpointStore;
+import dev.sdg.exporters.delta.DeltaActionModels;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -91,7 +98,17 @@ class NativeReflectConfigCoverageTest {
                 CopyMaskCheckpointStore.class,
                 FileCheckpointStore.class,
                 RelationalSubsetResolver.SubsetEstimate.class,
-                JdbcCopyAndMaskRunner.CopyMaskSummary.class
+                JdbcCopyAndMaskRunner.CopyMaskSummary.class,
+                TargetProjectionConfig.class,
+                DialectId.class,
+                DialectCapabilities.class,
+                ColumnTypeSpec.class,
+                StatisticalProfile.class,
+                StatisticalFidelityMonitor.FidelitySummary.class,
+                StatisticalFidelityMonitor.SlicedWassersteinFidelity.class,
+                KllSketch.class,
+                DeltaActionModels.class,
+                DialectIdConverter.class
         );
 
         List<String> missing = new ArrayList<>();
@@ -108,5 +125,8 @@ class NativeReflectConfigCoverageTest {
         assertThat(missing)
                 .as("Missing public config model class(es) in GraalVM reflect-config.json")
                 .isEmpty();
+        assertThat(registered)
+                .as("KllSketch$Snapshot private Jackson serialization record must be registered in reflect-config.json")
+                .contains("dev.sdg.core.stats.KllSketch$Snapshot");
     }
 }

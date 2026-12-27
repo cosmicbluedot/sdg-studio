@@ -20,6 +20,7 @@ import type {
   ViewAnalyzeRequest,
   ViewAnalyzeResponse,
 } from '../types/studioFeatureTypes';
+import type { WarehouseDdlRequest, WarehouseDdlResponse } from '../types/schemaTypes';
 import { buildApiPath, request } from './http';
 
 export type {
@@ -103,6 +104,18 @@ export const studioFeaturesApi = {
 
   compileRule: (project: string, req: CompileRuleRequest, signal?: AbortSignal): Promise<CompileRuleResponse> =>
     request<CompileRuleResponse>(buildApiPath('/api/v1/projects/{project}/rules/compile', { project }), {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(req),
+      signal,
+    }),
+
+  generateWarehouseDdl: (
+    project: string,
+    req: WarehouseDdlRequest,
+    signal?: AbortSignal
+  ): Promise<WarehouseDdlResponse> =>
+    request<WarehouseDdlResponse>(buildApiPath('/api/v1/projects/{project}/warehouse-ddl', { project }), {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(req),

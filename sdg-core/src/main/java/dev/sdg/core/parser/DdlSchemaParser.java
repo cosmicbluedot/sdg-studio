@@ -2,6 +2,7 @@ package dev.sdg.core.parser;
 
 import dev.sdg.core.api.PublicApi;
 import dev.sdg.core.dialect.DatabaseDialect;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.schema.*;
@@ -51,21 +52,32 @@ public final class DdlSchemaParser {
     private static final Pattern TYPE_ARGS_PATTERN = Pattern.compile("\\(\\s*(\\d+)(?:\\s*,\\s*(\\d+))?\\s*\\)");
 
     public SchemaModel parseFiles(List<Path> ddlFiles, DialectType dialectType) throws IOException {
+        return parseFiles(ddlFiles, DialectId.from(dialectType));
+    }
+
+    public SchemaModel parseFiles(List<Path> ddlFiles, DialectId dialectId) throws IOException {
         StringBuilder combined = new StringBuilder();
         for (Path path : ddlFiles) {
             combined.append(Files.readString(path)).append("\n;\n");
         }
-        return parse(combined.toString(), dialectType);
+        return parse(combined.toString(), dialectId);
     }
 
     public SchemaModel parse(String rawDdl, DialectType dialectType) {
-        DatabaseDialect dialect = DialectRegistry.get(dialectType);
+        return parse(rawDdl, DialectId.from(dialectType));
+    }
+
+    public SchemaModel parse(String rawDdl, DialectId dialectId) {
+        DialectId resolvedId = dialectId == null ? DialectId.GENERIC : dialectId;
+        DatabaseDialect dialect = DialectRegistry.get(resolvedId);
         String strippedComments = stripComments(rawDdl == null ? "" : rawDdl);
 
-        // 1. Pre-scan raw DDL for dialect-specific column flags & EXCLUDE USING gist constraints before preprocessing
+        // 1. Pre-scan raw DDL for column flags, complex types, and EXCLUDE USING gist constraints before preprocessing
         Map<String, ColumnFlags> columnFlagsByTableCol = scanRawColumnFlags(strippedComments, dialect);
+        DdlComplexTypeScanner.ScanResult complexScan =
+                DdlComplexTypeScanner.scanAndNormalize(strippedComments, dialect);
         ExclusionConstraintExtractor.ExtractionResult exclRes =
-                ExclusionConstraintExtractor.extractAndStrip(strippedComments, dialect);
+                ExclusionConstraintExtractor.extractAndStrip(complexScan.normalizedDdl(), dialect);
 
         // 2. Preprocess dialect syntax & parse with JSqlParser
         String preprocessed = dialect.preprocessDdl(exclRes.cleanedSql());
@@ -81,7 +93,7 @@ public final class DdlSchemaParser {
                 Statements parsed = CCJSqlParserUtil.parseStatements(trimmed);
                 for (Statement stmt : parsed) {
                     if (stmt instanceof CreateTable createTable) {
-                        handleCreateTable(createTable, dialect, columnFlagsByTableCol, tables);
+                        handleCreateTable(createTable, dialect, columnFlagsByTableCol, complexScan.complexTypes(), tables);
                     } else if (stmt instanceof Alter alter) {
                         handleAlterTable(alter, dialect, tables);
                     } else if (stmt instanceof CreateIndex createIndex) {
@@ -90,7 +102,7 @@ public final class DdlSchemaParser {
                 }
             } catch (JSQLParserException e) {
                 log.warn("JSqlParser skipped statement (dialect={}): {} -> {}",
-                        dialectType, abbreviate(trimmed), e.getMessage());
+                        resolvedId, abbreviate(trimmed), e.getMessage());
             }
         }
 
@@ -104,13 +116,14 @@ public final class DdlSchemaParser {
         List<TableDef> finalized = tables.values().stream()
                 .map(MutableTable::toTableDef)
                 .toList();
-        return new SchemaModel(dialectType, finalized);
+        return new SchemaModel(resolvedId, finalized);
     }
 
     private void handleCreateTable(
             CreateTable ct,
             DatabaseDialect dialect,
             Map<String, ColumnFlags> flagsMap,
+            Map<String, DdlComplexTypeScanner.ScannedColumnType> complexTypes,
             Map<TableId, MutableTable> tables
     ) {
         TableId tableId = toTableId(ct.getTable(), dialect);
@@ -166,9 +179,14 @@ public final class DdlSchemaParser {
                 boolean computed = flags.computed() && !identity && !flags.temporal();
                 boolean temporal = flags.temporal();
 
+                DdlComplexTypeScanner.ScannedColumnType complex = complexTypes.get(tableColKey(tableId, colName));
+                String effectiveRawType = complex != null ? complex.rawSqlType() : rawType;
+                LogicalType effectiveLogical = complex != null ? complex.logicalType() : logicalType;
+                ColumnTypeSpec effectiveSpec = complex != null ? complex.typeSpec() : null;
+
                 mt.columns.add(new ColumnDef(
-                        colName, rawType, logicalType, length, precision, scale,
-                        !notNull, defaultExpr, identity, computed, temporal
+                        colName, effectiveRawType, effectiveLogical, length, precision, scale,
+                        !notNull, defaultExpr, identity, computed, temporal, effectiveSpec
                 ));
 
                 if (inlinePk) {
@@ -368,43 +386,11 @@ public final class DdlSchemaParser {
     }
 
     static List<String> splitTopLevelComma(String body) {
-        List<String> items = new ArrayList<>();
-        StringBuilder cur = new StringBuilder();
-        int depth = 0;
-        boolean inQuote = false;
-        for (int i = 0; i < body.length(); i++) {
-            char c = body.charAt(i);
-            if (c == '\'') inQuote = !inQuote;
-            else if (!inQuote) {
-                if (c == '(') depth++;
-                else if (c == ')') depth--;
-                else if (c == ',' && depth == 0) {
-                    items.add(cur.toString());
-                    cur.setLength(0);
-                    continue;
-                }
-            }
-            cur.append(c);
-        }
-        if (!cur.isEmpty()) items.add(cur.toString());
-        return items;
+        return DdlComplexTypeScanner.splitTopLevelComma(body);
     }
 
     static int findMatchingParen(String text, int openIndex) {
-        int depth = 0;
-        boolean inQuote = false;
-        for (int i = openIndex; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c == '\'') inQuote = !inQuote;
-            else if (!inQuote) {
-                if (c == '(') depth++;
-                else if (c == ')') {
-                    depth--;
-                    if (depth == 0) return i;
-                }
-            }
-        }
-        return -1;
+        return DdlComplexTypeScanner.findMatchingParen(text, openIndex);
     }
 
     private static String stripComments(String sql) {
@@ -473,7 +459,7 @@ public final class DdlSchemaParser {
                 if (targets.contains(c.name().toUpperCase(Locale.ROOT)) && c.nullable()) {
                     columns.set(i, new ColumnDef(
                             c.name(), c.rawSqlType(), c.logicalType(), c.length(), c.precision(), c.scale(),
-                            false, c.defaultExpression(), c.identity(), c.computed(), c.temporal()
+                            false, c.defaultExpression(), c.identity(), c.computed(), c.temporal(), c.typeSpec()
                     ));
                 }
             }

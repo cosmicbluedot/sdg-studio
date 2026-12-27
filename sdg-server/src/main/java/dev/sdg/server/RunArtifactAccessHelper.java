@@ -150,6 +150,15 @@ final class RunArtifactAccessHelper {
         return (formats == null || formats.isEmpty()) ? List.of(ExportFormat.SQL) : List.copyOf(formats);
     }
 
+    static List<ExportFormat> effectiveFormats(List<ExportFormat> formats, List<String> pluginFormats) {
+        if ((formats == null || formats.isEmpty())
+                && pluginFormats != null
+                && pluginFormats.stream().anyMatch(s -> s != null && !s.isBlank())) {
+            return List.of();
+        }
+        return effectiveFormats(formats);
+    }
+
     static String generateReadableRunId(String prefix) {
         return prefix + "-" + RUN_ID_TIME.format(Instant.now()) + "-" + UUID.randomUUID().toString().substring(0, 4);
     }

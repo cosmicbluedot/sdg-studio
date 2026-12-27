@@ -1,6 +1,7 @@
 package dev.sdg.server.observability;
 
 import dev.sdg.core.config.TableMode;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.GeneratedRow;
 import dev.sdg.core.generator.RowSink;
@@ -79,11 +80,20 @@ public class RunTelemetry {
             List<ExportFormat> formats,
             Runnable action
     ) {
+        observeRun(record, dialect != null ? DialectId.from(dialect) : null, formats, action);
+    }
+
+    public void observeRun(
+            RunRecord record,
+            DialectId dialect,
+            List<ExportFormat> formats,
+            Runnable action
+    ) {
         Objects.requireNonNull(record, "record");
         Objects.requireNonNull(action, "action");
 
         String project = normalizeTag(record.workspace());
-        String dialectTag = dialect != null ? dialect.name() : "UNKNOWN";
+        String dialectTag = dialect != null ? dialect.id() : "UNKNOWN";
         String formatTag = formatLabel(formats);
 
         Observation obs = Observation.createNotStarted(OBS_RUN, observationRegistry)
@@ -123,13 +133,22 @@ public class RunTelemetry {
             List<ExportFormat> formats,
             ThrowingRunnable action
     ) throws Exception {
+        observeExport(record, dialect != null ? DialectId.from(dialect) : null, formats, action);
+    }
+
+    public void observeExport(
+            RunRecord record,
+            DialectId dialect,
+            List<ExportFormat> formats,
+            ThrowingRunnable action
+    ) throws Exception {
         Objects.requireNonNull(record, "record");
         Objects.requireNonNull(action, "action");
 
         Observation obs = Observation.createNotStarted(OBS_EXPORT, observationRegistry)
                 .contextualName("sdg.export")
                 .lowCardinalityKeyValue(TAG_PROJECT, normalizeTag(record.workspace()))
-                .lowCardinalityKeyValue(TAG_DIALECT, dialect != null ? dialect.name() : "UNKNOWN")
+                .lowCardinalityKeyValue(TAG_DIALECT, dialect != null ? dialect.id() : "UNKNOWN")
                 .lowCardinalityKeyValue(TAG_FORMAT, formatLabel(formats))
                 .highCardinalityKeyValue(ATTR_RUN_ID, record.runId());
 
@@ -151,11 +170,15 @@ public class RunTelemetry {
      * around each table generated during a run, safely closing any open span on cancellation or error.
      */
     public RowSink tableObservationSink(RunRecord record, DialectType dialect, List<ExportFormat> formats) {
+        return tableObservationSink(record, dialect != null ? DialectId.from(dialect) : null, formats);
+    }
+
+    public RowSink tableObservationSink(RunRecord record, DialectId dialect, List<ExportFormat> formats) {
         return new ObservingTableRowSink(
                 observationRegistry,
                 normalizeTag(record.workspace()),
                 record.runId(),
-                dialect != null ? dialect.name() : "UNKNOWN",
+                dialect != null ? dialect.id() : "UNKNOWN",
                 formatLabel(formats)
         );
     }

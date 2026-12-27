@@ -1,6 +1,9 @@
 package dev.sdg.core.config;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectType;
 
 import java.util.ArrayList;
@@ -15,7 +18,7 @@ public class DataSourceConfig {
 
     private String id;
     private String name;
-    private DialectType dialect = DialectType.GENERIC;
+    private DialectId dialect = DialectId.GENERIC;
     private List<String> ddlFiles = new ArrayList<>();
     private String jdbcUrl;
     private List<String> schemas = new ArrayList<>();
@@ -24,17 +27,27 @@ public class DataSourceConfig {
     public DataSourceConfig() {}
 
     public DataSourceConfig(String id, String name, DialectType dialect) {
+        this(id, name, DialectId.from(dialect));
+    }
+
+    public DataSourceConfig(String id, String name, DialectId dialect) {
         this.id = id;
         this.name = name;
-        this.dialect = dialect;
+        this.dialect = dialect == null ? DialectId.GENERIC : dialect;
     }
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
     public String getName() { return name != null && !name.isBlank() ? name : id; }
     public void setName(String name) { this.name = name; }
-    public DialectType getDialect() { return dialect == null ? DialectType.GENERIC : dialect; }
-    public void setDialect(DialectType dialect) { this.dialect = dialect; }
+    @JsonProperty("dialect")
+    public DialectId getDialectId() { return dialect == null ? DialectId.GENERIC : dialect; }
+    @JsonProperty("dialect")
+    public void setDialectId(DialectId dialectId) { this.dialect = dialectId == null ? DialectId.GENERIC : dialectId; }
+    @JsonIgnore
+    public DialectType getDialect() { return getDialectId().toLegacyTypeOrGeneric(); }
+    @JsonIgnore
+    public void setDialect(DialectType dialect) { this.dialect = DialectId.from(dialect); }
     public List<String> getDdlFiles() { return ddlFiles; }
     public void setDdlFiles(List<String> ddlFiles) { this.ddlFiles = ddlFiles; }
     public String getJdbcUrl() { return jdbcUrl; }

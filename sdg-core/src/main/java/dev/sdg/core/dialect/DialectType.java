@@ -10,5 +10,9 @@ public enum DialectType {
     POSTGRESQL,
     MYSQL,
     ORACLE,
-    GENERIC
+    GENERIC;
+
+    public DialectId toDialectId() {
+        return DialectId.from(this);
+    }
 }

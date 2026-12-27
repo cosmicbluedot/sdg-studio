@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
 import type { AssertionResult, RunStatusResponse } from '../../types';
 import { withStableKeys } from '../../utils/listKeys';
+import { CorrelationHeatmapCanvas } from '../charts/CorrelationHeatmapCanvas';
 import { RuleExamplePopover } from '../RuleExamplePopover';
 import { FidelityHistogramPanel } from './FidelityHistogramPanel';
 import { TrustSummaryStrip } from './TrustSummaryStrip';
@@ -92,10 +93,12 @@ export function RunQualityFidelitySection({
   const cats = sf.categoricals ?? [];
   const seas = sf.seasonals ?? [];
   const rules = sf.rules ?? [];
-  const hasLowSample = [sf.columnCurves, sf.correlations, cats, seas, rules].some((arr) =>
+  const multivariate = sf.multivariateFidelity ?? [];
+  const hasLowSample = [sf.columnCurves, sf.correlations, cats, seas, rules, multivariate].some((arr) =>
     arr.some((x) => x.status === 'LOW_SAMPLE')
   );
-  const totalMetrics = sf.columnCurves.length + sf.correlations.length + cats.length + seas.length + rules.length;
+  const totalMetrics =
+    sf.columnCurves.length + sf.correlations.length + cats.length + seas.length + rules.length + multivariate.length;
 
   if (totalMetrics === 0 && sf.diagnostics.length === 0) return null;
 
@@ -238,42 +241,98 @@ export function RunQualityFidelitySection({
       )}
 
       {sf.correlations.length > 0 && (
-        <Table striped withTableBorder fz="xs">
+        <Stack gap="xs">
+          <CorrelationHeatmapCanvas correlations={sf.correlations} />
+          <Table striped withTableBorder fz="xs">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Linked Pair</Table.Th>
+                <Table.Th>Target r</Table.Th>
+                <Table.Th>Actual r</Table.Th>
+                <MatchTh />
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {withStableKeys(sf.correlations, (cr) => `${cr.table}|${cr.columnA}|${cr.columnB}`).map(
+                ({ item: cr, key }) => (
+                  <Table.Tr key={key}>
+                    <Table.Td>
+                      <Text size="xs" ff="monospace">
+                        {cr.table}: {cr.columnA} ↔ {cr.columnB}
+                      </Text>
+                      {cr.tailDegreesOfFreedom != null && (
+                        <Group gap={4} mt={2}>
+                          <Badge size="xs" variant="light" color="gray">
+                            Student-t df={cr.tailDegreesOfFreedom}
+                          </Badge>
+                          {cr.observedJointTailPct != null && (
+                            <Text size="10px" c="dimmed">
+                              top-10% joint: {cr.observedJointTailPct.toFixed(1)}%
+                            </Text>
+                          )}
+                        </Group>
+                      )}
+                    </Table.Td>
+                    <Table.Td>{cr.targetR.toFixed(2)}</Table.Td>
+                    <Table.Td fw={600}>{cr.observedR.toFixed(2)}</Table.Td>
+                    <MatchCell status={cr.status} scorePct={cr.fidelityScorePct} count={cr.pairCount} />
+                  </Table.Tr>
+                )
+              )}
+            </Table.Tbody>
+          </Table>
+        </Stack>
+      )}
+
+      {multivariate.length > 0 && (
+        <Table striped withTableBorder fz="xs" aria-label="Sliced Wasserstein multivariate fidelity">
           <Table.Thead>
             <Table.Tr>
-              <Table.Th>Linked Pair</Table.Th>
-              <Table.Th>Target r</Table.Th>
-              <Table.Th>Actual r</Table.Th>
+              <Table.Th scope="col">Multivariate Joint (SW₂)</Table.Th>
+              <Table.Th scope="col">Columns</Table.Th>
+              <Table.Th scope="col">SW₂ Distance</Table.Th>
+              <Table.Th scope="col">Sample / Ref</Table.Th>
               <MatchTh />
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {withStableKeys(sf.correlations, (cr) => `${cr.table}|${cr.columnA}|${cr.columnB}`).map(
-              ({ item: cr, key }) => (
+            {withStableKeys(multivariate, (sw) => `${sw.table}|${sw.columns.join(',')}`).map(({ item: sw, key }) => {
+              const isSkipped = sw.status === 'SKIPPED';
+              const badgeColor = sw.status === 'PASS' ? 'teal' : sw.status === 'DRIFT' ? 'orange' : 'gray';
+              return (
                 <Table.Tr key={key}>
+                  <Table.Td ff="monospace" fw={600}>
+                    {sw.table}
+                  </Table.Td>
                   <Table.Td>
-                    <Text size="xs" ff="monospace">
-                      {cr.table}: {cr.columnA} ↔ {cr.columnB}
-                    </Text>
-                    {cr.tailDegreesOfFreedom != null && (
-                      <Group gap={4} mt={2}>
-                        <Badge size="xs" variant="light" color="gray">
-                          Student-t df={cr.tailDegreesOfFreedom}
-                        </Badge>
-                        {cr.observedJointTailPct != null && (
-                          <Text size="10px" c="dimmed">
-                            top-10% joint: {cr.observedJointTailPct.toFixed(1)}%
-                          </Text>
-                        )}
-                      </Group>
+                    {isSkipped ? (
+                      <Text size="xs" c="dimmed">
+                        &lt; 2 numeric columns; skipped SW₂
+                      </Text>
+                    ) : (
+                      <Text size="xs" ff="monospace">
+                        {sw.columns.join(', ')} ({sw.projectionCount} proj)
+                      </Text>
                     )}
                   </Table.Td>
-                  <Table.Td>{cr.targetR.toFixed(2)}</Table.Td>
-                  <Table.Td fw={600}>{cr.observedR.toFixed(2)}</Table.Td>
-                  <MatchCell status={cr.status} scorePct={cr.fidelityScorePct} count={cr.pairCount} />
+                  <Table.Td ff="monospace" fw={600}>
+                    {isSkipped ? '—' : sw.sw2Distance.toFixed(4)}
+                  </Table.Td>
+                  <Table.Td className="sdg-num">
+                    {sw.sampleCount.toLocaleString()} / {sw.referenceCount.toLocaleString()}
+                  </Table.Td>
+                  <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                    <Badge size="xs" variant="light" color={badgeColor}>
+                      {isSkipped
+                        ? 'Skipped'
+                        : sw.status === 'LOW_SAMPLE'
+                          ? `n=${sw.sampleCount}`
+                          : `${sw.fidelityScorePct.toFixed(1)}%`}
+                    </Badge>
+                  </Table.Td>
                 </Table.Tr>
-              )
-            )}
+              );
+            })}
           </Table.Tbody>
         </Table>
       )}

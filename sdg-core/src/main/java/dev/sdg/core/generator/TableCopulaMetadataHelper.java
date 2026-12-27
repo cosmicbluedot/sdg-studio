@@ -291,4 +291,64 @@ final class TableCopulaMetadataHelper {
         }
         return out;
     }
+
+    static Long computeParentEntitySeed(
+            ForeignKeyDef drivingFk,
+            int drivingFkIndex,
+            ParentRowPool drivingParentPool,
+            int groupIndex,
+            ParentContext parentCtx,
+            RowAssignmentPlanner.RowAssignment assignment,
+            int[] pickedParentOrdinals,
+            long tableSeed
+    ) {
+        if (drivingFk == null) return null;
+        int parentOrd = -1;
+        if (assignment != null && assignment.drivingFk() != null
+                && assignment.drivingFk().equals(drivingFk) && assignment.drivingParentOrdinal() >= 0) {
+            parentOrd = assignment.drivingParentOrdinal();
+        } else if (pickedParentOrdinals != null && drivingFkIndex >= 0
+                && drivingFkIndex < pickedParentOrdinals.length) {
+            parentOrd = pickedParentOrdinals[drivingFkIndex];
+        }
+        if (drivingParentPool != null && parentOrd >= 0 && parentOrd < drivingParentPool.size()) {
+            long parentUid = drivingParentPool.getLineageUid(parentOrd);
+            return CounterRng.mix64(tableSeed ^ ((groupIndex + 1L) * 0x9E3779B97F4A7C15L) ^ parentUid);
+        }
+        if (parentCtx == null || parentCtx.isEmpty()) return null;
+        Map<String, Object> parentRow = parentCtx.fkParentRow(drivingFk.sourceColumns().getFirst());
+        if (parentRow == null) parentRow = parentCtx.fkParentRow(drivingFk.targetTable().qualifiedName());
+        if (parentRow == null) parentRow = parentCtx.drivingParent();
+        if (parentRow == null || parentRow.isEmpty()) return null;
+        long h = tableSeed ^ ((groupIndex + 1L) * 0x9E3779B97F4A7C15L);
+        for (String pkCol : drivingFk.targetColumns()) {
+            Object v = CaseInsensitiveRowView.getCI(parentRow, pkCol);
+            h = (h ^ (v == null ? 0L : v.toString().hashCode())) * 0xBF58476D1CE4E5B9L;
+        }
+        return h ^ (h >>> 31);
+    }
+
+    static void recordMultivariate(
+            String tableName,
+            int[] mvIndices,
+            double[] mvBuf,
+            String[] mvColNames,
+            Map<String, Object> rowValues,
+            StatisticalFidelityMonitor monitor
+    ) {
+        if (rowValues instanceof IndexedRow ir) {
+            for (int i = 0; i < mvIndices.length; i++) {
+                double v = StatisticalFidelityMonitor.toNumeric(ir.getByIndex(mvIndices[i]));
+                if (!Double.isFinite(v)) return;
+                mvBuf[i] = v;
+            }
+        } else {
+            for (int i = 0; i < mvColNames.length; i++) {
+                double v = StatisticalFidelityMonitor.toNumeric(CaseInsensitiveRowView.getCI(rowValues, mvColNames[i]));
+                if (!Double.isFinite(v)) return;
+                mvBuf[i] = v;
+            }
+        }
+        monitor.recordMultivariateRow(tableName, mvBuf);
+    }
 }

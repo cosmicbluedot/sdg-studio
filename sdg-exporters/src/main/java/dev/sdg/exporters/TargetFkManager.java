@@ -1,6 +1,7 @@
 package dev.sdg.exporters;
 
 import dev.sdg.core.dialect.DatabaseDialect;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.schema.ForeignKeyDef;
@@ -35,9 +36,29 @@ public final class TargetFkManager implements AutoCloseable {
             List<TableDef> tables,
             boolean revalidateOnRestore
     ) {
+        this(connection, DialectId.from(dialectType), tables, revalidateOnRestore, true);
+    }
+
+    public static TargetFkManager forDialect(
+            Connection connection,
+            DialectId dialectId,
+            List<TableDef> tables,
+            boolean revalidateOnRestore
+    ) {
+        return new TargetFkManager(connection, dialectId, tables, revalidateOnRestore, true);
+    }
+
+    private TargetFkManager(
+            Connection connection,
+            DialectId dialectId,
+            List<TableDef> tables,
+            boolean revalidateOnRestore,
+            boolean ignoredMarker
+    ) {
         this.connection = connection;
-        this.dialectType = dialectType == null ? DialectType.GENERIC : dialectType;
-        this.dialect = DialectRegistry.get(this.dialectType);
+        DialectId resolved = dialectId == null ? DialectId.GENERIC : dialectId;
+        this.dialectType = resolved.toLegacyTypeOrGeneric();
+        this.dialect = DialectRegistry.get(resolved);
         this.tables = tables == null ? List.of() : List.copyOf(tables);
         this.revalidateOnRestore = revalidateOnRestore;
     }

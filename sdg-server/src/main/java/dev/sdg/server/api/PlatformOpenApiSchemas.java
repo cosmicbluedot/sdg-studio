@@ -17,7 +17,7 @@ final class PlatformOpenApiSchemas {
         addCoreAndProjectSchemas(s);
         addConfigAndSchemaModels(s);
         addRunAndVendingSchemas(s);
-        addWebhookAndProfileSchemas(s);
+        PlatformOpenApiOpsSchemas.registerSchemas(s);
         return s;
     }
 
@@ -78,6 +78,7 @@ final class PlatformOpenApiSchemas {
                 prop("afterColumn", str()), prop("minDays", integer()), prop("maxDays", integer()),
                 prop("asNumber", bool()), prop("payloadFormat", str()), prop("payloadTemplate", str()),
                 prop("provider", str()), prop("expression", str()), prop("when", str()),
+                prop("customRuleType", nullableStr()), prop("customRuleParams", objSchema()),
                 prop("thenRule", ref("ColumnRuleSpec")),
                 prop("cases", arrayOf(obj(Map.of("when", str(), "thenRule", ref("ColumnRuleSpec"))))),
                 prop("elseRule", ref("ColumnRuleSpec")),
@@ -107,6 +108,18 @@ final class PlatformOpenApiSchemas {
                 prop("stateAccumulators", arrayOf(objSchema())), prop("dagEdges", arrayOf(objSchema())),
                 prop("columns", mapOf(ref("ColumnRuleSpec")))
         )));
+        s.put("TargetProjectionConfig", obj(List.of("id", "type"), Map.ofEntries(
+                prop("id", str()),
+                prop("type", enumStr("CDC_DEBEZIUM", "DOCUMENT_NDJSON", "ELASTICSEARCH_BULK")),
+                prop("rootTable", nullableStr()),
+                prop("embedChildren", arrayOf(str())),
+                prop("maxEmbeddedChildren", nullableInt()),
+                prop("topicPrefix", nullableStr()),
+                prop("indexPrefix", nullableStr()),
+                prop("emitDeleteEvents", bool()),
+                prop("deleteEventRate", nullableNum()),
+                prop("emitSchemaEnvelope", bool())
+        )));
         s.put("ProjectConfigDocument", obj(List.of("name", "dialect"), Map.ofEntries(
                 prop("schemaVersion", str()),
                 prop("name", str()), prop("dialect", str()), prop("locale", str()),
@@ -126,7 +139,18 @@ final class PlatformOpenApiSchemas {
                 )))),
                 prop("assertions", arrayOf(objSchema())), prop("invariants", arrayOf(objSchema())),
                 prop("holidayCalendar", objSchema()), prop("chaos", ref("ChaosConfig")),
-                prop("masking", objSchema()), prop("tables", mapOf(ref("TableConfigSpec")))
+                prop("masking", objSchema()),
+                prop("targetProjections", arrayOf(ref("TargetProjectionConfig"))),
+                prop("tables", mapOf(ref("TableConfigSpec")))
+        )));
+        s.put("ColumnTypeSpec", obj(List.of("kind"), Map.of(
+                "kind", enumStr("SCALAR", "ARRAY", "STRUCT", "JSONB", "VECTOR"),
+                "scalarType", nullableStr(),
+                "elementType", ref("ColumnTypeSpec"),
+                "fields", arrayOf(obj(List.of("name", "type", "nullable"), Map.of(
+                        "name", str(), "type", ref("ColumnTypeSpec"), "nullable", bool()))),
+                "vectorDimensions", nullableInt(),
+                "vectorElementType", nullableStr()
         )));
         s.put("ColumnSchemaView", obj(
                 List.of("name", "rawSqlType", "logicalType", "nullable", "identity", "computed", "temporal"),
@@ -134,7 +158,8 @@ final class PlatformOpenApiSchemas {
                         prop("name", str()), prop("rawSqlType", str()), prop("logicalType", str()),
                         prop("length", nullableInt()), prop("precision", nullableInt()), prop("scale", nullableInt()),
                         prop("nullable", bool()), prop("defaultExpression", nullableStr()),
-                        prop("identity", bool()), prop("computed", bool()), prop("temporal", bool())
+                        prop("identity", bool()), prop("computed", bool()), prop("temporal", bool()),
+                        prop("typeSpec", ref("ColumnTypeSpec"))
                 )
         ));
         s.put("ForeignKeyView", obj(
@@ -167,47 +192,41 @@ final class PlatformOpenApiSchemas {
     }
 
     private static void addRunAndVendingSchemas(Map<String, Object> s) {
+        Map<String, Object> exportFormatEnum = enumStr(
+                "JDBC", "SQL", "CSV", "JSON", "NDJSON", "PARQUET",
+                "DELTA", "CDC_DEBEZIUM", "DOCUMENT_NDJSON", "ELASTICSEARCH_BULK");
         s.put("ChaosConfig", obj(Map.ofEntries(
-                prop("enabled", bool()),
-                prop("rate", num()),
+                prop("enabled", bool()), prop("rate", num()),
                 prop("modes", arrayOf(enumStr(
                         "NULL_NON_NULLABLE", "NUMERIC_OUTLIER", "STRING_TRUNCATE_OVERFLOW",
                         "BAD_DATE_FORMAT", "DUPLICATE_ROW", "FK_ORPHAN"))),
-                prop("targetTables", arrayOf(str())),
-                prop("allowConstraintViolations", bool()),
-                prop("maxInjections", nullableInt()),
-                prop("seed", nullableInt())
+                prop("targetTables", arrayOf(str())), prop("allowConstraintViolations", bool()),
+                prop("maxInjections", nullableInt()), prop("seed", nullableInt())
         )));
         s.put("ChaosInjectionRecord", obj(
                 List.of("table", "rowIndex", "column", "mode", "injectedValue"),
-                Map.of(
-                        "table", str(), "rowIndex", integer(), "column", str(),
-                        "mode", str(), "originalValue", nullableStr(), "injectedValue", str()
-                )
+                Map.of("table", str(), "rowIndex", integer(), "column", str(),
+                        "mode", str(), "originalValue", nullableStr(), "injectedValue", str())
         ));
         s.put("ChaosManifest", obj(
                 List.of("enabled", "configuredRate", "totalRowsObserved", "totalInjections",
                         "countsByMode", "countsByTable", "injections"),
-                Map.of(
-                        "enabled", bool(), "configuredRate", num(),
+                Map.of("enabled", bool(), "configuredRate", num(),
                         "totalRowsObserved", integer(), "totalInjections", integer(),
                         "countsByMode", mapOf(integer()), "countsByTable", mapOf(integer()),
-                        "injections", arrayOf(ref("ChaosInjectionRecord"))
-                )
+                        "injections", arrayOf(ref("ChaosInjectionRecord")))
         ));
         s.put("StartRunRequest", obj(Map.ofEntries(
-                prop("formats", arrayOf(str())), prop("seedOverride", integer()),
-                prop("jdbcUrl", str()), prop("username", str()), prop("password", str()),
-                prop("loadMode", str()), prop("allowProdOverride", bool()),
+                prop("formats", arrayOf(exportFormatEnum)), prop("pluginFormats", arrayOf(str())),
+                prop("seedOverride", integer()), prop("jdbcUrl", str()), prop("username", str()),
+                prop("password", str()), prop("loadMode", str()), prop("allowProdOverride", bool()),
                 prop("subsetTables", arrayOf(str())), prop("includeChildTables", bool()),
                 prop("bulkLoadMode", str()), prop("provisionMissingTables", bool()),
                 prop("workers", Map.of("type", "integer", "minimum", 0)),
                 prop("parquetCompression", enumStr("UNCOMPRESSED", "SNAPPY", "GZIP", "ZSTD")),
-                prop("parquetLogicalTypes", bool()),
-                prop("noManifest", bool()),
+                prop("parquetLogicalTypes", bool()), prop("noManifest", bool()),
                 prop("chaosConfig", ref("ChaosConfig")),
-                prop("requireApproval", bool()),
-                prop("approvalReason", str())
+                prop("requireApproval", bool()), prop("approvalReason", str())
         )));
         s.put("CopyMaskPolicyReportRequest", obj(Map.of(
                 "includedTables", arrayOf(str()),
@@ -241,8 +260,10 @@ final class PlatformOpenApiSchemas {
         s.put("CopyMaskStartRequest", obj(List.of("sourceJdbcUrl"), Map.ofEntries(
                 prop("sourceDataSourceId", str()), prop("sourceJdbcUrl", str()),
                 prop("sourceUsername", str()), prop("sourcePassword", str()),
+                prop("sourceDialect", nullableStr()),
                 prop("targetJdbcUrl", str()), prop("targetUsername", str()), prop("targetPassword", str()),
-                prop("formats", arrayOf(str())), prop("fkMode", str()), prop("seed", integer()),
+                prop("formats", arrayOf(exportFormatEnum)), prop("pluginFormats", arrayOf(str())),
+                prop("fkMode", str()), prop("seed", integer()),
                 prop("executionMode", enumStr("AUTO", "TEMP_TABLE", "OUT_OF_CORE")),
                 prop("resume", bool()), prop("resumeRunId", str()),
                 prop("incrementalColumn", str()), prop("since", str()),
@@ -251,10 +272,10 @@ final class PlatformOpenApiSchemas {
         )));
         s.put("RunStatus", obj(List.of("runId", "workspace", "status", "startedAt", "rowsEmitted"), Map.ofEntries(
                 prop("runId", str()), prop("workspace", str()), prop("triggeredBy", str()), prop("status", str()),
-                prop("startedAt", str()), prop("finishedAt", nullableStr()), prop("formats", arrayOf(str())),
+                prop("startedAt", str()), prop("finishedAt", nullableStr()), prop("formats", arrayOf(exportFormatEnum)),
                 prop("currentTable", nullableStr()), prop("rowsEmitted", integer()), prop("error", nullableStr()),
                 prop("estimatedTargetRows", integer()), prop("completedTables", integer()), prop("totalTables", integer()),
-                prop("qualityReport", objSchema()), prop("chaosManifest", ref("ChaosManifest")),
+                prop("qualityReport", ref("QualityReport")), prop("chaosManifest", ref("ChaosManifest")),
                 prop("approvalRequired", bool()), prop("approvalReason", nullableStr()),
                 prop("requestedByUserId", nullableStr()), prop("approvedBy", nullableStr()),
                 prop("approvedAt", nullableStr()), prop("rejectionReason", nullableStr()),
@@ -265,12 +286,9 @@ final class PlatformOpenApiSchemas {
         )));
         s.put("ParquetPreviewResponse", obj(
                 List.of("runId", "file", "totalRows", "rowGroupCount", "codec", "schema", "rows"),
-                Map.of(
-                        "runId", str(), "file", str(), "totalRows", integer(),
+                Map.of("runId", str(), "file", str(), "totalRows", integer(),
                         "rowGroupCount", integer(), "codec", str(),
-                        "schema", arrayOf(ref("ParquetColumnSchema")),
-                        "rows", arrayOf(objSchema())
-                )
+                        "schema", arrayOf(ref("ParquetColumnSchema")), "rows", arrayOf(objSchema()))
         ));
         s.put("RollbackRequest", obj(Map.of(
                 "jdbcUrl", str(), "username", str(), "password", str(), "chunkSize", integer()
@@ -319,87 +337,6 @@ final class PlatformOpenApiSchemas {
         )));
         s.put("ReleaseResponse", obj(List.of("lease", "rolledBackRows", "message"), Map.of(
                 "lease", ref("LeaseView"), "rolledBackRows", integer(), "message", str()
-        )));
-    }
-
-    private static void addWebhookAndProfileSchemas(Map<String, Object> s) {
-        s.put("WebhookView", obj(List.of("webhookId", "projectName", "targetUrl", "events", "enabled"), Map.of(
-                "webhookId", str(), "projectName", str(), "targetUrl", str(), "signingSecret", str(),
-                "events", arrayOf(str()), "enabled", bool(),
-                "createdBy", str(), "createdAt", str(), "updatedAt", str()
-        )));
-        s.put("CreateWebhookRequest", obj(List.of("targetUrl", "events"), Map.of(
-                "targetUrl", str(), "events", arrayOf(str()), "signingSecret", str(), "enabled", bool()
-        )));
-        s.put("WebhookTestResult", obj(List.of("webhookId", "deliveryId", "delivered", "statusCode", "durationMs"), Map.of(
-                "webhookId", str(), "deliveryId", str(), "delivered", bool(),
-                "statusCode", integer(), "durationMs", integer(), "error", nullableStr()
-        )));
-        s.put("WebhookDeliveryView", obj(
-                List.of("deliveryId", "webhookId", "projectName", "eventType", "status",
-                        "attempts", "maxAttempts", "createdAt", "updatedAt"),
-                Map.ofEntries(
-                        prop("deliveryId", str()), prop("webhookId", str()),
-                        prop("projectName", str()), prop("eventType", str()),
-                        prop("status", enumStr("PENDING", "RETRYING", "DELIVERED", "FAILED")),
-                        prop("attempts", integer()), prop("maxAttempts", integer()),
-                        prop("nextAttemptAt", nullableStr()), prop("lastStatusCode", nullableInt()),
-                        prop("lastError", nullableStr()), prop("createdAt", str()), prop("updatedAt", str())
-                )
-        ));
-        s.put("StatisticalProfileDocument", obj(List.of("schemaVersion", "generatedAt", "sourceKind", "tables"), Map.of(
-                "schemaVersion", integer(), "generatedAt", str(), "sourceKind", str(), "dialect", nullableStr(),
-                "privacy", obj(Map.of(
-                        "differentialPrivacyEnabled", bool(), "epsilon", nullableNum(),
-                        "kAnonymityThreshold", integer(), "maxEnumCardinality", integer(),
-                        "maxSampleRowsPerTable", integer(), "suppressPiiHistograms", bool(), "seed", integer()
-                )),
-                "tables", arrayOf(objSchema()), "piiFindings", arrayOf(objSchema()), "notes", arrayOf(str())
-        )));
-        s.put("ComplianceAttestation", obj(
-                List.of("attestationId", "kind", "projectName", "integrityAlgorithm", "integrityDigest"),
-                Map.of(
-                        "attestationId", str(), "kind", str(), "projectName", str(), "generatedAt", str(),
-                        "integrityAlgorithm", str(), "integrityDigest", str(), "zeroPiiGuaranteed", bool()
-                )
-        ));
-        addOpsSchemas(s);
-    }
-
-    private static void addOpsSchemas(Map<String, Object> s) {
-        s.put("ApprovalPending", obj(List.of("runId", "workspace", "status", "startedAt"), Map.of(
-                "runId", str(), "workspace", str(), "status", str(),
-                "approvalReason", nullableStr(), "requestedByUserId", nullableStr(),
-                "triggeredBy", nullableStr(), "startedAt", str(), "formats", arrayOf(str())
-        )));
-        s.put("ApproveRunRequest", obj(Map.of("comment", str())));
-        s.put("RejectRunRequest", obj(Map.of("reason", str())));
-        s.put("AuditVerificationResult", obj(List.of("valid", "entriesChecked"), Map.of(
-                "valid", bool(), "entriesChecked", integer(), "checkpointsVerified", integer(),
-                "latestSeqNo", nullableInt(), "latestEntryHash", nullableStr(),
-                "firstBrokenSeqNo", nullableInt(), "message", nullableStr(), "verifiedAt", nullableStr()
-        )));
-        s.put("RetentionGcReport", obj(List.of("dryRun", "runsEvaluated", "runsPruned", "filesDeleted", "bytesReclaimed"), Map.of(
-                "dryRun", bool(), "runsEvaluated", integer(), "runsPruned", integer(),
-                "filesDeleted", integer(), "bytesReclaimed", integer(),
-                "prunedRunIds", arrayOf(str()), "executedAt", nullableStr(), "notes", arrayOf(str())
-        )));
-        s.put("RetentionStatus", obj(List.of("enabled", "maxAgeDays", "maxRunsPerProject", "maxArtifactBytesPerProject", "dryRun", "cron"), Map.of(
-                "enabled", bool(), "maxAgeDays", integer(), "maxRunsPerProject", integer(),
-                "maxArtifactBytesPerProject", integer(), "dryRun", bool(), "cron", str(),
-                "lastRunAt", nullableStr(), "lastReport", ref("RetentionGcReport")
-        )));
-        s.put("ConcurrencyQuotaStatus", obj(List.of("maxActiveRunsPerProject", "clusterActiveRuns", "maxClusterActiveRuns"), Map.of(
-                "project", nullableStr(), "projectActiveRuns", nullableInt(),
-                "maxActiveRunsPerProject", integer(), "clusterActiveRuns", integer(),
-                "maxClusterActiveRuns", integer(), "projects", arrayOf(objSchema())
-        )));
-        s.put("KmsStatus", obj(List.of("provider"), Map.ofEntries(
-                prop("provider", str()), prop("activeKeyId", nullableStr()),
-                prop("signingAlgorithm", nullableStr()), prop("keyringEnabled", bool()),
-                prop("activeSecretKid", nullableStr()), prop("totalKeys", integer()),
-                prop("retiredVerifyKeys", integer()), prop("dynamicCredentialsEnabled", bool()),
-                prop("vaultAddr", nullableStr()), prop("awsRegion", nullableStr())
         )));
     }
 

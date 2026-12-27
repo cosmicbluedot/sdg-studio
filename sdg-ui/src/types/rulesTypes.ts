@@ -178,6 +178,8 @@ export interface ColumnRuleConfig {
   inputColumn?: string;
   brackets?: BracketTier[];
   constantValue?: string;
+  customRuleType?: string | null;
+  customRuleParams?: Record<string, unknown>;
 }
 
 export interface LookupGroupConfig {
@@ -408,6 +410,22 @@ export interface AssertionConfig {
   maxRows?: number;
   maxNullRate?: number;
   minDistinct?: number;
+  maxSlicedWasserstein?: number;
+}
+
+export type TargetProjectionType = 'CDC_DEBEZIUM' | 'DOCUMENT_NDJSON' | 'ELASTICSEARCH_BULK';
+
+export interface TargetProjectionConfig {
+  id: string;
+  type: TargetProjectionType;
+  rootTable?: string | null;
+  embedChildren?: string[];
+  maxEmbeddedChildren?: number | null;
+  topicPrefix?: string | null;
+  indexPrefix?: string | null;
+  emitDeleteEvents?: boolean;
+  deleteEventRate?: number | null;
+  emitSchemaEnvelope?: boolean;
 }
 
 export interface LedgerAccumulatorConfig {
@@ -508,6 +526,7 @@ export interface ProjectConfig {
   templateColumnPatterns?: Record<string, string>;
   assertions?: AssertionConfig[];
   invariants?: BusinessInvariantConfig[];
+  targetProjections?: TargetProjectionConfig[];
   masking?: MaskingConfig;
   holidayCalendar?: HolidayCalendarConfig;
   chaos?: ChaosConfig;

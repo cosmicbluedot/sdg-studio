@@ -267,6 +267,7 @@ final class TableExecutionContext {
         this.copulaRuntime = TableCopulaRuntime.build(
                 tp, tc, config, runReferenceTime, parentPools, marginalsByTable, fidelityMonitor, this.holidayCalendar);
         marginalsByTable.put(table.id(), copulaRuntime.explicitMarginals());
+        TableFeatureHelper.initMultivariateFidelity(this);
         this.nullGroupEnforcer = NullGroupEnforcer.create(table, tc.getNullGroups(), fidelityMonitor);
         this.driftTracker = TimeSeriesDriftTracker.create(table, tc.getTimeSeriesDrifts(), config, drivingFk, fidelityMonitor);
         this.driftPartitionColsUpper = driftTracker.requiredLocalPartitionColumnsUpper();

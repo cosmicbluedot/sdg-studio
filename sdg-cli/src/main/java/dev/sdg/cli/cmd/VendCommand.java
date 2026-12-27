@@ -94,6 +94,9 @@ public final class VendCommand implements Callable<Integer> {
 
     @Override
     public Integer call() throws Exception {
+        if (parent != null && parent.ctx != null) {
+            parent.ctx.ensurePluginsLoaded();
+        }
         if (rowsPerTable < 1) {
             throw new IllegalArgumentException("--rows must be >= 1.");
         }

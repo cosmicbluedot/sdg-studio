@@ -3,13 +3,14 @@ package dev.sdg.server.jobs;
 import dev.sdg.core.config.MaskingConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.TableMode;
-import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.generator.DataMasker;
 import dev.sdg.core.generator.GeneratedRow;
 import dev.sdg.core.generator.RowSink;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
+import dev.sdg.core.security.JdbcSecurityValidator;
 import dev.sdg.exporters.BulkLoadMode;
 import dev.sdg.exporters.BulkLoadOptions;
 import dev.sdg.exporters.BulkLoadReport;
@@ -51,13 +52,18 @@ final class CopyMaskParallelExecutor {
             GenerationPlan plan, JdbcCopyAndMaskRunner.CopyMaskOptions opts,
             Map<String, Map<String, DataMasker.MaskStrategy>> masks, DataMasker masker,
             JdbcCopyAndMaskRunner runner,
-            DialectType srcDialect, DialectType tgtDialect, String optimizedTargetUrl,
-            boolean hasTargetJdbc, MaskingConfig.FkHandlingMode fkMode, boolean revalidate,
+            DialectId srcDialect, DialectId tgtDialect, String resolvedSourceUrl, String optimizedTargetUrl,
+            boolean hasTargetJdbc, boolean allowPrivateHosts,
+            MaskingConfig.FkHandlingMode fkMode, boolean revalidate,
             boolean preserveIds, BulkLoadOptions bulkOpts,
             List<BulkLoadReport.TableLoadStats> parallelStats,
             List<TableId> scopedDeleteOrder, List<RowSink> fileSinks,
             Connection coordTargetConn, Path manifestTarget
     ) throws Exception {
+        JdbcSecurityValidator.validateJdbcUrl(resolvedSourceUrl, allowPrivateHosts);
+        if (hasTargetJdbc) {
+            JdbcSecurityValidator.validateJdbcUrl(optimizedTargetUrl, allowPrivateHosts);
+        }
         if (hasTargetJdbc && req.targetLoadMode() == JdbcBatchExporter.LoadMode.CLEAN_AND_LOAD) {
             try (JdbcBatchExporter ignored = new JdbcBatchExporter(
                     coordTargetConn, optimizedTargetUrl, cfg, tgtDialect, plan,
@@ -70,20 +76,22 @@ final class CopyMaskParallelExecutor {
 
         boolean sessionFkSuspend = hasTargetJdbc
                 && fkMode == MaskingConfig.FkHandlingMode.DISABLE_TARGET_FKS
-                && (tgtDialect == DialectType.MYSQL || tgtDialect == DialectType.POSTGRESQL);
+                && (DialectId.MYSQL.equals(tgtDialect) || DialectId.MARIADB.equals(tgtDialect)
+                || DialectId.POSTGRESQL.equals(tgtDialect) || DialectId.COCKROACHDB.equals(tgtDialect));
 
         RunManifest.Writer sharedManifest = hasTargetJdbc
                 ? RunManifest.createWriter(manifestTarget, record.runId(), tgtDialect, scopedDeleteOrder)
                 : null;
 
         JdbcCopyAndMaskRunner.TableSinkSupplier targetFactory = hasTargetJdbc ? (table -> {
+            JdbcSecurityValidator.validateJdbcUrl(optimizedTargetUrl, allowPrivateHosts);
             Connection workerTgt = DriverManager.getConnection(
                     optimizedTargetUrl,
                     secrets.resolve(req.targetUsername()),
                     secrets.resolve(req.targetPassword()));
             TargetFkManager workerFk = null;
             if (sessionFkSuspend) {
-                workerFk = new TargetFkManager(workerTgt, tgtDialect, List.of(table), revalidate);
+                workerFk = TargetFkManager.forDialect(workerTgt, tgtDialect, List.of(table), revalidate);
                 workerFk.suspendForeignKeys();
             }
             BulkLoadStrategy.Selection sel = BulkLoadStrategy.trySelectNative(
@@ -102,7 +110,7 @@ final class CopyMaskParallelExecutor {
                     throw new IllegalStateException("Native bulk loader required (NATIVE_ONLY) for "
                             + table.id().qualifiedName() + " but unavailable: " + fallbackReason);
                 }
-                loaderName = BulkLoadOptions.isTunedJdbcUrl(optimizedTargetUrl, tgtDialect)
+                loaderName = BulkLoadOptions.isTunedJdbcUrlForDialect(optimizedTargetUrl, tgtDialect)
                         ? BulkLoadReport.LOADER_JDBC_TUNED : BulkLoadReport.LOADER_JDBC_BATCH;
                 writer = new JdbcBatchExporter(
                         workerTgt, optimizedTargetUrl, cfg, tgtDialect, plan,
@@ -127,11 +135,14 @@ final class CopyMaskParallelExecutor {
 
         try (CompositeRowSink sharedFiles = fileSinks.isEmpty() ? null : new CompositeRowSink(fileSinks)) {
             return runner.executeParallel(
-                    () -> DriverManager.getConnection(
-                            secrets.resolve(req.sourceJdbcUrl()),
-                            secrets.resolve(req.sourceUsername()),
-                            secrets.resolve(req.sourcePassword())),
-                    srcDialect, plan, opts, masks, masker, targetFactory, sharedFiles,
+                    () -> {
+                        JdbcSecurityValidator.validateJdbcUrl(resolvedSourceUrl, allowPrivateHosts);
+                        return DriverManager.getConnection(
+                                resolvedSourceUrl,
+                                secrets.resolve(req.sourceUsername()),
+                                secrets.resolve(req.sourcePassword()));
+                    },
+                    srcDialect.toLegacyTypeOrGeneric(), plan, opts, masks, masker, targetFactory, sharedFiles,
                     (tbl, rowsSoFar) -> {
                         record.setCurrentTable(tbl);
                         record.rowsEmitted().set(rowsSoFar);

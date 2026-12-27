@@ -2,7 +2,9 @@ package dev.sdg.core.config;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.sdg.core.api.PublicApi;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.schema.TableId;
 
@@ -29,7 +31,7 @@ public class ProjectConfig {
 
     private String schemaVersion;
     private String name = "default-project";
-    private DialectType dialect = DialectType.GENERIC;
+    private DialectId dialect = DialectId.GENERIC;
     private String locale = "en-US";
     private String referenceDate;
     private long seed = 42L;
@@ -49,6 +51,7 @@ public class ProjectConfig {
     private List<LogicalForeignKeyConfig> logicalForeignKeys = new ArrayList<>();
     private List<AssertionConfig> assertions = new ArrayList<>();
     private List<BusinessInvariantConfig> invariants = new ArrayList<>();
+    private List<TargetProjectionConfig> targetProjections = new ArrayList<>();
     private MaskingConfig masking;
     private HolidayCalendarConfig holidayCalendar;
     private ChaosConfig chaos;
@@ -150,6 +153,7 @@ public class ProjectConfig {
         private Long maxRows;
         private Double maxNullRate;
         private Long minDistinct;
+        private Double maxSlicedWasserstein;
 
         public String getName() { return name; }
         public void setName(String name) { this.name = name; }
@@ -165,6 +169,8 @@ public class ProjectConfig {
         public void setMaxNullRate(Double maxNullRate) { this.maxNullRate = maxNullRate; }
         public Long getMinDistinct() { return minDistinct; }
         public void setMinDistinct(Long minDistinct) { this.minDistinct = minDistinct; }
+        public Double getMaxSlicedWasserstein() { return maxSlicedWasserstein; }
+        public void setMaxSlicedWasserstein(Double maxSlicedWasserstein) { this.maxSlicedWasserstein = maxSlicedWasserstein; }
     }
 
     public static class LogicalForeignKeyConfig {
@@ -308,8 +314,14 @@ public class ProjectConfig {
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
-    public DialectType getDialect() { return dialect; }
-    public void setDialect(DialectType dialect) { this.dialect = dialect; }
+    @JsonProperty("dialect")
+    public DialectId getDialectId() { return dialect == null ? DialectId.GENERIC : dialect; }
+    @JsonProperty("dialect")
+    public void setDialectId(DialectId dialectId) { this.dialect = dialectId == null ? DialectId.GENERIC : dialectId; }
+    @JsonIgnore
+    public DialectType getDialect() { return getDialectId().toLegacyTypeOrGeneric(); }
+    @JsonIgnore
+    public void setDialect(DialectType dialect) { this.dialect = DialectId.from(dialect); }
     public String getLocale() { return locale == null || locale.isBlank() ? "en-US" : locale; }
     public void setLocale(String locale) { this.locale = locale; }
     public String getReferenceDate() { return referenceDate; }
@@ -351,6 +363,12 @@ public class ProjectConfig {
     public List<BusinessInvariantConfig> getInvariants() { return invariants == null ? List.of() : invariants; }
     public void setInvariants(List<BusinessInvariantConfig> invariants) {
         this.invariants = invariants == null ? new ArrayList<>() : invariants;
+    }
+    public List<TargetProjectionConfig> getTargetProjections() {
+        return targetProjections == null ? List.of() : targetProjections;
+    }
+    public void setTargetProjections(List<TargetProjectionConfig> targetProjections) {
+        this.targetProjections = targetProjections == null ? new ArrayList<>() : targetProjections;
     }
     public MaskingConfig getMasking() { return masking; }
     public void setMasking(MaskingConfig masking) { this.masking = masking; }

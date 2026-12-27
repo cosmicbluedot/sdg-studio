@@ -1,15 +1,16 @@
 package dev.sdg.cli.cmd;
 
 import dev.sdg.cli.CliContext;
+import dev.sdg.cli.DialectIdConverter;
 import dev.sdg.cli.SdgCli;
 import dev.sdg.cli.SecretResolver;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
-import dev.sdg.core.dialect.DialectType;
-import dev.sdg.core.parser.DdlSchemaParser;
 import dev.sdg.core.parser.DriverLoader;
 import dev.sdg.core.parser.JdbcSchemaIntrospector;
+import dev.sdg.core.parser.SchemaInputDetector;
 import dev.sdg.core.profiler.CsvProfileExtractor;
 import dev.sdg.core.profiler.ProfileApplier;
 import dev.sdg.core.profiler.StatisticalProfile;
@@ -36,7 +37,7 @@ public final class ProfileCommand implements Callable<Integer> {
     @Option(names = "--password") String password;
     @Option(names = "--password-env") String passwordEnv;
     @Option(names = "--password-stdin") boolean passwordStdin;
-    @Option(names = "--dialect") DialectType dialect;
+    @Option(names = "--dialect", converter = DialectIdConverter.class) DialectId dialect;
     @Option(names = "--schema") List<String> schemas;
     @Option(names = "--table") List<String> tables;
     @Option(names = "--drivers-dir") Path driversDir;
@@ -55,6 +56,7 @@ public final class ProfileCommand implements Callable<Integer> {
     @Override
     public Integer call() throws Exception {
         CliContext ctx = parent.ctx;
+        ctx.ensurePluginsLoaded();
         boolean hasJdbc = jdbcUrl != null && !jdbcUrl.isBlank();
         boolean hasCsv = csvSpecs != null && !csvSpecs.isEmpty();
         if (!hasJdbc && !hasCsv) {
@@ -74,18 +76,18 @@ public final class ProfileCommand implements Callable<Integer> {
 
         StatisticalProfile profile;
         SchemaModel schema = null;
-        DialectType effectiveDialect = dialect;
+        DialectId effectiveDialect = dialect;
         if (hasJdbc) {
             if (driversDir != null) DriverLoader.loadDriversFromDirectory(driversDir);
             JdbcSecurityValidator.validateJdbcUrl(jdbcUrl);
-            effectiveDialect = dialect != null ? dialect : DialectRegistry.detectFromJdbcUrl(jdbcUrl);
+            effectiveDialect = dialect != null ? dialect : DialectRegistry.detectDialectIdFromJdbcUrl(jdbcUrl);
             try (Connection conn = DriverManager.getConnection(jdbcUrl, user, resolvedPass)) {
                 schema = new JdbcSchemaIntrospector().introspect(conn, effectiveDialect, schemas, tables);
                 profile = new ZeroPiiJdbcProfiler().profileSchema(conn, schema, privacy);
             }
         } else {
             if (ddlFiles != null && !ddlFiles.isEmpty()) {
-                schema = new DdlSchemaParser().parseFiles(ddlFiles, effectiveDialect != null ? effectiveDialect : DialectType.GENERIC);
+                schema = SchemaInputDetector.parse(ddlFiles, effectiveDialect != null ? effectiveDialect : DialectId.GENERIC);
             }
             Map<String, Path> csvMap = new LinkedHashMap<>();
             for (String spec : csvSpecs) {
@@ -112,7 +114,7 @@ public final class ProfileCommand implements Callable<Integer> {
         if (yamlTarget != null) {
             ProjectConfigLoader loader = new ProjectConfigLoader();
             ProjectConfig cfg = Files.exists(yamlTarget) ? loader.load(yamlTarget) : new ProjectConfig();
-            if (effectiveDialect != null) cfg.setDialect(effectiveDialect);
+            if (effectiveDialect != null) cfg.setDialectId(effectiveDialect);
             ProfileApplier.ApplyOptions opts = new ProfileApplier.ApplyOptions(
                     true, true, true, true, true, true, true, true, true, !noPii, applyMasking, overwrite);
             ProfileApplier.ApplyProfileResult applied = ProfileApplier.apply(cfg, schema, profile, opts);

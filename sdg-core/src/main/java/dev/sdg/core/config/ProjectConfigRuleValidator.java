@@ -2,6 +2,7 @@ package dev.sdg.core.config;
 
 import dev.sdg.core.generator.DynamicDateParser;
 import dev.sdg.core.generator.SpelExpressionEvaluator;
+import dev.sdg.core.plugin.PluginRegistry;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.schema.SchemaModel;
@@ -177,6 +178,18 @@ final class ProjectConfigRuleValidator {
                 issues.add("Invalid CONSTANT date/timestamp '" + rule.getConstantValue() + "' on "
                         + table.id() + "." + col.name()
                         + " (expected YYYY-MM-DD or expression like TODAY-1d, TODAY-5m, NOW)");
+            }
+            if (rule.getType() == GeneratorType.CUSTOM) {
+                if (rule.getCustomRuleType() == null || rule.getCustomRuleType().isBlank()) {
+                    issues.add("CUSTOM rule on " + table.id() + "." + col.name() + " requires customRuleType");
+                } else if (PluginRegistry.findCustomRuleProvider(rule.getCustomRuleType()).isEmpty()) {
+                    issues.add("Unknown CustomRuleProvider '" + rule.getCustomRuleType()
+                            + "' on " + table.id() + "." + col.name());
+                }
+            } else if (rule.getCustomRuleType() != null && !rule.getCustomRuleType().isBlank()
+                    && PluginRegistry.findCustomRuleProvider(rule.getCustomRuleType()).isEmpty()) {
+                issues.add("Unknown CustomRuleProvider '" + rule.getCustomRuleType()
+                        + "' on " + table.id() + "." + col.name());
             }
         }
     }

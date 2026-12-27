@@ -27,9 +27,7 @@
       "reason": "Static lazy-loaded help catalog and inline rule examples"
     }
   },
-  "ratchetBaseline": {
-    "sdg-core/src/main/java/dev/sdg/core/parser/JdbcSchemaIntrospector.java": 703
-  },
+  "ratchetBaseline": {},
   "allowedGlobalSpotBugsPatterns": [
     "EI_EXPOSE_REP",
     "EI_EXPOSE_REP2",

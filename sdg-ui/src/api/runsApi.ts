@@ -123,6 +123,7 @@ export const runsApi = {
       revalidateConstraints?: boolean;
       preserveSourceIds?: boolean;
       formats: ExportFormat[];
+      pluginFormats?: string[];
       seed?: number;
       maskSecret?: string;
       maxRowsPerTable?: number;
@@ -149,6 +150,7 @@ export const runsApi = {
     name: string,
     payload: {
       formats: ExportFormat[];
+      pluginFormats?: string[];
       seedOverride?: number;
       jdbcUrl?: string;
       username?: string;

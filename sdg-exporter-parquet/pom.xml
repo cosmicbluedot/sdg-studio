@@ -7,7 +7,7 @@
     <parent>
         <groupId>dev.sdg</groupId>
         <artifactId>sdg-parent</artifactId>
-        <version>0.10.0</version>
+        <version>0.11.0</version>
     </parent>
 
     <artifactId>sdg-exporter-parquet</artifactId>
@@ -62,4 +62,44 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <configuration combine.self="override">
+                    <rules>
+                        <requireMavenVersion>
+                            <version>[3.9.0,)</version>
+                        </requireMavenVersion>
+                        <requireJavaVersion>
+                            <version>[25,)</version>
+                        </requireJavaVersion>
+                        <bannedDependencies>
+                            <searchTransitive>true</searchTransitive>
+                            <message>Banned legacy Jackson 2, Hadoop runtime, Guava, or Netty dependency detected</message>
+                            <excludes>
+                                <exclude>org.apache.hadoop:hadoop-common</exclude>
+                                <exclude>org.apache.hadoop:hadoop-client-runtime</exclude>
+                                <exclude>org.apache.hadoop:hadoop-mapreduce-client-core</exclude>
+                                <exclude>org.apache.hadoop:hadoop-hdfs</exclude>
+                                <exclude>com.google.guava:guava</exclude>
+                                <exclude>io.netty:*</exclude>
+                                <exclude>com.fasterxml.jackson.dataformat:*</exclude>
+                                <exclude>com.fasterxml.jackson.datatype:*</exclude>
+                                <exclude>com.fasterxml.jackson.module:*</exclude>
+                                <exclude>com.fasterxml.jackson.core:jackson-core</exclude>
+                                <exclude>com.fasterxml.jackson.core:jackson-databind</exclude>
+                            </excludes>
+                            <includes>
+                                <include>com.fasterxml.jackson.core:jackson-core:*:*:test</include>
+                                <include>com.fasterxml.jackson.core:jackson-databind:*:*:test</include>
+                            </includes>
+                        </bannedDependencies>
+                    </rules>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 </project>

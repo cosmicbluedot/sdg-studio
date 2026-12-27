@@ -3,8 +3,8 @@
 // Do not edit by hand — run `npm run gen:api-types` after changing PlatformOpenApiBuilder.java.
 
 export const OPENAPI_SPEC_VERSION = '3.1.0' as const;
-export const OPENAPI_API_VERSION = '0.10.0' as const;
-export const OPENAPI_SCHEMA_COUNT = 75 as const;
+export const OPENAPI_API_VERSION = '0.11.0' as const;
+export const OPENAPI_SCHEMA_COUNT = 85 as const;
 
 export interface CursorPage<T = Record<string, unknown>> {
   data: T[];
@@ -141,6 +141,8 @@ export interface ApiSchemas {
     }[];
     charset?: string;
     constantValue?: unknown;
+    customRuleParams?: Record<string, unknown>;
+    customRuleType?: string | null;
     dispersion?: number;
     distribution?: string;
     edgeCaseRate?: number;
@@ -204,6 +206,19 @@ export interface ApiSchemas {
     rawSqlType: string;
     scale?: number | null;
     temporal: boolean;
+    typeSpec?: ApiSchemas['ColumnTypeSpec'];
+  };
+  ColumnTypeSpec: {
+    elementType?: ApiSchemas['ColumnTypeSpec'];
+    fields?: {
+      name: string;
+      nullable: boolean;
+      type: ApiSchemas['ColumnTypeSpec'];
+    }[];
+    kind: "SCALAR" | "ARRAY" | "STRUCT" | "JSONB" | "VECTOR";
+    scalarType?: string | null;
+    vectorDimensions?: number | null;
+    vectorElementType?: string | null;
   };
   CompileRuleRequest: {
     draftConfig?: ApiSchemas['ProjectConfigDocument'];
@@ -261,8 +276,9 @@ export interface ApiSchemas {
     approvalReason?: string;
     executionMode?: "AUTO" | "TEMP_TABLE" | "OUT_OF_CORE";
     fkMode?: string;
-    formats?: string[];
+    formats?: ("JDBC" | "SQL" | "CSV" | "JSON" | "NDJSON" | "PARQUET" | "DELTA" | "CDC_DEBEZIUM" | "DOCUMENT_NDJSON" | "ELASTICSEARCH_BULK")[];
     incrementalColumn?: string;
+    pluginFormats?: string[];
     queryTimeoutSeconds?: number;
     requireApproval?: boolean;
     resume?: boolean;
@@ -270,6 +286,7 @@ export interface ApiSchemas {
     seed?: number;
     since?: string;
     sourceDataSourceId?: string;
+    sourceDialect?: string | null;
     sourceJdbcUrl: string;
     sourcePassword?: string;
     sourceUsername?: string;
@@ -302,6 +319,16 @@ export interface ApiSchemas {
     targetUrl: string;
   };
   CursorPage: CursorPage;
+  FidelitySummary: {
+    categoricals?: Record<string, unknown>[];
+    columnCurves?: Record<string, unknown>[];
+    correlations?: Record<string, unknown>[];
+    diagnostics?: string[];
+    multivariateFidelity?: ApiSchemas['SlicedWassersteinFidelity'][];
+    overallScorePct?: number | null;
+    rules?: Record<string, unknown>[];
+    seasonals?: Record<string, unknown>[];
+  };
   ForeignKeyView: {
     logical: boolean;
     name: string;
@@ -317,6 +344,17 @@ export interface ApiSchemas {
       name: string;
       schema?: string | null;
     };
+  };
+  JoinSketchEstimate: {
+    distinctChildFkValues: number;
+    distinctParentPkValues: number;
+    fanoutMax: number;
+    fanoutP50: number;
+    fanoutP95: number;
+    fkColumns: string[];
+    matchedChildRowRatio: number;
+    nullFkCount: number;
+    parentTable: string;
   };
   KmsStatus: {
     activeKeyId?: string | null;
@@ -525,6 +563,7 @@ export interface ApiSchemas {
     seed?: number;
     subsetTables?: string[];
     tables?: Record<string, unknown>;
+    targetProjections?: ApiSchemas['TargetProjectionConfig'][];
     templateColumnPatterns?: Record<string, unknown>;
     templates?: Record<string, unknown>;
   };
@@ -579,6 +618,20 @@ export interface ApiSchemas {
     tablesDropped: number;
     tablesSkippedExisting: number;
     warnings: string[];
+  };
+  QualityReport: {
+    allAssertionsPassed?: boolean;
+    allForeignKeysVerified?: boolean;
+    assertions?: Record<string, unknown>[];
+    chaosManifest?: ApiSchemas['ChaosManifest'];
+    durationMs?: number;
+    projectName?: string;
+    rowsPerSecond?: number;
+    seed?: number;
+    startedAt?: string;
+    statisticalFidelity?: ApiSchemas['FidelitySummary'];
+    tables?: Record<string, unknown>[];
+    totalRowsGenerated?: number;
   };
   RejectRunRequest: {
     reason?: string;
@@ -639,8 +692,8 @@ export interface ApiSchemas {
     error?: string | null;
     estimatedTargetRows?: number;
     finishedAt?: string | null;
-    formats?: string[];
-    qualityReport?: Record<string, unknown>;
+    formats?: ("JDBC" | "SQL" | "CSV" | "JSON" | "NDJSON" | "PARQUET" | "DELTA" | "CDC_DEBEZIUM" | "DOCUMENT_NDJSON" | "ELASTICSEARCH_BULK")[];
+    qualityReport?: ApiSchemas['QualityReport'];
     rejectionReason?: string | null;
     requestedByUserId?: string | null;
     rowsEmitted: number;
@@ -674,12 +727,22 @@ export interface ApiSchemas {
     totalEstimatedRows: number;
     warnings: string[];
   };
+  SlicedWassersteinFidelity: {
+    columns: string[];
+    fidelityScorePct: number;
+    projectionCount: number;
+    referenceCount: number;
+    sampleCount: number;
+    status: "PASS" | "DRIFT" | "LOW_SAMPLE" | "SKIPPED";
+    sw2Distance: number;
+    table: string;
+  };
   StartRunRequest: {
     allowProdOverride?: boolean;
     approvalReason?: string;
     bulkLoadMode?: string;
     chaosConfig?: ApiSchemas['ChaosConfig'];
-    formats?: string[];
+    formats?: ("JDBC" | "SQL" | "CSV" | "JSON" | "NDJSON" | "PARQUET" | "DELTA" | "CDC_DEBEZIUM" | "DOCUMENT_NDJSON" | "ELASTICSEARCH_BULK")[];
     includeChildTables?: boolean;
     jdbcUrl?: string;
     loadMode?: string;
@@ -687,6 +750,7 @@ export interface ApiSchemas {
     parquetCompression?: "UNCOMPRESSED" | "SNAPPY" | "GZIP" | "ZSTD";
     parquetLogicalTypes?: boolean;
     password?: string;
+    pluginFormats?: string[];
     provisionMissingTables?: boolean;
     requireApproval?: boolean;
     seedOverride?: number;
@@ -697,6 +761,7 @@ export interface ApiSchemas {
   StatisticalProfileDocument: {
     dialect?: string | null;
     generatedAt: string;
+    joinSketches?: ApiSchemas['JoinSketchEstimate'][];
     notes?: string[];
     piiFindings?: Record<string, unknown>[];
     privacy?: {
@@ -710,7 +775,7 @@ export interface ApiSchemas {
     };
     schemaVersion: number;
     sourceKind: string;
-    tables: Record<string, unknown>[];
+    tables: ApiSchemas['TableStatProfile'][];
   };
   TableConfigSpec: {
     cardinalityDispersion?: number | null;
@@ -763,6 +828,30 @@ export interface ApiSchemas {
       name: string;
       primaryKey: boolean;
     }[];
+  };
+  TableStatProfile: {
+    cardinalities?: Record<string, unknown>[];
+    categoricalDeps?: Record<string, unknown>[];
+    columns: Record<string, unknown>[];
+    correlations?: Record<string, unknown>[];
+    joinSketches?: ApiSchemas['JoinSketchEstimate'][];
+    nullGroups?: Record<string, unknown>[];
+    profiledRows: number;
+    rowCount: number;
+    table: string;
+    timeSeries?: Record<string, unknown>[];
+  };
+  TargetProjectionConfig: {
+    deleteEventRate?: number | null;
+    embedChildren?: string[];
+    emitDeleteEvents?: boolean;
+    emitSchemaEnvelope?: boolean;
+    id: string;
+    indexPrefix?: string | null;
+    maxEmbeddedChildren?: number | null;
+    rootTable?: string | null;
+    topicPrefix?: string | null;
+    type: "CDC_DEBEZIUM" | "DOCUMENT_NDJSON" | "ELASTICSEARCH_BULK";
   };
   TargetSchemaApplyRequest: {
     allowProtectedHost?: boolean;
@@ -894,6 +983,25 @@ export interface ApiSchemas {
     viewName: string;
     warnings: string[];
   };
+  WarehouseDdlRequest: {
+    catalog?: string | null;
+    copyIntoForDatabricks?: boolean;
+    dataSourceId?: string | null;
+    iamRole?: string | null;
+    includeChildTables?: boolean;
+    schema?: string | null;
+    stage?: string | null;
+    subsetTables?: string[];
+    target: "SNOWFLAKE" | "BIGQUERY" | "DATABRICKS" | "REDSHIFT";
+    uriPrefix?: string | null;
+  };
+  WarehouseDdlResponse: {
+    fileName: string;
+    sqlScript: string;
+    statementsByTable: Record<string, unknown>;
+    tableCount: number;
+    target: "SNOWFLAKE" | "BIGQUERY" | "DATABRICKS" | "REDSHIFT";
+  };
   WebhookDeliveryView: {
     attempts: number;
     createdAt: string;
@@ -926,6 +1034,21 @@ export interface ApiSchemas {
     targetUrl: string;
     updatedAt?: string;
     webhookId: string;
+  };
+  WorkspaceMetadataResponse: {
+    allowProjectDelete?: boolean;
+    authMode?: string;
+    correlatedGroupTypes?: string[];
+    dialects: string[];
+    exportFormats: ("JDBC" | "SQL" | "CSV" | "JSON" | "NDJSON" | "PARQUET" | "DELTA" | "CDC_DEBEZIUM" | "DOCUMENT_NDJSON" | "ELASTICSEARCH_BULK")[];
+    fakerPresets?: string[];
+    generatorTypes?: string[];
+    pluginExportFormats?: string[];
+    storageEngine?: string;
+    storageMode?: string;
+    supportedSchemaImportFormats: ("SQL_DDL" | "DBT_MANIFEST" | "FLYWAY_SQL" | "LIQUIBASE_CHANGELOG")[];
+    tableModes?: string[];
+    warehouseTargets: ("SNOWFLAKE" | "BIGQUERY" | "DATABRICKS" | "REDSHIFT")[];
   };
 }
 
@@ -1018,7 +1141,7 @@ export interface ApiPaths {
   '/api/metadata': {
     get: {
       responses: {
-        200: Record<string, unknown>;
+        200: ApiSchemas['WorkspaceMetadataResponse'];
       };
     };
   };
@@ -1849,6 +1972,18 @@ export interface ApiPaths {
       requestBody: ApiSchemas['LiveViewsIntrospectRequest'];
       responses: {
         200: ApiSchemas['LiveViewsIntrospectResponse'];
+        403: ApiSchemas['ProblemDetail'];
+        422: ApiSchemas['ProblemDetail'];
+      };
+    };
+  };
+  '/api/v1/projects/{project}/warehouse-ddl': {
+    post: {
+      pathParams: { project: string };
+      requestBody: ApiSchemas['WarehouseDdlRequest'];
+      responses: {
+        200: ApiSchemas['WarehouseDdlResponse'];
+        400: ApiSchemas['ProblemDetail'];
         403: ApiSchemas['ProblemDetail'];
         422: ApiSchemas['ProblemDetail'];
       };

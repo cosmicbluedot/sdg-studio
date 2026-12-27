@@ -1,5 +1,6 @@
 import { notifications } from '@mantine/notifications';
 import { lazy, Suspense } from 'react';
+import type { LiveDbController } from '../../hooks/useLiveDbModal';
 import { useRuleCompileModal } from '../../hooks/useRuleCompileModal';
 import {
   type AuthMeResponse,
@@ -58,30 +59,6 @@ const RuleCompileDiffModal = lazy(() =>
   import('../modals/RuleCompileDiffModal').then((m) => ({ default: m.RuleCompileDiffModal }))
 );
 
-interface LiveDbController {
-  opened: boolean;
-  setOpened: (v: boolean) => void;
-  targetDs?: string;
-  url: string;
-  setUrl: (v: string) => void;
-  user: string;
-  setUser: (v: string) => void;
-  pass: string;
-  setPass: (v: string) => void;
-  schemas: string;
-  setSchemas: (v: string) => void;
-  discoveredSchemas: string[];
-  discoveredTables: string[];
-  setDiscoveredTables: (v: string[]) => void;
-  selectedTables: string[];
-  setSelectedTables: (v: string[]) => void;
-  discovering: boolean;
-  busy: boolean;
-  discoverSchemasAction: () => void;
-  discoverTablesAction: () => Promise<void>;
-  runAction: (mode: 'test' | 'introspect' | 'profile') => void;
-}
-
 export interface WorkspaceDialogsProps {
   activeWs: string | null;
   section: NavSection;
@@ -119,10 +96,10 @@ export interface WorkspaceDialogsProps {
   ddlPasteName: string;
   ddlPasteSql: string;
   onCloseDdl: () => void;
-  onDropDdlFiles: (files: File[]) => void;
+  onDropDdlFiles: (files: File[], relativePath?: string) => void;
   onDdlPasteNameChange: (v: string) => void;
   onDdlPasteSqlChange: (v: string) => void;
-  onPasteDdlSubmit: () => void;
+  onPasteDdlSubmit: (relativePath?: string) => void;
   liveDb: LiveDbController;
   diffOpen: boolean;
   onCloseDiff: () => void;

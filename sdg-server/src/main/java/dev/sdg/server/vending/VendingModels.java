@@ -1,5 +1,6 @@
 package dev.sdg.server.vending;
 
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.exporters.BulkLoadMode;
 
@@ -141,11 +142,19 @@ public final class VendingModels {
             String jdbcUrl,
             String username,
             String password,
-            DialectType dialect,
+            DialectId dialect,
             Boolean allowProdOverride,
             BulkLoadMode bulkLoadMode,
             Boolean allowLocalInfile
-    ) {}
+    ) {
+        public EphemeralJdbcTarget(
+                String jdbcUrl, String username, String password, DialectType dialect,
+                Boolean allowProdOverride, BulkLoadMode bulkLoadMode, Boolean allowLocalInfile
+        ) {
+            this(jdbcUrl, username, password, dialect != null ? DialectId.from(dialect) : null,
+                    allowProdOverride, bulkLoadMode, allowLocalInfile);
+        }
+    }
 
     public record VendRequest(
             Integer rowsPerTable,

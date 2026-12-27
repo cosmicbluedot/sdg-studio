@@ -83,7 +83,7 @@ class AuditChainAndSiemTest {
         assertThat(ocsfArr.get(1).path("unmapped").path("seq_no").asLong()).isEqualTo(2L);
 
         String cef = AuditSiemFormatter.formatExport("cef", entries, MAPPER);
-        assertThat(cef).contains("CEF:0|SDG Studio|sdg-server|0.10.0|ACCESS_DENIED|");
+        assertThat(cef).contains("CEF:0|SDG Studio|sdg-server|0.11.0|ACCESS_DENIED|");
         assertThat(cef).contains("cs1Label=seqNo cs1=2");
 
         // Tamper detection: corrupt checkpoint signature -> invalid at seq 2

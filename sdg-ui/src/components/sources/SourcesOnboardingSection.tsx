@@ -114,8 +114,8 @@ export function Day0OnboardingGrid({
                   Upload DDL
                 </Text>
                 <Text size="xs" c="dimmed">
-                  Drop or paste <code>.sql</code> files to parse tables, primary keys, foreign keys, and check
-                  constraints locally.
+                  Drop or paste <code>.sql</code>, <code>dbt manifest.json</code>, Flyway, or Liquibase files to parse
+                  tables, keys, and constraints locally.
                 </Text>
               </Stack>
               <Button
@@ -141,7 +141,8 @@ export function Day0OnboardingGrid({
                   Introspect Live DB
                 </Text>
                 <Text size="xs" c="dimmed">
-                  Connect over JDBC to snapshot PostgreSQL, Oracle, SQL Server, MySQL, or DB2 schemas directly.
+                  Connect over JDBC to snapshot PostgreSQL, MariaDB, CockroachDB, DuckDB, ClickHouse, Oracle, SQL
+                  Server, MySQL, or DB2 schemas.
                 </Text>
               </Stack>
               <Button

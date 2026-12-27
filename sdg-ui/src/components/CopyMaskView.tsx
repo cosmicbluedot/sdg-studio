@@ -271,6 +271,7 @@ export function CopyMaskView({
                 masking={wf.masking}
                 creds={wf.creds}
                 formats={wf.formats}
+                pluginFormats={wf.pluginFormats}
                 maskSecret={wf.maskSecret}
                 allowProdOverride={wf.allowProdOverride}
                 allowSameDatabase={wf.allowSameDatabase}
@@ -290,6 +291,7 @@ export function CopyMaskView({
                 onUpdateCreds={wf.updateCreds}
                 onUpdateMasking={wf.updateMasking}
                 onFormatsChange={wf.setFormats}
+                onPluginFormatsChange={wf.setPluginFormats}
                 onMaskSecretChange={wf.setMaskSecret}
                 onAllowProdOverrideChange={wf.setAllowProdOverride}
                 onAllowSameDatabaseChange={wf.setAllowSameDatabase}

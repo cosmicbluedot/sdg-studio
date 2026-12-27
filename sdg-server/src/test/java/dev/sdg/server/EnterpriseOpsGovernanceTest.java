@@ -337,34 +337,51 @@ class EnterpriseOpsGovernanceTest {
                     .doesNotContain("db.example:5432");
 
             // CopyMaskOrchestrator wires executionMode, resume, incrementalColumn, since to JdbcCopyAndMaskRunner
-            String srcUrl = "jdbc:h2:mem:cm_src_" + UUID.randomUUID().toString().replace("-", "")
-                    + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
-            try (Connection c = DriverManager.getConnection(srcUrl, "sa", "");
-                 Statement st = c.createStatement()) {
-                st.execute("CREATE SCHEMA IF NOT EXISTS \"public\"");
-                st.execute("CREATE TABLE \"public\".\"items\" (\"id\" INT PRIMARY KEY, \"updated_at\" VARCHAR(32), \"email\" VARCHAR(80))");
-                st.execute("INSERT INTO \"public\".\"items\" VALUES (1, '2026-01-01', 'a@b.c'), (2, '2026-01-05', 'd@e.f')");
-            }
-            wsService.uploadDdl("ops-ws", "schema.sql",
-                    "CREATE TABLE items (id INT PRIMARY KEY, updated_at VARCHAR(32), email VARCHAR(80));", null);
+            String opsDbName = "h2ops_" + UUID.randomUUID().toString().replace("-", "");
+            String srcUrl = "jdbc:postgresql://127.0.0.1:5432/" + opsDbName;
+            java.sql.Driver h2 = DriverManager.getDriver("jdbc:h2:mem:probe");
+            java.sql.Driver opsBridge = new java.sql.Driver() {
+                @Override public Connection connect(String url, java.util.Properties info) throws java.sql.SQLException {
+                    return acceptsURL(url) ? h2.connect("jdbc:h2:mem:" + opsDbName + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1", info) : null;
+                }
+                @Override public boolean acceptsURL(String url) { return srcUrl.equals(url); }
+                @Override public java.sql.DriverPropertyInfo[] getPropertyInfo(String url, java.util.Properties info) { return new java.sql.DriverPropertyInfo[0]; }
+                @Override public int getMajorVersion() { return 1; }
+                @Override public int getMinorVersion() { return 0; }
+                @Override public boolean jdbcCompliant() { return false; }
+                @Override public java.util.logging.Logger getParentLogger() throws java.sql.SQLFeatureNotSupportedException { throw new java.sql.SQLFeatureNotSupportedException(); }
+            };
+            DriverManager.registerDriver(opsBridge);
             RunEventBroadcaster broadcaster = new RunEventBroadcaster(backend, backend.runStore(), _ -> {}, props, secrets);
             try {
-                CopyMaskOrchestrator cmOrch = new CopyMaskOrchestrator(
-                        wsService, backend.runStore(), broadcaster, props, secrets, authz, backend);
-                ProjectConfig cfg = wsService.getConfig("ops-ws");
-                RunRecord rec = new RunRecord("mask-v10-1", "ops-ws", List.of(ExportFormat.SQL),
-                        backend.runStore().allocateOutputDir("ops-ws", "mask-v10-1"));
-                ApiDtos.CopyMaskRequest cmReq = new ApiDtos.CopyMaskRequest(
-                        null, srcUrl, "sa", "", DialectType.POSTGRESQL, null, null, null, null, true, false,
-                        MaskingConfig.FkHandlingMode.FK_COHERENT, false, true, List.of(ExportFormat.SQL),
-                        1L, null, 100, 100, 1, null, null, null,
-                        Map.of("items", Map.of("email", dev.sdg.core.generator.DataMasker.MaskStrategy.EMAIL)),
-                        null, null, null, false, false,
-                        SubsetConfig.SubsetExecutionMode.OUT_OF_CORE, false, null, "updated_at", "2026-01-03",
-                        false, null, 0);
-                var summary = cmOrch.execute(rec, cfg, cmReq);
-                assertThat(summary.totalRowsCopied()).isEqualTo(1L);
-                assertThat(cpStore.findLatestCompleted("public.items")).isPresent();
+                try {
+                    try (Connection c = DriverManager.getConnection(srcUrl, "sa", "");
+                         Statement st = c.createStatement()) {
+                        st.execute("CREATE SCHEMA IF NOT EXISTS \"public\"");
+                        st.execute("CREATE TABLE \"public\".\"items\" (\"id\" INT PRIMARY KEY, \"updated_at\" VARCHAR(32), \"email\" VARCHAR(80))");
+                        st.execute("INSERT INTO \"public\".\"items\" VALUES (1, '2026-01-01', 'a@b.c'), (2, '2026-01-05', 'd@e.f')");
+                    }
+                    wsService.uploadDdl("ops-ws", "schema.sql",
+                            "CREATE TABLE items (id INT PRIMARY KEY, updated_at VARCHAR(32), email VARCHAR(80));", null);
+                    CopyMaskOrchestrator cmOrch = new CopyMaskOrchestrator(
+                            wsService, backend.runStore(), broadcaster, props, secrets, authz, backend);
+                    ProjectConfig cfg = wsService.getConfig("ops-ws");
+                    RunRecord rec = new RunRecord("mask-v10-1", "ops-ws", List.of(ExportFormat.SQL),
+                            backend.runStore().allocateOutputDir("ops-ws", "mask-v10-1"));
+                    ApiDtos.CopyMaskRequest cmReq = new ApiDtos.CopyMaskRequest(
+                            null, srcUrl, "sa", "", DialectType.POSTGRESQL, null, null, null, null, true, false,
+                            MaskingConfig.FkHandlingMode.FK_COHERENT, false, true, List.of(ExportFormat.SQL),
+                            1L, null, 100, 100, 1, null, null, null,
+                            Map.of("items", Map.of("email", dev.sdg.core.generator.DataMasker.MaskStrategy.EMAIL)),
+                            null, null, null, false, false,
+                            SubsetConfig.SubsetExecutionMode.OUT_OF_CORE, false, null, "updated_at", "2026-01-03",
+                            false, null, 0);
+                    var summary = cmOrch.execute(rec, cfg, cmReq);
+                    assertThat(summary.totalRowsCopied()).isEqualTo(1L);
+                    assertThat(cpStore.findLatestCompleted("public.items")).isPresent();
+                } finally {
+                    DriverManager.deregisterDriver(opsBridge);
+                }
 
                 // AdminOps exports (ocsf & json) + dry-run GC + SupportBundleService edge scrubbers
                 assertThat(controller.exportAuditLogs("ocsf", "2020-01-01T00:00:00Z", 25).getBody()).contains("\"class_uid\"");

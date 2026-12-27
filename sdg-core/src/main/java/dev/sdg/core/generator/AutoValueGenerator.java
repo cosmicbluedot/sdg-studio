@@ -2,16 +2,23 @@ package dev.sdg.core.generator;
 
 import dev.sdg.core.config.ColumnRuleConfig;
 import dev.sdg.core.config.GeneratorType;
+import dev.sdg.core.plugin.CustomRuleProvider;
+import dev.sdg.core.plugin.PluginRegistry;
 import dev.sdg.core.schema.CheckConstraintDef;
 import dev.sdg.core.schema.ColumnDef;
+import dev.sdg.core.schema.ColumnTypeSpec;
 import dev.sdg.core.schema.LogicalType;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -25,6 +32,22 @@ final class AutoValueGenerator {
     private static final String ALPHANUM_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
     private AutoValueGenerator() {}
+
+    static Object generateCustom(ValueGenerationContext ctx) {
+        String customType = ctx.rule() != null ? ctx.rule().getCustomRuleType() : null;
+        CustomRuleProvider provider = PluginRegistry.findCustomRuleProvider(customType)
+                .orElseThrow(() -> new IllegalStateException("No CustomRuleProvider registered for: " + customType));
+        Map<String, Object> params = ctx.rule().getCustomRuleParams() != null
+                ? ctx.rule().getCustomRuleParams() : Map.of();
+        Map<String, Object> rowValues = ctx.currentRow() != null ? ctx.currentRow() : Map.of();
+        Object raw = provider.generateValue(params, rowValues, ctx.rng().nextLong());
+        LogicalType lt = ctx.column().logicalType();
+        if (raw == null || lt == LogicalType.ARRAY || lt == LogicalType.STRUCT || lt == LogicalType.VECTOR
+                || raw instanceof Collection<?> || raw instanceof Map<?, ?> || raw instanceof float[]) {
+            return raw;
+        }
+        return DistributionSampler.coerceValue(raw, ctx.column(), ctx.referenceDateTime());
+    }
 
     static Object generate(ValueGenerationContext ctx, ValueGeneratorStrategy rangeStrategy) {
         var table = ctx.table();
@@ -136,6 +159,72 @@ final class AutoValueGenerator {
                 int maxLen = Math.min(column.effectiveMaxLength(20), 24);
                 int len = Math.max(1, Math.min(maxLen, 8));
                 yield DistributionSampler.randomChars(ALPHANUM, len, rng);
+            }
+            case ARRAY, STRUCT, VECTOR -> generateComplexFallback(column, rowIndex, rng);
+        };
+    }
+
+    static Object generateComplexFallback(ColumnDef column, long rowIndex, java.util.random.RandomGenerator rng) {
+        ColumnTypeSpec spec = column.effectiveTypeSpec();
+        return switch (column.logicalType()) {
+            case ARRAY -> generateArray(spec.elementType(), rowIndex, rng);
+            case STRUCT -> generateStruct(spec.fields(), rowIndex, rng);
+            case VECTOR -> generateVector(spec.vectorDimensions(), rng);
+            default -> fallbackByLogicalType(column, rowIndex, rng);
+        };
+    }
+
+    private static List<Object> generateArray(
+            ColumnTypeSpec elementType, long rowIndex, java.util.random.RandomGenerator rng
+    ) {
+        int count = 1 + rng.nextInt(4);
+        List<Object> list = new ArrayList<>(count);
+        ColumnTypeSpec elem = elementType != null ? elementType : ColumnTypeSpec.scalar(LogicalType.STRING);
+        for (int i = 0; i < count; i++) {
+            list.add(generateFromTypeSpec(elem, rowIndex + i, rng));
+        }
+        return list;
+    }
+
+    private static Map<String, Object> generateStruct(
+            List<ColumnTypeSpec.StructField> fields, long rowIndex, java.util.random.RandomGenerator rng
+    ) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        if (fields == null || fields.isEmpty()) {
+            map.put("id", rowIndex + 1);
+            map.put("label", "item-" + (rowIndex + 1));
+            return map;
+        }
+        for (ColumnTypeSpec.StructField f : fields) {
+            map.put(f.name(), generateFromTypeSpec(f.type(), rowIndex, rng));
+        }
+        return map;
+    }
+
+    private static List<Float> generateVector(Integer dimensions, java.util.random.RandomGenerator rng) {
+        int dims = (dimensions != null && dimensions > 0) ? dimensions : 128;
+        List<Float> vec = new ArrayList<>(dims);
+        for (int i = 0; i < dims; i++) {
+            float val = Math.round((rng.nextFloat() * 2.0f - 1.0f) * 10_000.0f) / 10_000.0f;
+            vec.add(val);
+        }
+        return vec;
+    }
+
+    private static Object generateFromTypeSpec(
+            ColumnTypeSpec spec, long rowIndex, java.util.random.RandomGenerator rng
+    ) {
+        if (spec == null) {
+            return DistributionSampler.randomChars(ALPHANUM, 6, rng);
+        }
+        return switch (spec.kind()) {
+            case ARRAY -> generateArray(spec.elementType(), rowIndex, rng);
+            case STRUCT -> generateStruct(spec.fields(), rowIndex, rng);
+            case VECTOR -> generateVector(spec.vectorDimensions(), rng);
+            case JSONB -> "{\"seq\":" + (rowIndex + 1) + "}";
+            case SCALAR -> {
+                LogicalType lt = spec.scalarType() != null ? spec.scalarType() : LogicalType.STRING;
+                yield fallbackByLogicalType(ColumnDef.builder("elem", lt).build(), rowIndex, rng);
             }
         };
     }

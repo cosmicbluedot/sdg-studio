@@ -152,6 +152,13 @@ export function ColumnLedgerTable({
                     <Text size="xs" ff="monospace" c="dimmed">
                       {formatSqlType(col)}
                     </Text>
+                    {col.typeSpec && col.typeSpec.kind !== 'SCALAR' && (
+                      <Badge size="xs" variant="light" color="indigo">
+                        {col.typeSpec.kind === 'VECTOR' && col.typeSpec.vectorDimensions
+                          ? `VECTOR(${col.typeSpec.vectorDimensions})`
+                          : col.typeSpec.kind}
+                      </Badge>
+                    )}
                     {!col.nullable && (
                       <Badge size="xs" variant="outline" color="gray">
                         NOT NULL

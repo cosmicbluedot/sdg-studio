@@ -1,0 +1,4 @@
+dev.sdg.core.dialect.MariaDbDialect
+dev.sdg.core.dialect.CockroachDbDialect
+dev.sdg.core.dialect.DuckDbDialect
+dev.sdg.core.dialect.ClickHouseDialect

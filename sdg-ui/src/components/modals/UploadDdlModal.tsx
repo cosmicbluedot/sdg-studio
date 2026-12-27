@@ -1,9 +1,43 @@
 import '@mantine/dropzone/styles.css';
-import { Button, Group, Stack, Text, Textarea, TextInput } from '@mantine/core';
-import { Dropzone } from '@mantine/dropzone';
+import { Button, Group, SegmentedControl, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { Upload } from 'lucide-react';
+import { Dropzone } from '@mantine/dropzone';
 import { useState } from 'react';
 import { StudioDrawer } from '../ui';
+
+type ImportKind = 'AUTO' | 'SQL_DDL' | 'DBT_MANIFEST' | 'FLYWAY_SQL' | 'LIQUIBASE_CHANGELOG';
+
+const IMPORT_FORMAT_OPTIONS: { value: ImportKind; label: string }[] = [
+  { value: 'AUTO', label: 'Auto' },
+  { value: 'SQL_DDL', label: 'SQL DDL' },
+  { value: 'DBT_MANIFEST', label: 'dbt manifest' },
+  { value: 'FLYWAY_SQL', label: 'Flyway SQL' },
+  { value: 'LIQUIBASE_CHANGELOG', label: 'Liquibase' },
+];
+
+const DEFAULT_FILENAME_BY_KIND: Record<ImportKind, string> = {
+  AUTO: 'schema.sql',
+  SQL_DDL: 'schema.sql',
+  DBT_MANIFEST: 'manifest.json',
+  FLYWAY_SQL: 'V1__init.sql',
+  LIQUIBASE_CHANGELOG: 'changelog.xml',
+};
+
+const PLACEHOLDER_BY_KIND: Record<ImportKind, string> = {
+  AUTO: 'CREATE TABLE CORE.MEMBER ( ... );',
+  SQL_DDL: 'CREATE TABLE CORE.MEMBER ( ID BIGINT PRIMARY KEY );',
+  DBT_MANIFEST: '{ "nodes": { "model.analytics.orders": { "name": "orders", "columns": { ... } } } }',
+  FLYWAY_SQL: '-- V1__create_orders.sql\nCREATE TABLE orders ( id BIGINT PRIMARY KEY );',
+  LIQUIBASE_CHANGELOG:
+    '<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog">\n  <include file="changelogs/01-users.sql"/>\n</databaseChangeLog>',
+};
+
+function hasUnsafeRelativePath(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/') || trimmed.includes('\\') || /^[A-Za-z]:/.test(trimmed)) return true;
+  return trimmed.split('/').some((seg) => seg === '..' || seg === '.');
+}
 
 interface UploadDdlModalProps {
   opened: boolean;
@@ -12,14 +46,15 @@ interface UploadDdlModalProps {
   pasteSql: string;
   submitting?: boolean;
   onClose: () => void;
-  onDropFiles: (files: File[]) => void;
+  onDropFiles: (files: File[], relativePath?: string) => void;
   onPasteNameChange: (val: string) => void;
   onPasteSqlChange: (val: string) => void;
-  onPasteSubmit: () => void | Promise<void>;
+  onPasteSubmit: (relativePath?: string) => void | Promise<void>;
 }
 
 /**
- * Lazy-loaded DDL upload & paste drawer so `@mantine/dropzone` (~65 kB) is deferred until opened.
+ * Lazy-loaded schema upload & paste drawer supporting SQL DDL, dbt manifest.json, Flyway SQL,
+ * and Liquibase XML/YAML changelogs (`@mantine/dropzone` is deferred until opened).
  */
 export function UploadDdlModal({
   opened,
@@ -35,20 +70,35 @@ export function UploadDdlModal({
 }: UploadDdlModalProps) {
   const [localSubmitting, setLocalSubmitting] = useState(false);
   const [localDropping, setLocalDropping] = useState(false);
+  const [importKind, setImportKind] = useState<ImportKind>('AUTO');
+  const [relativePath, setRelativePath] = useState('');
+
+  const pathInvalid = hasUnsafeRelativePath(relativePath);
+  const cleanRelativePath = relativePath.trim().replace(/^\/+|\/+$/g, '') || undefined;
+
+  function handleKindChange(next: ImportKind) {
+    setImportKind(next);
+    const defaultNames = new Set(Object.values(DEFAULT_FILENAME_BY_KIND));
+    if (!pasteName.trim() || defaultNames.has(pasteName.trim()) || pasteName.endsWith('.sql')) {
+      onPasteNameChange(DEFAULT_FILENAME_BY_KIND[next]);
+    }
+  }
 
   async function handleSubmit() {
+    if (pathInvalid) return;
     setLocalSubmitting(true);
     try {
-      await onPasteSubmit();
+      await onPasteSubmit(cleanRelativePath);
     } finally {
       setLocalSubmitting(false);
     }
   }
 
   function handleDrop(files: File[]) {
+    if (pathInvalid) return;
     setLocalDropping(true);
     try {
-      onDropFiles(files);
+      onDropFiles(files, cleanRelativePath);
     } finally {
       setLocalDropping(false);
     }
@@ -62,6 +112,7 @@ export function UploadDdlModal({
       onClose={onClose}
       tier="narrow"
       title={`Upload or Paste SQL DDL${targetDs ? ` (${targetDs})` : ''}`}
+      subtitle="Supports SQL DDL, dbt manifest.json, Flyway V*__*.sql, and Liquibase XML/YAML changelogs."
       icon={<Upload size={16} aria-hidden="true" />}
       footer={
         <>
@@ -72,7 +123,7 @@ export function UploadDdlModal({
             size="xs"
             color="indigo"
             loading={busy}
-            disabled={!pasteSql.trim() || localDropping}
+            disabled={!pasteSql.trim() || localDropping || pathInvalid}
             onClick={() => void handleSubmit()}
           >
             Parse &amp; Save DDL
@@ -81,19 +132,53 @@ export function UploadDdlModal({
       }
     >
       <Stack gap="md">
-        <Dropzone onDrop={handleDrop} loading={localDropping} accept={['text/plain', '.sql']}>
+        <Stack gap={4}>
+          <Text size="xs" fw={600}>
+            Schema Import Format
+          </Text>
+          <SegmentedControl
+            size="xs"
+            aria-label="Schema Import Format"
+            value={importKind}
+            onChange={(v) => handleKindChange(v as ImportKind)}
+            data={IMPORT_FORMAT_OPTIONS}
+          />
+        </Stack>
+
+        <Dropzone
+          onDrop={handleDrop}
+          loading={localDropping}
+          accept={{
+            'text/plain': ['.sql'],
+            'application/json': ['.json'],
+            'application/xml': ['.xml'],
+            'text/xml': ['.xml'],
+            'application/x-yaml': ['.yaml', '.yml'],
+            'text/yaml': ['.yaml', '.yml'],
+          }}
+        >
           <Group justify="center" gap="md" mih={90} style={{ pointerEvents: 'none' }}>
             <Upload size={26} aria-hidden="true" />
             <div>
               <Text size="sm" fw={600}>
-                Drop DBeaver / SQL DDL files here or click to browse
+                Drop SQL, dbt manifest.json, Flyway, or Liquibase files
               </Text>
               <Text size="xs" c="dimmed">
-                Supports DB2 z/OS, DB2 LUW, SQL Server, PostgreSQL, MySQL, and Oracle DDLs
+                Supports .sql, .json (dbt), .xml, .yaml, .yml across all built-in &amp; plugin dialects
               </Text>
             </div>
           </Group>
         </Dropzone>
+
+        <TextInput
+          size="xs"
+          label="Relative asset path (optional, for Liquibase includes)"
+          placeholder="changelogs/01-users.sql or changelogs"
+          description="Preserves subdirectories under ddls/ for Liquibase <include> assets."
+          error={pathInvalid ? 'Use a relative path without leading / or .. segments.' : undefined}
+          value={relativePath}
+          onChange={(e) => setRelativePath(e.currentTarget.value)}
+        />
 
         <TextInput
           size="xs"
@@ -103,10 +188,10 @@ export function UploadDdlModal({
         />
         <Textarea
           size="xs"
-          label="SQL DDL Statements"
+          label="Schema Definition (SQL / JSON / XML / YAML)"
           minRows={8}
           ff="monospace"
-          placeholder="CREATE TABLE CORE.MEMBER ( ... );"
+          placeholder={PLACEHOLDER_BY_KIND[importKind]}
           value={pasteSql}
           onChange={(e) => onPasteSqlChange(e.currentTarget.value)}
         />

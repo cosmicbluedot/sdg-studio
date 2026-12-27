@@ -7,8 +7,9 @@ import dev.sdg.core.config.DataSourceConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
 import dev.sdg.core.config.ValidationIssue;
-import dev.sdg.core.dialect.DialectType;
-import dev.sdg.core.parser.DdlSchemaParser;
+import dev.sdg.core.dialect.DialectId;
+import dev.sdg.core.dialect.DialectRegistry;
+import dev.sdg.core.parser.SchemaInputDetector;
 import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.schema.ColumnDef;
@@ -44,7 +45,6 @@ final class McpToolExecutor {
 
     private final McpWorkspaceJail jail;
     private final ProjectConfigLoader configLoader = new ProjectConfigLoader();
-    private final DdlSchemaParser ddlParser = new DdlSchemaParser();
     private final RuleNlCompiler ruleCompiler = new RuleNlCompiler();
     private final LocalSliceVendor localVendor = new LocalSliceVendor();
 
@@ -124,7 +124,7 @@ final class McpToolExecutor {
             tables.add(new SchemaTableInfo(
                     t.id().qualifiedName(), t.id().schema(), t.id().name(), t.primaryKeyColumns(), cols, fks));
         }
-        return new InspectSchemaOutput(ws.schema().dialect().name(), tables.size(), tables);
+        return new InspectSchemaOutput(ws.schema().dialectId().id(), tables.size(), tables);
     }
 
     private CompileRuleOutput compileRule(Map<String, Object> args) throws IOException {
@@ -187,7 +187,7 @@ final class McpToolExecutor {
     ) throws IOException {
         String projectPathStr = optionalString(args, "projectPath");
         List<String> ddlPathStrings = optionalStringList(args, "ddlPaths");
-        DialectType dialectOverride = parseOptionalDialect(optionalString(args, "dialect"));
+        DialectId dialectOverride = parseOptionalDialect(optionalString(args, "dialect"));
 
         if (projectPathStr == null && requireProject) {
             projectPathStr = "sdg-project.yaml";
@@ -206,8 +206,8 @@ final class McpToolExecutor {
 
         if (projectPathStr == null) {
             List<Path> jailedDdls = resolveExplicitDdls(ddlPathStrings);
-            DialectType effective = dialectOverride != null ? dialectOverride : DialectType.GENERIC;
-            SchemaModel schema = ddlParser.parseFiles(jailedDdls, effective);
+            DialectId effective = dialectOverride != null ? dialectOverride : DialectId.GENERIC;
+            SchemaModel schema = SchemaInputDetector.parse(jailedDdls, effective);
             return new LoadedWorkspace(null, jail.workspaceRoot(), null, schema);
         }
 
@@ -220,14 +220,12 @@ final class McpToolExecutor {
         }
 
         List<Path> configDdls = jail.validateProjectConfigAndCollectDdls(cfg, configDir, !ddlPathStrings.isEmpty());
-        DialectType baseDialect = dialectOverride != null
-                ? dialectOverride
-                : (cfg.getDialect() != null ? cfg.getDialect() : DialectType.GENERIC);
+        DialectId baseDialect = dialectOverride != null ? dialectOverride : cfg.getDialectId();
 
         SchemaModel rawSchema;
         if (!ddlPathStrings.isEmpty()) {
             List<Path> explicitDdls = resolveExplicitDdls(ddlPathStrings);
-            rawSchema = ddlParser.parseFiles(explicitDdls, baseDialect);
+            rawSchema = SchemaInputDetector.parse(explicitDdls, baseDialect);
         } else if (cfg.getDataSources() != null && !cfg.getDataSources().isEmpty()) {
             Map<String, SchemaModel> byDs = new LinkedHashMap<>();
             for (DataSourceConfig ds : cfg.getDataSources()) {
@@ -238,14 +236,14 @@ final class McpToolExecutor {
                         dsDdls.add(jail.resolveExistingFile(configDir, rel, "dataSources.ddlFiles"));
                     }
                 }
-                DialectType dsDialect = ds.getDialect() != null ? ds.getDialect() : baseDialect;
+                DialectId dsDialect = ds.getDialectId() != null ? ds.getDialectId() : baseDialect;
                 byDs.put(ds.getId(), dsDdls.isEmpty()
                         ? new SchemaModel(dsDialect, List.of())
-                        : ddlParser.parseFiles(dsDdls, dsDialect));
+                        : SchemaInputDetector.parse(dsDdls, dsDialect));
             }
             rawSchema = SchemaModel.merge(baseDialect, byDs);
         } else if (!configDdls.isEmpty()) {
-            rawSchema = ddlParser.parseFiles(configDdls, baseDialect);
+            rawSchema = SchemaInputDetector.parse(configDdls, baseDialect);
         } else {
             throw new McpJailException(McpWorkspaceJail.INVALID_PARAMS,
                     "No DDL files found for project configuration: " + projectPathStr);
@@ -355,10 +353,14 @@ final class McpToolExecutor {
         throw new McpJailException(McpWorkspaceJail.INVALID_PARAMS, "Parameter '" + key + "' must be an integer.");
     }
 
-    private static DialectType parseOptionalDialect(String raw) {
+    private static DialectId parseOptionalDialect(String raw) {
         if (raw == null || raw.isBlank()) return null;
         try {
-            return DialectType.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+            DialectId id = DialectId.of(raw);
+            if (!DialectRegistry.registeredIds().contains(id.id())) {
+                throw new McpJailException(McpWorkspaceJail.INVALID_PARAMS, "Unsupported dialect: " + raw);
+            }
+            return id;
         } catch (IllegalArgumentException ex) {
             throw new McpJailException(McpWorkspaceJail.INVALID_PARAMS, "Unsupported dialect: " + raw);
         }

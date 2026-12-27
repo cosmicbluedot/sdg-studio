@@ -251,6 +251,7 @@ export function buildDryRunPreviewRequest({
 }
 
 export interface StartMigrationRequestParams extends DryRunRequestParams {
+  pluginFormats?: string[];
   allowProdOverride: boolean;
   allowSameDatabase: boolean;
   bulkLoadMode: 'AUTO' | 'NATIVE_ONLY' | 'JDBC_BATCH';
@@ -264,6 +265,7 @@ export function buildStartMigrationRequest({
   multiDataSource,
   creds,
   formats,
+  pluginFormats,
   masking,
   config,
   maskSecret,
@@ -293,6 +295,7 @@ export function buildStartMigrationRequest({
       revalidateConstraints: Boolean(masking.revalidateConstraints),
       preserveSourceIds: masking.preserveSourceIds ?? true,
       formats,
+      pluginFormats: pluginFormats && pluginFormats.length > 0 ? pluginFormats : undefined,
       seed: masking.seed ?? config.seed,
       maskSecret: maskSecret || undefined,
       maxRowsPerTable: masking.defaultMaxRowsPerTable ?? 5000,
@@ -315,12 +318,13 @@ export function buildStartMigrationRequest({
 export function validateMigrationLaunch(
   creds: SessionCreds,
   formats: ExportFormat[],
-  policyReport?: PiiPolicyReport | null
+  policyReport?: PiiPolicyReport | null,
+  pluginFormats?: string[]
 ): { title: string; message: string } | null {
   if (!creds.sourceUrl.trim()) {
     return { title: 'Source JDBC URL required', message: 'Enter a Source JDBC URL in Step 1.' };
   }
-  if (formats.length === 0) {
+  if (formats.length === 0 && (pluginFormats?.length ?? 0) === 0) {
     return { title: 'Select Output Format', message: 'Pick at least one output format.' };
   }
   if (formats.includes('JDBC') && !creds.targetUrl.trim()) {

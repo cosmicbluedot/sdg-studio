@@ -25,7 +25,9 @@ import dev.sdg.server.storage.FilesystemRunStore;
 import dev.sdg.server.storage.FilesystemWorkspaceStore;
 import dev.sdg.server.storage.LoggingAuditStore;
 import dev.sdg.server.storage.RunRecord;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,8 +37,14 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.Driver;
 import java.sql.DriverManager;
+import java.sql.DriverPropertyInfo;
+import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Statement;
+import java.util.Properties;
+import java.util.logging.Logger;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -66,6 +74,23 @@ class CopyMaskPolicyGateTest {
                 CONSTRAINT FK_ORD_CUST FOREIGN KEY (CUSTOMER_ID) REFERENCES CUSTOMERS (ID)
             );
             """;
+
+    private static H2PgBridgeDriver bridgeDriver;
+
+    @BeforeAll
+    static void registerBridgeDriver() throws SQLException {
+        Driver h2Driver = DriverManager.getDriver("jdbc:h2:mem:probe");
+        bridgeDriver = new H2PgBridgeDriver(h2Driver);
+        DriverManager.registerDriver(bridgeDriver);
+    }
+
+    @AfterAll
+    static void deregisterBridgeDriver() throws SQLException {
+        if (bridgeDriver != null) {
+            DriverManager.deregisterDriver(bridgeDriver);
+            bridgeDriver = null;
+        }
+    }
 
     @TempDir
     Path tempDir;
@@ -259,8 +284,8 @@ class CopyMaskPolicyGateTest {
                 .isInstanceOf(ProductionGuard.ProductionSafetyException.class)
                 .hasMessageContaining("protected production pattern");
 
-        // With explicit allowProdOverride=true on an H2 URL matching "prod" in DB name, ProductionGuard allows execution
-        String overrideTgtUrl = "jdbc:h2:mem:prod_override_" + UUID.randomUUID().toString().replace("-", "") + ";DB_CLOSE_DELAY=-1";
+        // With explicit allowProdOverride=true on an H2 bridge URL matching "prod" in DB name, ProductionGuard allows execution
+        String overrideTgtUrl = freshH2Url("prod_override");
         try (Connection c = DriverManager.getConnection(overrideTgtUrl, "sa", "");
              Statement st = c.createStatement()) {
             st.execute(SCHEMA_DDL);
@@ -309,7 +334,30 @@ class CopyMaskPolicyGateTest {
     }
 
     private static String freshH2Url(String prefix) {
-        return "jdbc:h2:mem:pg_" + prefix + "_" + UUID.randomUUID().toString().replace("-", "") + ";DB_CLOSE_DELAY=-1";
+        return H2PgBridgeDriver.PREFIX + prefix + "_" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    private static final class H2PgBridgeDriver implements Driver {
+        static final String PREFIX = "jdbc:db2://127.0.0.1:50000/h2pg_";
+        private final Driver h2Driver;
+
+        H2PgBridgeDriver(Driver h2Driver) {
+            this.h2Driver = h2Driver;
+        }
+
+        @Override
+        public Connection connect(String url, Properties info) throws SQLException {
+            if (!acceptsURL(url)) return null;
+            String dbName = url.substring("jdbc:db2://127.0.0.1:50000/".length());
+            return h2Driver.connect("jdbc:h2:mem:" + dbName + ";DB_CLOSE_DELAY=-1", info);
+        }
+
+        @Override public boolean acceptsURL(String url) { return url != null && url.startsWith(PREFIX); }
+        @Override public DriverPropertyInfo[] getPropertyInfo(String url, Properties info) { return new DriverPropertyInfo[0]; }
+        @Override public int getMajorVersion() { return 1; }
+        @Override public int getMinorVersion() { return 0; }
+        @Override public boolean jdbcCompliant() { return false; }
+        @Override public Logger getParentLogger() throws SQLFeatureNotSupportedException { throw new SQLFeatureNotSupportedException(); }
     }
 
     private static void authenticateAs(String userId, String email, boolean appAdmin) {

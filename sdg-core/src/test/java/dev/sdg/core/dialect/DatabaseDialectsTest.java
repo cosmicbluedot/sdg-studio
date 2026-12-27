@@ -26,7 +26,9 @@ class DatabaseDialectsTest {
             assertThat(dialect).isNotNull();
             assertThat(dialect.type()).isEqualTo(type);
         }
-        assertThat(DialectRegistry.get(null).type()).isEqualTo(DialectType.GENERIC);
+        assertThat(DialectRegistry.get((DialectType) null).type()).isEqualTo(DialectType.GENERIC);
+        assertThat(DialectRegistry.get((DialectId) null).dialectId()).isEqualTo(DialectId.GENERIC);
+        assertThat(DialectRegistry.get((String) null).dialectId()).isEqualTo(DialectId.GENERIC);
         assertThatThrownBy(() -> DialectRegistry.register(null))
                 .isInstanceOf(NullPointerException.class);
     }

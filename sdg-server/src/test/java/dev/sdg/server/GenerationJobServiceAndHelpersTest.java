@@ -552,9 +552,11 @@ class GenerationJobServiceAndHelpersTest {
         assertThatThrownBy(() -> workspaceService.getDdlContent("asset-ws", "missing.sql"))
                 .isInstanceOf(NoSuchElementException.class);
 
-        // Uploading an additional DDL with sanitized filename publishes schema drift domain event
+        // Path traversal / absolute / backslash DDL paths are rejected; safe nested paths under ddls/ are preserved
         String extraTableDdl = "CREATE TABLE INVOICES (INV_ID INT PRIMARY KEY, TOTAL DECIMAL(10, 2));";
-        ApiDtos.SchemaResponse drifted = workspaceService.uploadDdl("asset-ws", "../../weird name/v2.sql", extraTableDdl, null);
+        assertThatThrownBy(() -> workspaceService.uploadDdl("asset-ws", "../../weird name/v2.sql", extraTableDdl, null))
+                .isInstanceOf(SecurityException.class);
+        ApiDtos.SchemaResponse drifted = workspaceService.uploadDdl("asset-ws", "sub dir/v2.sql", extraTableDdl, null);
         assertThat(drifted.diff()).isNotNull();
         assertThat(drifted.diff().addedTables()).isNotEmpty();
         assertThat(domainEvents)
@@ -730,7 +732,7 @@ class GenerationJobServiceAndHelpersTest {
 
         // Multi-datasource addDataSource (migrates legacy to primary::) + duplicate check
         ApiDtos.SchemaResponse multiAdded = workspaceService.addDataSource(
-                "cfg-ws", new ApiDtos.AddDataSourceRequest("billing", "", null));
+                "cfg-ws", new ApiDtos.AddDataSourceRequest("billing", "", (dev.sdg.core.dialect.DialectId) null));
         assertThat(multiAdded.dataSources()).extracting(DataSourceConfig::getId)
                 .containsExactly("primary", "billing");
         assertThat(workspaceService.getConfig("cfg-ws").getTables().keySet())

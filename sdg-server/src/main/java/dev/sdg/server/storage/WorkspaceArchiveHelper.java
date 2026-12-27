@@ -2,7 +2,7 @@ package dev.sdg.server.storage;
 
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
-import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.server.WorkspaceService;
@@ -44,7 +44,7 @@ final class WorkspaceArchiveHelper {
     private static final int MAX_ZIP_ENTRIES = 500;
     private static final long MAX_ZIP_UNCOMPRESSED_BYTES = 50L * 1024 * 1024;
     private static final Set<String> ALLOWED_ZIP_EXTENSIONS = Set.of(
-            ".yaml", ".yml", ".sql", ".ddl", ".csv", ".json", ".txt", ".md"
+            ".yaml", ".yml", ".sql", ".ddl", ".csv", ".json", ".xml", ".txt", ".md"
     );
     static final Set<String> BUILTIN_SAMPLES = Set.of(
             "banking-db2-zos", "ecommerce-postgres", "orders-sqlserver",
@@ -54,7 +54,7 @@ final class WorkspaceArchiveHelper {
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .build();
 
-    private record SchemaSnapshot(DialectType dialect, List<TableDef> tables) {}
+    private record SchemaSnapshot(DialectId dialect, List<TableDef> tables) {}
 
     private WorkspaceArchiveHelper() {}
 
@@ -93,7 +93,7 @@ final class WorkspaceArchiveHelper {
     static void writeSchemaSnapshot(JdbcWorkspaceStore store, String safeName, String dataSourceId, SchemaModel model) {
         try {
             String path = snapshotRelPath(dataSourceId);
-            SchemaSnapshot snap = new SchemaSnapshot(model.dialect(), model.allTables());
+            SchemaSnapshot snap = new SchemaSnapshot(model.dialectId(), model.allTables());
             String json = JSON_MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(snap);
             store.upsertFileRow(safeName, path, "SCHEMA_SNAPSHOT", json);
         } catch (Exception e) {
@@ -109,7 +109,7 @@ final class WorkspaceArchiveHelper {
             SchemaSnapshot snap = JSON_MAPPER.readValue(raw.get(), SchemaSnapshot.class);
             if (snap == null || snap.tables() == null) return Optional.empty();
             return Optional.of(new SchemaModel(
-                    snap.dialect() != null ? snap.dialect() : DialectType.GENERIC, snap.tables()));
+                    snap.dialect() != null ? snap.dialect() : DialectId.GENERIC, snap.tables()));
         } catch (Exception e) {
             log.warn("Ignoring unreadable schema snapshot {}/{}: {}", safeName, path, e.getMessage());
             return Optional.empty();
@@ -282,7 +282,7 @@ final class WorkspaceArchiveHelper {
         } else {
             ProjectConfig cfg = new ProjectConfig();
             cfg.setName(name);
-            cfg.setDialect(name.contains("sqlserver") ? DialectType.SQL_SERVER : DialectType.GENERIC);
+            cfg.setDialectId(name.contains("sqlserver") ? DialectId.SQL_SERVER : DialectId.GENERIC);
             if (Files.isRegularFile(sourceDir.resolve("schema.sql"))) {
                 cfg.setDdlFiles(List.of("schema.sql"));
             }

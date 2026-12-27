@@ -4,6 +4,7 @@ import dev.sdg.core.dialect.DatabaseDialect;
 import dev.sdg.core.dialect.DialectDdlGenerator;
 import dev.sdg.core.dialect.DialectDdlGenerator.DdlOptions;
 import dev.sdg.core.dialect.DialectDdlGenerator.GeneratedDdlBundle;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.schema.TableDef;
@@ -103,6 +104,7 @@ public final class TargetSchemaProvisioner {
     /** Read-only execution plan produced by {@link #plan}. */
     public record ProvisionPlan(
             DialectType dialect,
+            DialectId dialectId,
             ProvisionMode mode,
             boolean destructive,
             boolean deferForeignKeys,
@@ -114,8 +116,32 @@ public final class TargetSchemaProvisioner {
             List<String> foreignKeyStatements,
             List<String> warnings
     ) {
+        public ProvisionPlan(
+                DialectType dialect, ProvisionMode mode, boolean destructive, boolean deferForeignKeys,
+                String targetDatabaseToken, List<TableProvisionPlan> tables, List<String> dropStatements,
+                List<String> schemaStatements, List<String> createTableStatements,
+                List<String> foreignKeyStatements, List<String> warnings
+        ) {
+            this(dialect, DialectId.from(dialect), mode, destructive, deferForeignKeys, targetDatabaseToken,
+                    tables, dropStatements, schemaStatements, createTableStatements, foreignKeyStatements, warnings);
+        }
+
+        public static ProvisionPlan of(
+                DialectId dialectId, ProvisionMode mode, boolean destructive, boolean deferForeignKeys,
+                String targetDatabaseToken, List<TableProvisionPlan> tables, List<String> dropStatements,
+                List<String> schemaStatements, List<String> createTableStatements,
+                List<String> foreignKeyStatements, List<String> warnings
+        ) {
+            return new ProvisionPlan(
+                    (dialectId == null ? DialectId.GENERIC : dialectId).toLegacyTypeOrGeneric(),
+                    dialectId == null ? DialectId.GENERIC : dialectId, mode, destructive, deferForeignKeys,
+                    targetDatabaseToken, tables, dropStatements, schemaStatements, createTableStatements,
+                    foreignKeyStatements, warnings);
+        }
+
         public ProvisionPlan {
-            dialect = dialect == null ? DialectType.GENERIC : dialect;
+            dialectId = dialectId == null ? DialectId.from(dialect) : dialectId;
+            dialect = dialect == null ? dialectId.toLegacyTypeOrGeneric() : dialect;
             mode = mode == null ? ProvisionMode.CREATE_MISSING : mode;
             targetDatabaseToken = (targetDatabaseToken == null || targetDatabaseToken.isBlank())
                     ? TargetSchemaProvisionSupport.DEFAULT_TARGET_TOKEN : targetDatabaseToken.trim();
@@ -164,6 +190,7 @@ public final class TargetSchemaProvisioner {
     /** Execution summary returned by {@link #apply} and {@link #applyDeferredForeignKeys}. */
     public record ProvisionResult(
             DialectType dialect,
+            DialectId dialectId,
             ProvisionMode mode,
             int schemasCreated,
             int tablesDropped,
@@ -174,8 +201,29 @@ public final class TargetSchemaProvisioner {
             List<String> warnings,
             long durationMs
     ) {
+        public ProvisionResult(
+                DialectType dialect, ProvisionMode mode, int schemasCreated, int tablesDropped,
+                int tablesCreated, int foreignKeysAdded, int tablesSkippedExisting,
+                List<String> executedStatements, List<String> warnings, long durationMs
+        ) {
+            this(dialect, DialectId.from(dialect), mode, schemasCreated, tablesDropped, tablesCreated,
+                    foreignKeysAdded, tablesSkippedExisting, executedStatements, warnings, durationMs);
+        }
+
+        public static ProvisionResult of(
+                DialectId dialectId, ProvisionMode mode, int schemasCreated, int tablesDropped,
+                int tablesCreated, int foreignKeysAdded, int tablesSkippedExisting,
+                List<String> executedStatements, List<String> warnings, long durationMs
+        ) {
+            return new ProvisionResult(
+                    (dialectId == null ? DialectId.GENERIC : dialectId).toLegacyTypeOrGeneric(),
+                    dialectId == null ? DialectId.GENERIC : dialectId, mode, schemasCreated, tablesDropped,
+                    tablesCreated, foreignKeysAdded, tablesSkippedExisting, executedStatements, warnings, durationMs);
+        }
+
         public ProvisionResult {
-            dialect = dialect == null ? DialectType.GENERIC : dialect;
+            dialectId = dialectId == null ? DialectId.from(dialect) : dialectId;
+            dialect = dialect == null ? dialectId.toLegacyTypeOrGeneric() : dialect;
             mode = mode == null ? ProvisionMode.CREATE_MISSING : mode;
             executedStatements = executedStatements == null ? List.of() : List.copyOf(executedStatements);
             warnings = warnings == null ? List.of() : List.copyOf(warnings);
@@ -227,8 +275,18 @@ public final class TargetSchemaProvisioner {
             ProvisionOptions options,
             String jdbcUrlForToken
     ) throws SQLException {
+        return planForDialect(targetConn, DialectId.from(dialectType), tablesInTopologicalOrder, options, jdbcUrlForToken);
+    }
+
+    public static ProvisionPlan planForDialect(
+            Connection targetConn,
+            DialectId dialectId,
+            List<TableDef> tablesInTopologicalOrder,
+            ProvisionOptions options,
+            String jdbcUrlForToken
+    ) throws SQLException {
         Objects.requireNonNull(targetConn, "targetConn must not be null");
-        DialectType resolvedDialect = dialectType == null ? DialectType.GENERIC : dialectType;
+        DialectId resolvedDialect = dialectId == null ? DialectId.GENERIC : dialectId;
         DatabaseDialect dialect = DialectRegistry.get(resolvedDialect);
         ProvisionOptions opts = options == null ? ProvisionOptions.safeAdditive(true) : options;
         List<TableDef> tables = tablesInTopologicalOrder == null ? List.of() : List.copyOf(tablesInTopologicalOrder);
@@ -242,7 +300,7 @@ public final class TargetSchemaProvisioner {
     }
 
     private static ProvisionPlan planCleanRecreate(
-            DialectType resolvedDialect, DatabaseDialect dialect, List<TableDef> tables,
+            DialectId resolvedDialect, DatabaseDialect dialect, List<TableDef> tables,
             ProvisionOptions opts, String dbToken, Set<String> existingSchemas
     ) {
         DdlOptions ddlOpts = new DdlOptions(true, opts.includeCheckConstraints(), opts.deferForeignKeys(), true);
@@ -259,13 +317,13 @@ public final class TargetSchemaProvisioner {
             tablePlans.add(new TableProvisionPlan(
                     t.id().qualifiedName(), TableProvisionStatus.WILL_RECREATE, List.of(), ddl));
         }
-        return new ProvisionPlan(resolvedDialect, ProvisionMode.CLEAN_RECREATE, true, opts.deferForeignKeys(),
+        return ProvisionPlan.of(resolvedDialect, ProvisionMode.CLEAN_RECREATE, true, opts.deferForeignKeys(),
                 dbToken, tablePlans, bundle.dropStatements(), schemaStmts,
                 bundle.createTableStatements(), bundle.foreignKeyStatements(), List.of());
     }
 
     private static ProvisionPlan planCreateMissing(
-            Connection targetConn, DialectType resolvedDialect, DatabaseDialect dialect, List<TableDef> tables,
+            Connection targetConn, DialectId resolvedDialect, DatabaseDialect dialect, List<TableDef> tables,
             ProvisionOptions opts, String dbToken, Set<String> existingSchemas
     ) throws SQLException {
         List<TableDef> missingTables = new ArrayList<>();
@@ -311,7 +369,7 @@ public final class TargetSchemaProvisioner {
                     tableWarnings.getOrDefault(table.id(), List.of()), ddl));
         }
 
-        return new ProvisionPlan(resolvedDialect, ProvisionMode.CREATE_MISSING, false, opts.deferForeignKeys(),
+        return ProvisionPlan.of(resolvedDialect, ProvisionMode.CREATE_MISSING, false, opts.deferForeignKeys(),
                 dbToken, tablePlans, List.of(), schemaStmts,
                 bundle.createTableStatements(), bundle.foreignKeyStatements(), planWarnings);
     }
@@ -360,7 +418,7 @@ public final class TargetSchemaProvisioner {
                     executed.add(sql);
                     tablesDropped++;
                 } catch (SQLException e) {
-                    if (TargetSchemaProvisionSupport.isIgnorableDropError(plan.dialect(), e)) {
+                    if (TargetSchemaProvisionSupport.isIgnorableDropError(plan.dialectId(), e)) {
                         warnings.add("Ignored DROP TABLE for non-existent object [" + sql + "]: " + e.getMessage());
                     } else {
                         throw e;
@@ -374,7 +432,7 @@ public final class TargetSchemaProvisioner {
             }
             if (applyForeignKeysNow) {
                 for (String sql : plan.foreignKeyStatements()) {
-                    TargetSchemaProvisionSupport.applyOracleCrossSchemaGrantIfNeeded(st, plan.dialect(), sql);
+                    TargetSchemaProvisionSupport.applyOracleCrossSchemaGrantIfNeeded(st, plan.dialectId(), sql);
                     st.execute(sql);
                     executed.add(sql);
                     foreignKeysAdded++;
@@ -384,7 +442,7 @@ public final class TargetSchemaProvisioner {
         if (!targetConn.getAutoCommit()) {
             targetConn.commit();
         }
-        return new ProvisionResult(plan.dialect(), plan.mode(), schemasCreated, tablesDropped,
+        return ProvisionResult.of(plan.dialectId(), plan.mode(), schemasCreated, tablesDropped,
                 tablesCreated, foreignKeysAdded, skipped, executed, warnings,
                 (System.nanoTime() - startNanos) / 1_000_000L);
     }
@@ -402,7 +460,7 @@ public final class TargetSchemaProvisioner {
             try (Statement st = targetConn.createStatement()) {
                 st.setQueryTimeout(DDL_QUERY_TIMEOUT_SECONDS);
                 for (String sql : plan.foreignKeyStatements()) {
-                    TargetSchemaProvisionSupport.applyOracleCrossSchemaGrantIfNeeded(st, plan.dialect(), sql);
+                    TargetSchemaProvisionSupport.applyOracleCrossSchemaGrantIfNeeded(st, plan.dialectId(), sql);
                     st.execute(sql);
                     executed.add(sql);
                     added++;
@@ -412,7 +470,7 @@ public final class TargetSchemaProvisioner {
                 targetConn.commit();
             }
         }
-        return new ProvisionResult(plan.dialect(), plan.mode(), 0, 0, 0, added, 0, executed, List.of(),
+        return ProvisionResult.of(plan.dialectId(), plan.mode(), 0, 0, 0, added, 0, executed, List.of(),
                 (System.nanoTime() - startNanos) / 1_000_000L);
     }
 }

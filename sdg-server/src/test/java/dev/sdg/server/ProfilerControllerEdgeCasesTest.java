@@ -112,12 +112,12 @@ class ProfilerControllerEdgeCasesTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> controller.profileJdbc("ddl-ws",
                 new ProfilerController.JdbcProfileRequest(
-                        new ApiDtos.DbConnectionRequest(null, null, null, null, null, null, null),
+                        new ApiDtos.DbConnectionRequest(null, null, null, (dev.sdg.core.dialect.DialectId) null, null, null, null),
                         null, null, null, false)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> controller.profileJdbc("ddl-ws",
                 new ProfilerController.JdbcProfileRequest(
-                        new ApiDtos.DbConnectionRequest("   ", null, null, null, null, null, null),
+                        new ApiDtos.DbConnectionRequest("   ", null, null, (dev.sdg.core.dialect.DialectId) null, null, null, null),
                         null, null, null, false)))
                 .isInstanceOf(IllegalArgumentException.class);
 
@@ -125,7 +125,7 @@ class ProfilerControllerEdgeCasesTest {
         ProfilerController.ProfileResponse draftRes = controller.profileJdbc("empty-ws",
                 new ProfilerController.JdbcProfileRequest(
                         new ApiDtos.DbConnectionRequest("jdbc:postgresql://localhost:5432/test", "sa", "",
-                                null, List.of("public"), null, List.of("customers")),
+                                (dev.sdg.core.dialect.DialectId) null, List.of("public"), null, List.of("customers")),
                         null, null, null, false));
         assertThat(draftRes.saved()).isFalse();
         assertThat(draftRes.profile().tables()).isNotEmpty();

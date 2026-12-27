@@ -7,8 +7,9 @@ import dev.sdg.core.config.ChaosConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
 import dev.sdg.core.config.ShardConfig;
+import dev.sdg.core.config.TableMode;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
-import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.ExistingKeyProvider;
 import dev.sdg.core.generator.QualityReport;
 import dev.sdg.core.generator.RowSink;
@@ -18,8 +19,11 @@ import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.planner.TablePlan;
 import dev.sdg.core.schema.SchemaModel;
+import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.security.JdbcSecurityValidator;
 import dev.sdg.exporters.*;
+import dev.sdg.exporters.WarehouseDdlGenerator.WarehouseOptions;
+import dev.sdg.exporters.WarehouseDdlGenerator.WarehouseTarget;
 import dev.sdg.exporters.parquet.ParquetExporter;
 import org.apache.parquet.hadoop.metadata.CompressionCodecName;
 import picocli.CommandLine.Command;
@@ -41,7 +45,10 @@ public final class GenerateCommand implements Callable<Integer> {
     @Option(names = {"-p", "--project"}, required = true, description = "Path to sdg-project.yaml") Path projectFile;
     @Option(names = {"-d", "--ddl"}, description = "Override DDL file(s)") List<Path> ddlFiles;
     @Option(names = {"-f", "--format"}, split = ",", defaultValue = "SQL",
-            description = "Export format(s): JDBC, SQL, CSV, JSON, NDJSON, PARQUET") List<ExportFormat> formats;
+            description = "Export format(s): JDBC, SQL, CSV, JSON, NDJSON, PARQUET, DELTA, CDC_DEBEZIUM, DOCUMENT_NDJSON, ELASTICSEARCH_BULK")
+    List<ExportFormat> formats;
+    @Option(names = "--plugin-format", split = ",", description = "Custom RowSinkProvider plugin format ID(s)")
+    List<String> pluginFormats;
     @Option(names = {"-o", "--output"}, defaultValue = "./output", description = "Output directory for file exports") Path outputDir;
     @Option(names = "--seed", description = "Override deterministic seed") Long seedOverride;
     @Option(names = "--workers", description = "Parallel worker threads for disjoint schema components (1 = single-threaded, 0 = auto)") Integer workers;
@@ -74,10 +81,17 @@ public final class GenerateCommand implements Callable<Integer> {
     @Option(names = "--chaos-rate", description = "Override outer-loop chaos injection rate (0.0..0.5; >0 enables chaos)") Double chaosRate;
     @Option(names = "--chaos-mode", split = ",", description = "Comma-separated chaos modes (${COMPLETION-CANDIDATES})") List<ChaosConfig.ChaosMode> chaosModes;
     @Option(names = "--allow-constraint-violations", description = "Allow exporting chaos-mutated streams to JDBC sinks") boolean allowConstraintViolations;
+    @Option(names = "--warehouse-ddl", split = ",", description = "Emit warehouse DDL/load scripts: SNOWFLAKE, BIGQUERY, DATABRICKS, REDSHIFT")
+    List<WarehouseTarget> warehouseTargets;
+    @Option(names = "--warehouse-stage", description = "Stage or bucket name for --warehouse-ddl") String warehouseStage;
+    @Option(names = "--warehouse-uri-prefix", description = "Cloud URI prefix (e.g. s3://bucket/prefix or gs://bucket/prefix) for --warehouse-ddl")
+    String warehouseUriPrefix;
+    @Option(names = "--warehouse-iam-role", description = "IAM Role ARN for Redshift COPY --warehouse-ddl") String warehouseIamRole;
 
     @Override
     public Integer call() throws Exception {
         CliContext ctx = parent.ctx;
+        ctx.ensurePluginsLoaded();
         if (driversDir != null) DriverLoader.loadDriversFromDirectory(driversDir);
 
         Path workspaceDir = projectFile.toAbsolutePath().getParent();
@@ -101,10 +115,10 @@ public final class GenerateCommand implements Callable<Integer> {
             effectiveOutputDir = outputDir.resolve(String.format(Locale.ROOT, "shard-%04d", resolvedShardIndex));
         }
 
-        SchemaModel schema = CliContext.loadSchema(
+        SchemaModel schema = CliContext.loadSchemaForDialect(
                 introspectLive ? null : projectFile,
                 introspectLive ? null : ddlFiles,
-                cfg.getDialect(),
+                cfg.getDialectId(),
                 introspectLive ? jdbcUrl : null,
                 user, resolvedPass, schemas, null
         );
@@ -125,40 +139,26 @@ public final class GenerateCommand implements Callable<Integer> {
                     throw new IllegalArgumentException("--jdbc-url is required when using format JDBC");
                 }
                 JdbcSecurityValidator.validateJdbcUrl(jdbcUrl);
-                DialectType targetDialect = cfg.getDialect() != null
-                        ? cfg.getDialect() : DialectRegistry.detectFromJdbcUrl(jdbcUrl);
-                effectiveJdbcUrl = BulkLoadOptions.optimizeJdbcUrl(jdbcUrl, targetDialect, bulkOpts);
+                DialectId targetDialect = cfg.getDialectId() != null
+                        ? cfg.getDialectId() : DialectRegistry.detectDialectIdFromJdbcUrl(jdbcUrl);
+                effectiveJdbcUrl = BulkLoadOptions.optimizeJdbcUrlForDialect(jdbcUrl, targetDialect, bulkOpts);
                 jdbcConn = DriverManager.getConnection(effectiveJdbcUrl, user, resolvedPass);
-                keyProvider = new JdbcExistingKeyProvider(jdbcConn, targetDialect);
+                keyProvider = new JdbcExistingKeyProvider(jdbcConn, targetDialect.toLegacyTypeOrGeneric());
             }
 
-            for (ExportFormat fmt : formats) {
-                switch (fmt) {
-                    case JDBC -> {
-                        jdbcExporter = new JdbcBatchExporter(
-                                jdbcConn, effectiveJdbcUrl, cfg, plan, loadMode, allowProdOverride,
-                                noManifest ? null : manifestDir);
-                        jdbcExporter.setBulkLoadOptions(bulkOpts);
-                        sinks.add(jdbcExporter);
-                    }
-                    case SQL -> sinks.add(new SqlScriptExporter(
-                            effectiveOutputDir.resolve("sql"),
-                            cfg.getDialect(),
-                            schema.dataSourceDialects(),
-                            true,
-                            cfg.getChunkCommitSize()));
-                    case CSV -> sinks.add(new CsvExporter(effectiveOutputDir.resolve("csv")));
-                    case JSON -> sinks.add(new JsonExporter(effectiveOutputDir.resolve("json"), false));
-                    case NDJSON -> sinks.add(new JsonExporter(effectiveOutputDir.resolve("ndjson"), true));
-                    case PARQUET -> sinks.add(new ParquetExporter(
-                            effectiveOutputDir.resolve("parquet"),
-                            parquetCompression,
-                            parquetLogicalTypes
-                                    ? ParquetExporter.ParquetTypeMode.NATIVE_LOGICAL
-                                    : ParquetExporter.ParquetTypeMode.STRING_COMPAT,
-                            cfg.getChaos()));
-                }
+            if (needsJdbc) {
+                jdbcExporter = new JdbcBatchExporter(
+                        jdbcConn, effectiveJdbcUrl, cfg, cfg.getDialectId(), plan, loadMode, allowProdOverride,
+                        noManifest ? null : manifestDir, null, false, null);
+                jdbcExporter.setBulkLoadOptions(bulkOpts);
+                sinks.add(jdbcExporter);
             }
+            ParquetExporter.ParquetTypeMode pTypeMode = parquetLogicalTypes
+                    ? ParquetExporter.ParquetTypeMode.NATIVE_LOGICAL
+                    : ParquetExporter.ParquetTypeMode.STRING_COMPAT;
+            ExportSinkFactory.addNonJdbcSinks(
+                    sinks, formats, pluginFormats, effectiveOutputDir, cfg.getDialectId(),
+                    schema, cfg, parquetCompression, pTypeMode);
             RowSink progress = ctx.progressSink(expectedRows);
             if (progress != null) sinks.add(progress);
 
@@ -167,12 +167,28 @@ public final class GenerateCommand implements Callable<Integer> {
                 report = new SyntheticDataGenerator().generate(schema, cfg, composite, workspaceDir, keyProvider);
             }
 
+            if (shardCount > 1) {
+                Files.createDirectories(effectiveOutputDir);
+                writeReport(effectiveOutputDir.resolve("quality-report.json"), report.toJson());
+            }
             if (generateBulkScripts && formats.contains(ExportFormat.CSV)) {
-                List<Path> scripts = BulkLoadScriptGenerator.writeScripts(
+                List<Path> scripts = BulkLoadScriptGenerator.writeScriptsWithIds(
                         effectiveOutputDir.resolve("bulk-loaders"), effectiveOutputDir.resolve("csv"),
-                        plan, cfg.getDialect(), schema.dataSourceDialects(), null);
+                        plan, cfg.getDialectId(), schema.dataSourceDialectIds(), null);
                 ctx.info(String.format("Wrote %d offline bulk-loader script(s) to %s",
                         scripts.size(), effectiveOutputDir.resolve("bulk-loaders")));
+            }
+            if (warehouseTargets != null && !warehouseTargets.isEmpty()) {
+                List<TableDef> tables = plan.insertOrder().stream()
+                        .filter(tp -> tp.mode() != TableMode.SKIP && tp.mode() != TableMode.EXISTING_DB)
+                        .map(TablePlan::table).toList();
+                Path ddlDir = effectiveOutputDir.resolve("warehouse-ddl");
+                for (WarehouseTarget target : warehouseTargets) {
+                    WarehouseOptions wOpts = new WarehouseOptions(
+                            target, null, null, warehouseStage, warehouseUriPrefix, warehouseIamRole, false);
+                    WarehouseDdlGenerator.writeScript(ddlDir, tables, wOpts);
+                }
+                ctx.info(String.format("Wrote %d warehouse DDL script(s) to %s", warehouseTargets.size(), ddlDir));
             }
             if (jdbcExporter != null) {
                 ctx.printBulkLoadSummary(jdbcExporter.bulkLoadReport());

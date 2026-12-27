@@ -13,7 +13,7 @@
 
     <groupId>dev.sdg</groupId>
     <artifactId>sdg-parent</artifactId>
-    <version>0.10.0</version>
+    <version>0.11.0</version>
     <packaging>pom</packaging>
 
     <name>Synthetic Data Generator (SDG)</name>
@@ -176,6 +176,33 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
                 <version>${enforcer.version}</version>
+                <configuration>
+                    <rules>
+                        <requireMavenVersion>
+                            <version>[3.9.0,)</version>
+                        </requireMavenVersion>
+                        <requireJavaVersion>
+                            <version>[25,)</version>
+                        </requireJavaVersion>
+                        <bannedDependencies>
+                            <searchTransitive>true</searchTransitive>
+                            <message>Banned legacy Jackson 2, Hadoop runtime, Guava, or Netty dependency detected</message>
+                            <excludes>
+                                <exclude>org.apache.hadoop:hadoop-common</exclude>
+                                <exclude>org.apache.hadoop:hadoop-client-runtime</exclude>
+                                <exclude>org.apache.hadoop:hadoop-mapreduce-client-core</exclude>
+                                <exclude>org.apache.hadoop:hadoop-hdfs</exclude>
+                                <exclude>com.google.guava:guava</exclude>
+                                <exclude>io.netty:*</exclude>
+                                <exclude>com.fasterxml.jackson.dataformat:*</exclude>
+                                <exclude>com.fasterxml.jackson.datatype:*</exclude>
+                                <exclude>com.fasterxml.jackson.module:*</exclude>
+                                <exclude>com.fasterxml.jackson.core:jackson-core</exclude>
+                                <exclude>com.fasterxml.jackson.core:jackson-databind</exclude>
+                            </excludes>
+                        </bannedDependencies>
+                    </rules>
+                </configuration>
                 <executions>
                     <execution>
                         <id>enforce-versions</id>
@@ -183,16 +210,6 @@
                         <goals>
                             <goal>enforce</goal>
                         </goals>
-                        <configuration>
-                            <rules>
-                                <requireMavenVersion>
-                                    <version>[3.9.0,)</version>
-                                </requireMavenVersion>
-                                <requireJavaVersion>
-                                    <version>[25,)</version>
-                                </requireJavaVersion>
-                            </rules>
-                        </configuration>
                     </execution>
                 </executions>
             </plugin>

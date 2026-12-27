@@ -2,7 +2,7 @@ package dev.sdg.server.storage;
 
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
-import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.server.SdgProperties;
@@ -40,7 +40,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
     private static final int MAX_ZIP_ENTRIES = 500;
     private static final long MAX_ZIP_UNCOMPRESSED_BYTES = 50L * 1024 * 1024;
     private static final Set<String> ALLOWED_ZIP_EXTENSIONS = Set.of(
-            ".yaml", ".yml", ".sql", ".ddl", ".csv", ".json", ".txt", ".md"
+            ".yaml", ".yml", ".sql", ".ddl", ".csv", ".json", ".xml", ".txt", ".md"
     );
 
     private final Path workspacesRoot;
@@ -48,7 +48,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .build();
 
-    private record SchemaSnapshot(DialectType dialect, List<TableDef> tables) {}
+    private record SchemaSnapshot(DialectId dialect, List<TableDef> tables) {}
 
     public FilesystemWorkspaceStore(SdgProperties props) throws IOException {
         this.workspacesRoot = Path.of(props.workspacesDir()).toAbsolutePath().normalize();
@@ -274,7 +274,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
         try {
             Path target = snapshotPath(safeName, dataSourceId);
             Files.createDirectories(Objects.requireNonNull(target.getParent()));
-            SchemaSnapshot snap = new SchemaSnapshot(model.dialect(), model.allTables());
+            SchemaSnapshot snap = new SchemaSnapshot(model.dialectId(), model.allTables());
             String json = jsonMapper.writerWithDefaultPrettyPrinter().writeValueAsString(snap);
             Files.writeString(target, json, StandardCharsets.UTF_8);
         } catch (Exception e) {
@@ -291,7 +291,7 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
                     Files.readString(target, StandardCharsets.UTF_8), SchemaSnapshot.class);
             if (snap == null || snap.tables() == null) return Optional.empty();
             return Optional.of(new SchemaModel(
-                    snap.dialect() != null ? snap.dialect() : DialectType.GENERIC, snap.tables()));
+                    snap.dialect() != null ? snap.dialect() : DialectId.GENERIC, snap.tables()));
         } catch (Exception e) {
             log.warn("Ignoring unreadable schema snapshot {}: {}", target, e.getMessage());
             return Optional.empty();
@@ -423,8 +423,8 @@ public class FilesystemWorkspaceStore implements WorkspaceStore {
                 if (!Files.exists(target.resolve(PROJECT_YAML))) {
                     ProjectConfig cfg = new ProjectConfig();
                     cfg.setName(exampleName);
-                    cfg.setDialect(exampleName.contains("sqlserver")
-                            ? DialectType.SQL_SERVER : DialectType.GENERIC);
+                    cfg.setDialectId(exampleName.contains("sqlserver")
+                            ? DialectId.SQL_SERVER : DialectId.GENERIC);
                     if (Files.exists(target.resolve("schema.sql"))) {
                         cfg.setDdlFiles(List.of("schema.sql"));
                     }

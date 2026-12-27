@@ -128,7 +128,7 @@ public final class AuditSiemFormatter {
             String actor = e.actorEmail() != null && !e.actorEmail().isBlank()
                     ? e.actorEmail()
                     : (e.actorId() != null ? e.actorId() : "unknown");
-            sb.append("CEF:0|SDG Studio|sdg-server|0.10.0|")
+            sb.append("CEF:0|SDG Studio|sdg-server|0.11.0|")
                     .append(escapeCefHeader(e.action()))
                     .append('|')
                     .append(escapeCefHeader(e.action()))

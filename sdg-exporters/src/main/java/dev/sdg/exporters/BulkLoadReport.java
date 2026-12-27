@@ -1,5 +1,6 @@
 package dev.sdg.exporters;
 
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectType;
 
 import java.util.ArrayList;
@@ -87,14 +88,19 @@ public record BulkLoadReport(
      * Returns a concise, honest UI badge describing bulk-load support for the given dialect.
      */
     public static String capabilityLabel(DialectType dialect) {
-        if (dialect == null) return "JDBC Batch";
-        return switch (dialect) {
-            case POSTGRESQL -> "Native COPY API + \\copy script";
-            case MYSQL -> "In-memory LOAD DATA (opt-in) + rewriteBatched";
-            case SQL_SERVER -> "Native SQLServerBulkCopy + bcp script";
-            case ORACLE -> "JDBC Batch + sqlldr .ctl scripts";
-            case DB2_LUW, DB2_ZOS -> "JDBC Batch + LOAD OF DEL scripts";
-            case GENERIC -> "JDBC Batch";
+        return capabilityLabelForDialect(DialectId.from(dialect));
+    }
+
+    public static String capabilityLabelForDialect(DialectId dialectId) {
+        if (dialectId == null) return "JDBC Batch";
+        return switch (dialectId.id()) {
+            case "POSTGRESQL", "COCKROACHDB" -> "Native COPY API + \\copy script";
+            case "MYSQL", "MARIADB" -> "In-memory LOAD DATA (opt-in) + rewriteBatched";
+            case "SQL_SERVER" -> "Native SQLServerBulkCopy + bcp script";
+            case "ORACLE" -> "JDBC Batch + sqlldr .ctl scripts";
+            case "DB2_LUW", "DB2_ZOS" -> "JDBC Batch + LOAD OF DEL scripts";
+            case "DUCKDB" -> "JDBC Batch + COPY PARQUET scripts";
+            default -> "JDBC Batch";
         };
     }
 }

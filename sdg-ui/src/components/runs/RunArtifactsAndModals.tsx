@@ -24,8 +24,13 @@ const CATEGORY_ORDER: Record<string, number> = {
   JSON: 2,
   NDJSON: 3,
   PARQUET: 4,
-  REPORT: 5,
-  OTHER: 6,
+  DELTA: 5,
+  CDC_DEBEZIUM: 6,
+  DOCUMENT_NDJSON: 7,
+  ELASTICSEARCH_BULK: 8,
+  PLUGIN: 9,
+  REPORT: 10,
+  OTHER: 11,
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -34,6 +39,11 @@ const CATEGORY_COLORS: Record<string, string> = {
   JSON: 'gray',
   NDJSON: 'gray',
   PARQUET: 'gray',
+  DELTA: 'teal',
+  CDC_DEBEZIUM: 'indigo',
+  DOCUMENT_NDJSON: 'indigo',
+  ELASTICSEARCH_BULK: 'indigo',
+  PLUGIN: 'violet',
   BULK_SCRIPT: 'gray',
   REPORT: 'orange',
   OTHER: 'gray',

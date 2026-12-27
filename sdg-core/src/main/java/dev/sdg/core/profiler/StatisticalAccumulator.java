@@ -4,6 +4,7 @@ import dev.sdg.core.profiler.StatisticalProfile.CardinalityEstimate;
 import dev.sdg.core.profiler.StatisticalProfile.CategoricalDepEstimate;
 import dev.sdg.core.profiler.StatisticalProfile.ColumnStatProfile;
 import dev.sdg.core.profiler.StatisticalProfile.CorrelationEstimate;
+import dev.sdg.core.profiler.StatisticalProfile.JoinSketchEstimate;
 import dev.sdg.core.profiler.StatisticalProfile.NullGroupEstimate;
 import dev.sdg.core.profiler.StatisticalProfile.PiiFinding;
 import dev.sdg.core.profiler.StatisticalProfile.PrivacySettings;
@@ -182,6 +183,10 @@ final class StatisticalAccumulator {
     }
 
     FinishedTable finish(List<CardinalityEstimate> cardinalities) {
+        return finish(cardinalities, List.of());
+    }
+
+    FinishedTable finish(List<CardinalityEstimate> cardinalities, List<JoinSketchEstimate> joinSketches) {
         boolean dp = privacy.differentialPrivacyEnabled();
         double rowRho = dp ? tableRhoBudget * 0.04 : 0.0;
         double mvRho = (dp && reservoirSize >= 30) ? tableRhoBudget * 0.26 : 0.0;
@@ -236,7 +241,8 @@ final class StatisticalAccumulator {
                 nullGroups,
                 cardinalities == null ? List.of() : cardinalities,
                 catDeps,
-                timeSeries
+                timeSeries,
+                joinSketches == null ? List.of() : joinSketches
         );
         return new FinishedTable(profile, findings, suppressedCount);
     }

@@ -129,37 +129,50 @@ export function useWorkspaceModals({
     setDdlOpen(true);
   }
 
-  async function handleUploadDdlFiles(files: File[]) {
+  function joinRelativeDdlPath(relativePath: string | undefined, filename: string): string | undefined {
+    const cleanRel = relativePath?.trim().replace(/^\/+|\/+$/g, '');
+    if (!cleanRel) return undefined;
+    if (/\.(sql|xml|ya?ml|json)$/i.test(cleanRel) || filename.includes('/')) {
+      return cleanRel;
+    }
+    return `${cleanRel}/${filename}`;
+  }
+
+  async function handleUploadDdlFiles(files: File[], relativePath?: string) {
     if (!activeWs || files.length === 0) return;
     try {
       let lastRes: SchemaResponse | null = null;
       for (const f of files) {
-        lastRes = await api.uploadDdlFile(activeWs, f, ddlTargetDs);
+        const rel = joinRelativeDdlPath(relativePath, f.name);
+        lastRes = rel
+          ? await api.uploadDdlFile(activeWs, f, ddlTargetDs, rel)
+          : await api.uploadDdlFile(activeWs, f, ddlTargetDs);
       }
       if (lastRes?.diff?.hasChanges) onDriftDetected(lastRes.diff);
       setDdlOpen(false);
       await onRefreshProject();
       notifications.show({
-        title: 'DDL Uploaded',
+        title: 'Schema Uploaded',
         message: `Parsed ${lastRes?.tables.length ?? 0} tables`,
         color: 'teal',
       });
     } catch (e) {
-      notifications.show({ title: 'DDL upload failed', message: String(e), color: 'red' });
+      notifications.show({ title: 'Schema upload failed', message: String(e), color: 'red' });
     }
   }
 
-  async function handlePasteDdl() {
+  async function handlePasteDdl(relativePath?: string) {
     if (!activeWs || !ddlPasteSql.trim()) return;
     try {
-      const res = await api.uploadDdlText(activeWs, ddlPasteName, ddlPasteSql, ddlTargetDs);
+      const effectiveName = joinRelativeDdlPath(relativePath, ddlPasteName) ?? ddlPasteName;
+      const res = await api.uploadDdlText(activeWs, effectiveName, ddlPasteSql, ddlTargetDs);
       if (res.diff?.hasChanges) onDriftDetected(res.diff);
       setDdlOpen(false);
       setDdlPasteSql('');
       await onRefreshProject();
-      notifications.show({ title: 'DDL Parsed', message: `Loaded ${res.tables.length} tables`, color: 'teal' });
+      notifications.show({ title: 'Schema Parsed', message: `Loaded ${res.tables.length} tables`, color: 'teal' });
     } catch (e) {
-      notifications.show({ title: 'DDL parse error', message: String(e), color: 'red' });
+      notifications.show({ title: 'Schema parse error', message: String(e), color: 'red' });
     }
   }
 

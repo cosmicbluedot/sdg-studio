@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-27
+
+### Added & Changed
+- **Open Dialect/Plugin SPI & Precision `maven-enforcer` (`sdg-core`, `sdg-exporters`, `sdg-cli`, `sdg-server`, `pom.xml`):**
+  - Replaced closed enum dispatch with immutable string-backed `DialectId`, `DialectCapabilities`, capability-driven `DatabaseDialect` SPI, and concurrent `DialectRegistry` (preserving `DialectType` and `DialectRegistry.detectFromJdbcUrl("jdbc:mariadb://...") == DialectType.MYSQL` backwards compatibility).
+  - Added `@PublicApi` SPI interfaces (`RowSinkProvider`, `BulkWriterProvider`, `PayloadRenderer`, `CustomRuleProvider`, plus `DatabaseDialect`) and Two-Tier `PluginRegistry` (`ServiceLoader` AOT discovery + isolated per-plugin `URLClassLoader` via `--plugins-dir` with canonical `toRealPath()` containment and fail-fast `UnsupportedOperationException` in GraalVM native-image runtimes).
+  - Wired SPI hooks across `PayloadTemplateRenderer`, `ColumnRuleConfig` / `GeneratorType.CUSTOM` / `ColumnValueGenerator`, `JdbcBatchExporter`, `CliContext` (`--plugins-dir`), `GenerateCommand` / `CopyMaskCommand` (`--plugin-format`), and `SdgProperties.pluginsDir`.
+  - Updated `JdbcSecurityValidator` with dynamic `registerPluginPrefix` (`^jdbc:[a-z0-9][a-z0-9_-]{1,30}:$`), explicit denies (`jdbc:h2:`, `jdbc:sqlite:`, `jdbc:derby:`, `jdbc:jndi:`, `file:`), and DuckDB server-vs-CLI local-file safety checks.
+  - Added precision `<bannedDependencies>` in root `pom.xml` banning Jackson 2, Hadoop runtime, Guava, and Netty across compile/runtime/provided while scoping `sdg-exporter-parquet`'s `avro:test` Jackson 2 allowance strictly to test scope.
+- **Tier-A Dialects, Complex Types & Schema Parsers (`sdg-core`, `sdg-server`, `sdg-it`):**
+  - Added four Tier-A verified dialects (`MariaDbDialect`, `CockroachDbDialect`, `DuckDbDialect`, `ClickHouseDialect`) registered via `META-INF/services/dev.sdg.core.dialect.DatabaseDialect`.
+  - Added `ARRAY`, `STRUCT`, and `VECTOR` to `LogicalType` alongside `ColumnTypeSpec` (`Kind { SCALAR, ARRAY, STRUCT, JSONB, VECTOR }`) while preserving `mapSqlType("JSONB") == LogicalType.JSON`, with pre-scan complex-type extraction and JSqlParser normalization in `DdlSchemaParser`, deterministic complex-value generation in `AutoValueGenerator`/`ColumnValueGenerator`/`CompiledColumnPlan`, and DDL/literal support in `DialectDdlGenerator`.
+  - Added `DbtManifestSchemaParser` (Jackson 3 `manifest.json` models/seeds/sources and schema tests), `FlywayMigrationSchemaParser` (numerically versioned `V<version>__<desc>.sql` replay), XXE-hardened `LiquibaseChangelogSchemaParser` (XML + YAML changelogs with path-jailed `include` depth/cycle guard), and `SchemaInputDetector` wired across CLI and server workspace ingestion.
+- **Pure-Jackson-3 Delta Lake, `parquet.field.id`, `sdg reduce-shards` & `--warehouse-ddl` (`sdg-core`, `sdg-exporter-parquet`, `sdg-exporters`, `sdg-cli`, `sdg-server`):**
+  - Added monotonic 1-based `parquet.field.id` (`1..N`) and 3-level `LIST` / `STRUCT` / `VECTOR` / `JSONB` schema mapping in `GeneratedRowWriteSupport`.
+  - Implemented pure-Jackson-3 `dev.sdg.exporters.delta` (`DeltaLakeExporter`, `DeltaLogWriter`, `DeltaSchemaMapper`, `DeltaActionModels`) writing `<table_dir>/part-00000-<uuid>.parquet` and `_delta_log/00000000000000000000.json` locally and over `S3MultipartOutputFile` with zero Hadoop runtime or Jackson 2, adding `ExportFormat.DELTA`.
+  - Added `sdg reduce-shards` (`ReduceShardsCommand`, `ShardDeltaConsolidator`, `KllSketch`, `MerkleTreeDigest`) verifying contiguous `0..S-1` shards, merging `QualityReport`s and KLL quantile sketches, consolidating per-shard Delta tables (`--delta`), and emitting a signed RFC 8785 JCS SHA-256 `merkle-attestation.json`.
+  - Added deterministic `WarehouseDdlGenerator` (`--warehouse-ddl`, `--warehouse-stage`, `--warehouse-uri-prefix`, `--warehouse-iam-role`, and `POST /api/v1/projects/{project}/warehouse-ddl`) for `SNOWFLAKE`, `BIGQUERY`, `DATABRICKS`, and `REDSHIFT`.
+- **Zero-Driver Debezium CDC & Document/`_bulk` Projectors (`sdg-core`, `sdg-exporters`, `sdg-cli`, `sdg-server`):**
+  - Added `TargetProjectionConfig` (`ProjectConfig.targetProjections`), `ExportFormat` values `CDC_DEBEZIUM`, `DOCUMENT_NDJSON`, and `ELASTICSEARCH_BULK`, and complex-type serialization in `JsonExporter`.
+  - Implemented zero-driver `DebeziumCdcRowSink` (`debezium-cdc/<topic>.ndjson` with `op = "c"`, `"u"`, and deterministic seeded `"d"` tombstones) and bounded-memory disk-spilling `RelationalToDocumentProjector` (`documents/<root_table>.ndjson` and `elasticsearch/<index>.bulk.ndjson` + `<index>.mapping.json`), sharing 1:1 FPE pseudonymization in `JdbcCopyAndMaskRunner` / `CopyMaskCommand`.
+- **Join-Sketches, Sliced Wasserstein ($SW_2$), Studio Heatmap & WCAG 2.2 AA VPAT (`sdg-core`, `sdg-server`, `sdg-ui`, `docs`):**
+  - Added pure-aggregate `JoinSketchProfiler` and `StatisticalProfile.JoinSketchEstimate` on `TableStatProfile` with zCDP budget partitioning (`joinSketchRho` 5%, `cardRho` 12%, `accRho` 83% on non-self-FK tables).
+  - Added deterministic $L=64$ `SlicedWassersteinMetric`, `MultivariateFidelityTracker`, `RESERVOIR_CAP = 2048` aligned sampling in `StatisticalFidelityMonitor`, and `AssertionConfig.maxSlicedWasserstein` quality-gate evaluation in `QualityAssertionEvaluator` (CLI exit code `2` on breach; diagnostic pass note when `< 2` numeric columns).
+  - Added `<canvas>` `CorrelationHeatmapCanvas` (HiDPI scaled, colorblind-safe Okabe-Ito diverging `#0072B2` Blue / `#D55E00` Vermilion palette, keyboard/pointer `aria-live="polite"` readout, and **Show Accessible Matrix Table** toggle) + `SlicedWassersteinFidelity` display in `RunQualityFidelitySection`, Tier-A/plugin dialect & projection UI controls, OpenAPI 3.1 updates, and formal [WCAG 2.2 AA VPAT 2.5](docs/accessibility-vpat.md) (`docs/accessibility-vpat.md`).
+- **Code Hygiene Ratchet (`1 → 0`) & `0.11.0` Version Sync (`sdg-core`, `scripts`):**
+  - Extracted `JdbcCatalogMetadataHelper` and `JdbcDependencyResolver` from `JdbcSchemaIntrospector.java` (703 → 418 LOC, replacing hardcoded dialect checks with `DialectCapabilities`), graduating the final file out of `scripts/code-hygiene-baseline.json` (`1 → 0` ratcheted files).
+  - Synchronized `0.11.0` across all 19 release manifests (23 version-sync targets), OpenAPI 3.1 JSON, generated TypeScript types, and documentation.
+
 ## [0.10.0] - 2026-12-27
 
 ### Added & Changed
@@ -285,7 +314,8 @@ Initial open-source SemVer baseline of **SDG Studio** (Apache License 2.0) — a
 - **Sandboxed SpEL, SQL & Vault Guards:** Bounded 1,024-entry SpEL compilation cache inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; `SqlSafetyGuard` blocks `\'`, `$$`, `#`, and `SELECT` subqueries; `SecretReferenceResolver` confines `file:` via `toRealPath()`, allowlists `env:` prefixes, and rejects encoded traversal/query tokens in Vault paths.
 - **Static Analysis, Coverage & Supply-Chain Gates:** `maven-enforcer-plugin`, `spotbugs-maven-plugin`, script-only Maven Wrapper (`./mvnw`), ArchUnit bytecode boundary rules, per-module & per-package JaCoCo Line+Branch gates, optional PITest mutation profile (`-Pmutation`), strict Biome & TypeScript checks, full-UI Vitest coverage, least-privilege SHA-pinned GitHub Actions, Trivy `CRITICAL` image gates, CodeQL SAST, CycloneDX SBOMs, and keyless Sigstore provenance & SBOM attestations.
 
-[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.7.0...v0.8.0

@@ -21,7 +21,7 @@ public final class PlatformOpenApiBuilder {
         spec.put("openapi", "3.1.0");
         spec.put("info", Map.of(
                 "title", "SDG Studio Platform API",
-                "version", "0.10.0",
+                "version", "0.11.0",
                 "summary", "Constraint-aware synthetic data generation, copy-and-mask migration, zero-PII profiling, TTL-leased data vending, signed webhooks, and server-side secrets.",
                 "license", Map.of("name", "Apache-2.0")
         ));
@@ -345,8 +345,8 @@ public final class PlatformOpenApiBuilder {
                 List.of(queryParam("name", str())), multipartBody(), jsonResp("Imported project summary", ref("ProjectSummary")));
         get(paths, "/api/v1/projects/{project}/audit", ws, "List recent project compliance audit events",
                 List.of(pathParam("project"), limitParam), jsonResp("Project audit events", arrayOf(objSchema())));
-        get(paths, "/api/metadata", ws, "Get supported dialects, generator types, table modes, storage mode, and presets",
-                List.of(), jsonResp("Server metadata", objSchema()));
+        get(paths, "/api/metadata", ws, "Get supported dialects, schema import/export formats, warehouse targets, generator types, table modes, storage mode, and presets",
+                List.of(), jsonResp("Server metadata", ref("WorkspaceMetadataResponse")));
         get(paths, "/api/drivers", ws, "List JDBC driver availability, bulk loader capabilities, and uploaded JARs",
                 List.of(), jsonResp("Driver catalog", driversResponseSchema()));
 

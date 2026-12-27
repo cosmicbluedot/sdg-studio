@@ -61,6 +61,7 @@ nav:
       - CI Schema Gate (GitHub Actions): tutorials/ci-schema-gate-github-action.md
   - Operations & Setup: SETUP_AND_OPERATIONS_GUIDE.md
   - Benchmarks: BENCHMARKS.md
+  - Accessibility (WCAG 2.2 AA VPAT): accessibility-vpat.md
   - Security:
       - Threat Model (STRIDE): THREAT_MODEL.md
   - Architecture Decisions:

@@ -1,5 +1,6 @@
 package dev.sdg.server.api;
 
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.server.vending.VendingModels;
 import jakarta.validation.constraints.Max;
@@ -25,12 +26,16 @@ public final class ApiV1Dtos {
             @Size(min = 1, max = 64, message = "must be between 1 and 64 characters")
             @Pattern(regexp = SLUG_REGEX, message = "must contain only letters, digits, dots, hyphens, or underscores and start with an alphanumeric character")
             String name,
-            DialectType dialect,
+            DialectId dialect,
             Long seed,
             @Min(value = 0, message = "must be >= 0")
             @Max(value = 10_000_000, message = "must be <= 10000000")
             Integer defaultRows
-    ) {}
+    ) {
+        public CreateProjectRequest(String name, DialectType dialect, Long seed, Integer defaultRows) {
+            this(name, dialect != null ? DialectId.from(dialect) : null, seed, defaultRows);
+        }
+    }
 
     public record RenameProjectRequest(
             @NotBlank(message = "must not be blank")

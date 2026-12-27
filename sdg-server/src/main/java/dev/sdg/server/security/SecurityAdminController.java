@@ -77,7 +77,7 @@ public class SecurityAdminController {
             List<SecurityRepository.MembershipRecord> members = securityRepo.listMemberships(ws.name());
             administeredNames.add(ws.name());
             administered.add(new AdminProjectRow(
-                    ws.name(), ws.dialect().name(), ws.tableCount(), ws.dataSourceCount(),
+                    ws.name(), ws.dialect().id(), ws.tableCount(), ws.dataSourceCount(),
                     ws.version(), ws.sample(), ws.myRole(), members.size(), members
             ));
         }
@@ -143,13 +143,13 @@ public class SecurityAdminController {
         for (ApiDtos.WorkspaceSummary ws : workspaceService.listWorkspaces()) {
             if (!canAdminProject(ws, isGlobalAdmin)) continue;
             if (!query.isEmpty() && !ws.name().toLowerCase(Locale.ROOT).contains(query)) continue;
-            if (!"ALL".equals(dialectFilter) && !ws.dialect().name().equalsIgnoreCase(dialectFilter)) continue;
+            if (!"ALL".equals(dialectFilter) && !ws.dialect().id().equalsIgnoreCase(dialectFilter)) continue;
 
             List<SecurityRepository.MembershipRecord> members = securityRepo.listMemberships(ws.name());
             int teamCnt = (int) members.stream()
                     .filter(m -> m.principalType() == SecurityRepository.PrincipalType.GROUP).count();
             matching.add(new AdminProjectSummaryRow(
-                    ws.name(), ws.dialect().name(), ws.tableCount(), ws.dataSourceCount(),
+                    ws.name(), ws.dialect().id(), ws.tableCount(), ws.dataSourceCount(),
                     ws.version(), ws.sample(), ws.myRole(), teamCnt, members.size() - teamCnt, members.size()
             ));
         }

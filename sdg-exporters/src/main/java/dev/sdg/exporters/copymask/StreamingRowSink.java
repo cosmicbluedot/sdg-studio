@@ -43,6 +43,11 @@ public final class StreamingRowSink implements RowSink, AutoCloseable {
     private static final byte TAG_DOUBLE = 9;
     private static final byte TAG_BOOLEAN = 10;
     private static final byte TAG_STRING = 11;
+    private static final byte TAG_FLOAT_ARRAY = 12;
+    private static final byte TAG_DOUBLE_ARRAY = 13;
+    private static final byte TAG_LIST = 14;
+    private static final byte TAG_MAP = 15;
+    private static final byte TAG_FLOAT = 16;
 
     private final RowSink forkedSink;
     private final RowSink sharedSink;
@@ -253,7 +258,31 @@ public final class StreamingRowSink implements RowSink, AutoCloseable {
                 dos.write(bytes);
             }
             case Double d -> { dos.writeByte(TAG_DOUBLE); dos.writeLong(Double.doubleToRawLongBits(d)); }
+            case Float f -> { dos.writeByte(TAG_FLOAT); dos.writeInt(Float.floatToRawIntBits(f)); }
             case Boolean b -> { dos.writeByte(TAG_BOOLEAN); dos.writeBoolean(b); }
+            case float[] fa -> {
+                dos.writeByte(TAG_FLOAT_ARRAY);
+                dos.writeInt(fa.length);
+                for (float f : fa) dos.writeFloat(f);
+            }
+            case double[] da -> {
+                dos.writeByte(TAG_DOUBLE_ARRAY);
+                dos.writeInt(da.length);
+                for (double d : da) dos.writeDouble(d);
+            }
+            case Collection<?> col -> {
+                dos.writeByte(TAG_LIST);
+                dos.writeInt(col.size());
+                for (Object item : col) writeValue(dos, item);
+            }
+            case Map<?, ?> map -> {
+                dos.writeByte(TAG_MAP);
+                dos.writeInt(map.size());
+                for (Map.Entry<?, ?> e : map.entrySet()) {
+                    writeString(dos, String.valueOf(e.getKey()));
+                    writeValue(dos, e.getValue());
+                }
+            }
             default -> {
                 dos.writeByte(TAG_STRING);
                 writeString(dos, v.toString());
@@ -276,8 +305,33 @@ public final class StreamingRowSink implements RowSink, AutoCloseable {
             case TAG_LOCAL_TIME -> LocalTime.ofNanoOfDay(dis.readLong());
             case TAG_BYTES -> dis.readNBytes(dis.readInt());
             case TAG_DOUBLE -> Double.longBitsToDouble(dis.readLong());
+            case TAG_FLOAT -> Float.intBitsToFloat(dis.readInt());
             case TAG_BOOLEAN -> dis.readBoolean();
             case TAG_STRING -> readString(dis);
+            case TAG_FLOAT_ARRAY -> {
+                int n = dis.readInt();
+                float[] fa = new float[n];
+                for (int i = 0; i < n; i++) fa[i] = dis.readFloat();
+                yield fa;
+            }
+            case TAG_DOUBLE_ARRAY -> {
+                int n = dis.readInt();
+                double[] da = new double[n];
+                for (int i = 0; i < n; i++) da[i] = dis.readDouble();
+                yield da;
+            }
+            case TAG_LIST -> {
+                int n = dis.readInt();
+                List<Object> list = new ArrayList<>(n);
+                for (int i = 0; i < n; i++) list.add(readValue(dis));
+                yield list;
+            }
+            case TAG_MAP -> {
+                int n = dis.readInt();
+                Map<String, Object> map = new LinkedHashMap<>(n * 2);
+                for (int i = 0; i < n; i++) map.put(readString(dis), readValue(dis));
+                yield map;
+            }
             default -> throw new IOException("Unknown row value tag");
         };
     }

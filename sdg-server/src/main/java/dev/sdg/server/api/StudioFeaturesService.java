@@ -2,6 +2,7 @@ package dev.sdg.server.api;
 
 import dev.sdg.core.config.DataSourceConfig;
 import dev.sdg.core.config.ProjectConfig;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.InMemoryPreviewRunner;
@@ -35,7 +36,6 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -43,7 +43,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Service layer for SDG Studio's live in-memory preview, SQL view-driven synthesis,
@@ -59,38 +58,6 @@ public class StudioFeaturesService {
     private static final int DEFAULT_SCENARIO_COUNT = 20;
     private static final int DEFAULT_VIEW_PREVIEW_ROWS = 20;
     private static final int MAX_LIVE_VIEWS = 100;
-    private static final int METADATA_QUERY_TIMEOUT_SECONDS = 10;
-
-    private static final String SQL_VIEW_DEF_WITH_SCHEMA =
-            "SELECT VIEW_DEFINITION FROM INFORMATION_SCHEMA.VIEWS "
-                    + "WHERE LOWER(TABLE_SCHEMA) = ? AND LOWER(TABLE_NAME) = ?";
-    private static final String SQL_VIEW_DEF_BY_NAME =
-            "SELECT VIEW_DEFINITION FROM INFORMATION_SCHEMA.VIEWS WHERE LOWER(TABLE_NAME) = ?";
-    private static final String SQL_VIEW_DEF_ORACLE_SCHEMA =
-            "SELECT TEXT FROM ALL_VIEWS WHERE UPPER(OWNER) = UPPER(?) AND UPPER(VIEW_NAME) = UPPER(?)";
-    private static final String SQL_VIEW_DEF_ORACLE_USER =
-            "SELECT TEXT FROM USER_VIEWS WHERE UPPER(VIEW_NAME) = UPPER(?)";
-    private static final String SQL_VIEW_DEF_DB2_LUW_SCHEMA =
-            "SELECT TEXT FROM SYSCAT.VIEWS WHERE UPPER(RTRIM(VIEWSCHEMA)) = UPPER(?) AND UPPER(VIEWNAME) = UPPER(?)";
-    private static final String SQL_VIEW_DEF_DB2_LUW_NAME =
-            "SELECT TEXT FROM SYSCAT.VIEWS WHERE UPPER(VIEWNAME) = UPPER(?)";
-    private static final String SQL_VIEW_DEF_DB2_ZOS_SCHEMA =
-            "SELECT TEXT FROM SYSIBM.SYSVIEWS WHERE UPPER(RTRIM(CREATOR)) = UPPER(?) AND UPPER(NAME) = UPPER(?)";
-    private static final String SQL_VIEW_DEF_DB2_ZOS_NAME =
-            "SELECT TEXT FROM SYSIBM.SYSVIEWS WHERE UPPER(NAME) = UPPER(?)";
-    private static final String SQL_VIEW_DEF_MSSQL_SCHEMA =
-            "SELECT m.definition FROM sys.sql_modules m JOIN sys.views v ON m.object_id = v.object_id "
-                    + "JOIN sys.schemas s ON v.schema_id = s.schema_id WHERE LOWER(s.name) = ? AND LOWER(v.name) = ?";
-    private static final String SQL_VIEW_DEF_MSSQL_NAME =
-            "SELECT m.definition FROM sys.sql_modules m JOIN sys.views v ON m.object_id = v.object_id "
-                    + "WHERE LOWER(v.name) = ?";
-
-    private static final Set<String> SYSTEM_SCHEMAS_UPPER = Set.of(
-            "INFORMATION_SCHEMA", "PG_CATALOG", "PG_TOAST", "SYS", "SYSTEM", "MYSQL",
-            "PERFORMANCE_SCHEMA", "SYSCAT", "SYSIBM", "SYSIBMADM", "SYSSTAT", "SYSTOOLS", "SQLJ", "NULLID",
-            "XDB", "CTXSYS", "MDSYS", "ORDDATA", "ORDSYS", "OUTLN", "DBSNMP", "DVSYS", "LBACSYS",
-            "WMSYS", "OJVMSYS", "GSMADMIN_INTERNAL", "AUDSYS", "ANONYMOUS", "APPQOSSYS", "GGSYS"
-    );
 
     private final WorkspaceService workspaceService;
     private final AuthorizationService authz;
@@ -199,30 +166,31 @@ public class StudioFeaturesService {
         JdbcSecurityValidator.validateJdbcUrl(resolvedUrl, props.isPrivateJdbcHostsAllowed());
         String resolvedUser = secrets.resolve(req.username());
         String resolvedPass = resolvePassword(req.password(), req.passwordRef());
-        DialectType explicitDialect = parseOptionalDialect(req.dialect());
-        DialectType dialect = explicitDialect != null ? explicitDialect : DialectRegistry.detectFromJdbcUrl(resolvedUrl);
+        DialectId explicitDialect = StudioViewHelper.parseOptionalDialect(req.dialect());
+        DialectId dialect = explicitDialect != null ? explicitDialect : DialectRegistry.detectDialectIdFromJdbcUrl(resolvedUrl);
+        boolean catalogIsSchema = StudioViewHelper.catalogIsSchema(dialect);
         String filter = (req.schemaFilter() == null || req.schemaFilter().isBlank()) ? null : req.schemaFilter().trim();
 
         List<LiveViewInfo> views = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         try (Connection conn = openConnection(resolvedUrl, resolvedUser, resolvedPass, true)) {
             DatabaseMetaData meta = conn.getMetaData();
-            String catalog = (dialect == DialectType.MYSQL && filter != null) ? filter : null;
-            String schemaPattern = (dialect != DialectType.MYSQL && filter != null) ? filter : null;
+            String catalog = (catalogIsSchema && filter != null) ? filter : null;
+            String schemaPattern = (!catalogIsSchema && filter != null) ? filter : null;
             boolean defWarned = false;
             boolean truncated = false;
             try (ResultSet rs = meta.getTables(catalog, schemaPattern, "%", new String[]{"VIEW"})) {
                 while (rs.next()) {
-                    String viewSchema = extractViewSchema(rs, dialect);
+                    String viewSchema = StudioViewHelper.extractViewSchema(rs, catalogIsSchema);
                     String viewName = rs.getString("TABLE_NAME");
-                    if (viewName == null || viewName.isBlank() || !matchesSchemaFilter(viewSchema, filter)) continue;
+                    if (viewName == null || viewName.isBlank() || !StudioViewHelper.matchesSchemaFilter(viewSchema, filter)) continue;
                     if (views.size() >= MAX_LIVE_VIEWS) {
                         truncated = true;
                         break;
                     }
                     String definitionSql = null;
                     try {
-                        definitionSql = lookupViewDefinition(conn, dialect, viewSchema, viewName);
+                        definitionSql = StudioViewHelper.lookupViewDefinition(conn, dialect, viewSchema, viewName);
                     } catch (SQLException ex) {
                         if (!defWarned) {
                             defWarned = true;
@@ -265,12 +233,12 @@ public class StudioFeaturesService {
                 req.includeCheckConstraints() == null || req.includeCheckConstraints(),
                 Boolean.TRUE.equals(req.allowProtectedHost()),
                 false, null, ctx.effectiveConfig().getProtectedHostPatterns());
-        DialectType dialect = resolveTargetDialect(req.dialect(), req.dataSourceId(), ctx.effectiveConfig(), resolvedUrl);
+        DialectId dialect = resolveTargetDialect(req.dialect(), req.dataSourceId(), ctx.effectiveConfig(), resolvedUrl);
         List<TableDef> scopedTables = resolveScopedTables(
                 ctx.schema(), ctx.effectiveConfig(), req.dataSourceId(), req.subsetTables(), req.includeChildTables());
 
         try (Connection conn = openConnection(resolvedUrl, resolvedUser, resolvedPass, true)) {
-            return TargetSchemaProvisioner.plan(conn, dialect, scopedTables, opts, resolvedUrl);
+            return TargetSchemaProvisioner.planForDialect(conn, dialect, scopedTables, opts, resolvedUrl);
         }
     }
 
@@ -300,18 +268,25 @@ public class StudioFeaturesService {
                 ctx.effectiveConfig().getProtectedHostPatterns());
         TargetSchemaProvisioner.validateSafetyGates(resolvedUrl, opts, props.isPrivateJdbcHostsAllowed());
 
-        DialectType dialect = resolveTargetDialect(req.dialect(), req.dataSourceId(), ctx.effectiveConfig(), resolvedUrl);
+        DialectId dialect = resolveTargetDialect(req.dialect(), req.dataSourceId(), ctx.effectiveConfig(), resolvedUrl);
         List<TableDef> scopedTables = resolveScopedTables(
                 ctx.schema(), ctx.effectiveConfig(), req.dataSourceId(), req.subsetTables(), req.includeChildTables());
 
         ProvisionResult result;
         try (Connection conn = openConnection(resolvedUrl, resolvedUser, resolvedPass, false)) {
-            ProvisionPlan plan = TargetSchemaProvisioner.plan(conn, dialect, scopedTables, opts, resolvedUrl);
+            ProvisionPlan plan = TargetSchemaProvisioner.planForDialect(conn, dialect, scopedTables, opts, resolvedUrl);
             result = TargetSchemaProvisioner.apply(
                     conn, plan, opts, resolvedUrl, props.isPrivateJdbcHostsAllowed(), applyFksNow);
         }
         recordProvisionAudit(ctx.safeName(), req.dataSourceId(), result);
         return result;
+    }
+
+    /** Generates deterministic Snowflake/BigQuery/Databricks/Redshift DDL + load scripts (PROJECT_READ). */
+    public WarehouseDdlResponse generateWarehouseDdl(String project, WarehouseDdlRequest req) throws IOException {
+        WorkspaceService.WorkspaceContext ctx = workspaceService.loadWorkspaceContext(
+                project, null, Permission.PROJECT_READ);
+        return WarehouseDdlHelper.generate(ctx.schema(), ctx.effectiveConfig(), req, dependencyPlanner);
     }
 
     /** Additive pre-load helper creating missing schemas/tables with deferred FKs prior to Direct JDBC load. */
@@ -320,7 +295,7 @@ public class StudioFeaturesService {
             ProjectConfig cfg, String jdbcUrl, boolean allowProtectedHost
     ) throws SQLException {
         return provisionMissingTablesBeforeLoad(
-                conn, dialect, tables, cfg, jdbcUrl, allowProtectedHost, props.isPrivateJdbcHostsAllowed());
+                conn, DialectId.from(dialect), tables, cfg, jdbcUrl, allowProtectedHost, props.isPrivateJdbcHostsAllowed());
     }
 
     /** Static pre-load helper for orchestrators holding {@link SdgProperties}. */
@@ -328,11 +303,20 @@ public class StudioFeaturesService {
             Connection conn, DialectType dialect, List<TableDef> tables,
             ProjectConfig cfg, String jdbcUrl, boolean allowProtectedHost, boolean allowPrivateHosts
     ) throws SQLException {
+        return provisionMissingTablesBeforeLoad(
+                conn, DialectId.from(dialect), tables, cfg, jdbcUrl, allowProtectedHost, allowPrivateHosts);
+    }
+
+    /** Static pre-load helper for orchestrators holding {@link SdgProperties} using {@link DialectId}. */
+    public static ProvisionPlan provisionMissingTablesBeforeLoad(
+            Connection conn, DialectId dialect, List<TableDef> tables,
+            ProjectConfig cfg, String jdbcUrl, boolean allowProtectedHost, boolean allowPrivateHosts
+    ) throws SQLException {
         List<String> protectedPatterns = cfg != null ? cfg.getProtectedHostPatterns() : null;
         ProvisionOptions opts = new ProvisionOptions(
                 ProvisionMode.CREATE_MISSING, true, true, allowProtectedHost, false, null, protectedPatterns);
         TargetSchemaProvisioner.validateSafetyGates(jdbcUrl, opts, allowPrivateHosts);
-        ProvisionPlan plan = TargetSchemaProvisioner.plan(conn, dialect, tables, opts, jdbcUrl);
+        ProvisionPlan plan = TargetSchemaProvisioner.planForDialect(conn, dialect, tables, opts, jdbcUrl);
         if (plan.hasPendingChanges()) {
             TargetSchemaProvisioner.apply(conn, plan, opts, jdbcUrl, allowPrivateHosts, false);
         }
@@ -343,10 +327,10 @@ public class StudioFeaturesService {
         SdgPrincipal caller = authz.currentPrincipal();
         String targetEnv = (dataSourceId != null && !dataSourceId.isBlank())
                 ? dataSourceId.trim()
-                : result.dialect().name();
+                : result.dialectId().id();
         Map<String, Object> auditMeta = new LinkedHashMap<>();
         auditMeta.put("mode", result.mode().name());
-        auditMeta.put("dialect", result.dialect().name());
+        auditMeta.put("dialect", result.dialectId().id());
         auditMeta.put("schemasCreated", result.schemasCreated());
         auditMeta.put("tablesDropped", result.tablesDropped());
         auditMeta.put("tablesCreated", result.tablesCreated());
@@ -365,7 +349,7 @@ public class StudioFeaturesService {
             throw new IllegalArgumentException("Project schema contains no tables to provision");
         }
         ProjectConfig planCfg = new ProjectConfig();
-        planCfg.setDialect(cfg.getDialect());
+        planCfg.setDialectId(cfg.getDialectId());
         planCfg.setLogicalForeignKeys(cfg.getLogicalForeignKeys());
         planCfg.setTables(cfg.getTables());
         planCfg.setProjectTables(cfg.getProjectTables());
@@ -406,17 +390,17 @@ public class StudioFeaturesService {
         return tableDs.equalsIgnoreCase(dsFilter);
     }
 
-    private static DialectType resolveTargetDialect(
+    private static DialectId resolveTargetDialect(
             String requestedDialect, String dataSourceId, ProjectConfig cfg, String resolvedUrl
     ) {
-        DialectType explicit = parseOptionalDialect(requestedDialect);
+        DialectId explicit = StudioViewHelper.parseOptionalDialect(requestedDialect);
         if (explicit != null) return explicit;
         if (dataSourceId != null && !dataSourceId.isBlank()) {
             DataSourceConfig ds = cfg.findDataSource(dataSourceId.trim()).orElse(null);
-            if (ds != null && ds.getDialect() != null) return ds.getDialect();
+            if (ds != null && ds.getDialectId() != null) return ds.getDialectId();
         }
-        if (cfg.getDialect() != null && cfg.getDialect() != DialectType.GENERIC) return cfg.getDialect();
-        return DialectRegistry.detectFromJdbcUrl(resolvedUrl);
+        if (cfg.getDialectId() != null && !DialectId.GENERIC.equals(cfg.getDialectId())) return cfg.getDialectId();
+        return DialectRegistry.detectDialectIdFromJdbcUrl(resolvedUrl);
     }
 
     private String resolvePassword(String rawPassword, String passwordRef) {
@@ -436,66 +420,8 @@ public class StudioFeaturesService {
         return conn;
     }
 
-    private static String extractViewSchema(ResultSet rs, DialectType dialect) throws SQLException {
-        String schem = rs.getString("TABLE_SCHEM");
-        if (schem != null && !schem.isBlank()) return schem;
-        if (dialect == DialectType.MYSQL) {
-            String cat = rs.getString("TABLE_CAT");
-            if (cat != null && !cat.isBlank()) return cat;
-        }
-        return null;
-    }
-
-    private static boolean matchesSchemaFilter(String viewSchema, String filter) {
-        if (filter != null) return viewSchema != null && filter.equalsIgnoreCase(viewSchema);
-        return viewSchema == null || !SYSTEM_SCHEMAS_UPPER.contains(viewSchema.toUpperCase(Locale.ROOT));
-    }
-
     static String resolveViewDefinitionQuery(DialectType dialect, boolean hasSchema) {
-        return switch (dialect == null ? DialectType.GENERIC : dialect) {
-            case ORACLE -> hasSchema ? SQL_VIEW_DEF_ORACLE_SCHEMA : SQL_VIEW_DEF_ORACLE_USER;
-            case DB2_LUW -> hasSchema ? SQL_VIEW_DEF_DB2_LUW_SCHEMA : SQL_VIEW_DEF_DB2_LUW_NAME;
-            case DB2_ZOS -> hasSchema ? SQL_VIEW_DEF_DB2_ZOS_SCHEMA : SQL_VIEW_DEF_DB2_ZOS_NAME;
-            case SQL_SERVER -> hasSchema ? SQL_VIEW_DEF_MSSQL_SCHEMA : SQL_VIEW_DEF_MSSQL_NAME;
-            case POSTGRESQL, MYSQL, GENERIC -> hasSchema ? SQL_VIEW_DEF_WITH_SCHEMA : SQL_VIEW_DEF_BY_NAME;
-        };
-    }
-
-    private static String lookupViewDefinition(
-            Connection conn, DialectType dialect, String viewSchema, String viewName
-    ) throws SQLException {
-        boolean hasSchema = viewSchema != null && !viewSchema.isBlank();
-        String sql = resolveViewDefinitionQuery(dialect, hasSchema);
-        String fallbackSql = hasSchema ? SQL_VIEW_DEF_WITH_SCHEMA : SQL_VIEW_DEF_BY_NAME;
-        try {
-            return querySingleViewDefinition(conn, sql, hasSchema, viewSchema, viewName);
-        } catch (SQLException ex) {
-            if (!sql.equals(fallbackSql)) {
-                return querySingleViewDefinition(conn, fallbackSql, hasSchema, viewSchema, viewName);
-            }
-            throw ex;
-        }
-    }
-
-    private static String querySingleViewDefinition(
-            Connection conn, String sql, boolean hasSchema, String viewSchema, String viewName
-    ) throws SQLException {
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setQueryTimeout(METADATA_QUERY_TIMEOUT_SECONDS);
-            if (hasSchema) {
-                ps.setString(1, viewSchema.toLowerCase(Locale.ROOT));
-                ps.setString(2, viewName.toLowerCase(Locale.ROOT));
-            } else {
-                ps.setString(1, viewName.toLowerCase(Locale.ROOT));
-            }
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    String def = rs.getString(1);
-                    return (def == null || def.isBlank()) ? null : def.trim();
-                }
-            }
-        }
-        return null;
+        return StudioViewHelper.resolveViewDefinitionQuery(DialectId.from(dialect), hasSchema);
     }
 
     private static ViewSynthesisModels.ApplyMode parseApplyMode(String raw) {
@@ -513,15 +439,6 @@ public class StudioFeaturesService {
             return ProvisionMode.valueOf(raw.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("Invalid mode; expected CREATE_MISSING or CLEAN_RECREATE.");
-        }
-    }
-
-    private static DialectType parseOptionalDialect(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        try {
-            return DialectType.valueOf(raw.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException ex) {
-            throw new IllegalArgumentException("Unsupported SQL dialect value.");
         }
     }
 }

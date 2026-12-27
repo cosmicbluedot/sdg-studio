@@ -73,6 +73,7 @@ export function useCopyMaskWorkflow({
   const [dryRunOpen, setDryRunOpen] = useState(false);
   const [creds, setCreds] = useState<SessionCreds>(() => loadSessionCreds(workspace, effectiveSources));
   const [formats, setFormats] = useState<ExportFormat[]>(['JDBC', 'SQL']);
+  const [pluginFormats, setPluginFormats] = useState<string[]>([]);
   const [maskSecret, setMaskSecret] = useState('');
   const [allowProdOverride, setAllowProdOverride] = useState(false);
   const [allowSameDatabase, setAllowSameDatabase] = useState(false);
@@ -383,7 +384,7 @@ export function useCopyMaskWorkflow({
   }
 
   async function handleStartMigration() {
-    const validationErr = validateMigrationLaunch(creds, formats, policyReport);
+    const validationErr = validateMigrationLaunch(creds, formats, policyReport, pluginFormats);
     if (validationErr) {
       notifications.show({ ...validationErr, color: 'orange' });
       return;
@@ -395,6 +396,7 @@ export function useCopyMaskWorkflow({
         multiDataSource: dataSources.length > 1,
         creds,
         formats,
+        pluginFormats,
         masking,
         config,
         maskSecret,
@@ -475,6 +477,8 @@ export function useCopyMaskWorkflow({
     creds,
     formats,
     setFormats,
+    pluginFormats,
+    setPluginFormats,
     maskSecret,
     setMaskSecret,
     allowProdOverride,

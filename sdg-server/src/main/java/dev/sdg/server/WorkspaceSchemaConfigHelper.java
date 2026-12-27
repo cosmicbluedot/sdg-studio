@@ -6,8 +6,9 @@ import dev.sdg.core.config.ProjectConfigLoader;
 import dev.sdg.core.config.RuleConflictFixer;
 import dev.sdg.core.config.TableConfig;
 import dev.sdg.core.config.ValidationIssue;
-import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.parser.DdlSchemaParser;
+import dev.sdg.core.parser.SchemaInputDetector;
 import dev.sdg.core.planner.DependencyPlanner;
 import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.schema.SchemaDiff;
@@ -163,7 +164,7 @@ final class WorkspaceSchemaConfigHelper {
 
         if (sources.isEmpty()) {
             DataSourceConfig primary = new DataSourceConfig(
-                    "primary", "Primary (" + cfg.getDialect() + ")", cfg.getDialect());
+                    "primary", "Primary (" + cfg.getDialectId().id() + ")", cfg.getDialectId());
             primary.setDdlFiles(new ArrayList<>(cfg.getDdlFiles()));
             sources.add(primary);
             Map<String, TableConfig> migrated = new LinkedHashMap<>();
@@ -179,7 +180,7 @@ final class WorkspaceSchemaConfigHelper {
         DataSourceConfig added = new DataSourceConfig(
                 dsId,
                 req.name() != null && !req.name().isBlank() ? req.name().trim() : dsId,
-                req.dialect() != null ? req.dialect() : DialectType.SQL_SERVER
+                req.dialect() != null ? req.dialect() : DialectId.SQL_SERVER
         );
         sources.add(added);
         cfg.setDataSources(sources);
@@ -241,7 +242,7 @@ final class WorkspaceSchemaConfigHelper {
         authz.requirePermission(safeName, Permission.PROJECT_READ);
         ProjectConfig cfg = getConfig(safeName);
         SchemaModel schema = safeResolveSchema(safeName, cfg)
-                .orElse(new SchemaModel(cfg.getDialect(), List.of()));
+                .orElse(new SchemaModel(cfg.getDialectId(), List.of()));
         return buildSchemaResponse(safeName, schema, cfg, null);
     }
 
@@ -272,11 +273,11 @@ final class WorkspaceSchemaConfigHelper {
                 }
                 List<Path> ddlPaths = resolveExistingPaths(dir, ds.getDdlFiles());
                 SchemaModel parsed = ddlPaths.isEmpty()
-                        ? new SchemaModel(ds.getDialect(), List.of())
-                        : ddlParser.parseFiles(ddlPaths, ds.getDialect());
+                        ? new SchemaModel(ds.getDialectId(), List.of())
+                        : parseSchemaPaths(ddlPaths, ds.getDialectId());
                 byDs.put(ds.getId(), parsed);
             }
-            return SchemaModel.merge(cfg.getDialect(), byDs);
+            return SchemaModel.merge(cfg.getDialectId(), byDs);
         }
 
         SchemaModel cached = liveSchemaCache.get(safeName);
@@ -288,9 +289,9 @@ final class WorkspaceSchemaConfigHelper {
 
         List<Path> ddlPaths = resolveExistingPaths(dir, cfg.getDdlFiles());
         if (ddlPaths.isEmpty()) {
-            return new SchemaModel(cfg.getDialect(), List.of());
+            return new SchemaModel(cfg.getDialectId(), List.of());
         }
-        return ddlParser.parseFiles(ddlPaths, cfg.getDialect());
+        return parseSchemaPaths(ddlPaths, cfg.getDialectId());
     }
 
     Optional<SchemaModel> safeResolveSchema(String name, ProjectConfig cfg) {
@@ -351,7 +352,7 @@ final class WorkspaceSchemaConfigHelper {
         List<TableDef> catalogTables = buildCatalogTables(enrichedSchema, plan);
         return new ApiDtos.SchemaResponse(
                 workspace,
-                schema.dialect(),
+                schema.dialectId(),
                 effectiveDataSources(cfg),
                 catalogTables,
                 plan,
@@ -397,9 +398,34 @@ final class WorkspaceSchemaConfigHelper {
         if (cfg.getDataSources() != null && !cfg.getDataSources().isEmpty()) {
             return List.copyOf(cfg.getDataSources());
         }
-        DataSourceConfig single = new DataSourceConfig("default", cfg.getDialect().name(), cfg.getDialect());
+        DataSourceConfig single = new DataSourceConfig("default", cfg.getDialectId().id(), cfg.getDialectId());
         single.setDdlFiles(List.copyOf(cfg.getDdlFiles()));
         return List.of(single);
+    }
+
+    private static SchemaModel parseSchemaPaths(List<Path> paths, DialectId dialectId) throws IOException {
+        Path liquibaseRoot = null;
+        int bestDepth = Integer.MAX_VALUE;
+        Path dbtManifest = null;
+        for (Path p : paths) {
+            SchemaInputDetector.InputFormat fmt = SchemaInputDetector.detect(p);
+            if (fmt == SchemaInputDetector.InputFormat.LIQUIBASE_CHANGELOG) {
+                int depth = p.normalize().getNameCount();
+                if (liquibaseRoot == null || depth < bestDepth) {
+                    liquibaseRoot = p;
+                    bestDepth = depth;
+                }
+            } else if (fmt == SchemaInputDetector.InputFormat.DBT_MANIFEST && dbtManifest == null) {
+                dbtManifest = p;
+            }
+        }
+        if (liquibaseRoot != null) {
+            return SchemaInputDetector.parse(liquibaseRoot, dialectId);
+        }
+        if (dbtManifest != null) {
+            return SchemaInputDetector.parse(dbtManifest, dialectId);
+        }
+        return SchemaInputDetector.parse(paths, dialectId);
     }
 
     private static List<Path> resolveExistingPaths(Path dir, List<String> relativeFiles) {

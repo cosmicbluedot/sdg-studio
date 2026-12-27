@@ -1,8 +1,8 @@
 package dev.sdg.exporters;
 
 import dev.sdg.core.dialect.DatabaseDialect;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
-import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.schema.TableId;
 
 import java.io.IOException;
@@ -30,8 +30,8 @@ public final class JdbcRunRollback {
     public RollbackResult rollback(Connection connection, Path manifestPath, int chunkCommitSize)
             throws IOException, SQLException {
         RunManifest.LoadedManifest loaded = RunManifest.read(manifestPath);
-        DialectType dialectType = loaded.header().dialect();
-        DatabaseDialect dialect = DialectRegistry.get(dialectType);
+        DialectId dialectId = loaded.header().dialectId();
+        DatabaseDialect dialect = DialectRegistry.get(dialectId);
         int chunk = Math.max(1, chunkCommitSize);
 
         boolean originalAutoCommit = connection.getAutoCommit();
@@ -57,7 +57,7 @@ public final class JdbcRunRollback {
                 List<String> pkCols = new ArrayList<>(pkRows.getFirst().keySet());
 
                 // 1. Break any self-referencing FK pointers on the rows we are about to delete
-                List<String> selfRefCols = findSelfReferencingFkColumns(connection, dialectType, tableId);
+                List<String> selfRefCols = findSelfReferencingFkColumns(connection, dialect, tableId);
                 if (!selfRefCols.isEmpty()) {
                     nullSelfReferences(connection, dialect, tableId, selfRefCols, pkCols, pkRows, chunk);
                 }
@@ -109,21 +109,21 @@ public final class JdbcRunRollback {
 
     private static List<String> findSelfReferencingFkColumns(
             Connection connection,
-            DialectType dialectType,
+            DatabaseDialect dialect,
             TableId tableId
     ) {
         List<String> cols = new ArrayList<>();
         try {
             DatabaseMetaData meta = connection.getMetaData();
-            boolean isMySql = (dialectType == DialectType.MYSQL);
-            String catalog = isMySql ? tableId.schema() : connection.getCatalog();
-            String schema = isMySql ? null : tableId.schema();
+            boolean catalogIsSchema = dialect.capabilities().catalogIsSchema();
+            String catalog = catalogIsSchema ? tableId.schema() : connection.getCatalog();
+            String schema = catalogIsSchema ? null : tableId.schema();
             try (ResultSet rs = meta.getImportedKeys(catalog, schema, tableId.name())) {
                 while (rs.next()) {
                     String pkTable = rs.getString("PKTABLE_NAME");
                     String fkTable = rs.getString("FKTABLE_NAME");
-                    String pkSchema = isMySql ? rs.getString("PKTABLE_CAT") : rs.getString("PKTABLE_SCHEM");
-                    String fkSchema = isMySql ? rs.getString("FKTABLE_CAT") : rs.getString("FKTABLE_SCHEM");
+                    String pkSchema = catalogIsSchema ? rs.getString("PKTABLE_CAT") : rs.getString("PKTABLE_SCHEM");
+                    String fkSchema = catalogIsSchema ? rs.getString("FKTABLE_CAT") : rs.getString("FKTABLE_SCHEM");
                     boolean sameTable = pkTable != null && pkTable.equalsIgnoreCase(fkTable);
                     boolean sameSchema = (pkSchema == null && fkSchema == null)
                             || (pkSchema != null && pkSchema.equalsIgnoreCase(fkSchema));

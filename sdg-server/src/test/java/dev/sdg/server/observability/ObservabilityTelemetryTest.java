@@ -248,7 +248,7 @@ class ObservabilityTelemetryTest {
         RunTelemetry telemetry = new RunTelemetry(registry);
         RunRecord record = new RunRecord("run-err-2", " ", List.of(), tempDir);
 
-        assertThatThrownBy(() -> telemetry.observeRun(record, null, null, () -> {
+        assertThatThrownBy(() -> telemetry.observeRun(record, (dev.sdg.core.dialect.DialectId) null, null, () -> {
             throw new IllegalStateException("run exploded");
         })).isInstanceOf(IllegalStateException.class);
 

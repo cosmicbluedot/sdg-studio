@@ -4,7 +4,7 @@
 
 # SDG Studio User Guide & Reference
 
-> **Version:** 0.10.0 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, `sdg-junit5`, `@sdg-studio/test`, `pytest-sdg`, and Spring Boot 4 Starter.
+> **Version:** 0.11.0 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, `sdg-junit5`, `@sdg-studio/test`, `pytest-sdg`, and Spring Boot 4 Starter.
 >
 > **Companion Guides:** For deployment, Kubernetes Helm Chart, OIDC SSO setup, S3/Vault/Redis/AES-GCM configuration, and DBA-governed database migrations, see [Setup & Operations Guide](SETUP_AND_OPERATIONS_GUIDE.md). For measured scale performance, see [Benchmarks](BENCHMARKS.md).
 
@@ -126,7 +126,7 @@ The **Schema** view lists connected data sources, project tables with their acti
 |---|---|
 | **`Accelerate` Menu** | Groups **Auto-Configure Rules**, **Zero-PII Profile** (Chapter 3), **Auto-PII Scan** (Chapter 3), **From SQL View** (Section 15.2), and **Bulk Scope** (when there are multiple tables). |
 | **`+ Add Data Source`** | Adds another logical database (for example PostgreSQL, MySQL, and DB2 z/OS) to the same project. |
-| **`Upload DDL`** | Uploads `.sql` / `.ddl` files (drag-and-drop or pasted text) into that data source. |
+| **`Upload DDL`** | Uploads `.sql` / `.ddl` files, **`dbt manifest.json`**, **Flyway** `V<version>__<desc>.sql` migrations, or **Liquibase** XML/YAML changelogs (`SchemaInputDetector`, preserving path-jailed relative `include` subdirectories) via drag-and-drop or pasted text. |
 | **`Live DB`** | Opens the JDBC introspection modal (Section 2.3). |
 | **Tabs (`Tables` / `Logical Mappings`)** | Two underline tabs: **`Tables`** holds the searchable table explorer; **`Logical Mappings`** lists virtual foreign keys across schemas or databases. |
 | **`Scoped (N)` / `All (M)` Toggle** | Inline filter inside **`Tables`**. When a project scope is defined, `Scoped` focuses on your chosen tables (and pulled-in FK parents) while `All` shows the full catalog (`15 / 25 / 50 / 100` rows per page; switches to `List` view automatically above 24 tables). |
@@ -159,8 +159,8 @@ Click **Live DB** on any data source card to inspect a live PostgreSQL, MySQL, S
 
 | Field / Action | Valid Values & Behavior |
 |---|---|
-| **Dialect** | `POSTGRESQL`, `MYSQL`, `SQLSERVER`, `DB2_LUW`, `DB2_ZOS`, `ORACLE`. Controls identifier quoting and JDBC metadata queries. |
-| **JDBC URL** | Validated by `JdbcSecurityValidator` (blocks 35 dangerous driver/JNDI/RCE tokens and all cloud metadata IPs). Example: `jdbc:postgresql://sdg-postgres:5432/sdg_demo`. |
+| **Dialect** | String-backed `DialectId` supporting the 7 core dialects (`POSTGRESQL`, `MYSQL`, `SQL_SERVER`, `DB2_LUW`, `DB2_ZOS`, `ORACLE`, `GENERIC`), the 4 Tier-A dialects (**`MARIADB`**, **`COCKROACHDB`**, **`DUCKDB`**, **`CLICKHOUSE`**), and custom `DatabaseDialect` SPI plugins. Controls identifier quoting, `DialectCapabilities`, complex types (`ARRAY`, `STRUCT`, `JSONB`, `VECTOR`), and catalog queries. |
+| **JDBC URL** | Validated by `JdbcSecurityValidator` (blocks 39 dangerous driver/JNDI/RCE tokens, denied prefixes such as `jdbc:h2:`/`jdbc:sqlite:`/`jdbc:derby:`/`jdbc:jndi:`/`file:`, and all cloud metadata IPs; dynamically validates `DatabaseDialect` plugin prefixes matching `^jdbc:[a-z0-9][a-z0-9_-]{1,30}:$`). In server mode, file-backed `jdbc:duckdb:<path>` URLs are blocked while `jdbc:duckdb:` / `jdbc:duckdb::memory:` are permitted. Example: `jdbc:postgresql://sdg-postgres:5432/sdg_demo`. |
 | **Username** | Database login with read-only metadata privilege (`SELECT` on catalog views). |
 | **Password or Secret Ref** | Enter a temporary session password (held in browser memory only, never persisted to YAML or DB) **or click a server-side secret ref pill** such as `env:SDG_DB_QA_PASSWORD`, `file:qa_db_password`, `vault:secret/data/sdg/qa#db_pass`, or `aws-sm:prod/sdg/db#password`. Server-resolved pointers mean raw passwords never enter browser JS. |
 | **Test Connection** | Verifies network reachability, driver availability, and DB product version. |
@@ -206,6 +206,7 @@ To match real production shapes (skewed order totals, null rates, seasonal spike
 | **Max Sample Rows per Table** | `50,000` | Caps streaming read volume so profiling finishes in seconds without stressing source databases. |
 | **Fit Univariate Curves** | `On` | Auto-fits `NORMAL`, `LOG_NORMAL`, `BETA`, `GAMMA`, `EXPONENTIAL`, `PARETO`, or `EMPIRICAL_QUANTILES` plus `zeroRate` and `nullRate` onto numeric columns. |
 | **Detect Linked-Column Copulas** | `On` | Computes pairwise Spearman rank correlations (ρ) and configures Gaussian / Student-*t* `linkedColumns` rules when `abs(ρ)` exceeds threshold. |
+| **Cross-Table Join-Sketches** | Automatic on live DB FKs | Captures pure-aggregate foreign-key health metrics (`JoinSketchEstimate`: distinct child FK values, distinct parent PK values, null FK count, matched child row ratio, and fanout `P50`/`P95`/`max`) without exporting raw keys. Under differential privacy (`dp`), zCDP budget is partitioned cleanly (`5%` join-sketch, `12%` cardinality, `83%` column accumulators) on tables with non-self FKs. |
 | **Extract Seasonal Date Weights** | `On` | Learns month-of-year and day-of-week histograms on `DATE`/`TIMESTAMP` columns. |
 | **Overwrite Existing Custom Rules** | `Off` | When off, preserves hand-crafted column rules and only populates unconfigured columns. Always outputs a **draft** until you click **Save Changes (`⌘S`)**. |
 
@@ -338,11 +339,15 @@ Clicking any column row (or pressing `Enter` while navigating the column table) 
 | 8 | **`RELATIVE_DATE`** | `baseColumn`, `minDays`, `maxDays`, `businessDaysOnly`, `dayGapDistribution` | Offsets a date/timestamp relative to another column on the same row or `#parent['col']`. Supports negative (earlier) or positive (later) day lags + statistical lag curves. | `shipped_at` = `ordered_at` + `1..5` business days (Log-Normal lag). |
 | 9 | **`LEGACY_DATE`** | `format`, `min`, `max`, `baseColumn` | Generates mainframe/legacy numeric or string dates (`yyyyMMdd`, `yyyyMM`, `yyMMdd`, `CYYMMDD` DB2/AS400). Automatically warns if numeric column strips leading zeros. | `20260415` stored in `INTEGER` / `DECIMAL(8,0)` DB2 z/OS column. |
 | 10 | **`FAKER`** | `provider` | Datafaker 3 dot-path expression: `name.firstName`, `name.lastName`, `name.fullName`, `internet.emailAddress`, `company.name`, `address.city`, `address.stateAbbr`, `address.zipCode`, `phone.phoneNumber`, `finance.iban`, `lorem.sentence`. | Seeded deterministically from project seed + row index. |
-| 11 | **`PAYLOAD`** | `template`, `format` (`JSON` / `XML`) | Template string interpolating row/parent tokens (`{{row.id}}`, `{{row.status}}`, `{{faker.company.name}}`). | Generates valid structured JSON/JSONB or XML payloads referencing live sibling columns. |
+| 11 | **`PAYLOAD`** | `template`, `format` (`JSON` / `XML` / custom `PayloadRenderer` SPI ID) | Template string interpolating row/parent tokens (`{{row.id}}`, `{{row.status}}`, `{{faker.company.name}}`, `{{#repeat split=...}}`). | Resolves registered `PayloadRenderer` SPI plugins before falling back to built-in JSON/XML templates. |
 | 12 | **`CONDITIONAL`** | `cases[]` (`when`, `thenRule`), `otherwiseRule` | Ordered `If / Else If / Else` branches where each `when` is a sandboxed SpEL boolean expression (`#parent['tier'] == 'ENTERPRISE'`, `#row['amount'] > 1000`) and each `thenRule` is any full nested column generator. | Tiered pricing, country-specific postal formats, status-dependent nullability. |
 | 13 | **`WEIGHTED_MIX`** | `variants[]` (`weight`, `rule`) | Mixture model selecting one nested generator per row by probability weight. | 85% normal orders (`$10–$250` Log-Normal) + 12% bulk orders (`$500–$5,000`) + 3% edge-case `$0.01` test rows. |
 | 14 | **`COMPUTED`** | `expression` | Sandboxed read-only SpEL formula (`SimpleEvaluationContext.forReadOnlyDataBinding()`). Can reference `#row['col']`, `#parent['col']`, `#fk['fk_col']['attr']`, `#seq`. | `#row['qty'] * #row['unit_price']`, `#parent['currency']`, `#row['subtotal'] * 0.0825`. Automatically topologically ordered after referenced columns. |
-| 15 | **`CONSTANT`** | `value` | Fixed scalar literal (`"USD"`, `0`, `true`, `null`). | Tenant flags, schema version markers, constant currency codes. |
+| 15 | **`TIERED_BRACKET`** | `inputColumn`, `brackets[]` (`upTo`, `rate`, `base`) | Progressive marginal tax, fee, or commission schedule over a numeric input column. | Computes exact marginal bracket amounts from `#row['taxable_income']` without hand-written nested SpEL. |
+| 16 | **`CUSTOM`** | `customRuleType`, `customRuleParams` | Delegates deterministic value generation to a `CustomRuleProvider` SPI plugin loaded via classpath `ServiceLoader` or `--plugins-dir`. | Custom domain tokenizers or industry-specific synthetic codes seeded deterministically from `lineageUid`. |
+| 17 | **`CONSTANT`** | `value` | Fixed scalar literal (`"USD"`, `0`, `true`, `null`). | Tenant flags, schema version markers, constant currency codes. |
+
+Columns declared with complex SQL types (`ARRAY`, `STRUCT`, `JSONB`, `VECTOR`) synthesize typed values automatically when `AUTO` is selected (`List<Object>` of 1–4 elements for `ARRAY`, keyed maps for `STRUCT`, compact JSON strings for `JSONB`, and fixed-dimension `float[]` / `List<Float>` embeddings for `VECTOR`).
 
 ![Dark Mode Viewport-Docked Column Inspector on public.entitlements.activated_on showing #fk dynamic date bounds, quick date presets, Business Days toggle, and Extra Column Checks](images/34-dark-dynamic-date-drawer.png)
 
@@ -394,8 +399,9 @@ Real production data is rarely flat/uniform. SDG Studio includes a native Java 2
 ### 7.3 Live Statistical Fidelity Telemetry
 
 Every completed run measures observed vs. configured statistics in `StatisticalFidelityMonitor` and reports them inside the **Quality Report**:
-- **Numeric Columns**: Target vs. observed `mean`, `median`, `stdDev`, `zeroRate`, and Kolmogorov-Smirnov (`KS`) distance.
-- **Copula Pairs**: Target Spearman ρ vs. observed ρ and absolute drift.
+- **Numeric Columns**: Target vs. observed `mean`, `median`, `stdDev`, `zeroRate`, and Kolmogorov-Smirnov (`KS`) distance, plus 32-bin target-vs-observed histograms (`FidelityHistogramPanel`) with a `View Data Table` toggle.
+- **Copula Pairs & Correlation Heatmap**: Target Spearman ρ vs. observed ρ and absolute drift, visualized in Studio's `<canvas>` **Correlation Heatmap** (`CorrelationHeatmapCanvas`) using a colorblind-safe Okabe-Ito diverging scale (`#0072B2` Blue for `-1`, `#D55E00` Vermilion for `+1`), keyboard/pointer `aria-live="polite"` cell readout, and a **Show Accessible Matrix Table** toggle.
+- **Multivariate Sliced Wasserstein ($SW_2$)**: `SlicedWassersteinMetric` projects standardized multivariate numeric reservoirs (`RESERVOIR_CAP = 2048`) onto `L = 64` deterministic unit-sphere directions and computes exact 1D quantile $W_2$ distance (`SlicedWassersteinFidelity`), optionally enforced as a quality gate via `AssertionConfig.maxSlicedWasserstein`.
 - **Categorical & Seasonal**: Total Variation Distance (`TVD`) between configured weights and realized frequencies.
 - **Rule Fidelity**: Realized null-group coupling rate, AR(1) lag-1 autocorrelation, and count/day-gap accuracy.
 
@@ -474,6 +480,7 @@ Quality Gates are **independent post-generation proof checks** evaluated over th
 | **`LIFECYCLE_ORDER`** | `table`, `groupBy`, `timestampColumn`, `statusColumn`, `startStatus` | Every entity's history starts with `startStatus` and advances monotonically. |
 | **`NO_OVERLAP`** | `table`, `groupBy`, `startColumn`, `endColumn`, `maxConcurrent` | Zero overlapping intervals exceeding `maxConcurrent`. |
 | **`TREE_DEPTH`** | `table`, `idColumn`, `parentColumn`, `maxDepth` | Zero cycles and maximum tree depth ≤ `maxDepth`. |
+| **`maxSlicedWasserstein`** *(Table Assertion)* | `table`, `maxSlicedWasserstein` | Verifies multivariate numeric Sliced Wasserstein ($SW_2$) distance `<= threshold` (passes with a diagnostic note if the table has fewer than 2 numeric columns; fails CLI with exit code `2` on breach). |
 
 ---
 
@@ -487,7 +494,7 @@ Click **Generate** in the sidebar to run multi-format data generation, load dire
 
 | Field / Toggle | Options & Behavior |
 |---|---|
-| **Output Formats** | Select one or more simultaneously: **`SQL Script`** (atomic dialect-wrapped transactions with MySQL `SET NAMES utf8mb4;` + backslash escaping, SQL Server `N'...'` Unicode literals, and Oracle ANSI `DATE`/`TIMESTAMP` literals), **`CSV`** (FastCSV RFC 4180), **`JSON`**, **`NDJSON`** (streaming newline-delimited JSON), **`Parquet`** (pure Java 25 NIO Apache Parquet — zero Hadoop dependency), and **`Direct DB (JDBC)`**. |
+| **Output Formats** | Select one or more simultaneously: **`SQL Script`** (atomic dialect-wrapped transactions), **`CSV`** (FastCSV RFC 4180), **`JSON`**, **`NDJSON`**, **`Parquet`** (pure Java 25 NIO Apache Parquet with monotonic 1-based `parquet.field.id` `1..N` and native `LIST`/`STRUCT`/`VECTOR`/`JSONB` mapping), **`DELTA`** (pure-Jackson-3 Delta Lake `_delta_log/00000000000000000000.json` without Hadoop runtime), **`CDC_DEBEZIUM`** (zero-driver Debezium NDJSON envelopes under `debezium-cdc/<topic>.ndjson`), **`DOCUMENT_NDJSON`** (bounded-memory hierarchical parent-child documents under `documents/<root_table>.ndjson`), **`ELASTICSEARCH_BULK`** (`elasticsearch/<index>.bulk.ndjson` + `<index>.mapping.json` with `dense_vector` and `nested` types), custom **`RowSinkProvider`** plugins (`--plugin-format`), and **`Direct DB (JDBC)`**. |
 | **Seed** | Any 64-bit integer (`2026`). Same schema + same config + same seed = **100% bit-for-bit reproducible dataset** across laptops, servers, and CI. |
 | **All Tables (`N`) / Custom Slice** | Run the full project or pick specific anchor tables (+ optional child tables; SDG automatically includes required FK parents). |
 | **Live Preview (Top Bar)** | The single **Live Preview** button in the top header automatically inherits the Runs card's active **Seed** and table selection (`All Tables`, `Project Scope`, or **`Custom Slice`** + child tables) — supporting unsaved draft edits, **`Tabs`** and **`Parent → Child Flow`** layouts, PK/FK/MASKED highlights, invariant checks, and JSON/CSV copy (Section 15.1). |
@@ -543,7 +550,7 @@ The top strip shows compact two-row summaries for **Source** (`READ-ONLY`) and *
 | Field | Options & Guidance |
 |---|---|
 | **Source Database** | Read-only JDBC connection (`Source JDBC URL`, `Read-Only Username`, `Password or Secret Ref` supporting `env:` / `file:` / `vault:` / `aws-sm:`). Passwords stay in browser session memory only (`Zero Saved Passwords`). |
-| **Target Database** | Destination Dev/QA DB and output formats (`JDBC`, `SQL`, `CSV`, `JSON`, `NDJSON`, `Parquet`). `ProductionGuard` blocks protected prod host patterns unless overridden. When a Target URL is configured, **`Provision Schema`** appears in the Target row/drawer. |
+| **Target Database** | Destination Dev/QA DB and output formats (`JDBC`, `SQL`, `CSV`, `JSON`, `NDJSON`, `PARQUET`, `DELTA`, `CDC_DEBEZIUM`, `DOCUMENT_NDJSON`, `ELASTICSEARCH_BULK`, plus `--plugin-format`). `DeltaLakeExporter`, `DebeziumCdcRowSink`, and `RelationalToDocumentProjector` consume the exact FPE-masked row stream for 1:1 deterministic pseudonymization parity. `ProductionGuard` blocks protected prod host patterns unless overridden. When a Target URL is configured, **`Provision Schema`** appears in the Target row/drawer. |
 | **Foreign Key Handling Strategy** | • **`FK-Coherent Subset`** *(Recommended)*: Pulls required FK parent rows so copied child rows do not leave orphans.<br>• **`Suspend Target FKs`**: Generates and runs dialect-specific FK suspend/re-enable DDL around bulk copy (previewed in Dry-Run before running).<br>• **`Ignore FKs`**: Copies selected tables independently without traversing parent FKs. |
 | **Table Scope & Row Caps** | Choose **Project Tables**, **All Tables**, or **Custom Selection**, plus the default row cap. Click **`+ Add Table Override`** to add per-table SQL `WHERE` filters (`SqlSafetyGuard`) or custom row limits only on tables that need them. |
 | **Engine, Crypto, Resume & Safety Overrides** | Collapsible band for JDBC batch commit size, parallel worker count, bulk load mode (`AUTO` / `NATIVE_ONLY` / `JDBC_BATCH`), checkpointed `--resume` / `--resume-run-id`, incremental watermark delta (`--incremental-column`, `--since`), query timeout, optional offline bulk scripts, deterministic seed, masking salt/secret ref, and safety guard overrides. |
@@ -708,8 +715,9 @@ Available as a standard JVM container (`sdg-cli`) or an instant-start **GraalVM 
 | `sdg doctor` | `sdg doctor --json` | Audits local JVM/native runtime, bundled/external JDBC drivers, and `SDG_URL` server readiness. |
 | `sdg validate` | `sdg validate -p sdg-project.yaml --fix --json` | Runs full DDL parsing + `RuleConflictAnalyzer`; `--fix` applies deterministic quick-fixes. |
 | `sdg diff` | `sdg diff --baseline v1.sql --current v2.sql -p sdg-project.yaml --fix --write --fail-on-breaking` | Detects schema drift, exits non-zero on breaking changes, and optionally heals project YAML (`--fix`, `--write`, `--patch-out`). |
-| `sdg generate` | `sdg generate -p sdg-project.yaml -f SQL,CSV,PARQUET --parquet-compression SNAPPY --parquet-logical-types --workers 0 -o ./out --seed 2026 --report-md ./out/report.md` | Generates deterministic synthetic data + Quality & Statistical Fidelity reports. Supports multi-core `--workers` (`0` = auto), zero-Avro Parquet (`--parquet-compression UNCOMPRESSED\|SNAPPY\|GZIP\|ZSTD`, `--parquet-logical-types`), high-volume `--no-manifest`, and stateless horizontal sharding (`--shard-count`, `--shard-index`, `--shard-mode COMPONENT\|FACT_RANGE\|ROOT_RANGE`, `--shard-root`, `--shard-phase ALL\|REPLICATED\|SHARDED`), or Direct DB loading via `-f JDBC` using `--password-env` / `--password-stdin` / `env:VAR`. |
-| `sdg copy-mask` | `sdg copy-mask -p sdg-project.yaml --source-url ... --target-url ... --fk-mode FK_COHERENT --resume` | Executes Copy & Mask migration with HMAC-SHA256 / FPE masking, dual-mode Smart Subsetting, checkpointed `--resume`, and watermark delta (`--incremental-column`, `--since`). |
+| `sdg generate` | `sdg generate -p sdg-project.yaml -f SQL,PARQUET,DELTA --parquet-logical-types --warehouse-ddl SNOWFLAKE --warehouse-stage @SDG_STAGE --workers 0 -o ./out --seed 2026 --report-md ./out/report.md` | Generates deterministic synthetic data + Quality & Statistical Fidelity reports. Supports multi-core `--workers`, zero-Avro Parquet (`--parquet-compression`, `--parquet-logical-types` with `parquet.field.id`), pure-Jackson-3 Delta Lake (`DELTA`), zero-driver `CDC_DEBEZIUM` / `DOCUMENT_NDJSON` / `ELASTICSEARCH_BULK`, custom `--plugin-format`, deterministic `--warehouse-ddl` (`SNOWFLAKE`, `BIGQUERY`, `DATABRICKS`, `REDSHIFT` with `--warehouse-stage`, `--warehouse-uri-prefix`, `--warehouse-iam-role`), `--no-manifest`, horizontal sharding (`--shard-count`, `--shard-index`, `--shard-mode`, `--shard-root`, `--shard-phase`), and `--plugins-dir`. |
+| `sdg reduce-shards` | `sdg reduce-shards -i ./shards -o ./reduced --expected-shards 4 --delta --key-dir ./keys` | Consolidates contiguous `shard-0000..shard-N` runs: merges `QualityReport`s and `KllSketch` quantile sketches, optionally unifies per-shard Delta tables into a consolidated `_delta_log/00000000000000000000.json`, computes a SHA-256 `MerkleTreeDigest` root, and writes a signed RFC 8785 JCS `merkle-attestation.json`. |
+| `sdg copy-mask` | `sdg copy-mask -p sdg-project.yaml --source-url ... --target-url ... --fk-mode FK_COHERENT --resume` | Executes Copy & Mask migration with HMAC-SHA256 / FPE masking (across JDBC, files, Delta, CDC, and Document projections), dual-mode Smart Subsetting, checkpointed `--resume`, watermark delta (`--incremental-column`, `--since`), and `--plugin-format`. |
 | `sdg rollback` | `sdg rollback --manifest ./runs/<id>.manifest.jsonl.gz --jdbc-url ... --user sdg --password-env DB_PASS` | Surgically deletes only the exact PKs inserted by a prior JDBC run. |
 | `sdg support-bundle` | `sdg support-bundle -p sdg-project.yaml -o support-bundle.zip` | Packages sanitized project configs, environment diagnostics, and logs into a scrubbed ZIP archive. |
 | `sdg vend` / `checkout` / `release` | `sdg vend -p sdg-project.yaml -s active-customer --json` | Vends deterministic test data slices offline in `<50 ms` via `LocalSliceVendor` when `SDG_URL` is unset, or calls a running server (`SDG_URL` + `SDG_API_KEY`). |
@@ -730,7 +738,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./ # or cosmicbluedot/sdg-studio@v0.10.0
+      - uses: ./ # or cosmicbluedot/sdg-studio@v0.11.0
         with:
           project: examples/enterprise-invariants/sdg-project.yaml
           command: validate-and-generate

@@ -3,6 +3,7 @@ package dev.sdg.core.config;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.sdg.core.api.PublicApi;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectType;
 import tools.jackson.core.util.DefaultIndenter;
 import tools.jackson.core.util.DefaultPrettyPrinter;
@@ -186,8 +187,8 @@ public final class ProjectSchemaGenerator {
             arr.put("items", schemaForClass(clazz.getComponentType()));
             return arr;
         }
-        if (clazz == DialectType.class) {
-            return refToDef(clazz, this::buildDialectSchema);
+        if (clazz == DialectType.class || clazz == DialectId.class) {
+            return refToDef(DialectType.class, this::buildDialectSchema);
         }
         if (clazz.isEnum()) {
             return refToDef(clazz, () -> buildEnumSchema(clazz));

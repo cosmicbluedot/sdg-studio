@@ -1,7 +1,9 @@
 package dev.sdg.core.profiler;
 
 import dev.sdg.core.dialect.DatabaseDialect;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
+import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.profiler.StatisticalProfile.*;
 import dev.sdg.core.schema.*;
 import dev.sdg.core.stats.DiscreteGaussianSampler;
@@ -34,10 +36,31 @@ public final class ZeroPiiJdbcProfiler {
             SchemaModel schema,
             PrivacySettings privacy
     ) throws SQLException {
+        Objects.requireNonNull(schema, "schema must not be null");
+        return profileSchema(connection, schema, schema.dialectId(), privacy);
+    }
+
+    /** Legacy {@link DialectType} overload preserved for backwards compatibility. */
+    public StatisticalProfile profileSchema(
+            Connection connection,
+            SchemaModel schema,
+            DialectType dialectType,
+            PrivacySettings privacy
+    ) throws SQLException {
+        return profileSchema(connection, schema, DialectId.from(dialectType), privacy);
+    }
+
+    public StatisticalProfile profileSchema(
+            Connection connection,
+            SchemaModel schema,
+            DialectId dialectId,
+            PrivacySettings privacy
+    ) throws SQLException {
         Objects.requireNonNull(connection, "connection must not be null");
         Objects.requireNonNull(schema, "schema must not be null");
         PrivacySettings effectivePrivacy = privacy == null ? PrivacySettings.defaults() : privacy;
-        DatabaseDialect dialect = DialectRegistry.get(schema.dialect());
+        DialectId effectiveDialect = dialectId != null ? dialectId : schema.dialectId();
+        DatabaseDialect dialect = DialectRegistry.get(effectiveDialect);
 
         boolean priorReadOnly = false;
         boolean changedReadOnly = false;
@@ -78,8 +101,9 @@ public final class ZeroPiiJdbcProfiler {
                 for (ForeignKeyDef fk : table.foreignKeys()) {
                     if (!fk.isSelfReference()) nonSelfFkCount++;
                 }
-                double cardRho = (dp && totalRows > 0 && nonSelfFkCount > 0) ? perTableRho * 0.15 : 0.0;
-                double accRho = dp ? (perTableRho - cardRho) : 0.0;
+                double joinSketchRho = (dp && totalRows > 0 && nonSelfFkCount > 0) ? perTableRho * 0.05 : 0.0;
+                double cardRho = (dp && totalRows > 0 && nonSelfFkCount > 0) ? perTableRho * 0.12 : 0.0;
+                double accRho = dp ? (perTableRho - cardRho - joinSketchRho) : 0.0;
 
                 StatisticalAccumulator acc = new StatisticalAccumulator(table, effectivePrivacy, ledger, accRho, entropy);
                 acc.setExactTotalRowCount(totalRows);
@@ -115,11 +139,17 @@ public final class ZeroPiiJdbcProfiler {
                     }
                 }
 
+                Map<ForeignKeyDef, TreeMap<Integer, Long>> fanoutHistograms = new LinkedHashMap<>();
                 List<CardinalityEstimate> cardinalities = totalRows > 0
-                        ? profileCardinalities(connection, dialect, table, effectivePrivacy, ledger, cardRho, nonSelfFkCount, entropy)
+                        ? profileCardinalities(connection, dialect, table, effectivePrivacy, ledger, cardRho, nonSelfFkCount, fanoutHistograms, entropy)
+                        : List.of();
+                List<JoinSketchEstimate> joinSketches = (totalRows > 0 && nonSelfFkCount > 0)
+                        ? JoinSketchProfiler.profileJoinSketches(
+                                connection, dialect, table, totalRows, effectivePrivacy,
+                                ledger, joinSketchRho, nonSelfFkCount, fanoutHistograms, entropy)
                         : List.of();
 
-                StatisticalAccumulator.FinishedTable done = acc.finish(cardinalities);
+                StatisticalAccumulator.FinishedTable done = acc.finish(cardinalities, joinSketches);
                 tables.add(done.profile());
                 allFindings.addAll(done.piiFindings());
                 totalSuppressed += done.suppressedHistograms();
@@ -151,7 +181,7 @@ public final class ZeroPiiJdbcProfiler {
                 StatisticalProfile.CURRENT_SCHEMA_VERSION,
                 Instant.now().toString(),
                 "JDBC",
-                schema.dialect().name(),
+                effectiveDialect.id(),
                 effectivePrivacy,
                 tables,
                 allFindings,
@@ -168,6 +198,7 @@ public final class ZeroPiiJdbcProfiler {
             ZcdpBudgetLedger ledger,
             double cardRho,
             int nonSelfFkCount,
+            Map<ForeignKeyDef, TreeMap<Integer, Long>> fanoutHistograms,
             EntropySource entropy
     ) {
         if (child.foreignKeys().isEmpty()) return List.of();
@@ -207,6 +238,9 @@ public final class ZeroPiiJdbcProfiler {
                 continue;
             }
             if (hist.isEmpty()) continue;
+            if (fanoutHistograms != null) {
+                fanoutHistograms.put(fk, hist);
+            }
 
             long totalParents = 0L;
             for (long p : hist.values()) {
@@ -347,7 +381,7 @@ public final class ZeroPiiJdbcProfiler {
         return new double[]{mean, weightedSqDiff / totalWeight};
     }
 
-    private static double[] expandSortedHistogram(TreeMap<Integer, Long> hist, long totalParents) {
+    static double[] expandSortedHistogram(TreeMap<Integer, Long> hist, long totalParents) {
         int cap = 25_000;
         if (totalParents <= cap) {
             double[] arr = new double[(int) totalParents];

@@ -91,4 +91,12 @@ public class StudioFeaturesV1Controller {
     ) throws IOException, SQLException {
         return service.applyTargetSchema(project, request);
     }
+
+    @PostMapping("/warehouse-ddl")
+    public WarehouseDdlResponse generateWarehouseDdl(
+            @PathVariable String project,
+            @Valid @RequestBody WarehouseDdlRequest request
+    ) throws IOException {
+        return service.generateWarehouseDdl(project, request);
+    }
 }

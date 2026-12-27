@@ -1,5 +1,8 @@
 package dev.sdg.core.generator;
 
+import dev.sdg.core.plugin.PayloadRenderer;
+import dev.sdg.core.plugin.PluginRegistry;
+
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -26,14 +29,33 @@ final class PayloadTemplateRenderer {
 
     static Object render(ValueGenerationContext ctx) {
         var rule = ctx.rule();
+        String format = rule.getPayloadFormat();
+        if (format != null && !format.isBlank()) {
+            var customRenderer = PluginRegistry.findPayloadRenderer(format);
+            if (customRenderer.isPresent()) {
+                return renderWithPlugin(customRenderer.get(), ctx);
+            }
+        }
         String template = rule.getPayloadTemplate();
         if (template == null || template.isBlank()) {
-            template = "XML".equalsIgnoreCase(rule.getPayloadFormat())
+            template = "XML".equalsIgnoreCase(format)
                     ? "<payload><id>{{int:1000,9999}}</id><status>{{enum:OK,WARN}}</status></payload>"
                     : "{\"id\":{{int:1000,9999}},\"status\":\"{{enum:OK,WARN}}\"}";
         }
         String afterRepeat = renderRepeatBlocks(template, ctx);
         String rendered = renderTokens(afterRepeat, ctx, null, null, 0);
+        return DistributionSampler.fitLength(rendered, ctx.column());
+    }
+
+    private static Object renderWithPlugin(PayloadRenderer renderer, ValueGenerationContext ctx) {
+        var rule = ctx.rule();
+        Map<String, Object> rowValues = ctx.currentRow() != null ? ctx.currentRow() : Map.of();
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("column", ctx.column().name());
+        params.put("payloadFormat", rule.getPayloadFormat());
+        params.put("seed", ctx.rng().nextLong());
+        params.put("rowIndex", ctx.rowIndex());
+        String rendered = renderer.render(rule.getPayloadTemplate(), rowValues, params);
         return DistributionSampler.fitLength(rendered, ctx.column());
     }
 

@@ -1,5 +1,6 @@
 import {
   type DialectType,
+  formatDialectLabel,
   formatSqlTableName,
   formatTableId,
   type LogicalForeignKeyConfig,
@@ -13,10 +14,34 @@ export const DIALECT_OPTIONS: { value: DialectType; label: string }[] = [
   { value: 'DB2_LUW', label: 'IBM DB2 LUW (Linux/Unix/Windows)' },
   { value: 'SQL_SERVER', label: 'Microsoft SQL Server' },
   { value: 'POSTGRESQL', label: 'PostgreSQL' },
-  { value: 'MYSQL', label: 'MySQL / MariaDB' },
+  { value: 'MYSQL', label: 'MySQL' },
+  { value: 'MARIADB', label: 'MariaDB' },
+  { value: 'COCKROACHDB', label: 'CockroachDB' },
+  { value: 'DUCKDB', label: 'DuckDB' },
+  { value: 'CLICKHOUSE', label: 'ClickHouse' },
   { value: 'ORACLE', label: 'Oracle Database' },
   { value: 'GENERIC', label: 'Generic SQL' },
 ];
+
+export function buildDialectOptions(dynamicDialects?: readonly string[]): { value: string; label: string }[] {
+  const seen = new Set<string>();
+  const out: { value: string; label: string }[] = [];
+  for (const opt of DIALECT_OPTIONS) {
+    const key = String(opt.value).trim().toUpperCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push({ value: String(opt.value), label: opt.label });
+    }
+  }
+  for (const raw of dynamicDialects ?? []) {
+    const id = raw.trim().toUpperCase();
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      out.push({ value: id, label: formatDialectLabel(id) });
+    }
+  }
+  return out;
+}
 
 const DS_COLORS = ['indigo', 'teal', 'violet', 'orange', 'cyan', 'grape'];
 

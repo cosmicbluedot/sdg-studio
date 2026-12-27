@@ -2,7 +2,7 @@ package dev.sdg.server.storage;
 
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
-import dev.sdg.core.dialect.DialectType;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.schema.SchemaModel;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
@@ -104,7 +104,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
             String summary,
             String actor
     ) throws IOException {
-        DialectType dialect = extractDialect(initialYaml);
+        DialectId dialect = extractDialect(initialYaml);
         long now = Instant.now().toEpochMilli();
         String hash = ContentHashing.sha256Hex(initialYaml);
 
@@ -119,7 +119,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
                       (:name, :dialect, :yaml, :hash, 1, :sample, :createdAt, :updatedAt, :actor)
                     """)
                     .param("name", safeName)
-                    .param("dialect", dialect.name())
+                    .param("dialect", WorkspaceArchiveHelper.truncate(dialect.id(), 32))
                     .param("yaml", initialYaml)
                     .param("hash", hash)
                     .param("sample", sample)
@@ -151,7 +151,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
         long now = Instant.now().toEpochMilli();
         String hash = ContentHashing.sha256Hex(updatedYaml);
         String safeActor = WorkspaceArchiveHelper.truncate(actor != null ? actor : "system", 128);
-        DialectType dialect = extractDialect(updatedYaml);
+        DialectId dialect = extractDialect(updatedYaml);
 
         tx.executeWithoutResult(_ -> {
             if (!exists(oldSafeName)) {
@@ -170,7 +170,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
                     FROM sdg_projects WHERE project_name = :oldName
                     """)
                     .param("newName", newSafeName)
-                    .param("dialect", dialect.name())
+                    .param("dialect", WorkspaceArchiveHelper.truncate(dialect.id(), 32))
                     .param("yaml", updatedYaml)
                     .param("hash", hash)
                     .param("nextVer", nextVersion)
@@ -244,7 +244,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
             String changeSummary,
             String actor
     ) throws IOException {
-        DialectType dialect = extractDialect(yamlContent);
+        DialectId dialect = extractDialect(yamlContent);
         long now = Instant.now().toEpochMilli();
         String hash = ContentHashing.sha256Hex(yamlContent);
         String effectiveSummary = (changeSummary != null && !changeSummary.isBlank())
@@ -266,7 +266,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
                           (:name, :dialect, :yaml, :hash, 1, :sample, :createdAt, :updatedAt, :actor)
                         """)
                         .param("name", safeName)
-                        .param("dialect", dialect.name())
+                        .param("dialect", WorkspaceArchiveHelper.truncate(dialect.id(), 32))
                         .param("yaml", yamlContent)
                         .param("hash", hash)
                         .param("sample", WorkspaceArchiveHelper.BUILTIN_SAMPLES.contains(safeName))
@@ -294,7 +294,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
                         updated_by = :actor
                     WHERE project_name = :name AND version = :expectedVersion
                     """)
-                    .param("dialect", dialect.name())
+                    .param("dialect", WorkspaceArchiveHelper.truncate(dialect.id(), 32))
                     .param("yaml", yamlContent)
                     .param("hash", hash)
                     .param("nextVersion", next)
@@ -492,12 +492,12 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
         }
     }
 
-    private DialectType extractDialect(String yaml) {
+    private DialectId extractDialect(String yaml) {
         try {
             ProjectConfig cfg = configLoader.parseYaml(yaml);
-            return cfg.getDialect() != null ? cfg.getDialect() : DialectType.GENERIC;
+            return cfg.getDialectId() != null ? cfg.getDialectId() : DialectId.GENERIC;
         } catch (Exception e) {
-            return DialectType.GENERIC;
+            return DialectId.GENERIC;
         }
     }
 

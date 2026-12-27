@@ -5,6 +5,7 @@ import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.TableConfig;
 import dev.sdg.core.config.TableMode;
 import dev.sdg.core.dialect.DatabaseDialect;
+import dev.sdg.core.dialect.DialectId;
 import dev.sdg.core.dialect.DialectRegistry;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.GeneratedRow;
@@ -42,6 +43,7 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
     }
 
     private final Connection connection;
+    private final String jdbcUrl;
     private final DatabaseDialect dialect;
     private final ProjectConfig config;
     private final GenerationPlan plan;
@@ -74,14 +76,14 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
             Connection connection, String jdbcUrl, ProjectConfig config, GenerationPlan plan,
             LoadMode loadMode, boolean allowProdOverride, Path manifestDir
     ) throws SQLException, IOException {
-        this(connection, jdbcUrl, config, config.getDialect(), plan, loadMode, allowProdOverride, manifestDir, null);
+        this(connection, jdbcUrl, config, config.getDialectId(), plan, loadMode, allowProdOverride, manifestDir, null, false, null);
     }
 
     public JdbcBatchExporter(
             Connection connection, String jdbcUrl, ProjectConfig config, DialectType effectiveDialect,
             GenerationPlan plan, LoadMode loadMode, boolean allowProdOverride, Path manifestDir, String dataSourceFilter
     ) throws SQLException, IOException {
-        this(connection, jdbcUrl, config, effectiveDialect, plan, loadMode, allowProdOverride, manifestDir, dataSourceFilter, false, null);
+        this(connection, jdbcUrl, config, DialectId.from(effectiveDialect), plan, loadMode, allowProdOverride, manifestDir, dataSourceFilter, false, null);
     }
 
     public JdbcBatchExporter(
@@ -89,15 +91,25 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
             GenerationPlan plan, LoadMode loadMode, boolean allowProdOverride, Path manifestDir,
             String dataSourceFilter, boolean preserveSourceIds, List<TableId> explicitDeleteScope
     ) throws SQLException, IOException {
+        this(connection, jdbcUrl, config, effectiveDialect != null ? DialectId.from(effectiveDialect) : config.getDialectId(),
+                plan, loadMode, allowProdOverride, manifestDir, dataSourceFilter, preserveSourceIds, explicitDeleteScope);
+    }
+
+    public JdbcBatchExporter(
+            Connection connection, String jdbcUrl, ProjectConfig config, DialectId effectiveDialect,
+            GenerationPlan plan, LoadMode loadMode, boolean allowProdOverride, Path manifestDir,
+            String dataSourceFilter, boolean preserveSourceIds, List<TableId> explicitDeleteScope
+    ) throws SQLException, IOException {
         ProductionGuard.assertSafeTarget(jdbcUrl, config.getProtectedHostPatterns(), allowProdOverride);
 
         this.connection = connection;
-        DialectType resolvedDialect = effectiveDialect != null ? effectiveDialect : config.getDialect();
+        this.jdbcUrl = jdbcUrl;
+        DialectId resolvedDialect = effectiveDialect != null ? effectiveDialect : config.getDialectId();
         this.dialect = DialectRegistry.get(resolvedDialect);
         this.config = config;
         this.plan = plan;
         this.preserveSourceIds = preserveSourceIds;
-        this.tunedJdbcUrl = BulkLoadOptions.isTunedJdbcUrl(jdbcUrl, resolvedDialect);
+        this.tunedJdbcUrl = BulkLoadOptions.isTunedJdbcUrlForDialect(jdbcUrl, resolvedDialect);
         this.chunkCommitSize = Math.max(1, config.getChunkCommitSize());
         String suffix = (dataSourceFilter != null && !dataSourceFilter.isBlank()) ? "-" + dataSourceFilter : "";
         this.runId = "run-" + System.currentTimeMillis() + "-" + Math.abs(config.getSeed()) + suffix;
@@ -192,8 +204,15 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
 
             boolean useUpsert = upsertMode && !table.primaryKeyColumns().isEmpty();
             if (!useUpsert && bulkLoadOptions.mode() != BulkLoadMode.JDBC_BATCH) {
+                BulkTableWriter pluginWriter = JdbcBatchSqlHelper.trySelectPluginBulkWriter(
+                        dialect.dialectId(), jdbcUrl, config, bulkLoadOptions, table);
+                if (pluginWriter != null) {
+                    activeBulkWriter = pluginWriter;
+                    activeBulkWriter.onTableStart(table, mode);
+                    return;
+                }
                 BulkLoadStrategy.Selection sel = BulkLoadStrategy.trySelectNative(
-                        connection, dialect.type(), table, bulkLoadOptions, manifestWriter, false,
+                        connection, dialect.dialectId(), table, bulkLoadOptions, manifestWriter, false,
                         hasActiveParentRemap(table));
                 if (sel.isNative()) {
                     activeBulkWriter = sel.writer();
@@ -225,7 +244,9 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
                         ? DialectRegistry.get(DialectType.GENERIC) : dialect;
                 sql = JdbcUpsertSupport.buildUpsertSql(upsertDialect, table, currentInsertCols);
             } else {
-                boolean overrideSystemValue = explicitIdentityInsert && dialect.type() == DialectType.POSTGRESQL;
+                boolean overrideSystemValue = explicitIdentityInsert
+                        && (DialectId.POSTGRESQL.equals(dialect.dialectId())
+                        || DialectId.COCKROACHDB.equals(dialect.dialectId()));
                 sql = JdbcBatchSqlHelper.buildInsertSql(dialect, table, currentInsertCols, overrideSystemValue);
             }
             currentPs = currentIdentityPkCol == null ? connection.prepareStatement(sql)
