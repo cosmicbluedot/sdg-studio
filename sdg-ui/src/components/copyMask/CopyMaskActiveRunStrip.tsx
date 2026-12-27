@@ -1,10 +1,14 @@
 import { Badge, Button, Group, Loader, Paper, Progress, Stack, Text } from '@mantine/core';
-import { CheckCircle2, RotateCcw, ShieldCheck, XCircle } from 'lucide-react';
+import { CheckCircle2, RotateCcw, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';
 import type { RunStatusResponse } from '../../types';
+import { RunApprovalBanner } from '../runs/RunApprovalBanner';
 
 export interface CopyMaskActiveRunStripProps {
   activeRun: RunStatusResponse;
   rollingBack: boolean;
+  currentUserId?: string | null;
+  currentUserEmail?: string | null;
+  onRunUpdated?: (updated: RunStatusResponse) => void;
   onCancelRun?: () => void;
   onRequestRollback: () => void;
   onResetRun: () => void;
@@ -17,6 +21,9 @@ export interface CopyMaskActiveRunStripProps {
 export function CopyMaskActiveRunStrip({
   activeRun,
   rollingBack,
+  currentUserId,
+  currentUserEmail,
+  onRunUpdated,
   onCancelRun,
   onRequestRollback,
   onResetRun,
@@ -25,10 +32,15 @@ export function CopyMaskActiveRunStrip({
   const isRunActive =
     runStatus === 'RUNNING' || runStatus === 'PENDING' || runStatus === 'QUEUED' || runStatus === 'CANCELLING';
   const canCancel = Boolean(
-    onCancelRun && (runStatus === 'RUNNING' || runStatus === 'PENDING' || runStatus === 'QUEUED')
+    onCancelRun &&
+      (runStatus === 'RUNNING' || runStatus === 'PENDING' || runStatus === 'QUEUED' || runStatus === 'APPROVAL_PENDING')
   );
   const canReset =
-    runStatus === 'COMPLETED' || runStatus === 'FAILED' || runStatus === 'CANCELLED' || runStatus === 'ROLLED_BACK';
+    runStatus === 'COMPLETED' ||
+    runStatus === 'FAILED' ||
+    runStatus === 'CANCELLED' ||
+    runStatus === 'ROLLED_BACK' ||
+    runStatus === 'REJECTED';
 
   return (
     <Paper
@@ -66,8 +78,21 @@ export function CopyMaskActiveRunStrip({
               <Badge size="xs" color="orange" variant="light" leftSection={<Loader size={10} color="orange" />}>
                 Cancelling…
               </Badge>
+            ) : runStatus === 'APPROVAL_PENDING' ? (
+              <Badge
+                size="xs"
+                color="orange"
+                variant="light"
+                leftSection={<ShieldAlert size={10} aria-hidden="true" />}
+              >
+                Approval Pending
+              </Badge>
+            ) : runStatus === 'REJECTED' ? (
+              <Badge size="xs" color="red" variant="light" leftSection={<XCircle size={10} aria-hidden="true" />}>
+                Rejected
+              </Badge>
             ) : runStatus === 'PENDING' || runStatus === 'QUEUED' ? (
-              <Badge size="xs" color="blue" variant="light">
+              <Badge size="xs" color="indigo" variant="light">
                 Queued
               </Badge>
             ) : (
@@ -83,13 +108,17 @@ export function CopyMaskActiveRunStrip({
             >
               {runStatus === 'CANCELLING'
                 ? 'Cancelling migration...'
-                : runStatus === 'PENDING' || runStatus === 'QUEUED'
-                  ? 'Queued for execution...'
-                  : isRunActive
-                    ? activeRun.currentTable
-                      ? `Copying & masking ${activeRun.currentTable}...`
-                      : 'Initializing migration...'
-                    : `${activeRun.rowsEmitted.toLocaleString()} rows copied`}
+                : runStatus === 'APPROVAL_PENDING'
+                  ? 'Awaiting four-eyes approval...'
+                  : runStatus === 'REJECTED'
+                    ? 'Rejected by approver'
+                    : runStatus === 'PENDING' || runStatus === 'QUEUED'
+                      ? 'Queued for execution...'
+                      : isRunActive
+                        ? activeRun.currentTable
+                          ? `Copying & masking ${activeRun.currentTable}...`
+                          : 'Initializing migration...'
+                        : `${activeRun.rowsEmitted.toLocaleString()} rows copied`}
             </Text>
 
             {isRunActive && (
@@ -138,6 +167,13 @@ export function CopyMaskActiveRunStrip({
             )}
           </Group>
         </Group>
+
+        <RunApprovalBanner
+          run={activeRun}
+          currentUserId={currentUserId}
+          currentUserEmail={currentUserEmail}
+          onRunUpdated={onRunUpdated}
+        />
 
         {isRunActive && (
           <Progress

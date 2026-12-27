@@ -218,7 +218,13 @@ public final class JdbcSecurityValidator {
     public static String sanitizeErrorMessage(String message) {
         if (message == null) return "Unexpected error";
         String redacted = redactJdbcUrl(message);
-        redacted = redacted.replaceAll("(?i)(password|passwd|pwd|secret|token)\\s*[:=]\\s*[^\\s,;'\"]+", "$1=***");
+        redacted = redacted.replaceAll(
+                "(?i)(password|passwd|pwd|secret|token|x-amz-signature|x-amz-security-token|x-amz-credential|x-vault-token)\\s*[:=]\\s*[^\\s&,;'\"]+",
+                "$1=***");
+        redacted = redacted.replaceAll(
+                "(?i)[a-z0-9._-]+(?::\\d+)?/\\?Action=connect&[^\\s'\"]+",
+                "***rds-iam-token***");
+        redacted = redacted.replaceAll("(?i)\\b(rds-iam:|vault-db:)[^\\s,;'\"]+", "$1***");
         return redacted;
     }
 

@@ -6,6 +6,7 @@ import dev.sdg.core.generator.GeneratedRow;
 import dev.sdg.core.generator.RowSink;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.TableDef;
+import dev.sdg.core.security.s3.S3MultipartClient;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.parquet.conf.ParquetConfiguration;
 import org.apache.parquet.conf.PlainParquetConfiguration;
@@ -18,6 +19,7 @@ import org.apache.parquet.io.OutputFile;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -41,7 +43,12 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
         NATIVE_LOGICAL
     }
 
+    public record S3Target(String bucket, String keyPrefix) {}
+
     private final Path outputDir;
+    private final S3MultipartClient s3Client;
+    private final String s3Prefix;
+    private final int s3PartSizeBytes;
     private final CompressionCodecName compressionCodec;
     private final ParquetTypeMode typeMode;
     private final ChaosConfig chaosConfig;
@@ -64,10 +71,61 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
             ChaosConfig chaosConfig
     ) throws IOException {
         this.outputDir = Objects.requireNonNull(outputDir, "outputDir must not be null");
+        this.s3Client = null;
+        this.s3Prefix = "";
+        this.s3PartSizeBytes = S3MultipartClient.DEFAULT_PART_SIZE_BYTES;
         this.compressionCodec = compressionCodec != null ? compressionCodec : CompressionCodecName.UNCOMPRESSED;
         this.typeMode = typeMode != null ? typeMode : ParquetTypeMode.STRING_COMPAT;
         this.chaosConfig = chaosConfig;
         Files.createDirectories(outputDir);
+    }
+
+    public ParquetExporter(S3MultipartClient s3Client, String s3Prefix) {
+        this(s3Client, s3Prefix, S3MultipartClient.DEFAULT_PART_SIZE_BYTES,
+                CompressionCodecName.UNCOMPRESSED, ParquetTypeMode.STRING_COMPAT, null);
+    }
+
+    public ParquetExporter(
+            S3MultipartClient s3Client,
+            String s3Prefix,
+            CompressionCodecName compressionCodec,
+            ParquetTypeMode typeMode,
+            ChaosConfig chaosConfig
+    ) {
+        this(s3Client, s3Prefix, S3MultipartClient.DEFAULT_PART_SIZE_BYTES, compressionCodec, typeMode, chaosConfig);
+    }
+
+    public ParquetExporter(
+            S3MultipartClient s3Client,
+            String s3Prefix,
+            int s3PartSizeBytes,
+            CompressionCodecName compressionCodec,
+            ParquetTypeMode typeMode,
+            ChaosConfig chaosConfig
+    ) {
+        this.outputDir = null;
+        this.s3Client = Objects.requireNonNull(s3Client, "s3Client must not be null");
+        this.s3Prefix = trimSlashes(s3Prefix);
+        if (s3PartSizeBytes < S3MultipartClient.MIN_PART_SIZE_BYTES) {
+            throw new IllegalArgumentException(
+                    "s3PartSizeBytes must be at least " + S3MultipartClient.MIN_PART_SIZE_BYTES);
+        }
+        this.s3PartSizeBytes = s3PartSizeBytes;
+        this.compressionCodec = compressionCodec != null ? compressionCodec : CompressionCodecName.UNCOMPRESSED;
+        this.typeMode = typeMode != null ? typeMode : ParquetTypeMode.STRING_COMPAT;
+        this.chaosConfig = chaosConfig;
+    }
+
+    public static S3Target parseS3Uri(String s3Uri) {
+        if (s3Uri == null || !s3Uri.trim().startsWith("s3://")) {
+            throw new IllegalArgumentException("Expected s3://<bucket>[/<prefix>] URI.");
+        }
+        URI uri = URI.create(s3Uri.trim());
+        String bucket = uri.getHost();
+        if (bucket == null || bucket.isBlank()) {
+            throw new IllegalArgumentException("S3 URI must specify a bucket: " + s3Uri);
+        }
+        return new S3Target(bucket.trim(), trimSlashes(uri.getPath()));
     }
 
     @Override
@@ -78,12 +136,14 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
         try {
             closeActive();
             List<ColumnDef> cols = table.generatableColumns();
-            Path outFile = resolveOutputFile(table);
+            OutputFile outFile = s3Client != null
+                    ? new S3MultipartOutputFile(s3Client, resolveS3Key(table), s3PartSizeBytes)
+                    : new LocalOutputFile(resolveOutputFile(table));
             boolean downgradeTemporal = isBadDateChaosActive(chaosConfig, table);
             GeneratedRowWriteSupport writeSupport = new GeneratedRowWriteSupport(
                     table, cols, typeMode, downgradeTemporal);
 
-            activeWriter = new DirectWriterBuilder(new LocalOutputFile(outFile), writeSupport)
+            activeWriter = new DirectWriterBuilder(outFile, writeSupport)
                     .withConf(new PlainParquetConfiguration())
                     .withCodecFactory(PureJavaCodecFactory.INSTANCE)
                     .withCompressionCodec(compressionCodec)
@@ -120,6 +180,9 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
 
     @Override
     public RowSink forkForComponent(int componentIndex) {
+        if (s3Client != null) {
+            return new ParquetExporter(s3Client, s3Prefix, s3PartSizeBytes, compressionCodec, typeMode, chaosConfig);
+        }
         try {
             return new ParquetExporter(outputDir, compressionCodec, typeMode, chaosConfig);
         } catch (IOException e) {
@@ -151,6 +214,22 @@ public final class ParquetExporter implements RowSink, AutoCloseable {
     @Override
     public void close() throws IOException {
         closeActive();
+    }
+
+    private String resolveS3Key(TableDef table) {
+        String fileName = sanitizePathSegment(table.id().sqlName()) + ".parquet";
+        String rel = table.id().dataSource() != null
+                ? sanitizePathSegment(table.id().dataSource()) + "/" + fileName
+                : fileName;
+        return s3Prefix.isEmpty() ? rel : s3Prefix + "/" + rel;
+    }
+
+    private static String trimSlashes(String raw) {
+        if (raw == null) return "";
+        String t = raw.trim();
+        while (t.startsWith("/")) t = t.substring(1);
+        while (t.endsWith("/")) t = t.substring(0, t.length() - 1);
+        return t;
     }
 
     private Path resolveOutputFile(TableDef table) throws IOException {

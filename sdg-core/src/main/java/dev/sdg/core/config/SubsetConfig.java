@@ -30,6 +30,15 @@ public class SubsetConfig {
         WHERE_ONLY
     }
 
+    public enum SubsetExecutionMode {
+        /** Use DB session temp-table semi-joins when writable, falling back to out-of-core on read-only standbys or DDL errors. */
+        AUTO,
+        /** Force DB session temp-table semi-join resolution. */
+        TEMP_TABLE,
+        /** Force keyset-cursor + Roaring64Bitmap / spillable out-of-core resolution (safe for read-only replicas). */
+        OUT_OF_CORE
+    }
+
     private boolean enabled = false;
     private String anchorTable;
     private SampleMode mode = SampleMode.PERCENT;
@@ -47,6 +56,9 @@ public class SubsetConfig {
     private List<String> fullCopyTables = new ArrayList<>();
     private List<String> excludedTables = new ArrayList<>();
     private Long seed;
+    private SubsetExecutionMode executionMode = SubsetExecutionMode.AUTO;
+    private Integer spillThresholdKeys = 250_000;
+    private Boolean useCatalogRowEstimates = Boolean.TRUE;
 
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -99,4 +111,12 @@ public class SubsetConfig {
     }
     public Long getSeed() { return seed; }
     public void setSeed(Long seed) { this.seed = seed; }
+    public SubsetExecutionMode getExecutionMode() { return executionMode == null ? SubsetExecutionMode.AUTO : executionMode; }
+    public void setExecutionMode(SubsetExecutionMode executionMode) { this.executionMode = executionMode; }
+    public Integer getSpillThresholdKeys() { return spillThresholdKeys; }
+    public int effectiveSpillThresholdKeys() { return spillThresholdKeys == null || spillThresholdKeys <= 0 ? 250_000 : spillThresholdKeys; }
+    public void setSpillThresholdKeys(Integer spillThresholdKeys) { this.spillThresholdKeys = spillThresholdKeys; }
+    public Boolean getUseCatalogRowEstimates() { return useCatalogRowEstimates; }
+    public boolean isUseCatalogRowEstimates() { return useCatalogRowEstimates == null || useCatalogRowEstimates; }
+    public void setUseCatalogRowEstimates(Boolean useCatalogRowEstimates) { this.useCatalogRowEstimates = useCatalogRowEstimates; }
 }

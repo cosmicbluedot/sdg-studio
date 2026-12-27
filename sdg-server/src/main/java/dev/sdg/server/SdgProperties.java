@@ -27,7 +27,12 @@ public record SdgProperties(
         ArtifactProperties artifacts,
         SecretProperties secrets,
         String redisUrl,
-        Boolean allowInsecure
+        Boolean allowInsecure,
+        KmsProperties kms,
+        AuditProperties audit,
+        RetentionProperties retention,
+        QuotaProperties quotas,
+        ApprovalProperties approval
 ) {
     public record S3Properties(
             String endpoint,
@@ -239,6 +244,110 @@ public record SdgProperties(
         public boolean isNone() { return !isOidc() && !isDev(); }
     }
 
+    public record KmsVaultProperties(
+            String addr, String token, String namespace, String mount, String keyName, String dataKeyName
+    ) {
+        public KmsVaultProperties {
+            addr = addr == null ? "" : addr.trim();
+            token = token == null ? "" : token.trim();
+            namespace = namespace == null ? "" : namespace.trim();
+            mount = (mount == null || mount.isBlank()) ? "transit" : mount.trim();
+            keyName = (keyName == null || keyName.isBlank()) ? "sdg-signing" : keyName.trim();
+            dataKeyName = (dataKeyName == null || dataKeyName.isBlank()) ? "sdg-dek" : dataKeyName.trim();
+        }
+        public static KmsVaultProperties defaults() {
+            return new KmsVaultProperties("", "", "", "transit", "sdg-signing", "sdg-dek");
+        }
+    }
+
+    public record KmsAwsProperties(
+            String region, String accessKey, String secretKey, String sessionToken,
+            String signingKeyId, String dataKeyId, String endpoint
+    ) {
+        public KmsAwsProperties {
+            region = (region == null || region.isBlank()) ? "us-east-1" : region.trim();
+            accessKey = accessKey == null ? "" : accessKey.trim();
+            secretKey = secretKey == null ? "" : secretKey.trim();
+            sessionToken = sessionToken == null ? "" : sessionToken.trim();
+            signingKeyId = signingKeyId == null ? "" : signingKeyId.trim();
+            dataKeyId = dataKeyId == null ? "" : dataKeyId.trim();
+            endpoint = endpoint == null ? "" : endpoint.trim();
+        }
+        public static KmsAwsProperties defaults() {
+            return new KmsAwsProperties("us-east-1", "", "", "", "", "", "");
+        }
+    }
+
+    public record KmsProperties(
+            String provider, String attestationKeyPath, KmsVaultProperties vault, KmsAwsProperties aws
+    ) {
+        public KmsProperties {
+            provider = (provider == null || provider.isBlank()) ? "auto" : provider.trim().toLowerCase();
+            attestationKeyPath = attestationKeyPath == null ? "" : attestationKeyPath.trim();
+            vault = vault == null ? KmsVaultProperties.defaults() : vault;
+            aws = aws == null ? KmsAwsProperties.defaults() : aws;
+        }
+        public static KmsProperties defaults() {
+            return new KmsProperties("auto", "", KmsVaultProperties.defaults(), KmsAwsProperties.defaults());
+        }
+    }
+
+    public record AuditProperties(Boolean failClosed, Integer checkpointInterval) {
+        public AuditProperties {
+            failClosed = failClosed == null ? Boolean.TRUE : failClosed;
+            checkpointInterval = (checkpointInterval == null || checkpointInterval < 1)
+                    ? Integer.valueOf(100) : checkpointInterval;
+        }
+        public static AuditProperties defaults() { return new AuditProperties(true, 100); }
+        public boolean isFailClosed() { return Boolean.TRUE.equals(failClosed); }
+        public int effectiveCheckpointInterval() { return checkpointInterval != null ? checkpointInterval : 100; }
+    }
+
+    public record RetentionProperties(
+            Boolean enabled, Integer maxAgeDays, Integer maxRunsPerProject,
+            Long maxArtifactBytesPerProject, Boolean dryRun, String cron
+    ) {
+        public RetentionProperties {
+            enabled = enabled == null ? Boolean.TRUE : enabled;
+            maxAgeDays = maxAgeDays == null ? 30 : Math.max(0, maxAgeDays);
+            maxRunsPerProject = maxRunsPerProject == null ? 100 : Math.max(0, maxRunsPerProject);
+            maxArtifactBytesPerProject = maxArtifactBytesPerProject == null ? 0L : Math.max(0L, maxArtifactBytesPerProject);
+            dryRun = dryRun == null ? Boolean.FALSE : dryRun;
+            cron = (cron == null || cron.isBlank()) ? "0 0 3 * * *" : cron.trim();
+        }
+        public static RetentionProperties defaults() {
+            return new RetentionProperties(true, 30, 100, 0L, false, "0 0 3 * * *");
+        }
+        public boolean isEnabled() { return Boolean.TRUE.equals(enabled); }
+        public boolean isDryRun() { return Boolean.TRUE.equals(dryRun); }
+    }
+
+    public record QuotaProperties(Integer maxActiveRunsPerProject, Integer maxClusterActiveRuns) {
+        public QuotaProperties {
+            maxActiveRunsPerProject = (maxActiveRunsPerProject == null || maxActiveRunsPerProject < 1)
+                    ? Integer.valueOf(4) : maxActiveRunsPerProject;
+            maxClusterActiveRuns = (maxClusterActiveRuns == null || maxClusterActiveRuns < 1)
+                    ? Integer.valueOf(16) : maxClusterActiveRuns;
+        }
+        public static QuotaProperties defaults() { return new QuotaProperties(4, 16); }
+    }
+
+    public record ApprovalProperties(
+            Boolean requiredForProd, Boolean requiredForCopyMask,
+            Integer ttlHours, Boolean allowSelfApprovalInNoneMode
+    ) {
+        public ApprovalProperties {
+            requiredForProd = requiredForProd == null ? Boolean.FALSE : requiredForProd;
+            requiredForCopyMask = requiredForCopyMask == null ? Boolean.FALSE : requiredForCopyMask;
+            ttlHours = ttlHours == null ? 72 : Math.max(0, ttlHours);
+            allowSelfApprovalInNoneMode = allowSelfApprovalInNoneMode == null ? Boolean.FALSE : allowSelfApprovalInNoneMode;
+        }
+        public static ApprovalProperties defaults() { return new ApprovalProperties(false, false, 72, false); }
+        public boolean isRequiredForProd() { return Boolean.TRUE.equals(requiredForProd); }
+        public boolean isRequiredForCopyMask() { return Boolean.TRUE.equals(requiredForCopyMask); }
+        public boolean isAllowSelfApprovalInNoneMode() { return Boolean.TRUE.equals(allowSelfApprovalInNoneMode); }
+    }
+
     @ConstructorBinding
     public SdgProperties {
         appName = (appName == null || appName.isBlank()) ? "SDG Studio" : appName.trim();
@@ -265,6 +374,27 @@ public record SdgProperties(
         secrets = secrets == null ? new SecretProperties(true, null, true, "/run/secrets", "", "", "", "us-east-1", "", "", "", "") : secrets;
         redisUrl = redisUrl == null ? "" : redisUrl.trim();
         allowInsecure = allowInsecure == null ? Boolean.FALSE : allowInsecure;
+        kms = kms == null ? KmsProperties.defaults() : kms;
+        audit = audit == null ? AuditProperties.defaults() : audit;
+        retention = retention == null ? RetentionProperties.defaults() : retention;
+        quotas = quotas == null ? QuotaProperties.defaults() : quotas;
+        approval = approval == null ? ApprovalProperties.defaults() : approval;
+    }
+
+    /** Backwards-compatible constructor omitting v0.10.0 governance sections. */
+    public SdgProperties(
+            String appName, String workspacesDir, String driversDir, String outputDir,
+            String runsDir, String examplesDir, Boolean allowProjectDelete, Boolean allowDriverUpload,
+            Boolean allowMysqlLocalInfile, Boolean allowPrivateJdbcHosts, List<String> corsAllowedOrigins,
+            Integer maxConcurrentRuns, Integer runStaleTimeoutSeconds, String storageMode,
+            MetaDbProperties metaDb, AuthProperties auth, RateLimitProperties rateLimit,
+            ArtifactProperties artifacts, SecretProperties secrets, String redisUrl, Boolean allowInsecure
+    ) {
+        this(appName, workspacesDir, driversDir, outputDir, runsDir, examplesDir,
+                allowProjectDelete, allowDriverUpload, allowMysqlLocalInfile, allowPrivateJdbcHosts,
+                corsAllowedOrigins, maxConcurrentRuns, runStaleTimeoutSeconds, storageMode,
+                metaDb, auth, rateLimit, artifacts, secrets, redisUrl, allowInsecure,
+                null, null, null, null, null);
     }
 
     /** Backwards-compatible constructor omitting {@code allowInsecure}. */
@@ -293,7 +423,8 @@ public record SdgProperties(
         this(appName, workspacesDir, driversDir, outputDir, runsDir, examplesDir,
                 allowProjectDelete, allowDriverUpload, allowMysqlLocalInfile, allowPrivateJdbcHosts,
                 corsAllowedOrigins, maxConcurrentRuns, runStaleTimeoutSeconds, storageMode,
-                metaDb, auth, rateLimit, artifacts, secrets, redisUrl, Boolean.FALSE);
+                metaDb, auth, rateLimit, artifacts, secrets, redisUrl, Boolean.FALSE,
+                null, null, null, null, null);
     }
 
     /** Backwards-compatible constructor omitting artifact, secret, redis &amp; allowInsecure fields. */
@@ -319,7 +450,8 @@ public record SdgProperties(
         this(appName, workspacesDir, driversDir, outputDir, runsDir, examplesDir,
                 allowProjectDelete, allowDriverUpload, allowMysqlLocalInfile, allowPrivateJdbcHosts,
                 corsAllowedOrigins, maxConcurrentRuns, runStaleTimeoutSeconds, storageMode,
-                metaDb, auth, rateLimit, null, null, "", Boolean.FALSE);
+                metaDb, auth, rateLimit, null, null, "", Boolean.FALSE,
+                null, null, null, null, null);
     }
 
     public boolean isProjectDeleteAllowed() {

@@ -1,5 +1,6 @@
 package dev.sdg.exporters;
 
+import dev.sdg.core.config.MaskingConfig;
 import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.TableConfig;
 import dev.sdg.core.config.TableMode;
@@ -12,32 +13,24 @@ import dev.sdg.core.planner.GenerationPlan;
 import dev.sdg.core.safety.ProductionGuard;
 import dev.sdg.core.schema.ColumnDef;
 import dev.sdg.core.schema.ForeignKeyDef;
-import dev.sdg.core.schema.LogicalType;
 import dev.sdg.core.schema.TableDef;
 import dev.sdg.core.schema.TableId;
+import dev.sdg.exporters.copymask.ChunkedTargetCleaner;
+import dev.sdg.exporters.copymask.JdbcUpsertSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.sql.*;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.*;
 
 /**
- * Direct JDBC streaming writer with:
- * <ul>
- *   <li>{@link ProductionGuard} host safety checks</li>
- *   <li>{@code APPEND} (default, safe for shared Dev/QA) and {@code CLEAN_AND_LOAD} (reverse-FK delete)</li>
- *   <li>Chunked commits to avoid DB2/SQL Server transaction-log-full errors</li>
- *   <li>Automatic DB-assigned {@code IDENTITY}/{@code BIGSERIAL} key capture and child FK remapping</li>
- *   <li>Deferred cyclic FK {@code UPDATE} execution</li>
- *   <li>Streaming {@link RunManifest} recording for surgical rollback</li>
- * </ul>
+ * Direct JDBC streaming writer with {@link ProductionGuard} host checks, chunked
+ * {@code CLEAN_AND_LOAD} target deletion, chunked commits, DB-assigned identity capture,
+ * idempotent {@code UPSERT} resume/delta support, deferred cyclic FK updates, and
+ * {@link RunManifest} recording.
  */
 public final class JdbcBatchExporter implements RowSink, AutoCloseable {
 
@@ -59,11 +52,10 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
     private final boolean originalAutoCommit;
     private final boolean preserveSourceIds;
     private final boolean tunedJdbcUrl;
+    private boolean upsertMode;
     private BulkLoadOptions bulkLoadOptions = BulkLoadOptions.jdbcBatch();
     private final List<BulkLoadReport.TableLoadStats> tableLoadStats = new ArrayList<>();
     private final Map<TableId, TableDef> tableLookup = new HashMap<>();
-    // Maps (table, UPPER_COLUMN_NAME) -> (syntheticValue -> actual DB value)
-    // Handles single identity PKs, composite PK/FK chains, and multi-hop identifying relationships.
     private final Map<TableId, Map<String, Map<Object, Object>>> colValueRemap = new HashMap<>();
     private final DeferredUpdateBatcher deferredBatcher;
 
@@ -79,48 +71,28 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
     private int pendingInChunk;
 
     public JdbcBatchExporter(
-            Connection connection,
-            String jdbcUrl,
-            ProjectConfig config,
-            GenerationPlan plan,
-            LoadMode loadMode,
-            boolean allowProdOverride,
-            Path manifestDir
+            Connection connection, String jdbcUrl, ProjectConfig config, GenerationPlan plan,
+            LoadMode loadMode, boolean allowProdOverride, Path manifestDir
     ) throws SQLException, IOException {
         this(connection, jdbcUrl, config, config.getDialect(), plan, loadMode, allowProdOverride, manifestDir, null);
     }
 
     public JdbcBatchExporter(
-            Connection connection,
-            String jdbcUrl,
-            ProjectConfig config,
-            dev.sdg.core.dialect.DialectType effectiveDialect,
-            GenerationPlan plan,
-            LoadMode loadMode,
-            boolean allowProdOverride,
-            Path manifestDir,
-            String dataSourceFilter
+            Connection connection, String jdbcUrl, ProjectConfig config, DialectType effectiveDialect,
+            GenerationPlan plan, LoadMode loadMode, boolean allowProdOverride, Path manifestDir, String dataSourceFilter
     ) throws SQLException, IOException {
         this(connection, jdbcUrl, config, effectiveDialect, plan, loadMode, allowProdOverride, manifestDir, dataSourceFilter, false, null);
     }
 
     public JdbcBatchExporter(
-            Connection connection,
-            String jdbcUrl,
-            ProjectConfig config,
-            dev.sdg.core.dialect.DialectType effectiveDialect,
-            GenerationPlan plan,
-            LoadMode loadMode,
-            boolean allowProdOverride,
-            Path manifestDir,
-            String dataSourceFilter,
-            boolean preserveSourceIds,
-            List<TableId> explicitDeleteScope
+            Connection connection, String jdbcUrl, ProjectConfig config, DialectType effectiveDialect,
+            GenerationPlan plan, LoadMode loadMode, boolean allowProdOverride, Path manifestDir,
+            String dataSourceFilter, boolean preserveSourceIds, List<TableId> explicitDeleteScope
     ) throws SQLException, IOException {
         ProductionGuard.assertSafeTarget(jdbcUrl, config.getProtectedHostPatterns(), allowProdOverride);
 
         this.connection = connection;
-        dev.sdg.core.dialect.DialectType resolvedDialect = effectiveDialect != null ? effectiveDialect : config.getDialect();
+        DialectType resolvedDialect = effectiveDialect != null ? effectiveDialect : config.getDialect();
         this.dialect = DialectRegistry.get(resolvedDialect);
         this.config = config;
         this.plan = plan;
@@ -133,16 +105,11 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
         this.originalAutoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
 
-        List<TableId> scopedDeleteOrder;
-        if (explicitDeleteScope != null && !explicitDeleteScope.isEmpty()) {
-            scopedDeleteOrder = List.copyOf(explicitDeleteScope);
-        } else {
-            scopedDeleteOrder = (dataSourceFilter == null || dataSourceFilter.isBlank())
-                    ? plan.deleteOrder()
-                    : plan.deleteOrder().stream()
-                        .filter(tid -> dataSourceFilter.equalsIgnoreCase(tid.dataSource()))
-                        .toList();
-        }
+        List<TableId> scopedDeleteOrder = (explicitDeleteScope != null && !explicitDeleteScope.isEmpty())
+                ? List.copyOf(explicitDeleteScope)
+                : ((dataSourceFilter == null || dataSourceFilter.isBlank())
+                        ? plan.deleteOrder()
+                        : plan.deleteOrder().stream().filter(tid -> dataSourceFilter.equalsIgnoreCase(tid.dataSource())).toList());
 
         if (manifestDir != null) {
             Path manifestPath = manifestDir.resolve(runId + ".manifest.jsonl.gz");
@@ -158,7 +125,7 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
                 connection,
                 dialect,
                 this.chunkCommitSize,
-                this::setTypedParameter,
+                (ps, idx, val, col) -> JdbcBatchSqlHelper.setTypedParameter(dialect, ps, idx, val, col),
                 (tbl, col, rawVal, isPk) -> isPk
                         ? lookupRemappedValue(tbl.id(), col, rawVal)
                         : remapSingleDeferredFkValue(tbl, col, rawVal)
@@ -173,9 +140,14 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
         return manifestWriter != null ? manifestWriter.path() : null;
     }
 
-    /**
-     * Enables per-table native bulk loading (and records throughput/fallback telemetry).
-     */
+    public void setUpsertMode(boolean upsertMode) {
+        this.upsertMode = upsertMode;
+    }
+
+    public boolean isUpsertMode() {
+        return upsertMode;
+    }
+
     public void setBulkLoadOptions(BulkLoadOptions options) {
         BulkLoadOptions base = options != null ? options : BulkLoadOptions.jdbcBatch();
         this.bulkLoadOptions = new BulkLoadOptions(
@@ -194,36 +166,12 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
             modes.put(tp.table().id(), tp.mode());
             defs.put(tp.table().id(), tp.table());
         });
-
-        try (Statement st = connection.createStatement()) {
-            for (TableId tableId : deleteOrder) {
-                TableMode mode = modes.getOrDefault(tableId, TableMode.GENERATE);
-                if (mode == TableMode.SKIP || mode == TableMode.EXISTING_DB) continue;
-
-                // Break nullable self-referencing FKs before DELETE so DB2/SQL Server/Oracle don't reject DELETE
-                TableDef def = defs.get(tableId);
-                if (def != null) {
-                    List<String> nullableSelfRefCols = def.foreignKeys().stream()
-                            .filter(ForeignKeyDef::isSelfReference)
-                            .flatMap(fk -> fk.sourceColumns().stream())
-                            .filter(c -> def.findColumn(c).map(ColumnDef::nullable).orElse(false))
-                            .distinct()
-                            .toList();
-                    if (!nullableSelfRefCols.isEmpty()) {
-                        StringBuilder upd = new StringBuilder("UPDATE ")
-                                .append(dialect.formatTableName(tableId))
-                                .append(" SET ");
-                        for (int i = 0; i < nullableSelfRefCols.size(); i++) {
-                            if (i > 0) upd.append(", ");
-                            upd.append(dialect.quoteIdentifier(nullableSelfRefCols.get(i))).append(" = NULL");
-                        }
-                        st.executeUpdate(upd.toString());
-                    }
-                }
-                st.executeUpdate("DELETE FROM " + dialect.formatTableName(tableId));
-            }
-            connection.commit();
+        int chunkSize = ChunkedTargetCleaner.DEFAULT_DELETE_CHUNK_SIZE;
+        MaskingConfig masking = config.getMasking();
+        if (masking != null && masking.getExecution() != null) {
+            chunkSize = masking.getExecution().effectiveDeleteChunkSize();
         }
+        ChunkedTargetCleaner.cleanTargetTables(connection, dialect, deleteOrder, defs, modes, chunkSize);
     }
 
     @Override
@@ -242,7 +190,8 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
             currentTableRows = 0L;
             currentSqlServerIdentityInsertOn = false;
 
-            if (bulkLoadOptions.mode() != BulkLoadMode.JDBC_BATCH) {
+            boolean useUpsert = upsertMode && !table.primaryKeyColumns().isEmpty();
+            if (!useUpsert && bulkLoadOptions.mode() != BulkLoadMode.JDBC_BATCH) {
                 BulkLoadStrategy.Selection sel = BulkLoadStrategy.trySelectNative(
                         connection, dialect.type(), table, bulkLoadOptions, manifestWriter, false,
                         hasActiveParentRemap(table));
@@ -258,39 +207,50 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
                 }
             }
 
-            ColumnDef identityPk = findSingleIdentityPk(table);
-            boolean explicitIdentityInsert = preserveSourceIds && identityPk != null;
+            ColumnDef identityPk = JdbcBatchSqlHelper.findSingleIdentityPk(table);
+            boolean explicitIdentityInsert = (preserveSourceIds || useUpsert) && identityPk != null;
             if (explicitIdentityInsert) {
-                currentIdentityPkCol = null; // insert source IDs directly via batch
+                currentIdentityPkCol = null;
                 currentInsertCols = table.directInsertColumns(true);
-                if (dialect.type() == DialectType.SQL_SERVER) {
-                    try (Statement st = connection.createStatement()) {
-                        st.execute("SET IDENTITY_INSERT " + dialect.formatTableName(table.id()) + " ON");
-                        currentSqlServerIdentityInsertOn = true;
-                    }
-                } else if (dialect.type() == DialectType.DB2_LUW || dialect.type() == DialectType.DB2_ZOS) {
-                    try (Statement st = connection.createStatement()) {
-                        st.execute("ALTER TABLE " + dialect.formatTableName(table.id())
-                                + " ALTER COLUMN " + dialect.quoteIdentifier(identityPk.name())
-                                + " SET GENERATED BY DEFAULT");
-                    } catch (SQLException ignored) {
-                        // Already GENERATED BY DEFAULT or lacks ALTER privilege
-                    }
-                }
+                enableExplicitIdentityInsert(table, identityPk);
             } else {
                 currentIdentityPkCol = identityPk;
-                boolean omitIdentity = (currentIdentityPkCol != null);
-                currentInsertCols = table.directInsertColumns(!omitIdentity);
+                currentInsertCols = table.directInsertColumns(currentIdentityPkCol == null);
             }
             pendingInChunk = 0;
 
-            boolean overrideSystemValue = explicitIdentityInsert && dialect.type() == DialectType.POSTGRESQL;
-            String sql = buildInsertSql(table, currentInsertCols, overrideSystemValue);
+            String sql;
+            if (useUpsert) {
+                DatabaseDialect upsertDialect = isH2Connection(connection)
+                        ? DialectRegistry.get(DialectType.GENERIC) : dialect;
+                sql = JdbcUpsertSupport.buildUpsertSql(upsertDialect, table, currentInsertCols);
+            } else {
+                boolean overrideSystemValue = explicitIdentityInsert && dialect.type() == DialectType.POSTGRESQL;
+                sql = JdbcBatchSqlHelper.buildInsertSql(dialect, table, currentInsertCols, overrideSystemValue);
+            }
             currentPs = currentIdentityPkCol == null ? connection.prepareStatement(sql)
-                    : dialect.type() == DialectType.ORACLE ? connection.prepareStatement(sql, new String[]{dialect.quoteIdentifier(currentIdentityPkCol.name())})
-                    : connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+                    : dialect.type() == DialectType.ORACLE
+                        ? connection.prepareStatement(sql, new String[]{dialect.quoteIdentifier(currentIdentityPkCol.name())})
+                        : connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
         } catch (SQLException e) {
             throw new IllegalStateException("Failed preparing INSERT for " + table.id() + ": " + e.getMessage(), e);
+        }
+    }
+
+    private void enableExplicitIdentityInsert(TableDef table, ColumnDef identityPk) throws SQLException {
+        if (dialect.type() == DialectType.SQL_SERVER) {
+            try (Statement st = connection.createStatement()) {
+                st.execute("SET IDENTITY_INSERT " + dialect.formatTableName(table.id()) + " ON");
+                currentSqlServerIdentityInsertOn = true;
+            }
+        } else if (dialect.type() == DialectType.DB2_LUW || dialect.type() == DialectType.DB2_ZOS) {
+            try (Statement st = connection.createStatement()) {
+                st.execute("ALTER TABLE " + dialect.formatTableName(table.id())
+                        + " ALTER COLUMN " + dialect.quoteIdentifier(identityPk.name())
+                        + " SET GENERATED BY DEFAULT");
+            } catch (SQLException ignored) {
+                // Already GENERATED BY DEFAULT or lacks ALTER privilege
+            }
         }
     }
 
@@ -305,16 +265,15 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
         if (currentPs == null) return;
         try {
             Map<String, Object> effectiveRow = remapForeignKeys(currentTable, row);
-
             for (int i = 0; i < currentInsertCols.size(); i++) {
                 ColumnDef col = currentInsertCols.get(i);
-                setTypedParameter(currentPs, i + 1, effectiveRow.get(col.name()), col);
+                JdbcBatchSqlHelper.setTypedParameter(dialect, currentPs, i + 1, effectiveRow.get(col.name()), col);
             }
 
             if (currentIdentityPkCol != null) {
                 currentPs.executeUpdate();
                 Object syntheticId = row.get(currentIdentityPkCol.name());
-                Object dbId = readGeneratedKey(currentPs, currentIdentityPkCol, syntheticId);
+                Object dbId = JdbcBatchSqlHelper.readGeneratedKey(currentPs, currentIdentityPkCol, syntheticId);
                 recordColRemap(currentTable.id(), currentIdentityPkCol.name(), syntheticId, dbId);
                 recordInheritedColumnRemaps(currentTable, row, effectiveRow);
                 if (manifestWriter != null) {
@@ -461,8 +420,6 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
 
     private Map<String, Object> remapForeignKeys(TableDef table, GeneratedRow row) {
         Map<String, Object> out = new LinkedHashMap<>(row.values());
-
-        // 1. Physical + logical FKs (both single-column and composite FKs)
         for (ForeignKeyDef fk : table.foreignKeys()) {
             Map<String, Map<Object, Object>> parentRemaps = colValueRemap.get(fk.targetTable());
             if (parentRemaps == null || parentRemaps.isEmpty()) continue;
@@ -479,8 +436,6 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
                 }
             }
         }
-
-        // 2. Polymorphic FKs
         config.findTableConfig(table.id()).ifPresent(tc -> {
             for (TableConfig.PolymorphicForeignKeyConfig pfk : tc.getPolymorphicForeignKeys()) {
                 Object disc = row.get(pfk.getDiscriminatorColumn());
@@ -497,7 +452,6 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
                 }
             }
         });
-
         return out;
     }
 
@@ -527,99 +481,13 @@ public final class JdbcBatchExporter implements RowSink, AutoCloseable {
         return false;
     }
 
-    private ColumnDef findSingleIdentityPk(TableDef table) {
-        if (table.primaryKeyColumns().size() != 1) return null;
-        return table.findColumn(table.primaryKeyColumns().getFirst())
-                .filter(ColumnDef::identity)
-                .orElse(null);
-    }
-
-    private Object readGeneratedKey(PreparedStatement ps, ColumnDef idCol, Object fallback) throws SQLException {
-        try (ResultSet keys = ps.getGeneratedKeys()) {
-            if (keys.next()) {
-                Object raw = keys.getObject(1);
-                if (raw instanceof Number n) {
-                    return switch (idCol.logicalType()) {
-                        case INTEGER -> n.intValue();
-                        case BIGINT -> n.longValue();
-                        case DECIMAL -> new BigDecimal(n.toString());
-                        default -> n;
-                    };
-                }
-                return raw;
-            }
+    private static boolean isH2Connection(Connection connection) {
+        try {
+            String product = connection.getMetaData().getDatabaseProductName();
+            return product != null && product.equalsIgnoreCase("H2");
+        } catch (SQLException ignored) {
+            return false;
         }
-        return fallback;
-    }
-
-    private String buildInsertSql(TableDef table, List<ColumnDef> cols, boolean overridingSystemValue) {
-        StringBuilder sb = new StringBuilder("INSERT INTO ")
-                .append(dialect.formatTableName(table.id()))
-                .append(" (");
-        for (int i = 0; i < cols.size(); i++) {
-            if (i > 0) sb.append(", ");
-            sb.append(dialect.quoteIdentifier(cols.get(i).name()));
-        }
-        sb.append(overridingSystemValue ? ") OVERRIDING SYSTEM VALUE VALUES (" : ") VALUES (");
-        for (int i = 0; i < cols.size(); i++) {
-            if (i > 0) sb.append(", ");
-            sb.append('?');
-        }
-        sb.append(')');
-        return sb.toString();
-    }
-
-    private void setTypedParameter(PreparedStatement ps, int index, Object value, ColumnDef col) throws SQLException {
-        if (value == null) {
-            // DB2 JCC and Oracle reject Types.NULL (0) with SQLCODE -4228; pass the concrete JDBC SQL type.
-            ps.setNull(index, jdbcSqlType(col));
-            return;
-        }
-        // PostgreSQL requires Types.OTHER for custom ENUM types, UUID, and JSON/JSONB columns
-        if (dialect.type() == dev.sdg.core.dialect.DialectType.POSTGRESQL && col != null && value instanceof String s) {
-            if (col.logicalType() == LogicalType.UUID
-                    || col.logicalType() == LogicalType.JSON
-                    || isCustomPostgresEnum(col)) {
-                ps.setObject(index, s, Types.OTHER);
-                return;
-            }
-        }
-        switch (value) {
-            case LocalDate d -> ps.setDate(index, java.sql.Date.valueOf(d));
-            case LocalTime t -> ps.setTime(index, java.sql.Time.valueOf(t));
-            case LocalDateTime dt -> ps.setTimestamp(index, Timestamp.valueOf(dt));
-            case BigDecimal bd -> ps.setBigDecimal(index, bd);
-            case Integer i -> ps.setInt(index, i);
-            case Long l -> ps.setLong(index, l);
-            case Double d -> ps.setDouble(index, d);
-            case Boolean b -> ps.setBoolean(index, b);
-            default -> ps.setObject(index, value);
-        }
-    }
-
-    private static int jdbcSqlType(ColumnDef col) {
-        if (col == null || col.logicalType() == null) return Types.VARCHAR;
-        return switch (col.logicalType()) {
-            case INTEGER -> Types.INTEGER;
-            case BIGINT -> Types.BIGINT;
-            case DECIMAL -> Types.DECIMAL;
-            case DOUBLE -> Types.DOUBLE;
-            case BOOLEAN -> Types.BOOLEAN;
-            case CHAR -> Types.CHAR;
-            case STRING, UUID, JSON, XML -> Types.VARCHAR;
-            case CLOB -> Types.CLOB;
-            case BINARY -> Types.VARBINARY;
-            case DATE -> Types.DATE;
-            case TIME -> Types.TIME;
-            case TIMESTAMP -> Types.TIMESTAMP;
-        };
-    }
-
-    private static boolean isCustomPostgresEnum(ColumnDef col) {
-        if (col.logicalType() != LogicalType.STRING || col.rawSqlType() == null) return false;
-        String upper = col.rawSqlType().trim().toUpperCase(Locale.ROOT);
-        return !(upper.startsWith("VARCHAR") || upper.startsWith("CHAR") || upper.equals("BPCHAR")
-                || upper.equals("TEXT") || upper.equals("NAME") || upper.equals("CITEXT"));
     }
 
     private void rollbackQuietly() {

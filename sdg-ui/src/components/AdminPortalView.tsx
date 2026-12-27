@@ -1,6 +1,7 @@
 import { Badge, Button, Code, Divider, Group, Loader, Paper, Stack, Tabs, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
+  Activity,
   ArrowLeft,
   Database,
   FolderKanban,
@@ -11,7 +12,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { AdminSummaryResponse } from '../types';
 import { roleBadgeColor } from '../utils/projectHelpers';
@@ -21,6 +22,8 @@ import { AdminTeamsTab } from './admin/AdminTeamsTab';
 import { AdminTokensTab } from './admin/AdminTokensTab';
 import { AdminUsersTab } from './admin/AdminUsersTab';
 import { StudioDrawer, StudioPageHeader } from './ui';
+
+const AdminOpsTab = lazy(() => import('./admin/AdminOpsTab'));
 
 interface AdminPortalViewProps {
   currentUserId: string | null;
@@ -203,6 +206,11 @@ export function AdminPortalView({
             <Tabs.Tab value="tokens" leftSection={<KeyRound size={14} aria-hidden="true" />}>
               CI/CD API Tokens ({summary.activeTokenCount})
             </Tabs.Tab>
+            {summary.isAppAdmin && (
+              <Tabs.Tab value="ops" leftSection={<Activity size={14} aria-hidden="true" />}>
+                Day-2 Ops &amp; KMS
+              </Tabs.Tab>
+            )}
           </Tabs.List>
 
           {/* TAB 1: PROJECTS */}
@@ -266,6 +274,21 @@ export function AdminPortalView({
               onSummaryChanged={loadSummary}
             />
           </Tabs.Panel>
+
+          {/* TAB 6: DAY-2 OPS & KMS (LAZY CHUNK) */}
+          {summary.isAppAdmin && (
+            <Tabs.Panel value="ops">
+              <Suspense
+                fallback={
+                  <Group justify="center" py="lg">
+                    <Loader size="sm" />
+                  </Group>
+                }
+              >
+                <AdminOpsTab active={tab === 'ops'} refreshKey={refreshKey} />
+              </Suspense>
+            </Tabs.Panel>
+          )}
         </Tabs>
       ) : null}
 

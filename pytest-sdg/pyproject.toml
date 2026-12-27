@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pytest-sdg"
-version = "0.9.0"
+version = "0.10.0"
 description = "Dual-mode pytest plugin and schema-aware assertions for SDG Studio synthetic dataset vending"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 dependencies = [
   "pytest>=7.0",
-  "sdg-studio-client>=0.9.0",
+  "sdg-studio-client>=0.10.0",
 ]
 
 [project.entry-points.pytest11]

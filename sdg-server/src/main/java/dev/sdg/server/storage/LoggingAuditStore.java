@@ -1,14 +1,18 @@
 package dev.sdg.server.storage;
 
+import dev.sdg.core.security.KeyProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * In-memory ring-buffer + structured SLF4J implementation of {@link AuditStore} for filesystem mode.
+ * In-memory ring-buffer + hash-chained + structured SLF4J implementation of {@link AuditStore}
+ * for filesystem storage mode.
  */
 public class LoggingAuditStore implements AuditStore {
 
@@ -16,6 +20,26 @@ public class LoggingAuditStore implements AuditStore {
     private static final int MAX_BUFFER = 500;
 
     private final Deque<AuditEvent> recent = new ConcurrentLinkedDeque<>();
+    private final Deque<AuditChainEntry> chained = new ConcurrentLinkedDeque<>();
+    private final ReentrantLock chainLock = new ReentrantLock();
+    private final JsonMapper json = JsonMapper.builder().build();
+    private final int checkpointInterval;
+    private volatile KeyProvider keyProvider;
+    private long seqCounter = 0L;
+    private String lastHash = AuditChainHasher.GENESIS_PREV_HASH;
+
+    public LoggingAuditStore() {
+        this(100);
+    }
+
+    public LoggingAuditStore(int checkpointInterval) {
+        this.checkpointInterval = Math.max(0, checkpointInterval);
+    }
+
+    @Override
+    public void attachKeyProvider(KeyProvider keyProvider) {
+        this.keyProvider = keyProvider;
+    }
 
     @Override
     public void record(
@@ -26,22 +50,111 @@ public class LoggingAuditStore implements AuditStore {
             String targetEnv,
             Map<String, Object> metadata
     ) {
+        String eventId = UUID.randomUUID().toString();
+        Instant now = Instant.now();
+        long occurredMs = now.toEpochMilli();
+        Map<String, Object> safeMeta = metadata != null ? Map.copyOf(metadata) : Map.of();
+        String metaJson = safeMeta.isEmpty() ? null : json.writeValueAsString(safeMeta);
+
         AuditEvent ev = new AuditEvent(
-                UUID.randomUUID().toString(),
-                Instant.now(),
-                actorId,
-                actorEmail,
-                action,
-                projectName,
-                targetEnv,
-                metadata != null ? Map.copyOf(metadata) : Map.of()
-        );
-        recent.addFirst(ev);
-        while (recent.size() > MAX_BUFFER) {
-            recent.pollLast();
+                eventId, now, actorId, actorEmail, action, projectName, targetEnv, safeMeta);
+
+        chainLock.lock();
+        try {
+            long nextSeq = ++seqCounter;
+            String prevHash = lastHash;
+            String entryHash = AuditChainHasher.computeEntryHash(
+                    nextSeq, occurredMs, actorId, actorEmail, action, projectName, targetEnv, metaJson, prevHash);
+            KeyProvider kp = this.keyProvider;
+            String checkpointSig = (kp != null && checkpointInterval > 0 && nextSeq % checkpointInterval == 0)
+                    ? AuditChainHasher.signCheckpoint(kp, nextSeq, entryHash)
+                    : null;
+            lastHash = entryHash;
+
+            AuditChainEntry entry = new AuditChainEntry(
+                    nextSeq, eventId, now, actorId, actorEmail, action, projectName, targetEnv,
+                    metaJson, prevHash, entryHash,
+                    AuditSiemFormatter.ocsfClassUid(action),
+                    AuditSiemFormatter.severityId(action),
+                    checkpointSig);
+            chained.addLast(entry);
+            while (chained.size() > MAX_BUFFER) {
+                chained.pollFirst();
+            }
+
+            recent.addFirst(ev);
+            while (recent.size() > MAX_BUFFER) {
+                recent.pollLast();
+            }
+        } finally {
+            chainLock.unlock();
         }
         log.info("AUDIT action={} project={} actor={} env={} meta={}",
-                action, projectName, actorEmail != null ? actorEmail : actorId, targetEnv, ev.metadata());
+                action, projectName, actorEmail != null ? actorEmail : actorId, targetEnv, safeMeta);
+    }
+
+    @Override
+    public AuditVerificationResult verifyChain() {
+        List<AuditChainEntry> snapshot;
+        chainLock.lock();
+        try {
+            snapshot = List.copyOf(chained);
+        } finally {
+            chainLock.unlock();
+        }
+        if (snapshot.isEmpty() || snapshot.getFirst().seqNo() == 1L) {
+            return AuditChainHasher.verifyEntries(snapshot, keyProvider);
+        }
+        // Ring buffer wrapped past MAX_BUFFER; verify contiguous tail from first retained entry
+        String prev = snapshot.getFirst().prevHash();
+        long expectedSeq = snapshot.getFirst().seqNo();
+        int checkpoints = 0;
+        for (AuditChainEntry e : snapshot) {
+            if (e.seqNo() != expectedSeq || !AuditChainHasher.hashesEqual(prev, e.prevHash())) {
+                return new AuditVerificationResult(false, snapshot.size(), checkpoints,
+                        snapshot.getLast().seqNo(), snapshot.getLast().entryHash(), e.seqNo(),
+                        "Broken chain in ring buffer at seq_no " + e.seqNo(), Instant.now());
+            }
+            String recomputed = AuditChainHasher.computeEntryHash(
+                    e.seqNo(), e.occurredAt().toEpochMilli(), e.actorId(), e.actorEmail(),
+                    e.action(), e.projectName(), e.targetEnv(), e.metadataJson(), e.prevHash());
+            if (!AuditChainHasher.hashesEqual(recomputed, e.entryHash())) {
+                return new AuditVerificationResult(false, snapshot.size(), checkpoints,
+                        snapshot.getLast().seqNo(), snapshot.getLast().entryHash(), e.seqNo(),
+                        "Hash mismatch at seq_no " + e.seqNo(), Instant.now());
+            }
+            if (e.checkpointSig() != null && !e.checkpointSig().isBlank()) {
+                if (!AuditChainHasher.verifyCheckpoint(keyProvider, e.seqNo(), e.entryHash(), e.checkpointSig())) {
+                    return new AuditVerificationResult(false, snapshot.size(), checkpoints,
+                            snapshot.getLast().seqNo(), snapshot.getLast().entryHash(), e.seqNo(),
+                            "Invalid checkpoint signature at seq_no " + e.seqNo(), Instant.now());
+                }
+                checkpoints++;
+            }
+            prev = e.entryHash();
+            expectedSeq++;
+        }
+        return new AuditVerificationResult(
+                true, snapshot.size(), checkpoints,
+                snapshot.getLast().seqNo(), snapshot.getLast().entryHash(), null,
+                "Audit hash chain verified (" + snapshot.size() + " entries, " + checkpoints + " checkpoints).",
+                Instant.now());
+    }
+
+    @Override
+    public List<AuditChainEntry> listChainEntries(Instant since, int limit) {
+        int cap = Math.max(1, Math.min(limit, MAX_BUFFER));
+        List<AuditChainEntry> snapshot;
+        chainLock.lock();
+        try {
+            snapshot = List.copyOf(chained);
+        } finally {
+            chainLock.unlock();
+        }
+        return snapshot.stream()
+                .filter(e -> since == null || !e.occurredAt().isBefore(since))
+                .limit(cap)
+                .toList();
     }
 
     @Override

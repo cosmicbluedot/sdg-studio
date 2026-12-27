@@ -311,6 +311,8 @@ export function WorkspaceMainContent({
               onUpdateDraftConfig={onConfigDraftChange}
               canRun={canRunActive}
               canEdit={canEditActive}
+              currentUserId={authMe?.user?.userId ?? null}
+              currentUserEmail={authMe?.user?.email ?? null}
               hasUnsavedChanges={isConfigDirty}
               onSaveDraft={() => onSaveConfig(config)}
               validationIssues={liveValidationIssues}
@@ -348,6 +350,8 @@ export function WorkspaceMainContent({
               canEditPolicy={canEditActive}
               hideInlineSaveActions
               canRun={canRunActive}
+              currentUserId={authMe?.user?.userId ?? null}
+              currentUserEmail={authMe?.user?.email ?? null}
               onConfigChange={onConfigDraftChange}
               onSaveConfig={onSaveConfig}
               onRevertConfig={onRevertConfig}

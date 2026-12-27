@@ -123,6 +123,14 @@ public final class DialectRegistry {
                        OR HIDDEN = 'I'
                     """);
         }
+
+        @Override
+        public Optional<String> catalogRowEstimateQuery() {
+            return Optional.of("""
+                    SELECT CARDF FROM SYSIBM.SYSTABLES
+                    WHERE CREATOR = UPPER(?) AND NAME = UPPER(?)
+                    """);
+        }
     }
 
     public static final class Db2LuwDialect extends AbstractDb2Dialect {
@@ -162,6 +170,14 @@ public final class DialectRegistry {
                     SELECT TABSCHEMA AS TABLE_SCHEMA, TABNAME AS TABLE_NAME
                     FROM SYSCAT.TABLES
                     WHERE TEMPORALTYPE = 'H'
+                    """);
+        }
+
+        @Override
+        public Optional<String> catalogRowEstimateQuery() {
+            return Optional.of("""
+                    SELECT CARD FROM SYSCAT.TABLES
+                    WHERE TABSCHEMA = UPPER(?) AND TABNAME = UPPER(?)
                     """);
         }
     }
@@ -274,6 +290,16 @@ public final class DialectRegistry {
                     WHERE t.temporal_type = 1
                     """);
         }
+
+        @Override
+        public Optional<String> catalogRowEstimateQuery() {
+            return Optional.of("""
+                    SELECT SUM(p.rows) FROM sys.partitions p
+                    JOIN sys.tables t ON p.object_id = t.object_id
+                    JOIN sys.schemas s ON t.schema_id = s.schema_id
+                    WHERE s.name = ? AND t.name = ? AND p.index_id IN (0, 1)
+                    """);
+        }
     }
 
     public static final class PostgresDialect implements DatabaseDialect {
@@ -326,6 +352,15 @@ public final class DialectRegistry {
                     WHERE a.attnum > 0 AND NOT a.attisdropped
                       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
                     GROUP BY n.nspname, c.relname, a.attname
+                    """);
+        }
+
+        @Override
+        public Optional<String> catalogRowEstimateQuery() {
+            return Optional.of("""
+                    SELECT c.reltuples::bigint FROM pg_class c
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = ? AND c.relname = ?
                     """);
         }
     }
@@ -401,6 +436,14 @@ public final class DialectRegistry {
                       AND TABLE_SCHEMA NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')
                     """);
         }
+
+        @Override
+        public Optional<String> catalogRowEstimateQuery() {
+            return Optional.of("""
+                    SELECT TABLE_ROWS FROM information_schema.TABLES
+                    WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
+                    """);
+        }
     }
 
     public static final class OracleDialect implements DatabaseDialect {
@@ -451,6 +494,14 @@ public final class DialectRegistry {
                     WHERE CONSTRAINT_TYPE = 'C'
                       AND SEARCH_CONDITION_VC IS NOT NULL
                       AND OWNER NOT IN ('SYS', 'SYSTEM', 'XDB', 'CTXSYS', 'MDSYS', 'ORDSYS', 'OUTLN', 'DBSNMP')
+                    """);
+        }
+
+        @Override
+        public Optional<String> catalogRowEstimateQuery() {
+            return Optional.of("""
+                    SELECT NUM_ROWS FROM ALL_TABLES
+                    WHERE OWNER = UPPER(?) AND TABLE_NAME = UPPER(?)
                     """);
         }
     }

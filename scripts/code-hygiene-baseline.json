@@ -28,10 +28,7 @@
     }
   },
   "ratchetBaseline": {
-    "sdg-core/src/main/java/dev/sdg/core/parser/JdbcSchemaIntrospector.java": 703,
-    "sdg-exporters/src/main/java/dev/sdg/exporters/JdbcBatchExporter.java": 632,
-    "sdg-exporters/src/main/java/dev/sdg/exporters/JdbcCopyAndMaskRunner.java": 686,
-    "sdg-exporters/src/main/java/dev/sdg/exporters/RelationalSubsetResolver.java": 763
+    "sdg-core/src/main/java/dev/sdg/core/parser/JdbcSchemaIntrospector.java": 703
   },
   "allowedGlobalSpotBugsPatterns": [
     "EI_EXPOSE_REP",

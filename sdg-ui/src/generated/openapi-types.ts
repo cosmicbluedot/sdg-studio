@@ -3,8 +3,8 @@
 // Do not edit by hand — run `npm run gen:api-types` after changing PlatformOpenApiBuilder.java.
 
 export const OPENAPI_SPEC_VERSION = '3.1.0' as const;
-export const OPENAPI_API_VERSION = '0.9.0' as const;
-export const OPENAPI_SCHEMA_COUNT = 67 as const;
+export const OPENAPI_API_VERSION = '0.10.0' as const;
+export const OPENAPI_SCHEMA_COUNT = 75 as const;
 
 export interface CursorPage<T = Record<string, unknown>> {
   data: T[];
@@ -57,6 +57,29 @@ export interface ApiSchemas {
     saved: boolean;
     tablesUpdated: number;
     version?: number | null;
+  };
+  ApprovalPending: {
+    approvalReason?: string | null;
+    formats?: string[];
+    requestedByUserId?: string | null;
+    runId: string;
+    startedAt: string;
+    status: string;
+    triggeredBy?: string | null;
+    workspace: string;
+  };
+  ApproveRunRequest: {
+    comment?: string;
+  };
+  AuditVerificationResult: {
+    checkpointsVerified?: number;
+    entriesChecked: number;
+    firstBrokenSeqNo?: number | null;
+    latestEntryHash?: string | null;
+    latestSeqNo?: number | null;
+    message?: string | null;
+    valid: boolean;
+    verifiedAt?: string | null;
   };
   ChaosConfig: {
     allowConstraintViolations?: boolean;
@@ -211,6 +234,14 @@ export interface ApiSchemas {
     projectName: string;
     zeroPiiGuaranteed?: boolean;
   };
+  ConcurrencyQuotaStatus: {
+    clusterActiveRuns: number;
+    maxActiveRunsPerProject: number;
+    maxClusterActiveRuns: number;
+    project?: string | null;
+    projectActiveRuns?: number | null;
+    projects?: Record<string, unknown>[];
+  };
   ConfigRevisionView: {
     changeSummary?: string | null;
     configYaml?: string | null;
@@ -227,9 +258,17 @@ export interface ApiSchemas {
     masksByTable?: Record<string, unknown>;
   };
   CopyMaskStartRequest: {
+    approvalReason?: string;
+    executionMode?: "AUTO" | "TEMP_TABLE" | "OUT_OF_CORE";
     fkMode?: string;
     formats?: string[];
+    incrementalColumn?: string;
+    queryTimeoutSeconds?: number;
+    requireApproval?: boolean;
+    resume?: boolean;
+    resumeRunId?: string;
     seed?: number;
+    since?: string;
     sourceDataSourceId?: string;
     sourceJdbcUrl: string;
     sourcePassword?: string;
@@ -278,6 +317,18 @@ export interface ApiSchemas {
       name: string;
       schema?: string | null;
     };
+  };
+  KmsStatus: {
+    activeKeyId?: string | null;
+    activeSecretKid?: string | null;
+    awsRegion?: string | null;
+    dynamicCredentialsEnabled?: boolean;
+    keyringEnabled?: boolean;
+    provider: string;
+    retiredVerifyKeys?: number;
+    signingAlgorithm?: string | null;
+    totalKeys?: number;
+    vaultAddr?: string | null;
   };
   LeaseView: {
     expiresAt?: string | null;
@@ -529,6 +580,9 @@ export interface ApiSchemas {
     tablesSkippedExisting: number;
     warnings: string[];
   };
+  RejectRunRequest: {
+    reason?: string;
+  };
   ReleaseLeaseRequest: {
     burn?: boolean;
     skipRollback?: boolean;
@@ -542,6 +596,26 @@ export interface ApiSchemas {
   RenameProjectRequest: {
     name: string;
   };
+  RetentionGcReport: {
+    bytesReclaimed: number;
+    dryRun: boolean;
+    executedAt?: string | null;
+    filesDeleted: number;
+    notes?: string[];
+    prunedRunIds?: string[];
+    runsEvaluated: number;
+    runsPruned: number;
+  };
+  RetentionStatus: {
+    cron: string;
+    dryRun: boolean;
+    enabled: boolean;
+    lastReport?: ApiSchemas['RetentionGcReport'];
+    lastRunAt?: string | null;
+    maxAgeDays: number;
+    maxArtifactBytesPerProject: number;
+    maxRunsPerProject: number;
+  };
   RollbackRequest: {
     chunkSize?: number;
     jdbcUrl?: string;
@@ -554,6 +628,11 @@ export interface ApiSchemas {
     totalDeleted: number;
   };
   RunStatus: {
+    approvalReason?: string | null;
+    approvalRequired?: boolean;
+    approvedAt?: string | null;
+    approvedBy?: string | null;
+    artifactsExpired?: boolean;
     chaosManifest?: ApiSchemas['ChaosManifest'];
     completedTables?: number;
     currentTable?: string | null;
@@ -562,6 +641,8 @@ export interface ApiSchemas {
     finishedAt?: string | null;
     formats?: string[];
     qualityReport?: Record<string, unknown>;
+    rejectionReason?: string | null;
+    requestedByUserId?: string | null;
     rowsEmitted: number;
     runId: string;
     startedAt: string;
@@ -595,6 +676,7 @@ export interface ApiSchemas {
   };
   StartRunRequest: {
     allowProdOverride?: boolean;
+    approvalReason?: string;
     bulkLoadMode?: string;
     chaosConfig?: ApiSchemas['ChaosConfig'];
     formats?: string[];
@@ -606,6 +688,7 @@ export interface ApiSchemas {
     parquetLogicalTypes?: boolean;
     password?: string;
     provisionMissingTables?: boolean;
+    requireApproval?: boolean;
     seedOverride?: number;
     subsetTables?: string[];
     username?: string;
@@ -857,10 +940,61 @@ export interface ApiPaths {
       };
     };
   };
+  '/api/admin/audit/export': {
+    get: {
+      queryParams?: { format?: "ocsf" | "cef" | "json"; since?: string; limit?: number };
+      responses: {
+        200: unknown;
+      };
+    };
+  };
+  '/api/admin/audit/verify': {
+    post: {
+      responses: {
+        200: ApiSchemas['AuditVerificationResult'];
+      };
+    };
+  };
+  '/api/admin/kms/status': {
+    get: {
+      responses: {
+        200: ApiSchemas['KmsStatus'];
+      };
+    };
+  };
+  '/api/admin/ops/quotas': {
+    get: {
+      responses: {
+        200: ApiSchemas['ConcurrencyQuotaStatus'];
+      };
+    };
+  };
   '/api/admin/overview': {
     get: {
       responses: {
         200: Record<string, unknown>;
+      };
+    };
+  };
+  '/api/admin/retention/gc': {
+    post: {
+      queryParams?: { dryRun?: boolean };
+      responses: {
+        200: ApiSchemas['RetentionGcReport'];
+      };
+    };
+  };
+  '/api/admin/retention/status': {
+    get: {
+      responses: {
+        200: ApiSchemas['RetentionStatus'];
+      };
+    };
+  };
+  '/api/admin/support-bundle': {
+    get: {
+      responses: {
+        200: unknown;
       };
     };
   };
@@ -986,6 +1120,14 @@ export interface ApiPaths {
       pathParams: { tokenId: string };
       responses: {
         200: unknown;
+      };
+    };
+  };
+  '/api/v1/approvals/pending': {
+    get: {
+      queryParams?: { project?: string };
+      responses: {
+        200: ApiSchemas['ApprovalPending'][];
       };
     };
   };
@@ -1514,6 +1656,14 @@ export interface ApiPaths {
       };
     };
   };
+  '/api/v1/projects/{project}/quotas': {
+    get: {
+      pathParams: { project: string };
+      responses: {
+        200: ApiSchemas['ConcurrencyQuotaStatus'];
+      };
+    };
+  };
   '/api/v1/projects/{project}/revisions': {
     get: {
       pathParams: { project: string };
@@ -1762,6 +1912,18 @@ export interface ApiPaths {
       };
     };
   };
+  '/api/v1/runs/{runId}/approve': {
+    post: {
+      pathParams: { runId: string };
+      requestBody: ApiSchemas['ApproveRunRequest'];
+      responses: {
+        200: ApiSchemas['RunStatus'];
+        403: ApiSchemas['ProblemDetail'];
+        409: ApiSchemas['ProblemDetail'];
+        429: ApiSchemas['ProblemDetail'];
+      };
+    };
+  };
   '/api/v1/runs/{runId}/attestation': {
     get: {
       pathParams: { runId: string };
@@ -1817,6 +1979,16 @@ export interface ApiPaths {
       queryParams?: { file?: string; limit?: number };
       responses: {
         200: ApiSchemas['ParquetPreviewResponse'];
+      };
+    };
+  };
+  '/api/v1/runs/{runId}/reject': {
+    post: {
+      pathParams: { runId: string };
+      requestBody: ApiSchemas['RejectRunRequest'];
+      responses: {
+        200: ApiSchemas['RunStatus'];
+        409: ApiSchemas['ProblemDetail'];
       };
     };
   };

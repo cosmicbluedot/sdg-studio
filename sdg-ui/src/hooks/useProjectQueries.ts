@@ -67,6 +67,8 @@ export function useProjectRunsQuery(project: string | null, enabled = true) {
     queryKey: queryKeys.projectRuns(project ?? ''),
     queryFn: () => api.listWorkspaceRuns(project!),
     enabled: enabled && Boolean(project),
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 }
 

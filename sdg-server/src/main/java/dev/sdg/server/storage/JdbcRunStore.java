@@ -22,6 +22,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * Enterprise JDBC implementation of {@link RunStore} backed by {@code sdg_runs} and delegating
@@ -34,11 +35,6 @@ public class JdbcRunStore implements RunStore {
 
     private static final Logger log = LoggerFactory.getLogger(JdbcRunStore.class);
     private static final int DEFAULT_FIND_ALL_LIMIT = 500;
-    private static final String SELECT_COLS = """
-            run_id, project_name, run_kind, run_status, triggered_by, started_at, finished_at, formats_json,
-            rows_emitted, output_dir, manifests_json, quality_report_json, post_load_json,
-            copy_mask_audit_json, bulk_load_report_json, exported_files_json, error_message
-            """;
     private static final TypeReference<List<ExportFormat>> FORMATS_TYPE = new TypeReference<>() {};
     private static final TypeReference<Map<String, String>> STRING_MAP_TYPE = new TypeReference<>() {};
     private static final TypeReference<Map<String, Long>> LONG_MAP_TYPE = new TypeReference<>() {};
@@ -49,6 +45,7 @@ public class JdbcRunStore implements RunStore {
     private final String instanceId;
     private final int staleTimeoutSeconds;
     private final boolean useAnsiFetch;
+    private final JdbcRunApprovalHelper approvalHelper;
     private final Map<String, RunRecord> activeRuns = new ConcurrentHashMap<>();
     private final JsonMapper mapper = JsonMapper.builder()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
@@ -67,6 +64,7 @@ public class JdbcRunStore implements RunStore {
         this.artifactStore = artifactStore;
         this.staleTimeoutSeconds = Math.max(15, staleTimeoutSeconds);
         this.useAnsiFetch = useAnsiFetch;
+        this.approvalHelper = new JdbcRunApprovalHelper(jdbc, useAnsiFetch, mapper);
         this.instanceId = resolveInstanceId();
         markInterruptedRunsOnStartup();
     }
@@ -91,7 +89,7 @@ public class JdbcRunStore implements RunStore {
     public Optional<RunRecord> findById(String runId) {
         RunRecord active = activeRuns.get(runId);
         if (active != null) return Optional.of(active);
-        return jdbc.sql("SELECT " + SELECT_COLS + " FROM sdg_runs WHERE run_id = :runId")
+        return jdbc.sql("SELECT " + JdbcRunApprovalHelper.SELECT_COLS + " FROM sdg_runs WHERE run_id = :runId")
                 .param("runId", runId)
                 .query((rs, _) -> mapRow(rs, true))
                 .optional();
@@ -109,7 +107,7 @@ public class JdbcRunStore implements RunStore {
         String pagination = PageResponse.sqlLimitOffsetClause(useAnsiFetch);
         List<RunRecord> rows;
         if (workspaceFilter != null && !workspaceFilter.isBlank()) {
-            rows = jdbc.sql("SELECT " + SELECT_COLS
+            rows = jdbc.sql("SELECT " + JdbcRunApprovalHelper.SELECT_COLS
                             + " FROM sdg_runs WHERE project_name = :project ORDER BY started_at DESC, run_id DESC"
                             + pagination)
                     .param("project", workspaceFilter)
@@ -118,7 +116,7 @@ public class JdbcRunStore implements RunStore {
                     .query((rs, _) -> mapRow(rs, false))
                     .list();
         } else {
-            rows = jdbc.sql("SELECT " + SELECT_COLS
+            rows = jdbc.sql("SELECT " + JdbcRunApprovalHelper.SELECT_COLS
                             + " FROM sdg_runs ORDER BY started_at DESC, run_id DESC" + pagination)
                     .param("limit", limit)
                     .param("offset", safeOffset)
@@ -304,9 +302,9 @@ public class JdbcRunStore implements RunStore {
         try {
             jdbc.sql("""
                     UPDATE sdg_runs
-                    SET run_status = CASE WHEN run_status = 'PENDING' THEN 'CANCELLED' ELSE 'CANCELLING' END,
+                    SET run_status = CASE WHEN run_status IN ('PENDING', 'APPROVAL_PENDING') THEN 'CANCELLED' ELSE 'CANCELLING' END,
                         heartbeat_at = :now
-                    WHERE run_id = :runId AND run_status IN ('PENDING', 'RUNNING')
+                    WHERE run_id = :runId AND run_status IN ('PENDING', 'APPROVAL_PENDING', 'RUNNING')
                     """)
                     .param("now", Instant.now().toEpochMilli())
                     .param("runId", runId)
@@ -315,6 +313,44 @@ public class JdbcRunStore implements RunStore {
             String safeRunId = runId == null ? "" : runId.replace('\r', '_').replace('\n', '_');
             log.debug("Could not mark run {} cancelling: {}", safeRunId, e.getMessage());
         }
+    }
+
+    @Override
+    public int countActiveRuns(String projectNameOrNull) {
+        return approvalHelper.countActiveRuns(projectNameOrNull);
+    }
+
+    @Override
+    public Map<String, Integer> countActiveRunsByWorkspace() {
+        return approvalHelper.countActiveRunsByWorkspace();
+    }
+
+    @Override
+    public List<RunRecord> findPendingApprovals(String projectFilter) {
+        return approvalHelper.findPendingApprovals(projectFilter, rs -> mapRow(rs, false));
+    }
+
+    @Override
+    public boolean tryTransitionStatus(
+            String runId, String expectedStatus, String targetStatus, Consumer<RunRecord> mutator
+    ) {
+        return approvalHelper.tryTransitionStatus(
+                findById(runId).orElse(null), expectedStatus, targetStatus, mutator, activeRuns);
+    }
+
+    @Override
+    public int expirePendingApprovals(Instant createdBefore) {
+        return approvalHelper.expirePendingApprovals(createdBefore, activeRuns);
+    }
+
+    @Override
+    public List<RunRecord> findTerminalRunsForRetention(String projectFilter) {
+        return approvalHelper.findTerminalRunsForRetention(projectFilter, rs -> mapRow(rs, false));
+    }
+
+    @Override
+    public void markArtifactsExpired(String runId) {
+        approvalHelper.markArtifactsExpired(runId, activeRuns);
     }
 
     @Override
@@ -356,107 +392,7 @@ public class JdbcRunStore implements RunStore {
     }
 
     private void upsertRow(RunRecord record) {
-        try {
-            String runKind = record.runId().startsWith("mask-") || record.copyMaskAudit() != null
-                    ? "COPY_MASK"
-                    : (record.runId().startsWith("vend-") ? "VENDING" : "GENERATE");
-            long now = Instant.now().toEpochMilli();
-            Long finished = record.finishedAt() != null ? record.finishedAt().toEpochMilli() : null;
-            String formatsJson = mapper.writeValueAsString(record.formats());
-
-            Map<String, String> manifestStrings = new LinkedHashMap<>();
-            record.manifestsByDataSource().forEach((k, p) -> manifestStrings.put(k, p.toAbsolutePath().toString()));
-            String manifestsJson = manifestStrings.isEmpty() ? null : mapper.writeValueAsString(manifestStrings);
-            String qualityJson = record.qualityReport() == null ? null : mapper.writeValueAsString(record.qualityReport());
-            String postLoadJson = (record.postLoadCounts() == null || record.postLoadCounts().isEmpty())
-                    ? null : mapper.writeValueAsString(record.postLoadCounts());
-            String copyMaskJson = record.copyMaskAudit() == null ? null : mapper.writeValueAsString(record.copyMaskAudit());
-            String bulkLoadJson = record.bulkLoadReport() == null ? null : mapper.writeValueAsString(record.bulkLoadReport());
-            List<ApiDtos.ExportedFileInfo> fileDetails = record.fileDetails();
-            String exportedFilesJson;
-            if (fileDetails != null && !fileDetails.isEmpty()) {
-                exportedFilesJson = mapper.writeValueAsString(fileDetails);
-            } else if (record.isTerminal()) {
-                exportedFilesJson = "[]";
-            } else {
-                exportedFilesJson = null;
-            }
-            String outDir = record.outputDir() != null ? record.outputDir().toAbsolutePath().toString() : null;
-
-            int updated = jdbc.sql("""
-                    UPDATE sdg_runs
-                    SET run_kind = :kind,
-                        run_status = :status,
-                        finished_at = :finishedAt,
-                        heartbeat_at = :heartbeatAt,
-                        claimed_by = :claimedBy,
-                        formats_json = :formatsJson,
-                        rows_emitted = :rowsEmitted,
-                        output_dir = :outputDir,
-                        manifests_json = :manifestsJson,
-                        quality_report_json = :qualityJson,
-                        post_load_json = :postLoadJson,
-                        copy_mask_audit_json = :copyMaskJson,
-                        bulk_load_report_json = :bulkLoadJson,
-                        exported_files_json = :exportedFilesJson,
-                        error_message = :errorMessage
-                    WHERE run_id = :runId
-                    """)
-                    .param("kind", runKind)
-                    .param("status", record.status())
-                    .param("finishedAt", finished)
-                    .param("heartbeatAt", now)
-                    .param("claimedBy", instanceId)
-                    .param("formatsJson", formatsJson)
-                    .param("rowsEmitted", record.rowsEmitted().get())
-                    .param("outputDir", outDir)
-                    .param("manifestsJson", manifestsJson)
-                    .param("qualityJson", qualityJson)
-                    .param("postLoadJson", postLoadJson)
-                    .param("copyMaskJson", copyMaskJson)
-                    .param("bulkLoadJson", bulkLoadJson)
-                    .param("exportedFilesJson", exportedFilesJson)
-                    .param("errorMessage", record.error())
-                    .param("runId", record.runId())
-                    .update();
-
-            if (updated == 0) {
-                jdbc.sql("""
-                        INSERT INTO sdg_runs
-                          (run_id, project_name, run_kind, run_status, started_at, finished_at, heartbeat_at,
-                           claimed_by, triggered_by, formats_json, rows_emitted, output_dir, manifests_json,
-                           quality_report_json, post_load_json, copy_mask_audit_json, bulk_load_report_json,
-                           exported_files_json, error_message)
-                        VALUES
-                          (:runId, :projectName, :kind, :status, :startedAt, :finishedAt, :heartbeatAt,
-                           :claimedBy, :triggeredBy, :formatsJson, :rowsEmitted, :outputDir, :manifestsJson,
-                           :qualityJson, :postLoadJson, :copyMaskJson, :bulkLoadJson,
-                           :exportedFilesJson, :errorMessage)
-                        """)
-                        .param("runId", record.runId())
-                        .param("projectName", record.workspace())
-                        .param("kind", runKind)
-                        .param("status", record.status())
-                        .param("startedAt", record.startedAt().toEpochMilli())
-                        .param("finishedAt", finished)
-                        .param("heartbeatAt", now)
-                        .param("claimedBy", instanceId)
-                        .param("triggeredBy", record.triggeredBy())
-                        .param("formatsJson", formatsJson)
-                        .param("rowsEmitted", record.rowsEmitted().get())
-                        .param("outputDir", outDir)
-                        .param("manifestsJson", manifestsJson)
-                        .param("qualityJson", qualityJson)
-                        .param("postLoadJson", postLoadJson)
-                        .param("copyMaskJson", copyMaskJson)
-                        .param("bulkLoadJson", bulkLoadJson)
-                        .param("exportedFilesJson", exportedFilesJson)
-                        .param("errorMessage", record.error())
-                        .update();
-            }
-        } catch (Exception e) {
-            log.warn("Could not persist run {} to sdg_runs: {}", record.runId(), e.getMessage());
-        }
+        approvalHelper.upsertRow(record, instanceId);
     }
 
     private RunRecord mapRow(ResultSet rs, boolean backfillIfMissing) throws SQLException {
@@ -478,6 +414,7 @@ public class JdbcRunStore implements RunStore {
         rec.setFinishedAt(finishedAt);
         rec.rowsEmitted().set(rowsEmitted);
         rec.setError(rs.getString("error_message"));
+        JdbcRunApprovalHelper.applyApprovalAndRetentionColumns(rs, rec);
 
         Map<String, String> rawManifests = readJson(rs.getString("manifests_json"), STRING_MAP_TYPE);
         if (rawManifests != null) {

@@ -14,6 +14,7 @@ public enum Permission {
     RUN_EXECUTE,
     RUN_COPY_MASK_EXECUTE,
     RUN_ROLLBACK,
+    JOB_APPROVE,
     MEMBERSHIP_MANAGE,
     AUDIT_READ
 }

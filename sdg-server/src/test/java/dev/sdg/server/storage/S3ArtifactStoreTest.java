@@ -32,6 +32,8 @@ class S3ArtifactStoreTest {
 
     private HttpServer mockS3;
     private Map<String, byte[]> objects;
+    private Map<String, Map<Integer, byte[]>> multipartUploads;
+    private List<String> multipartCalls;
     private List<String> authHeadersSeen;
     private List<String> rangeHeadersSeen;
     private volatile boolean ignoreRangeHeader;
@@ -40,6 +42,8 @@ class S3ArtifactStoreTest {
     @BeforeEach
     void setUp() throws IOException {
         objects = new ConcurrentHashMap<>();
+        multipartUploads = new ConcurrentHashMap<>();
+        multipartCalls = Collections.synchronizedList(new ArrayList<>());
         authHeadersSeen = Collections.synchronizedList(new ArrayList<>());
         rangeHeadersSeen = Collections.synchronizedList(new ArrayList<>());
         ignoreRangeHeader = false;
@@ -53,10 +57,51 @@ class S3ArtifactStoreTest {
 
             String method = exchange.getRequestMethod();
             String rawPath = exchange.getRequestURI().getRawPath();
+            String rawQuery = exchange.getRequestURI().getRawQuery();
             String key = rawPath.length() > "/sdg-test-bucket/".length()
                     ? URLDecoder.decode(rawPath.substring("/sdg-test-bucket/".length()), StandardCharsets.UTF_8)
                     : "";
 
+            if ("POST".equals(method) && "uploads".equals(rawQuery)) {
+                String uploadId = "mp-" + multipartUploads.size() + "-" + System.nanoTime();
+                multipartUploads.put(uploadId, new TreeMap<>());
+                multipartCalls.add("INIT:" + key);
+                byte[] out = ("<InitiateMultipartUploadResult><UploadId>" + uploadId + "</UploadId></InitiateMultipartUploadResult>")
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, out.length);
+                exchange.getResponseBody().write(out);
+                exchange.close();
+                return;
+            }
+            if ("POST".equals(method) && rawQuery != null && rawQuery.startsWith("uploadId=")) {
+                String uploadId = URLDecoder.decode(rawQuery.substring("uploadId=".length()), StandardCharsets.UTF_8);
+                exchange.getRequestBody().readAllBytes();
+                ByteArrayOutputStream assembled = new ByteArrayOutputStream();
+                for (byte[] p : multipartUploads.remove(uploadId).values()) assembled.writeBytes(p);
+                objects.put(key, assembled.toByteArray());
+                multipartCalls.add("COMPLETE:" + key);
+                byte[] out = "<CompleteMultipartUploadResult><ETag>\"done\"</ETag></CompleteMultipartUploadResult>"
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, out.length);
+                exchange.getResponseBody().write(out);
+                exchange.close();
+                return;
+            }
+            if ("POST".equals(method) && "delete".equals(rawQuery)) {
+                String bodyXml = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                int idx = 0;
+                while ((idx = bodyXml.indexOf("<Key>", idx)) >= 0) {
+                    int end = bodyXml.indexOf("</Key>", idx + 5);
+                    if (end < 0) break;
+                    objects.remove(bodyXml.substring(idx + 5, end));
+                    idx = end + 6;
+                }
+                byte[] out = "<DeleteResult></DeleteResult>".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, out.length);
+                exchange.getResponseBody().write(out);
+                exchange.close();
+                return;
+            }
             if ("HEAD".equals(method) && key.isEmpty()) {
                 exchange.sendResponseHeaders(200, -1);
                 exchange.close();
@@ -70,6 +115,22 @@ class S3ArtifactStoreTest {
                     exchange.getResponseHeaders().set("Content-Length", String.valueOf(data.length));
                     exchange.sendResponseHeaders(200, -1);
                 }
+                exchange.close();
+                return;
+            }
+            if ("PUT".equals(method) && rawQuery != null && rawQuery.contains("uploadId=")) {
+                String[] parts = rawQuery.split("&");
+                int partNum = 0;
+                String uploadId = "";
+                for (String p : parts) {
+                    if (p.startsWith("partNumber=")) partNum = Integer.parseInt(p.substring(11));
+                    if (p.startsWith("uploadId=")) uploadId = URLDecoder.decode(p.substring(9), StandardCharsets.UTF_8);
+                }
+                byte[] partData = exchange.getRequestBody().readAllBytes();
+                multipartUploads.get(uploadId).put(partNum, partData);
+                multipartCalls.add("PART:" + partNum + ":" + partData.length);
+                exchange.getResponseHeaders().set("ETag", "\"etag-" + partNum + "\"");
+                exchange.sendResponseHeaders(200, -1);
                 exchange.close();
                 return;
             }
@@ -361,5 +422,28 @@ class S3ArtifactStoreTest {
         ArtifactStore.ArtifactMetadata localMeta = store.statArtifact("acme", "run-stat-local", localDir, "local.parquet");
         assertThat(localMeta.filename()).isEqualTo("local.parquet");
         assertThat(localMeta.totalLength()).isEqualTo(payload.length);
+    }
+
+    @Test
+    void streamsMultipartArtifactsAboveThresholdAndDeletesObjectsByPrefix() throws IOException {
+        multipartCalls.clear();
+        Path runDir = store.allocateOutputDir("acme", "run-mp");
+        byte[] largePayload = new byte[dev.sdg.core.security.s3.S3MultipartClient.MIN_PART_SIZE_BYTES + 2048];
+        Arrays.fill(largePayload, (byte) 0x4B);
+        Files.write(runDir.resolve("huge.parquet"), largePayload);
+        Files.writeString(runDir.resolve("small.json"), "{\"ok\":true}");
+
+        store.publishRunArtifacts("acme", "run-mp", runDir);
+        assertThat(objects.get("artifacts/acme/run-mp/huge.parquet")).isEqualTo(largePayload);
+        assertThat(objects.get("artifacts/acme/run-mp/small.json")).isNotNull();
+        assertThat(multipartCalls).contains(
+                "INIT:artifacts/acme/run-mp/huge.parquet",
+                "COMPLETE:artifacts/acme/run-mp/huge.parquet"
+        );
+
+        var deleted = store.deleteObjectsByPrefix(store.runKeyPrefix("acme", "run-mp"));
+        assertThat(deleted.filesDeleted()).isEqualTo(2L);
+        assertThat(deleted.bytesReclaimed()).isEqualTo(largePayload.length + "{\"ok\":true}".length());
+        assertThat(objects).doesNotContainKey("artifacts/acme/run-mp/huge.parquet");
     }
 }

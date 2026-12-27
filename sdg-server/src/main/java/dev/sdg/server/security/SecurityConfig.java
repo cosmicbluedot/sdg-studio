@@ -1,7 +1,6 @@
 package dev.sdg.server.security;
 
 import dev.sdg.core.security.KeyProvider;
-import dev.sdg.core.security.LocalEd25519KeyProvider;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.storage.StorageConfiguration;
 import jakarta.servlet.http.HttpServletRequest;
@@ -15,9 +14,6 @@ import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -46,7 +42,6 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -70,34 +65,67 @@ public class SecurityConfig {
 
     @Bean
     public KeyProvider keyProvider(
+            SdgProperties props,
             StorageConfiguration.StorageBackend storageBackend,
             ServerSecretService secrets,
             @Value("${sdg.security.attestation-key-path:}") String attestationKeyPath
     ) {
-        if (storageBackend.managedDataSource() != null) {
-            if (!secrets.secretCipher().isEnabled()) {
-                log.warn("SDG_ENCRYPTION_KEY is not configured; sdg_crypto_keys.private_key_enc will NOT be "
-                        + "encrypted at rest. Set SDG_ENCRYPTION_KEY for AES-256-GCM protection.");
-            }
-            TransactionTemplate txTemplate = storageBackend.transactionTemplate() != null
-                    ? storageBackend.transactionTemplate()
-                    : new TransactionTemplate(new DataSourceTransactionManager(storageBackend.managedDataSource()));
-            log.info("Initializing DB-backed multi-replica JdbcKeyProvider (engine={})", storageBackend.engineLabel());
-            return new JdbcKeyProvider(
-                    JdbcClient.create(storageBackend.managedDataSource()),
-                    txTemplate,
-                    storageBackend.distributedLockStore(),
-                    secrets.secretCipher(),
-                    attestationKeyPath
-            );
+        SdgProperties.KmsProperties kms = props != null ? props.kms() : SdgProperties.KmsProperties.defaults();
+        SdgProperties.SecretProperties sec = props != null ? props.secrets() : null;
+        String effectiveAttestationPath = !kms.attestationKeyPath().isBlank()
+                ? kms.attestationKeyPath() : (attestationKeyPath != null ? attestationKeyPath : "");
+        String vaultAddr = !kms.vault().addr().isBlank() ? kms.vault().addr()
+                : (sec != null ? sec.vaultAddr() : "");
+        String vaultToken = !kms.vault().token().isBlank() ? kms.vault().token()
+                : (sec != null ? sec.vaultToken() : "");
+        String vaultNs = !kms.vault().namespace().isBlank() ? kms.vault().namespace()
+                : (sec != null ? sec.vaultNamespace() : "");
+        String awsRegion = !kms.aws().region().isBlank() ? kms.aws().region()
+                : (sec != null ? sec.awsRegion() : "us-east-1");
+        String awsAk = !kms.aws().accessKey().isBlank() ? kms.aws().accessKey()
+                : (sec != null ? sec.awsAccessKey() : "");
+        String awsSk = !kms.aws().secretKey().isBlank() ? kms.aws().secretKey()
+                : (sec != null ? sec.awsSecretKey() : "");
+        String awsSt = !kms.aws().sessionToken().isBlank() ? kms.aws().sessionToken()
+                : (sec != null ? sec.awsSessionToken() : "");
+        KeyProviderFactory.KmsConfig kmsConfig = new KeyProviderFactory.KmsConfig(
+                kms.provider(),
+                effectiveAttestationPath,
+                vaultAddr,
+                vaultToken,
+                vaultNs,
+                kms.vault().mount(),
+                kms.vault().keyName(),
+                awsRegion,
+                awsAk,
+                awsSk,
+                awsSt,
+                kms.aws().signingKeyId(),
+                kms.aws().dataKeyId(),
+                kms.aws().endpoint(),
+                props == null || props.isPrivateJdbcHostsAllowed()
+        );
+        KeyProvider kp = KeyProviderFactory.create(kmsConfig, storageBackend, secrets);
+        if (storageBackend != null && storageBackend.auditStore() != null) {
+            storageBackend.auditStore().attachKeyProvider(kp);
         }
-        if (attestationKeyPath != null && !attestationKeyPath.isBlank()) {
-            Path keyPath = Path.of(attestationKeyPath.trim());
-            log.info("Initializing persistent local Ed25519 KeyProvider at {}", keyPath);
-            return LocalEd25519KeyProvider.loadOrGenerate(keyPath);
+        return kp;
+    }
+
+    /** Backwards-compatible non-bean overload used by unit tests. */
+    public KeyProvider keyProvider(
+            StorageConfiguration.StorageBackend storageBackend,
+            ServerSecretService secrets,
+            String attestationKeyPath
+    ) {
+        KeyProviderFactory.KmsConfig kmsConfig = new KeyProviderFactory.KmsConfig(
+                "auto", attestationKeyPath != null ? attestationKeyPath : "",
+                "", "", "", "transit", "", "us-east-1", "", "", "", "", "", "", true);
+        KeyProvider kp = KeyProviderFactory.create(kmsConfig, storageBackend, secrets);
+        if (storageBackend != null && storageBackend.auditStore() != null) {
+            storageBackend.auditStore().attachKeyProvider(kp);
         }
-        log.info("Initializing ephemeral in-memory Ed25519 KeyProvider");
-        return LocalEd25519KeyProvider.ephemeral();
+        return kp;
     }
 
     @Bean

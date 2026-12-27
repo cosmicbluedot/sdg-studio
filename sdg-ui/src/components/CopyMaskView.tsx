@@ -32,6 +32,8 @@ interface CopyMaskViewProps {
   canEditPolicy?: boolean;
   hideInlineSaveActions?: boolean;
   canRun?: boolean;
+  currentUserId?: string | null;
+  currentUserEmail?: string | null;
   onConfigChange: (updated: ProjectConfig) => void;
   onSaveConfig: (updated: ProjectConfig) => Promise<void>;
   onRevertConfig: () => void;
@@ -49,6 +51,8 @@ export function CopyMaskView({
   canEditPolicy = true,
   hideInlineSaveActions = false,
   canRun = true,
+  currentUserId = null,
+  currentUserEmail = null,
   onConfigChange,
   onSaveConfig,
   onRevertConfig,
@@ -217,6 +221,12 @@ export function CopyMaskView({
             <CopyMaskActiveRunStrip
               activeRun={wf.activeRun}
               rollingBack={wf.rollingBack}
+              currentUserId={currentUserId}
+              currentUserEmail={currentUserEmail}
+              onRunUpdated={(updated) => {
+                wf.setActiveRun(updated);
+                onRunCreated?.();
+              }}
               onCancelRun={() => void wf.handleCancelMigration()}
               onRequestRollback={() => setConfirmRollbackOpen(true)}
               onResetRun={() => wf.setActiveRun(null)}
@@ -267,6 +277,7 @@ export function CopyMaskView({
                 bulkLoadMode={wf.bulkLoadMode}
                 allowLocalInfile={wf.allowLocalInfile}
                 generateBulkScripts={wf.generateBulkScripts}
+                resumeOptions={wf.resumeOptions}
                 testingSource={wf.testingSource}
                 testingTarget={wf.testingTarget}
                 sourceTestMsg={wf.sourceTestMsg}
@@ -285,6 +296,7 @@ export function CopyMaskView({
                 onBulkLoadModeChange={wf.setBulkLoadMode}
                 onAllowLocalInfileChange={wf.setAllowLocalInfile}
                 onGenerateBulkScriptsChange={wf.setGenerateBulkScripts}
+                onResumeOptionsChange={wf.setResumeOptions}
                 onTableScopeChoiceChange={wf.setTableScopeChoice}
                 onTestConnection={wf.handleTestConnection}
                 onOpenProvisionModal={() => wf.setProvisionOpen(true)}

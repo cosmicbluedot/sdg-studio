@@ -7,16 +7,20 @@ import dev.sdg.exporters.ExportFormat;
 import dev.sdg.exporters.JdbcCopyAndMaskRunner;
 import dev.sdg.exporters.JdbcRunRollback;
 import dev.sdg.server.jobs.CopyMaskOrchestrator;
+import dev.sdg.server.jobs.DeferredRunPayloadCodec;
 import dev.sdg.server.jobs.GenerationOrchestrator;
 import dev.sdg.server.jobs.RunEventBroadcaster;
+import dev.sdg.server.jobs.RunQuotaService;
 import dev.sdg.server.security.AuthorizationService;
 import dev.sdg.server.security.Permission;
 import dev.sdg.server.security.SdgPrincipal;
+import dev.sdg.server.security.ServerSecretService;
 import dev.sdg.server.storage.*;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -48,6 +52,8 @@ public class GenerationJobService {
     private final GenerationOrchestrator generationOrchestrator;
     private final CopyMaskOrchestrator copyMaskOrchestrator;
     private final SdgProperties props;
+    private final RunQuotaService quotaService;
+    private final ServerSecretService secrets;
     private final Semaphore runSlots;
     private final ConcurrentHashMap<String, RunRecord> activeLocalRuns = new ConcurrentHashMap<>();
     private final ExecutorService virtualExecutor = Executors.newVirtualThreadPerTaskExecutor();
@@ -62,6 +68,19 @@ public class GenerationJobService {
     private final Counter runsRows;
 
     public GenerationJobService(
+            WorkspaceService workspaceService, RunStore runStore, AuditStore auditStore,
+            IdempotencyStore idempotencyStore, AuthorizationService authz, RunEventBroadcaster broadcaster,
+            GenerationOrchestrator generationOrchestrator, CopyMaskOrchestrator copyMaskOrchestrator,
+            SdgProperties props, MeterRegistry meters
+    ) {
+        this(workspaceService, runStore, auditStore, idempotencyStore, authz, broadcaster,
+                generationOrchestrator, copyMaskOrchestrator, props, meters,
+                new RunQuotaService(runStore, new InMemoryDistributedLockStore(), props),
+                new ServerSecretService(props));
+    }
+
+    @Autowired
+    public GenerationJobService(
             WorkspaceService workspaceService,
             RunStore runStore,
             AuditStore auditStore,
@@ -71,7 +90,9 @@ public class GenerationJobService {
             GenerationOrchestrator generationOrchestrator,
             CopyMaskOrchestrator copyMaskOrchestrator,
             SdgProperties props,
-            MeterRegistry meters
+            MeterRegistry meters,
+            RunQuotaService quotaService,
+            ServerSecretService secrets
     ) {
         this.workspaceService = workspaceService;
         this.runStore = runStore;
@@ -82,6 +103,9 @@ public class GenerationJobService {
         this.generationOrchestrator = generationOrchestrator;
         this.copyMaskOrchestrator = copyMaskOrchestrator;
         this.props = props;
+        this.quotaService = quotaService != null
+                ? quotaService : new RunQuotaService(runStore, new InMemoryDistributedLockStore(), props);
+        this.secrets = secrets != null ? secrets : new ServerSecretService(props);
         this.runSlots = new Semaphore(props.effectiveMaxConcurrentRuns());
         this.artifactAccess = new RunArtifactAccessHelper(
                 runStore, authz, idempotencyStore, props, mapper, runSlots);
@@ -111,6 +135,10 @@ public class GenerationJobService {
         }
         Instant staleBefore = Instant.now().minusSeconds(props.effectiveRunStaleTimeoutSeconds());
         runStore.reclaimStaleRuns(staleBefore);
+        int approvalTtlHours = props.approval().ttlHours();
+        if (approvalTtlHours > 0) {
+            runStore.expirePendingApprovals(Instant.now().minus(java.time.Duration.ofHours(approvalTtlHours)));
+        }
         idempotencyStore.purgeExpired(Instant.now());
     }
 
@@ -135,44 +163,34 @@ public class GenerationJobService {
             if (replay.isPresent()) return replay.get();
         }
 
-        ProjectConfig cfg = workspaceService.getConfig(safeWs);
-        if (effectiveReq.seedOverride() != null) cfg.setSeed(effectiveReq.seedOverride());
-        if (effectiveReq.workers() != null) cfg.setWorkers(effectiveReq.workers());
-        if (effectiveReq.subsetTables() != null && !effectiveReq.subsetTables().isEmpty()) {
-            cfg.setSubsetTables(List.copyOf(effectiveReq.subsetTables()));
-            if (effectiveReq.includeChildTables() != null) cfg.setIncludeChildTables(effectiveReq.includeChildTables());
-        }
-        if (effectiveReq.chaosConfig() != null) {
-            cfg.setChaos(effectiveReq.chaosConfig());
-        }
+        ProjectConfig cfg = RunArtifactAccessHelper.applyGenerationOverrides(workspaceService.getConfig(safeWs), effectiveReq);
         List<ExportFormat> formats = RunArtifactAccessHelper.effectiveFormats(effectiveReq.formats());
 
-        artifactAccess.acquireRunSlot();
-        String registeredRunId = null;
+        if (DeferredRunPayloadCodec.isApprovalRequiredForGeneration(props, cfg, effectiveReq)) {
+            DeferredRunPayloadCodec codec = new DeferredRunPayloadCodec(secrets.secretCipher());
+            return artifactAccess.registerPendingApprovalRun("run", safeWs, formats, caller,
+                    effectiveReq.approvalReason(), runId -> codec.encodeGeneration(runId, effectiveReq),
+                    idemScope, cleanKey, reqHash, auditStore, broadcaster);
+        }
+
+        RunRecord record = artifactAccess.newRunRecord("run", safeWs, formats, caller);
+        quotaService.registerWithQuotaCheck(safeWs, record);
+        boolean slotAcquired = false;
         try {
-            RunRecord record = registerRun("run", safeWs, formats, caller);
-            registeredRunId = record.runId();
+            artifactAccess.acquireRunSlot();
+            slotAcquired = true;
+            activeLocalRuns.put(record.runId(), record);
+            runsStarted.increment();
             ApiDtos.RunStatusResponse initial = record.toResponse();
             artifactAccess.saveIdempotentRun(idemScope, cleanKey, reqHash, initial);
             auditStore.record(caller.userId(), caller.email(), "RUN_GENERATE_START", safeWs, null,
-                    Map.of("runId", registeredRunId, "formats", formats.toString()));
-
-            String reqId = org.slf4j.MDC.get(RequestIdFilter.MDC_KEY);
-            virtualExecutor.submit(() -> RunArtifactAccessHelper.runWithRequestId(reqId, () -> {
-                try {
-                    generationOrchestrator.execute(record, cfg, effectiveReq);
-                    recordTerminalMetrics(record);
-                    auditStore.record(caller.userId(), caller.email(), "RUN_GENERATE_" + record.status(), safeWs, null,
-                            Map.of("runId", record.runId(), "rowsEmitted", record.rowsEmitted().get()));
-                } finally {
-                    activeLocalRuns.remove(record.runId());
-                    runSlots.release();
-                }
-            }));
+                    Map.of("runId", record.runId(), "formats", formats.toString()));
+            submitGenerationTask(record, cfg, effectiveReq, caller);
             return initial;
         } catch (Throwable t) {
-            if (registeredRunId != null) activeLocalRuns.remove(registeredRunId);
-            runSlots.release();
+            activeLocalRuns.remove(record.runId());
+            if (slotAcquired) runSlots.release();
+            artifactAccess.markDispatchFailed(record, t, broadcaster);
             throw t;
         }
     }
@@ -190,7 +208,7 @@ public class GenerationJobService {
             local.requestCancel();
         }
         runStore.markCancelling(runId);
-        if ("PENDING".equals(record.status())) {
+        if ("PENDING".equals(record.status()) || "APPROVAL_PENDING".equals(record.status())) {
             record.setStatus("CANCELLED");
             record.setFinishedAt(Instant.now());
             runStore.persist(record);
@@ -219,64 +237,7 @@ public class GenerationJobService {
     }
 
     public CursorPage<ApiDtos.RunStatusResponse> listRunsPage(String workspaceFilter, String cursor, Integer limit) {
-        int effLimit = limit == null ? CursorPage.DEFAULT_LIMIT : Math.clamp(limit, 1, CursorPage.MAX_LIMIT);
-        int dbOffset = CursorPage.decodeOffset(cursor);
-        if (workspaceFilter != null && !workspaceFilter.isBlank()) {
-            String safeWs = WorkspaceService.sanitizeWorkspaceName(workspaceFilter);
-            authz.requirePermission(safeWs, Permission.RUN_READ);
-            return buildSimpleRunsPage(safeWs, dbOffset, effLimit);
-        }
-        SdgPrincipal caller = authz.currentPrincipalOptional().orElse(null);
-        boolean unfilteredAdmin = props.auth().isNone()
-                || (caller != null && caller.authMethod() != SdgPrincipal.AuthMethod.API_TOKEN && caller.appAdmin());
-        if (unfilteredAdmin) {
-            return buildSimpleRunsPage(null, dbOffset, effLimit);
-        }
-        Map<String, Boolean> readCache = new HashMap<>();
-        long totalLong = 0L;
-        long allRunsCount = 0L;
-        for (Map.Entry<String, Integer> e : runStore.countRunsByWorkspace().entrySet()) {
-            int wsCount = Math.max(0, e.getValue());
-            allRunsCount += wsCount;
-            if (readCache.computeIfAbsent(e.getKey(), ws -> authz.hasPermission(ws, Permission.RUN_READ))) {
-                totalLong += wsCount;
-            }
-        }
-        int total = (int) Math.min(Integer.MAX_VALUE, totalLong);
-        if (total == 0 || dbOffset >= allRunsCount) return new CursorPage<>(List.of(), null, false, total);
-        List<ApiDtos.RunStatusResponse> collected = new ArrayList<>(effLimit + 1);
-        int batchSize = Math.clamp(effLimit * 2, 100, CursorPage.MAX_LIMIT);
-        long scanOffset = dbOffset;
-        long nextDbOffset = dbOffset;
-        while (collected.size() <= effLimit && scanOffset < Integer.MAX_VALUE) {
-            int effBatch = (int) Math.min(batchSize, (long) Integer.MAX_VALUE - scanOffset);
-            List<RunRecord> batch = runStore.findPage(null, (int) scanOffset, effBatch);
-            if (batch.isEmpty()) break;
-            for (int i = 0; i < batch.size(); i++) {
-                RunRecord r = batch.get(i);
-                if (readCache.computeIfAbsent(r.workspace(), ws -> authz.hasPermission(ws, Permission.RUN_READ))) {
-                    collected.add(r.toResponse());
-                    if (collected.size() == effLimit) nextDbOffset = scanOffset + i + 1L;
-                    else if (collected.size() > effLimit) break;
-                }
-            }
-            if (batch.size() < effBatch) break;
-            scanOffset += batch.size();
-        }
-        boolean hasMore = collected.size() > effLimit && nextDbOffset <= Integer.MAX_VALUE;
-        List<ApiDtos.RunStatusResponse> page = hasMore ? List.copyOf(collected.subList(0, effLimit)) : List.copyOf(collected);
-        int safeNextOffset = (int) Math.clamp(nextDbOffset, 0L, Integer.MAX_VALUE);
-        return new CursorPage<>(page, hasMore ? CursorPage.encodeOffset(safeNextOffset) : null, hasMore, total);
-    }
-
-    private CursorPage<ApiDtos.RunStatusResponse> buildSimpleRunsPage(String safeWs, int offset, int limit) {
-        int total = runStore.countRuns(safeWs);
-        if (offset >= total) return new CursorPage<>(List.of(), null, false, total);
-        List<ApiDtos.RunStatusResponse> page = runStore.findPage(safeWs, offset, limit).stream()
-                .map(RunRecord::toResponse).toList();
-        int nextOffset = (int) Math.min(total, (long) offset + page.size());
-        boolean hasMore = nextOffset < total && !page.isEmpty();
-        return new CursorPage<>(page, hasMore ? CursorPage.encodeOffset(nextOffset) : null, hasMore, total);
+        return artifactAccess.listRunsPage(workspaceFilter, cursor, limit);
     }
 
     public void removeRunsForWorkspace(String workspaceName) {
@@ -372,52 +333,32 @@ public class GenerationJobService {
         }
 
         List<ExportFormat> formats = RunArtifactAccessHelper.effectiveFormats(req.formats());
-        artifactAccess.acquireRunSlot();
-        String registeredRunId = null;
+        if (DeferredRunPayloadCodec.isApprovalRequiredForCopyMask(props, cfg, req)) {
+            DeferredRunPayloadCodec codec = new DeferredRunPayloadCodec(secrets.secretCipher());
+            return artifactAccess.registerPendingApprovalRun("mask", safeWs, formats, caller,
+                    req.approvalReason(), runId -> codec.encodeCopyMask(runId, req),
+                    idemScope, cleanKey, reqHash, auditStore, broadcaster);
+        }
+
+        RunRecord record = artifactAccess.newRunRecord("mask", safeWs, formats, caller);
+        quotaService.registerWithQuotaCheck(safeWs, record);
+        boolean slotAcquired = false;
         try {
-            RunRecord record = registerRun("mask", safeWs, formats, caller);
-            registeredRunId = record.runId();
+            artifactAccess.acquireRunSlot();
+            slotAcquired = true;
+            activeLocalRuns.put(record.runId(), record);
+            runsStarted.increment();
             ApiDtos.RunStatusResponse initial = record.toResponse();
             artifactAccess.saveIdempotentRun(idemScope, cleanKey, reqHash, initial);
             auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_START", safeWs, null, Map.of(
-                    "runId", registeredRunId,
+                    "runId", record.runId(),
                     "fkMode", req.fkMode() != null ? req.fkMode().name() : "FK_COHERENT"));
-
-            String reqId = org.slf4j.MDC.get(RequestIdFilter.MDC_KEY);
-            virtualExecutor.submit(() -> RunArtifactAccessHelper.runWithRequestId(reqId, () -> {
-                try {
-                    JdbcCopyAndMaskRunner.CopyMaskSummary summary = copyMaskOrchestrator.execute(record, cfg, req);
-                    recordTerminalMetrics(record);
-                    auditCopyMaskCompleted(caller, safeWs, record.runId(), summary);
-                } catch (RunCancelledException cancelled) {
-                    if (!"CANCELLED".equals(record.status())) {
-                        record.setStatus("CANCELLED");
-                        record.setError(null);
-                        record.setFinishedAt(Instant.now());
-                        runStore.persist(record);
-                        broadcaster.complete(record);
-                    }
-                    recordTerminalMetrics(record);
-                    auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_CANCELLED", safeWs, null,
-                            Map.of("runId", record.runId()));
-                } catch (Throwable t) {
-                    record.setStatus("FAILED");
-                    record.setFinishedAt(Instant.now());
-                    record.setError(JdbcSecurityValidator.sanitizeErrorMessage(t.getMessage()));
-                    runStore.persist(record);
-                    broadcaster.complete(record);
-                    recordTerminalMetrics(record);
-                    auditStore.record(caller.userId(), caller.email(), "RUN_COPY_MASK_FAILED", safeWs, null,
-                            Map.of("runId", record.runId()));
-                } finally {
-                    activeLocalRuns.remove(record.runId());
-                    runSlots.release();
-                }
-            }));
+            submitCopyMaskTask(record, cfg, req, caller);
             return initial;
         } catch (Throwable t) {
-            if (registeredRunId != null) activeLocalRuns.remove(registeredRunId);
-            runSlots.release();
+            activeLocalRuns.remove(record.runId());
+            if (slotAcquired) runSlots.release();
+            artifactAccess.markDispatchFailed(record, t, broadcaster);
             throw t;
         }
     }
@@ -430,10 +371,14 @@ public class GenerationJobService {
         copyMaskOrchestrator.validateRequest(req);
 
         List<ExportFormat> formats = RunArtifactAccessHelper.effectiveFormats(req.formats());
-        artifactAccess.acquireRunSlot();
-        RunRecord record = null;
+        RunRecord record = artifactAccess.newRunRecord("mask", safeWs, formats, caller);
+        quotaService.registerWithQuotaCheck(safeWs, record);
+        boolean slotAcquired = false;
         try {
-            record = registerRun("mask", safeWs, formats, caller);
+            artifactAccess.acquireRunSlot();
+            slotAcquired = true;
+            activeLocalRuns.put(record.runId(), record);
+            runsStarted.increment();
             JdbcCopyAndMaskRunner.CopyMaskSummary summary = copyMaskOrchestrator.execute(record, cfg, req);
             recordTerminalMetrics(record);
             auditCopyMaskCompleted(caller, safeWs, record.runId(), summary);
@@ -442,20 +387,94 @@ public class GenerationJobService {
                     summary.piiLeakChecksFailed(), summary.durationMs(), summary.rowsPerSecond(),
                     summary.parallelismUsed(), summary.fkMode(), summary.rowsByTable(),
                     summary.maskedColumns(), summary.warnings(), record.exportedFiles(), record.bulkLoadReport());
+        } catch (Throwable t) {
+            if (!record.isTerminal()) artifactAccess.markDispatchFailed(record, t, broadcaster);
+            throw t;
         } finally {
-            if (record != null) activeLocalRuns.remove(record.runId());
-            runSlots.release();
+            activeLocalRuns.remove(record.runId());
+            if (slotAcquired) runSlots.release();
         }
     }
 
-    private RunRecord registerRun(String prefix, String safeWs, List<ExportFormat> formats, SdgPrincipal caller) throws IOException {
-        String runId = RunArtifactAccessHelper.generateReadableRunId(prefix);
-        RunRecord record = new RunRecord(runId, safeWs, formats, runStore.allocateOutputDir(safeWs, runId));
-        record.setTriggeredBy(caller.actorLabel());
-        runStore.register(record);
-        activeLocalRuns.put(runId, record);
-        runsStarted.increment();
-        return record;
+    public void dispatchApprovedRun(
+            RunRecord record, DeferredRunPayloadCodec.DeferredEnvelope env, SdgPrincipal approver
+    ) throws IOException {
+        ProjectConfig cfg = workspaceService.getConfig(record.workspace());
+        boolean slotAcquired = false;
+        try {
+            artifactAccess.acquireRunSlot();
+            slotAcquired = true;
+            activeLocalRuns.put(record.runId(), record);
+            runsStarted.increment();
+            if ("GENERATE".equals(env.kind()) && env.generateRequest() != null) {
+                ApiDtos.GenerateRequest effectiveReq = env.generateRequest();
+                submitGenerationTask(record,
+                        RunArtifactAccessHelper.applyGenerationOverrides(cfg, effectiveReq), effectiveReq, approver);
+            } else if ("COPY_MASK".equals(env.kind()) && env.copyMaskRequest() != null) {
+                submitCopyMaskTask(record, cfg, env.copyMaskRequest(), approver);
+            } else {
+                throw new IllegalStateException("Invalid deferred run envelope for " + record.runId());
+            }
+        } catch (Throwable t) {
+            activeLocalRuns.remove(record.runId());
+            if (slotAcquired) runSlots.release();
+            artifactAccess.markDispatchFailed(record, t, broadcaster);
+            throw t;
+        }
+    }
+
+    private void submitGenerationTask(
+            RunRecord record, ProjectConfig cfg, ApiDtos.GenerateRequest effectiveReq, SdgPrincipal actor
+    ) {
+        String reqId = org.slf4j.MDC.get(RequestIdFilter.MDC_KEY);
+        virtualExecutor.submit(() -> RunArtifactAccessHelper.runWithRequestId(reqId, () -> {
+            try {
+                generationOrchestrator.execute(record, cfg, effectiveReq);
+                recordTerminalMetrics(record);
+                auditStore.record(actor.userId(), actor.email(), "RUN_GENERATE_" + record.status(),
+                        record.workspace(), null,
+                        Map.of("runId", record.runId(), "rowsEmitted", record.rowsEmitted().get()));
+            } finally {
+                activeLocalRuns.remove(record.runId());
+                runSlots.release();
+            }
+        }));
+    }
+
+    private void submitCopyMaskTask(
+            RunRecord record, ProjectConfig cfg, ApiDtos.CopyMaskRequest req, SdgPrincipal actor
+    ) {
+        String reqId = org.slf4j.MDC.get(RequestIdFilter.MDC_KEY);
+        virtualExecutor.submit(() -> RunArtifactAccessHelper.runWithRequestId(reqId, () -> {
+            try {
+                JdbcCopyAndMaskRunner.CopyMaskSummary summary = copyMaskOrchestrator.execute(record, cfg, req);
+                recordTerminalMetrics(record);
+                auditCopyMaskCompleted(actor, record.workspace(), record.runId(), summary);
+            } catch (RunCancelledException cancelled) {
+                if (!"CANCELLED".equals(record.status())) {
+                    record.setStatus("CANCELLED");
+                    record.setError(null);
+                    record.setFinishedAt(Instant.now());
+                    runStore.persist(record);
+                    broadcaster.complete(record);
+                }
+                recordTerminalMetrics(record);
+                auditStore.record(actor.userId(), actor.email(), "RUN_COPY_MASK_CANCELLED",
+                        record.workspace(), null, Map.of("runId", record.runId()));
+            } catch (Throwable t) {
+                record.setStatus("FAILED");
+                record.setFinishedAt(Instant.now());
+                record.setError(JdbcSecurityValidator.sanitizeErrorMessage(t.getMessage()));
+                runStore.persist(record);
+                broadcaster.complete(record);
+                recordTerminalMetrics(record);
+                auditStore.record(actor.userId(), actor.email(), "RUN_COPY_MASK_FAILED",
+                        record.workspace(), null, Map.of("runId", record.runId()));
+            } finally {
+                activeLocalRuns.remove(record.runId());
+                runSlots.release();
+            }
+        }));
     }
 
     private void auditCopyMaskCompleted(SdgPrincipal caller, String safeWs, String runId, JdbcCopyAndMaskRunner.CopyMaskSummary s) {

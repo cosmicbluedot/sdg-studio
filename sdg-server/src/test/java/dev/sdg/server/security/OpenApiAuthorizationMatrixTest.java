@@ -380,6 +380,60 @@ class OpenApiAuthorizationMatrixTest {
                                     AccessExpectation.DENY_403, AccessExpectation.DENY_403),
                             () -> get("/actuator/prometheus")
                     ),
+                    new RoleMatrixRow(
+                            "GET /api/admin/kms/status (APP_ADMIN only)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.DENY_403, AccessExpectation.DENY_403,
+                                    AccessExpectation.DENY_403, AccessExpectation.DENY_403),
+                            () -> get("/api/admin/kms/status")
+                    ),
+                    new RoleMatrixRow(
+                            "POST /api/admin/audit/verify (APP_ADMIN only)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.DENY_403, AccessExpectation.DENY_403,
+                                    AccessExpectation.DENY_403, AccessExpectation.DENY_403),
+                            () -> post("/api/admin/audit/verify")
+                    ),
+                    new RoleMatrixRow(
+                            "GET /api/admin/audit/export (APP_ADMIN only)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.DENY_403, AccessExpectation.DENY_403,
+                                    AccessExpectation.DENY_403, AccessExpectation.DENY_403),
+                            () -> get("/api/admin/audit/export").param("format", "ocsf")
+                    ),
+                    new RoleMatrixRow(
+                            "GET /api/admin/retention/status (APP_ADMIN only)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.DENY_403, AccessExpectation.DENY_403,
+                                    AccessExpectation.DENY_403, AccessExpectation.DENY_403),
+                            () -> get("/api/admin/retention/status")
+                    ),
+                    new RoleMatrixRow(
+                            "POST /api/admin/retention/gc?dryRun=true (APP_ADMIN only)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.DENY_403, AccessExpectation.DENY_403,
+                                    AccessExpectation.DENY_403, AccessExpectation.DENY_403),
+                            () -> post("/api/admin/retention/gc").param("dryRun", "true")
+                    ),
+                    new RoleMatrixRow(
+                            "GET /api/admin/ops/quotas (APP_ADMIN only)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.DENY_403, AccessExpectation.DENY_403,
+                                    AccessExpectation.DENY_403, AccessExpectation.DENY_403),
+                            () -> get("/api/admin/ops/quotas")
+                    ),
+                    new RoleMatrixRow(
+                            "GET /api/admin/support-bundle (APP_ADMIN only)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.DENY_403, AccessExpectation.DENY_403,
+                                    AccessExpectation.DENY_403, AccessExpectation.DENY_403),
+                            () -> get("/api/admin/support-bundle")
+                    ),
+                    new RoleMatrixRow(
+                            "GET /api/v1/approvals/pending?project=enterprise-invariants (APP_ADMIN + PROJECT_ADMIN)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200, AccessExpectation.DENY_403,
+                                    AccessExpectation.DENY_403, AccessExpectation.DENY_403),
+                            () -> get("/api/v1/approvals/pending").param("project", SEEDED_PROJECT)
+                    ),
+                    new RoleMatrixRow(
+                            "GET /api/v1/projects/{project}/quotas (all 5 roles with RUN_READ)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200,
+                                    AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200),
+                            () -> get("/api/v1/projects/" + SEEDED_PROJECT + "/quotas")
+                    ),
 
                     // Scoped Admin Portal routes (APP_ADMIN global + PROJECT_ADMIN scoped; EDITOR/RUNNER/VIEWER denied)
                     new RoleMatrixRow(

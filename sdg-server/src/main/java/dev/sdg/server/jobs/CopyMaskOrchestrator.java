@@ -23,15 +23,20 @@ import dev.sdg.exporters.ExportFormat;
 import dev.sdg.exporters.JdbcBatchExporter;
 import dev.sdg.exporters.JdbcCopyAndMaskRunner;
 import dev.sdg.exporters.TargetFkManager;
+import dev.sdg.exporters.copymask.CopyMaskCheckpointStore;
+import dev.sdg.exporters.copymask.FileCheckpointStore;
 import dev.sdg.server.ApiDtos;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
 import dev.sdg.server.security.AuthorizationService;
 import dev.sdg.server.security.Permission;
 import dev.sdg.server.security.ServerSecretService;
+import dev.sdg.server.storage.JdbcCopyCheckpointStore;
 import dev.sdg.server.storage.RunRecord;
 import dev.sdg.server.storage.RunStore;
+import dev.sdg.server.storage.StorageConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import java.nio.file.Path;
@@ -59,6 +64,7 @@ public class CopyMaskOrchestrator {
     private final SdgProperties props;
     private final ServerSecretService secrets;
     private final AuthorizationService authz;
+    private final StorageConfiguration.StorageBackend storageBackend;
 
     public CopyMaskOrchestrator(
             WorkspaceService workspaceService,
@@ -67,7 +73,18 @@ public class CopyMaskOrchestrator {
             SdgProperties props,
             ServerSecretService secrets
     ) {
-        this(workspaceService, runStore, broadcaster, props, secrets, null);
+        this(workspaceService, runStore, broadcaster, props, secrets, null, null);
+    }
+
+    public CopyMaskOrchestrator(
+            WorkspaceService workspaceService,
+            RunStore runStore,
+            RunEventBroadcaster broadcaster,
+            SdgProperties props,
+            ServerSecretService secrets,
+            AuthorizationService authz
+    ) {
+        this(workspaceService, runStore, broadcaster, props, secrets, authz, null);
     }
 
     @Autowired
@@ -77,7 +94,8 @@ public class CopyMaskOrchestrator {
             RunEventBroadcaster broadcaster,
             SdgProperties props,
             ServerSecretService secrets,
-            AuthorizationService authz
+            AuthorizationService authz,
+            StorageConfiguration.StorageBackend storageBackend
     ) {
         this.workspaceService = workspaceService;
         this.runStore = runStore;
@@ -85,6 +103,7 @@ public class CopyMaskOrchestrator {
         this.props = props;
         this.secrets = secrets;
         this.authz = authz;
+        this.storageBackend = storageBackend;
     }
 
     public void validateRequest(ApiDtos.CopyMaskRequest req) {
@@ -205,8 +224,9 @@ public class CopyMaskOrchestrator {
 
         SchemaModel schema = workspaceService.resolveSchema(record.workspace(), cfg);
         GenerationPlan plan = new DependencyPlanner().plan(schema, cfg);
+        CopyMaskCheckpointStore checkpointStore = resolveCheckpointStore(record.workspace());
         CopyMaskOptionResolver.ResolvedExecutionOptions resolved =
-                CopyMaskOptionResolver.resolveExecutionOptions(cfg, schema, req, secrets);
+                CopyMaskOptionResolver.resolveExecutionOptions(cfg, schema, req, secrets, checkpointStore, record.runId());
         cfg.setChunkCommitSize(resolved.effectiveBatchSize());
 
         JdbcCopyAndMaskRunner runner = new JdbcCopyAndMaskRunner();
@@ -392,6 +412,16 @@ public class CopyMaskOrchestrator {
                 try { coordTargetConn.close(); } catch (Exception ignored) {}
             }
         }
+    }
+
+    private CopyMaskCheckpointStore resolveCheckpointStore(String workspace) {
+        if (storageBackend != null && storageBackend.managedDataSource() != null) {
+            String label = storageBackend.engineLabel() != null
+                    ? storageBackend.engineLabel().toLowerCase(java.util.Locale.ROOT) : "";
+            boolean ansi = label.contains("sql server") || label.contains("db2") || label.contains("oracle");
+            return new JdbcCopyCheckpointStore(JdbcClient.create(storageBackend.managedDataSource()), ansi);
+        }
+        return new FileCheckpointStore(runStore.resolveRunsDir(workspace).resolve(".checkpoints"));
     }
 
     private static Map<String, Long> collectTargetRowCounts(

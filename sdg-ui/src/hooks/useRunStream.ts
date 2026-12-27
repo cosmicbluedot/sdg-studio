@@ -4,7 +4,7 @@ import type { RunStatusResponse } from '../types';
 export const RUN_STREAM_COALESCE_MS = 250;
 export const RUN_STREAM_RING_CAPACITY = 120;
 
-const TERMINAL_RUN_STATUSES = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED', 'ROLLED_BACK']);
+const TERMINAL_RUN_STATUSES = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED', 'ROLLED_BACK', 'REJECTED']);
 
 interface SubscribeOptions {
   onUpdate: (update: RunStatusResponse) => void;

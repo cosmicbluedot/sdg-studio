@@ -161,6 +161,23 @@ class DatabaseDialectsTest {
         assertThat(generic.catalogEnumQuery()).isEmpty();
         assertThat(generic.catalogSystemMaintainedColumnsQuery()).isEmpty();
         assertThat(generic.catalogHistoryTablesQuery()).isEmpty();
+        assertThat(generic.catalogRowEstimateQuery()).isEmpty();
+    }
+
+    @Test
+    void vendorDialectsExposeCatalogRowEstimateQueries() {
+        assertThat(DialectRegistry.get(DialectType.POSTGRESQL).catalogRowEstimateQuery())
+                .hasValueSatisfying(s -> assertThat(s).contains("pg_class").contains("reltuples"));
+        assertThat(DialectRegistry.get(DialectType.MYSQL).catalogRowEstimateQuery())
+                .hasValueSatisfying(s -> assertThat(s).contains("information_schema.TABLES").contains("TABLE_ROWS"));
+        assertThat(DialectRegistry.get(DialectType.SQL_SERVER).catalogRowEstimateQuery())
+                .hasValueSatisfying(s -> assertThat(s).contains("sys.partitions").contains("p.rows"));
+        assertThat(DialectRegistry.get(DialectType.ORACLE).catalogRowEstimateQuery())
+                .hasValueSatisfying(s -> assertThat(s).contains("ALL_TABLES").contains("NUM_ROWS"));
+        assertThat(DialectRegistry.get(DialectType.DB2_LUW).catalogRowEstimateQuery())
+                .hasValueSatisfying(s -> assertThat(s).contains("SYSCAT.TABLES").contains("CARD"));
+        assertThat(DialectRegistry.get(DialectType.DB2_ZOS).catalogRowEstimateQuery())
+                .hasValueSatisfying(s -> assertThat(s).contains("SYSIBM.SYSTABLES").contains("CARDF"));
     }
 
     // ---------------------------------------------------------------------

@@ -1,35 +1,72 @@
 package dev.sdg.server.storage;
 
+import dev.sdg.core.security.KeyProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Append-only JDBC implementation of {@link AuditStore} backed by {@code sdg_audit_log}.
- * Exposes no update or delete operations by design for compliance auditability, and uses
- * native SQL pagination ({@code LIMIT/OFFSET} or ANSI {@code OFFSET/FETCH}) for enterprise scale.
+ * Fail-closed, hash-chained, append-only JDBC implementation of {@link AuditStore} backed by
+ * {@code sdg_audit_log}. Computes contiguous {@code seq_no = MAX(seq_no) + 1} across replicas
+ * via {@link DistributedLockStore} + unique constraint retry, chains SHA-256 hashes, assigns
+ * OCSF v1.1 classes/severities, and signs periodic {@link KeyProvider} checkpoints.
  */
 public class JdbcAuditStore implements AuditStore {
 
     private static final Logger log = LoggerFactory.getLogger(JdbcAuditStore.class);
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
+    private static final String LOCK_KEY = "audit_chain_append";
+    private static final Duration LOCK_TTL = Duration.ofSeconds(10);
+    private static final int MAX_APPEND_RETRIES = 6;
 
     private final JdbcClient jdbc;
+    private final TransactionTemplate txTemplate;
+    private final DistributedLockStore lockStore;
     private final boolean useAnsiFetch;
+    private final boolean failClosed;
+    private final int checkpointInterval;
+    private final ReentrantLock localLock = new ReentrantLock();
     private final JsonMapper json = JsonMapper.builder().build();
+    private volatile KeyProvider keyProvider;
 
     public JdbcAuditStore(JdbcClient jdbc) {
         this(jdbc, false);
     }
 
     public JdbcAuditStore(JdbcClient jdbc, boolean useAnsiFetch) {
-        this.jdbc = jdbc;
+        this(jdbc, null, null, useAnsiFetch, true, 100);
+    }
+
+    public JdbcAuditStore(
+            JdbcClient jdbc,
+            TransactionTemplate txTemplate,
+            DistributedLockStore lockStore,
+            boolean useAnsiFetch,
+            boolean failClosed,
+            int checkpointInterval
+    ) {
+        this.jdbc = Objects.requireNonNull(jdbc, "jdbc must not be null");
+        this.txTemplate = txTemplate;
+        this.lockStore = lockStore;
         this.useAnsiFetch = useAnsiFetch;
+        this.failClosed = failClosed;
+        this.checkpointInterval = Math.max(0, checkpointInterval);
+    }
+
+    @Override
+    public void attachKeyProvider(KeyProvider keyProvider) {
+        this.keyProvider = keyProvider;
     }
 
     @Override
@@ -41,26 +78,165 @@ public class JdbcAuditStore implements AuditStore {
             String targetEnv,
             Map<String, Object> metadata
     ) {
+        String eventId = UUID.randomUUID().toString();
+        long occurredAtMs = Instant.now().toEpochMilli();
+        String safeActorId = truncate(actorId, 128);
+        String safeActorEmail = truncate(actorEmail, 255);
+        String safeAction = truncate(action, 64);
+        String safeProject = truncate(projectName, 128);
+        String safeEnv = truncate(targetEnv, 32);
+        String metaJson = (metadata == null || metadata.isEmpty()) ? null : json.writeValueAsString(metadata);
+        int ocsfClassUid = AuditSiemFormatter.ocsfClassUid(safeAction);
+        int severityId = AuditSiemFormatter.severityId(safeAction);
+
+        String ownerId = "audit-" + UUID.randomUUID();
+        boolean distLockHeld = false;
+        localLock.lock();
         try {
-            String metaJson = (metadata == null || metadata.isEmpty()) ? null : json.writeValueAsString(metadata);
-            jdbc.sql("""
-                    INSERT INTO sdg_audit_log
-                      (event_id, occurred_at, actor_id, actor_email, action, project_name, target_env, metadata_json)
-                    VALUES
-                      (:eventId, :occurredAt, :actorId, :actorEmail, :action, :projectName, :targetEnv, :metadataJson)
-                    """)
-                    .param("eventId", UUID.randomUUID().toString())
-                    .param("occurredAt", Instant.now().toEpochMilli())
-                    .param("actorId", truncate(actorId, 128))
-                    .param("actorEmail", truncate(actorEmail, 255))
-                    .param("action", truncate(action, 64))
-                    .param("projectName", truncate(projectName, 128))
-                    .param("targetEnv", truncate(targetEnv, 32))
-                    .param("metadataJson", metaJson)
-                    .update();
-        } catch (Exception e) {
-            log.warn("Could not write audit log entry {}: {}", action, e.getMessage());
+            distLockHeld = acquireDistributedLock(ownerId);
+            RuntimeException lastErr = null;
+            for (int attempt = 0; attempt < MAX_APPEND_RETRIES; attempt++) {
+                try {
+                    if (txTemplate != null) {
+                        txTemplate.executeWithoutResult(_ -> appendOnce(
+                                eventId, occurredAtMs, safeActorId, safeActorEmail, safeAction,
+                                safeProject, safeEnv, metaJson, ocsfClassUid, severityId));
+                    } else {
+                        appendOnce(
+                                eventId, occurredAtMs, safeActorId, safeActorEmail, safeAction,
+                                safeProject, safeEnv, metaJson, ocsfClassUid, severityId);
+                    }
+                    return;
+                } catch (DataIntegrityViolationException contention) {
+                    lastErr = contention;
+                    pauseBriefly(attempt);
+                } catch (RuntimeException ex) {
+                    lastErr = ex;
+                    break;
+                }
+            }
+            if (failClosed) {
+                throw new AuditPersistenceException("Failed to persist audit log entry '" + safeAction + "'", lastErr);
+            }
+            log.warn("Could not write audit log entry {}: {}", safeAction,
+                    lastErr != null ? lastErr.getMessage() : "unknown error");
+        } finally {
+            try {
+                if (distLockHeld && lockStore != null) {
+                    try {
+                        lockStore.release(LOCK_KEY, ownerId);
+                    } catch (RuntimeException releaseEx) {
+                        log.debug("Failed releasing distributed lock {}: {}", LOCK_KEY, releaseEx.getMessage());
+                    }
+                }
+            } finally {
+                localLock.unlock();
+            }
         }
+    }
+
+    private void appendOnce(
+            String eventId,
+            long occurredAtMs,
+            String actorId,
+            String actorEmail,
+            String action,
+            String projectName,
+            String targetEnv,
+            String metaJson,
+            int ocsfClassUid,
+            int severityId
+    ) {
+        String latestSql = "SELECT seq_no, entry_hash FROM sdg_audit_log WHERE seq_no IS NOT NULL ORDER BY seq_no DESC"
+                + PageResponse.sqlLimitOffsetClause(useAnsiFetch);
+        ChainHead head = jdbc.sql(latestSql)
+                .param("limit", 1)
+                .param("offset", 0)
+                .query((rs, _) -> new ChainHead(rs.getLong("seq_no"), rs.getString("entry_hash")))
+                .optional()
+                .orElse(null);
+
+        long nextSeq = head == null ? 1L : head.seqNo() + 1L;
+        String prevHash = (head == null || head.entryHash() == null || head.entryHash().isBlank())
+                ? AuditChainHasher.GENESIS_PREV_HASH
+                : head.entryHash();
+        String entryHash = AuditChainHasher.computeEntryHash(
+                nextSeq, occurredAtMs, actorId, actorEmail, action, projectName, targetEnv, metaJson, prevHash);
+
+        String checkpointSig = null;
+        KeyProvider kp = this.keyProvider;
+        if (kp != null && checkpointInterval > 0 && nextSeq % checkpointInterval == 0) {
+            checkpointSig = AuditChainHasher.signCheckpoint(kp, nextSeq, entryHash);
+        }
+
+        jdbc.sql("""
+                INSERT INTO sdg_audit_log
+                  (event_id, occurred_at, actor_id, actor_email, action, project_name, target_env, metadata_json,
+                   seq_no, prev_hash, entry_hash, ocsf_class_uid, severity_id, checkpoint_sig)
+                VALUES
+                  (:eventId, :occurredAt, :actorId, :actorEmail, :action, :projectName, :targetEnv, :metadataJson,
+                   :seqNo, :prevHash, :entryHash, :ocsfClassUid, :severityId, :checkpointSig)
+                """)
+                .param("eventId", eventId)
+                .param("occurredAt", occurredAtMs)
+                .param("actorId", actorId)
+                .param("actorEmail", actorEmail)
+                .param("action", action)
+                .param("projectName", projectName)
+                .param("targetEnv", targetEnv)
+                .param("metadataJson", metaJson)
+                .param("seqNo", nextSeq)
+                .param("prevHash", prevHash)
+                .param("entryHash", entryHash)
+                .param("ocsfClassUid", ocsfClassUid)
+                .param("severityId", severityId)
+                .param("checkpointSig", checkpointSig)
+                .update();
+    }
+
+    @Override
+    public AuditVerificationResult verifyChain() {
+        List<AuditChainEntry> entries = jdbc.sql("""
+                SELECT seq_no, event_id, occurred_at, actor_id, actor_email, action, project_name, target_env,
+                       metadata_json, prev_hash, entry_hash, ocsf_class_uid, severity_id, checkpoint_sig
+                FROM sdg_audit_log
+                WHERE seq_no IS NOT NULL
+                ORDER BY seq_no ASC
+                """)
+                .query((rs, _) -> mapChainRow(rs))
+                .list();
+        return AuditChainHasher.verifyEntries(entries, keyProvider);
+    }
+
+    @Override
+    public List<AuditChainEntry> listChainEntries(Instant since, int limit) {
+        int cap = Math.max(1, Math.min(limit, 10_000));
+        String pageSql = PageResponse.sqlLimitOffsetClause(useAnsiFetch);
+        if (since != null) {
+            return jdbc.sql("""
+                    SELECT seq_no, event_id, occurred_at, actor_id, actor_email, action, project_name, target_env,
+                           metadata_json, prev_hash, entry_hash, ocsf_class_uid, severity_id, checkpoint_sig
+                    FROM sdg_audit_log
+                    WHERE seq_no IS NOT NULL AND occurred_at >= :since
+                    ORDER BY seq_no ASC
+                    """ + pageSql)
+                    .param("since", since.toEpochMilli())
+                    .param("limit", cap)
+                    .param("offset", 0)
+                    .query((rs, _) -> mapChainRow(rs))
+                    .list();
+        }
+        return jdbc.sql("""
+                SELECT seq_no, event_id, occurred_at, actor_id, actor_email, action, project_name, target_env,
+                       metadata_json, prev_hash, entry_hash, ocsf_class_uid, severity_id, checkpoint_sig
+                FROM sdg_audit_log
+                WHERE seq_no IS NOT NULL
+                ORDER BY seq_no ASC
+                """ + pageSql)
+                .param("limit", cap)
+                .param("offset", 0)
+                .query((rs, _) -> mapChainRow(rs))
+                .list();
     }
 
     @Override
@@ -179,7 +355,26 @@ public class JdbcAuditStore implements AuditStore {
         return cnt != null ? cnt : 0L;
     }
 
-    private AuditEvent mapRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+    private boolean acquireDistributedLock(String ownerId) {
+        if (lockStore == null) return false;
+        for (int i = 0; i < 40; i++) {
+            if (lockStore.tryAcquire(LOCK_KEY, ownerId, LOCK_TTL)) {
+                return true;
+            }
+            pauseBriefly(i);
+        }
+        return false;
+    }
+
+    private static void pauseBriefly(int attempt) {
+        try {
+            Thread.sleep(Math.min(50L, 10L * (attempt + 1)));
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private AuditEvent mapRow(ResultSet rs) throws SQLException {
         String metaStr = rs.getString("metadata_json");
         Map<String, Object> meta = Map.of();
         if (metaStr != null && !metaStr.isBlank()) {
@@ -199,8 +394,29 @@ public class JdbcAuditStore implements AuditStore {
         );
     }
 
+    private static AuditChainEntry mapChainRow(ResultSet rs) throws SQLException {
+        return new AuditChainEntry(
+                rs.getLong("seq_no"),
+                rs.getString("event_id"),
+                Instant.ofEpochMilli(rs.getLong("occurred_at")),
+                rs.getString("actor_id"),
+                rs.getString("actor_email"),
+                rs.getString("action"),
+                rs.getString("project_name"),
+                rs.getString("target_env"),
+                rs.getString("metadata_json"),
+                rs.getString("prev_hash"),
+                rs.getString("entry_hash"),
+                rs.getInt("ocsf_class_uid"),
+                rs.getInt("severity_id"),
+                rs.getString("checkpoint_sig")
+        );
+    }
+
     private static String truncate(String s, int max) {
         if (s == null) return null;
         return s.length() <= max ? s : s.substring(0, max);
     }
+
+    private record ChainHead(long seqNo, String entryHash) {}
 }

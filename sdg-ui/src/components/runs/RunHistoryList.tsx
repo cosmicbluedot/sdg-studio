@@ -47,6 +47,18 @@ export function RunStatusBadge({ status }: { status: string }) {
           Cancelling…
         </Badge>
       );
+    case 'APPROVAL_PENDING':
+      return (
+        <Badge color="orange" variant="light" leftSection={<ShieldAlert size={12} aria-hidden="true" />}>
+          Approval Pending
+        </Badge>
+      );
+    case 'REJECTED':
+      return (
+        <Badge color="red" variant="light" leftSection={<XCircle size={12} aria-hidden="true" />}>
+          Rejected
+        </Badge>
+      );
     case 'PENDING':
     case 'QUEUED':
       return (

@@ -17,3 +17,5 @@ databaseChangeLog:
       file: db/changelog/008-crypto-keys.yaml
   - include:
       file: db/changelog/009-runs-exported-files.yaml
+  - include:
+      file: db/changelog/010-v010-enterprise-ops.yaml

@@ -12,6 +12,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.*;
 import java.util.function.Function;
@@ -25,6 +26,8 @@ import java.util.function.Function;
  *   <li>{@code file:qa_db_pass} or {@code file:/run/secrets/qa_db_pass} — Kubernetes CSI / Docker / Podman mounted secret file strictly confined under {@code filesBaseDir}</li>
  *   <li>{@code vault:secret/data/sdg/qa-pg#password} (or {@code vault:secret/sdg/qa-pg#password}) — HashiCorp Vault KV v2 HTTP API</li>
  *   <li>{@code aws-sm:prod/qa-db#password} (or {@code aws-sm:prod/qa-db}) — AWS Secrets Manager via pure-Java SigV4</li>
+ *   <li>{@code rds-iam:us-east-1/dbuser@mydb.rds.amazonaws.com:5432} — AWS RDS IAM DB auth token</li>
+ *   <li>{@code vault-db:database/creds/readonly} — HashiCorp Vault dynamic DB credentials</li>
  * </ul>
  * Values not starting with one of the above prefixes are returned verbatim.</p>
  */
@@ -35,6 +38,8 @@ public final class SecretReferenceResolver {
     public static final String PREFIX_FILE = "file:";
     public static final String PREFIX_VAULT = "vault:";
     public static final String PREFIX_AWS_SM = "aws-sm:";
+    public static final String PREFIX_RDS_IAM = "rds-iam:";
+    public static final String PREFIX_VAULT_DB = "vault-db:";
     private static final long MAX_SECRET_FILE_BYTES = 64 * 1024;
 
     public record Config(
@@ -52,7 +57,8 @@ public final class SecretReferenceResolver {
             String awsAccessKey,
             String awsSecretKey,
             String awsSessionToken,
-            String awsEndpoint
+            String awsEndpoint,
+            boolean allowPrivateNetworks
     ) {
         public Config {
             allowedEnvPrefixes = allowedEnvPrefixes == null ? List.of() : List.copyOf(allowedEnvPrefixes);
@@ -70,6 +76,29 @@ public final class SecretReferenceResolver {
             awsSecretKey = awsSecretKey == null ? "" : awsSecretKey.trim();
             awsSessionToken = awsSessionToken == null ? "" : awsSessionToken.trim();
             awsEndpoint = awsEndpoint == null ? "" : trimTrailingSlash(awsEndpoint.trim());
+        }
+
+        /** Backwards-compatible 15-argument constructor defaulting {@code allowPrivateNetworks} to {@code true}. */
+        public Config(
+                boolean allowEnvRefs,
+                List<String> allowedEnvPrefixes,
+                boolean allowFileRefs,
+                Path filesBaseDir,
+                String vaultAddr,
+                String vaultToken,
+                String vaultNamespace,
+                String vaultK8sRole,
+                String vaultK8sAuthMount,
+                Path vaultK8sTokenPath,
+                String awsRegion,
+                String awsAccessKey,
+                String awsSecretKey,
+                String awsSessionToken,
+                String awsEndpoint
+        ) {
+            this(allowEnvRefs, allowedEnvPrefixes, allowFileRefs, filesBaseDir,
+                    vaultAddr, vaultToken, vaultNamespace, vaultK8sRole, vaultK8sAuthMount,
+                    vaultK8sTokenPath, awsRegion, awsAccessKey, awsSecretKey, awsSessionToken, awsEndpoint, true);
         }
 
         /** Backwards-compatible 12-argument constructor without Vault Kubernetes auth fields. */
@@ -90,7 +119,7 @@ public final class SecretReferenceResolver {
             this(allowEnvRefs, allowedEnvPrefixes, allowFileRefs, filesBaseDir,
                     vaultAddr, vaultToken, vaultNamespace, "", "kubernetes",
                     Path.of("/var/run/secrets/kubernetes.io/serviceaccount/token"),
-                    awsRegion, awsAccessKey, awsSecretKey, awsSessionToken, awsEndpoint);
+                    awsRegion, awsAccessKey, awsSecretKey, awsSessionToken, awsEndpoint, true);
         }
 
         public boolean isVaultK8sAuthConfigured() { return !vaultAddr.isBlank() && !vaultK8sRole.isBlank(); }
@@ -103,6 +132,7 @@ public final class SecretReferenceResolver {
     private final HttpClient http;
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final Object vaultAuthLock = new Object();
+    private final DynamicDbCredentialClient dynamicDbClient;
     private volatile String cachedK8sVaultToken;
     private volatile long cachedK8sTokenExpiresAtMs;
 
@@ -113,9 +143,14 @@ public final class SecretReferenceResolver {
     }
 
     public SecretReferenceResolver(Config config, Function<String, String> envLookup, HttpClient http) {
+        this(config, envLookup, http, Clock.systemUTC());
+    }
+
+    public SecretReferenceResolver(Config config, Function<String, String> envLookup, HttpClient http, Clock clock) {
         this.config = Objects.requireNonNull(config);
         this.envLookup = Objects.requireNonNull(envLookup);
         this.http = Objects.requireNonNull(http);
+        this.dynamicDbClient = new DynamicDbCredentialClient(this.config, this.http, this::obtainVaultToken, clock);
     }
 
     public static boolean isSecretReference(String value) {
@@ -124,7 +159,22 @@ public final class SecretReferenceResolver {
         return trimmed.startsWith(PREFIX_ENV)
                 || trimmed.startsWith(PREFIX_FILE)
                 || trimmed.startsWith(PREFIX_VAULT)
-                || trimmed.startsWith(PREFIX_AWS_SM);
+                || trimmed.startsWith(PREFIX_AWS_SM)
+                || trimmed.startsWith(PREFIX_RDS_IAM)
+                || trimmed.startsWith(PREFIX_VAULT_DB);
+    }
+
+    public static boolean isDynamicDbReference(String value) {
+        if (value == null) return false;
+        String trimmed = value.trim();
+        return trimmed.startsWith(PREFIX_RDS_IAM) || trimmed.startsWith(PREFIX_VAULT_DB);
+    }
+
+    /**
+     * Resolves a dynamic DB credential pair ({@code rds-iam:} or {@code vault-db:}).
+     */
+    public DynamicDbCredentialClient.DbCredentials resolveDbCredentials(String rawRef) {
+        return dynamicDbClient.resolveCredentials(rawRef);
     }
 
     /**
@@ -146,6 +196,9 @@ public final class SecretReferenceResolver {
         }
         if (trimmed.startsWith(PREFIX_AWS_SM)) {
             return resolveAwsSecretsManager(trimmed.substring(PREFIX_AWS_SM.length()).trim());
+        }
+        if (trimmed.startsWith(PREFIX_RDS_IAM) || trimmed.startsWith(PREFIX_VAULT_DB)) {
+            return dynamicDbClient.resolveSecretString(trimmed);
         }
         return rawValue;
     }

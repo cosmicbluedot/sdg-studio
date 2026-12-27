@@ -131,7 +131,7 @@ public class StorageConfiguration {
             return new StorageBackend(
                     new FilesystemWorkspaceStore(props),
                     new FilesystemRunStore(filesystemArtifactStore, artifactStore),
-                    new LoggingAuditStore(),
+                    new LoggingAuditStore(props.audit().effectiveCheckpointInterval()),
                     new InMemorySecurityRepository(),
                     new FilesystemVendingStore(filesystemArtifactStore),
                     new FilesystemIdempotencyStore(filesystemArtifactStore),
@@ -189,15 +189,17 @@ public class StorageConfiguration {
             JdbcClient jdbcClient = JdbcClient.create(dataSource);
             DataSourceTransactionManager txManager = new DataSourceTransactionManager(dataSource);
             TransactionTemplate txTemplate = new TransactionTemplate(txManager);
+            DistributedLockStore distLockStore = new JdbcDistributedLockStore(jdbcClient);
 
             return new StorageBackend(
                     new JdbcWorkspaceStore(jdbcClient, txTemplate, props, engineLabel),
                     new JdbcRunStore(jdbcClient, artifactStore, props.effectiveRunStaleTimeoutSeconds(), useAnsiFetch),
-                    new JdbcAuditStore(jdbcClient, useAnsiFetch),
+                    new JdbcAuditStore(jdbcClient, txTemplate, distLockStore, useAnsiFetch,
+                            props.audit().isFailClosed(), props.audit().effectiveCheckpointInterval()),
                     new JdbcSecurityRepository(jdbcClient, txTemplate, useAnsiFetch),
                     new JdbcVendingStore(jdbcClient, txTemplate, engineLabel, useAnsiFetch),
                     new JdbcIdempotencyStore(jdbcClient),
-                    new JdbcDistributedLockStore(jdbcClient),
+                    distLockStore,
                     new JdbcWebhookStore(jdbcClient, secrets.secretCipher()),
                     engineLabel,
                     dataSource,

@@ -85,6 +85,42 @@ sdg:
     aws-endpoint: ${SDG_AWS_SECRETS_ENDPOINT:}
   # Optional Redis Pub/Sub URL (redis://[:pass@]host:port[/db] or rediss://...) for instant cross-replica SSE on non-PostgreSQL metadata DBs
   redis-url: ${SDG_REDIS_URL:}
+  kms:
+    provider: ${SDG_KMS_PROVIDER:auto}
+    attestation-key-path: ${SDG_SECURITY_ATTESTATION_KEY_PATH:}
+    vault:
+      addr: ${SDG_KMS_VAULT_ADDR:${SDG_VAULT_ADDR:}}
+      token: ${SDG_KMS_VAULT_TOKEN:${SDG_VAULT_TOKEN:}}
+      namespace: ${SDG_KMS_VAULT_NAMESPACE:${SDG_VAULT_NAMESPACE:}}
+      mount: ${SDG_KMS_VAULT_MOUNT:transit}
+      key-name: ${SDG_KMS_VAULT_KEY_NAME:sdg-signing}
+      data-key-name: ${SDG_KMS_VAULT_DATA_KEY_NAME:sdg-dek}
+    aws:
+      region: ${SDG_KMS_AWS_REGION:${SDG_AWS_SECRETS_REGION:us-east-1}}
+      access-key: ${SDG_KMS_AWS_ACCESS_KEY:${SDG_AWS_SECRETS_ACCESS_KEY:${AWS_ACCESS_KEY_ID:}}}
+      secret-key: ${SDG_KMS_AWS_SECRET_KEY:${SDG_AWS_SECRETS_SECRET_KEY:${AWS_SECRET_ACCESS_KEY:}}}
+      session-token: ${SDG_KMS_AWS_SESSION_TOKEN:${SDG_AWS_SECRETS_SESSION_TOKEN:${AWS_SESSION_TOKEN:}}}
+      signing-key-id: ${SDG_KMS_AWS_SIGNING_KEY_ID:}
+      data-key-id: ${SDG_KMS_AWS_DATA_KEY_ID:}
+      endpoint: ${SDG_KMS_AWS_ENDPOINT:}
+  audit:
+    fail-closed: ${SDG_AUDIT_FAIL_CLOSED:true}
+    checkpoint-interval: ${SDG_AUDIT_CHECKPOINT_INTERVAL:100}
+  retention:
+    enabled: ${SDG_RETENTION_ENABLED:true}
+    max-age-days: ${SDG_RETENTION_MAX_AGE_DAYS:30}
+    max-runs-per-project: ${SDG_RETENTION_MAX_RUNS_PER_PROJECT:100}
+    max-artifact-bytes-per-project: ${SDG_RETENTION_MAX_ARTIFACT_BYTES_PER_PROJECT:0}
+    dry-run: ${SDG_RETENTION_DRY_RUN:false}
+    cron: ${SDG_RETENTION_CRON:0 0 3 * * *}
+  quotas:
+    max-active-runs-per-project: ${SDG_QUOTA_MAX_ACTIVE_RUNS_PER_PROJECT:4}
+    max-cluster-active-runs: ${SDG_QUOTA_MAX_CLUSTER_ACTIVE_RUNS:16}
+  approval:
+    required-for-prod: ${SDG_APPROVAL_REQUIRED_FOR_PROD:false}
+    required-for-copy-mask: ${SDG_APPROVAL_REQUIRED_FOR_COPY_MASK:false}
+    ttl-hours: ${SDG_APPROVAL_TTL_HOURS:72}
+    allow-self-approval-in-none-mode: ${SDG_APPROVAL_ALLOW_SELF_APPROVAL_IN_NONE_MODE:false}
   meta-db:
     url: ${SDG_META_DB_URL:}
     username: ${SDG_META_DB_USER:}

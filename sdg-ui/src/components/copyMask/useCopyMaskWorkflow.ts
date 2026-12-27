@@ -4,6 +4,7 @@ import { api } from '../../api';
 import { useRunStream } from '../../hooks/useRunStream';
 import {
   type CopyMaskDryRunPreview,
+  type CopyMaskResumeFields,
   type DataSourceConfig,
   type ExportFormat,
   type FpeColumnConfig,
@@ -17,6 +18,7 @@ import {
 } from '../../types';
 import type { AutoMaskFindingTarget } from './CopyMaskPiiMatrix';
 import { buildCopyMaskCliSnippet, loadSessionCreds, type SessionCreds, saveSessionCreds } from './copyMaskConstants';
+import { DEFAULT_COPY_MASK_RESUME_OPTIONS } from './copyMaskPayloadHelper';
 import {
   buildAutoMaskPatch,
   buildClearTableMasksPatch,
@@ -77,6 +79,7 @@ export function useCopyMaskWorkflow({
   const [bulkLoadMode, setBulkLoadMode] = useState<'AUTO' | 'NATIVE_ONLY' | 'JDBC_BATCH'>('AUTO');
   const [allowLocalInfile, setAllowLocalInfile] = useState(false);
   const [generateBulkScripts, setGenerateBulkScripts] = useState(false);
+  const [resumeOptions, setResumeOptions] = useState<CopyMaskResumeFields>(DEFAULT_COPY_MASK_RESUME_OPTIONS);
 
   const [testingSource, setTestingSource] = useState(false);
   const [testingTarget, setTestingTarget] = useState(false);
@@ -141,6 +144,7 @@ export function useCopyMaskWorkflow({
     setActiveRun(null);
     setActiveTab(initialTab);
     setDryRunOpen(false);
+    setResumeOptions(DEFAULT_COPY_MASK_RESUME_OPTIONS);
   }, [workspace, initialTab]);
 
   const scopedTablesForSource = useMemo(() => {
@@ -400,6 +404,7 @@ export function useCopyMaskWorkflow({
         bulkLoadMode,
         allowLocalInfile,
         generateBulkScripts,
+        resumeOptions,
       });
       const started = await api.startCopyAndMask(workspace, payload);
       setActiveRun(started);
@@ -482,6 +487,8 @@ export function useCopyMaskWorkflow({
     setAllowLocalInfile,
     generateBulkScripts,
     setGenerateBulkScripts,
+    resumeOptions,
+    setResumeOptions,
     testingSource,
     testingTarget,
     sourceTestMsg,

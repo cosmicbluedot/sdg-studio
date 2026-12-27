@@ -151,4 +151,14 @@ public interface DatabaseDialect {
     default Optional<String> catalogHistoryTablesQuery() {
         return Optional.empty();
     }
+
+    /**
+     * Optional dialect-specific SQL query returning an approximate row count from system catalog
+     * statistics without scanning the table ({@code SELECT COUNT(*)}).
+     * Expects two positional {@code ?} parameters: {@code (schema, table)} and a single numeric
+     * column ({@code estimated_rows}), returning {@code < 0} when statistics are unavailable.
+     */
+    default Optional<String> catalogRowEstimateQuery() {
+        return Optional.empty();
+    }
 }

@@ -46,8 +46,8 @@ class JdbcKeyProviderTest {
     @Test
     void liquibaseExportsPortableCryptoKeysDdlAcrossAllDialects() throws Exception {
         assertThat(MetaSchemaDdlExporter.REQUIRED_TABLES)
-                .hasSize(17)
-                .contains("sdg_crypto_keys");
+                .hasSize(18)
+                .contains("sdg_crypto_keys", "sdg_copy_checkpoints");
 
         for (String dialect : List.of("postgresql", "mysql", "mssql", "db2", "oracle", "h2")) {
             String ddl = MetaSchemaDdlExporter.exportSql(dialect, null);
@@ -243,6 +243,58 @@ class JdbcKeyProviderTest {
                     .query(Integer.class)
                     .single();
             assertThat(rowCount).isZero();
+        }
+    }
+
+    @Test
+    void issuesAndUnwrapsDataKeysWithKeyringRotationAndFailsClosedWhenSecretCipherDisabled() throws Exception {
+        try (HikariDataSource ds = createH2WithLiquibase("ckeys_dek")) {
+            JdbcClient jdbc = JdbcClient.create(ds);
+            TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
+            DistributedLockStore lockStore = new JdbcDistributedLockStore(jdbc);
+
+            byte[] key1 = new byte[32];
+            byte[] key2 = new byte[32];
+            for (int i = 0; i < 32; i++) {
+                key1[i] = (byte) (i + 11);
+                key2[i] = (byte) (i + 71);
+            }
+            SecretCipher ring1 = SecretCipher.fromKeyring("dek-v1", java.util.Map.of("dek-v1", key1));
+            JdbcKeyProvider kp1 = new JdbcKeyProvider(jdbc, tx, lockStore, ring1, null);
+
+            byte[] aad = "proj-a:run-1".getBytes(StandardCharsets.UTF_8);
+            KeyProvider.WrappedDek wrapped = kp1.issueDataKey("secrets", aad);
+            assertThat(wrapped.kid()).isEqualTo("dek-v1");
+            assertThat(wrapped.plaintextDek()).hasSize(32);
+            assertThat(kp1.unwrapDataKey(wrapped.kid(), wrapped.encryptedDek(), aad))
+                    .isEqualTo(wrapped.plaintextDek());
+
+            // Keyring rotation retains old key for unwrap while issuing new DEKs under dek-v2
+            SecretCipher ring2 = SecretCipher.fromKeyring("dek-v2", java.util.Map.of("dek-v1", key1, "dek-v2", key2));
+            JdbcKeyProvider kp2 = new JdbcKeyProvider(jdbc, tx, lockStore, ring2, null);
+            assertThat(kp2.unwrapDataKey("dek-v1", wrapped.encryptedDek(), aad))
+                    .isEqualTo(wrapped.plaintextDek());
+            assertThat(kp2.issueDataKey("secrets", aad).kid()).isEqualTo("dek-v2");
+
+            // Wrong AAD or mismatched kid rejected
+            assertThatThrownBy(() -> kp2.unwrapDataKey("dek-v1", wrapped.encryptedDek(), "bad".getBytes(StandardCharsets.UTF_8)))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> kp2.unwrapDataKey("dek-v2", wrapped.encryptedDek(), aad))
+                    .isInstanceOf(IllegalArgumentException.class);
+
+            // Fail closed when SecretCipher is noop()
+            try (HikariDataSource noopDs = createH2WithLiquibase("ckeys_dek_noop")) {
+                JdbcClient noopJdbc = JdbcClient.create(noopDs);
+                TransactionTemplate noopTx = new TransactionTemplate(new DataSourceTransactionManager(noopDs));
+                DistributedLockStore noopLocks = new JdbcDistributedLockStore(noopJdbc);
+                JdbcKeyProvider noopProvider = new JdbcKeyProvider(noopJdbc, noopTx, noopLocks, SecretCipher.noop(), null);
+                assertThatThrownBy(() -> noopProvider.issueDataKey("secrets", aad))
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("SDG_ENCRYPTION_KEY");
+                assertThatThrownBy(() -> noopProvider.unwrapDataKey("dek-v1", wrapped.encryptedDek(), aad))
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("SDG_ENCRYPTION_KEY");
+            }
         }
     }
 

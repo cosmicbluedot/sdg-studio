@@ -174,4 +174,45 @@ public class FilesystemArtifactStore implements ArtifactStore {
             log.debug("Could not delete workspace outputs for '{}': {}", safeWorkspace, e.getMessage());
         }
     }
+
+    @Override
+    public DeletedArtifactsResult deleteRunArtifacts(
+            String safeWorkspace,
+            String runId,
+            Path runOutputDir
+    ) throws IOException {
+        Path dir = runOutputDir != null
+                ? runOutputDir.toAbsolutePath().normalize()
+                : outputRoot.resolve(safeWorkspace).resolve(runId).normalize();
+        if (!dir.startsWith(outputRoot) || !Files.isDirectory(dir)) {
+            return new DeletedArtifactsResult(0, 0L);
+        }
+        int filesDeleted = 0;
+        long bytesReclaimed = 0L;
+        List<Path> paths;
+        try (Stream<Path> walk = Files.walk(dir)) {
+            paths = walk.sorted(Comparator.reverseOrder()).toList();
+        }
+        for (Path p : paths) {
+            if (p.equals(dir)) continue;
+            Path fn = p.getFileName();
+            if (fn != null && fn.toString().startsWith(".")) {
+                continue;
+            }
+            if (Files.isRegularFile(p)) {
+                long sz = Files.size(p);
+                if (Files.deleteIfExists(p)) {
+                    filesDeleted++;
+                    bytesReclaimed += sz;
+                }
+            } else if (Files.isDirectory(p)) {
+                try (Stream<Path> children = Files.list(p)) {
+                    if (children.findFirst().isEmpty()) {
+                        Files.deleteIfExists(p);
+                    }
+                }
+            }
+        }
+        return new DeletedArtifactsResult(filesDeleted, bytesReclaimed);
+    }
 }

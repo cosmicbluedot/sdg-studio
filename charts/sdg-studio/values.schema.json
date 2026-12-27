@@ -100,6 +100,63 @@
         "sampleRate": { "type": "number", "minimum": 0, "maximum": 1 }
       }
     },
+    "kms": {
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string", "enum": ["local", "jdbc", "vault-transit", "aws-kms"] },
+        "vaultTransit": {
+          "type": "object",
+          "properties": {
+            "mount": { "type": "string", "minLength": 1 },
+            "keyName": { "type": "string", "minLength": 1 },
+            "dataKeyName": { "type": "string", "minLength": 1 }
+          }
+        },
+        "awsKms": {
+          "type": "object",
+          "properties": {
+            "region": { "type": "string", "minLength": 1 },
+            "endpoint": { "type": "string" },
+            "signingKeyId": { "type": "string" },
+            "dataKeyId": { "type": "string" }
+          }
+        }
+      }
+    },
+    "audit": {
+      "type": "object",
+      "properties": {
+        "failClosed": { "type": "boolean" },
+        "checkpointInterval": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "retention": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "maxAgeDays": { "type": "integer", "minimum": 0 },
+        "maxRunsPerProject": { "type": "integer", "minimum": 0 },
+        "maxArtifactBytesPerProject": { "type": "integer", "minimum": 0 },
+        "dryRun": { "type": "boolean" },
+        "cron": { "type": "string", "minLength": 1 }
+      }
+    },
+    "quotas": {
+      "type": "object",
+      "properties": {
+        "maxActiveRunsPerProject": { "type": "integer", "minimum": 1 },
+        "maxClusterActiveRuns": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "properties": {
+        "requiredForProd": { "type": "boolean" },
+        "requiredForCopyMask": { "type": "boolean" },
+        "ttlHours": { "type": "integer", "minimum": 1 },
+        "allowSelfApprovalInNoneMode": { "type": "boolean" }
+      }
+    },
     "shardedJob": {
       "type": "object",
       "properties": {

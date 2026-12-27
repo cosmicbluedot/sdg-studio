@@ -21,7 +21,7 @@ public final class PlatformOpenApiBuilder {
         spec.put("openapi", "3.1.0");
         spec.put("info", Map.of(
                 "title", "SDG Studio Platform API",
-                "version", "0.9.0",
+                "version", "0.10.0",
                 "summary", "Constraint-aware synthetic data generation, copy-and-mask migration, zero-PII profiling, TTL-leased data vending, signed webhooks, and server-side secrets.",
                 "license", Map.of("name", "Apache-2.0")
         ));
@@ -138,8 +138,26 @@ public final class PlatformOpenApiBuilder {
                 "get", op("Runs", "Get run status and telemetry", run, null,
                         Map.of("200", jsonResp("OK", ref("RunStatus")), "404", merge(problemRef, "Not found")))
         ));
-        post(paths, "/api/v1/runs/{runId}/cancel", "Runs", "Request cooperative cancellation of a running job",
+        post(paths, "/api/v1/runs/{runId}/cancel", "Runs", "Request cooperative cancellation of a running or pending job",
                 run, null, jsonResp("Cancellation recorded", ref("RunStatus")));
+        paths.put("/api/v1/runs/{runId}/approve", Map.of(
+                "post", op("Runs", "Approve a four-eyes APPROVAL_PENDING run and dispatch execution",
+                        run, jsonBody("ApproveRunRequest"),
+                        Map.of("200", jsonResp("Approved and dispatched", ref("RunStatus")),
+                                "403", merge(problemRef, "Four-eyes self-approval or missing JOB_APPROVE"),
+                                "409", merge(problemRef, "Run is not pending approval"),
+                                "429", merge(problemRef, "Concurrency quota exceeded")))
+        ));
+        paths.put("/api/v1/runs/{runId}/reject", Map.of(
+                "post", op("Runs", "Reject a four-eyes APPROVAL_PENDING run",
+                        run, jsonBody("RejectRunRequest"),
+                        Map.of("200", jsonResp("Rejected", ref("RunStatus")),
+                                "409", merge(problemRef, "Run is not pending approval")))
+        ));
+        get(paths, "/api/v1/approvals/pending", "Runs", "List runs awaiting four-eyes approval",
+                List.of(queryParam("project", str())), jsonResp("Pending approvals", arrayOf(ref("ApprovalPending"))));
+        get(paths, "/api/v1/projects/{project}/quotas", "Runs", "Get active run concurrency quota status for a project",
+                proj, jsonResp("Project quota status", ref("ConcurrencyQuotaStatus")));
         post(paths, "/api/v1/runs/{runId}/rollback", "Runs", "Surgically roll back rows inserted by a JDBC run using its PK manifest",
                 run, jsonBody("RollbackRequest"), jsonResp("Rollback result", ref("RollbackResult")));
         get(paths, "/api/v1/runs/{runId}/events", "Runs", "Subscribe to Server-Sent Events (SSE) progress updates",
@@ -360,6 +378,21 @@ public final class PlatformOpenApiBuilder {
         get(paths, "/api/admin/audit", auth, "Search paginated compliance audit log across administered projects",
                 List.of(queryParam("q", str()), queryParam("category", str()), queryParam("page", integer()), queryParam("size", integer())),
                 jsonResp("Paginated audit events", objSchema()));
+        get(paths, "/api/admin/kms/status", auth, "Get active KMS provider, signing key, and secret keyring posture",
+                List.of(), jsonResp("KMS status", ref("KmsStatus")));
+        post(paths, "/api/admin/audit/verify", auth, "Verify tamper-evident SHA-256 hash chain and KMS checkpoints",
+                List.of(), null, jsonResp("Audit chain verification result", ref("AuditVerificationResult")));
+        get(paths, "/api/admin/audit/export", auth, "Export hash-chained audit logs in OCSF v1.1, ArcSight CEF, or JSON format",
+                List.of(queryParam("format", enumStr("ocsf", "cef", "json")), queryParam("since", str()), queryParam("limit", integer())),
+                Map.of("description", "OCSF/JSON or CEF audit log export"));
+        post(paths, "/api/admin/retention/gc", auth, "Trigger artifact retention garbage collection (supports dryRun=true)",
+                List.of(queryParam("dryRun", bool())), null, jsonResp("Retention GC report", ref("RetentionGcReport")));
+        get(paths, "/api/admin/retention/status", auth, "Get artifact retention policy configuration and last GC report",
+                List.of(), jsonResp("Retention status", ref("RetentionStatus")));
+        get(paths, "/api/admin/ops/quotas", auth, "Get cluster-wide and per-project active run concurrency quotas",
+                List.of(), jsonResp("Cluster quota status", ref("ConcurrencyQuotaStatus")));
+        get(paths, "/api/admin/support-bundle", auth, "Download scrubbed diagnostic ZIP support bundle",
+                List.of(), Map.of("description", "application/zip"));
     }
 
     private static Map<String, Object> tag(String name, String description) { return Map.of("name", name, "description", description); }

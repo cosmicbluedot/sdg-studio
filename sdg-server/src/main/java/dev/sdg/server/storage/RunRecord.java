@@ -42,6 +42,14 @@ public final class RunRecord {
     private volatile List<String> exportedFiles = List.of();
     private volatile List<ApiDtos.ExportedFileInfo> fileDetails = List.of();
     private volatile String error;
+    private volatile boolean approvalRequired;
+    private volatile String approvalReason;
+    private volatile String requestedByUserId;
+    private volatile String approvedBy;
+    private volatile Instant approvedAt;
+    private volatile String rejectionReason;
+    private volatile String deferredRequestJson;
+    private volatile boolean artifactsExpired;
 
     public RunRecord(String runId, String workspace, List<ExportFormat> formats, Path outputDir) {
         this(runId, workspace, formats, outputDir, Instant.now());
@@ -117,8 +125,28 @@ public final class RunRecord {
     public int totalTables() { return totalTables; }
     public void setTotalTables(int v) { this.totalTables = Math.max(0, v); }
 
+    public boolean approvalRequired() { return approvalRequired; }
+    public void setApprovalRequired(boolean approvalRequired) { this.approvalRequired = approvalRequired; }
+    public String approvalReason() { return approvalReason; }
+    public void setApprovalReason(String approvalReason) { this.approvalReason = approvalReason; }
+    public String requestedByUserId() { return requestedByUserId; }
+    public void setRequestedByUserId(String requestedByUserId) { this.requestedByUserId = requestedByUserId; }
+    public String approvedBy() { return approvedBy; }
+    public void setApprovedBy(String approvedBy) { this.approvedBy = approvedBy; }
+    public Instant approvedAt() { return approvedAt; }
+    public void setApprovedAt(Instant approvedAt) { this.approvedAt = approvedAt; }
+    public String rejectionReason() { return rejectionReason; }
+    public void setRejectionReason(String rejectionReason) { this.rejectionReason = rejectionReason; }
+    public String deferredRequestJson() { return deferredRequestJson; }
+    public void setDeferredRequestJson(String deferredRequestJson) { this.deferredRequestJson = deferredRequestJson; }
+    public boolean artifactsExpired() { return artifactsExpired; }
+    public void setArtifactsExpired(boolean artifactsExpired) { this.artifactsExpired = artifactsExpired; }
+
     public boolean isTerminal() {
-        return !"RUNNING".equals(status) && !"PENDING".equals(status) && !"CANCELLING".equals(status);
+        return !"RUNNING".equals(status)
+                && !"PENDING".equals(status)
+                && !"APPROVAL_PENDING".equals(status)
+                && !"CANCELLING".equals(status);
     }
 
     public ApiDtos.RunStatusResponse toResponse() {
@@ -128,7 +156,9 @@ public final class RunRecord {
                 currentTable, rowsEmitted.get(), !manifestSources.isEmpty(), manifestSources,
                 exportedFiles, fileDetails, qualityReport, postLoadCounts, copyMaskAudit, bulkLoadReport, error,
                 estimatedTargetRows, completedTables.get(), totalTables,
-                qualityReport != null ? qualityReport.chaosManifest() : null
+                qualityReport != null ? qualityReport.chaosManifest() : null,
+                approvalRequired, approvalReason, requestedByUserId, approvedBy, approvedAt,
+                rejectionReason, artifactsExpired
         );
     }
 }

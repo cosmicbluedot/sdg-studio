@@ -117,3 +117,51 @@ data:
   {{- if and (not .Values.redis.existingSecret) .Values.redis.url }}
   SDG_REDIS_URL: {{ .Values.redis.url | quote }}
   {{- end }}
+
+  # KMS, Audit Chain, Retention GC, Concurrency Quotas & Four-Eyes Approval
+  {{- if .Values.kms }}
+  SDG_KMS_PROVIDER: {{ .Values.kms.provider | default "local" | quote }}
+  {{- if .Values.kms.vaultTransit }}
+  SDG_KMS_VAULT_MOUNT: {{ .Values.kms.vaultTransit.mount | default "transit" | quote }}
+  SDG_KMS_VAULT_KEY_NAME: {{ .Values.kms.vaultTransit.keyName | default "sdg-signing" | quote }}
+  SDG_KMS_VAULT_DATA_KEY_NAME: {{ .Values.kms.vaultTransit.dataKeyName | default "sdg-dek" | quote }}
+  {{- end }}
+  {{- if .Values.kms.awsKms }}
+  SDG_KMS_AWS_REGION: {{ .Values.kms.awsKms.region | default "us-east-1" | quote }}
+  {{- if .Values.kms.awsKms.endpoint }}
+  SDG_KMS_AWS_ENDPOINT: {{ .Values.kms.awsKms.endpoint | quote }}
+  {{- end }}
+  {{- if .Values.kms.awsKms.signingKeyId }}
+  SDG_KMS_AWS_SIGNING_KEY_ID: {{ .Values.kms.awsKms.signingKeyId | quote }}
+  {{- end }}
+  {{- if .Values.kms.awsKms.dataKeyId }}
+  SDG_KMS_AWS_DATA_KEY_ID: {{ .Values.kms.awsKms.dataKeyId | quote }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+
+  {{- if .Values.audit }}
+  SDG_AUDIT_FAIL_CLOSED: {{ .Values.audit.failClosed | toString | quote }}
+  SDG_AUDIT_CHECKPOINT_INTERVAL: {{ .Values.audit.checkpointInterval | toString | quote }}
+  {{- end }}
+
+  {{- if .Values.retention }}
+  SDG_RETENTION_ENABLED: {{ .Values.retention.enabled | toString | quote }}
+  SDG_RETENTION_MAX_AGE_DAYS: {{ .Values.retention.maxAgeDays | toString | quote }}
+  SDG_RETENTION_MAX_RUNS_PER_PROJECT: {{ .Values.retention.maxRunsPerProject | toString | quote }}
+  SDG_RETENTION_MAX_ARTIFACT_BYTES_PER_PROJECT: {{ .Values.retention.maxArtifactBytesPerProject | toString | quote }}
+  SDG_RETENTION_DRY_RUN: {{ .Values.retention.dryRun | toString | quote }}
+  SDG_RETENTION_CRON: {{ .Values.retention.cron | quote }}
+  {{- end }}
+
+  {{- if .Values.quotas }}
+  SDG_QUOTA_MAX_ACTIVE_RUNS_PER_PROJECT: {{ .Values.quotas.maxActiveRunsPerProject | toString | quote }}
+  SDG_QUOTA_MAX_CLUSTER_ACTIVE_RUNS: {{ .Values.quotas.maxClusterActiveRuns | toString | quote }}
+  {{- end }}
+
+  {{- if .Values.approval }}
+  SDG_APPROVAL_REQUIRED_FOR_PROD: {{ .Values.approval.requiredForProd | toString | quote }}
+  SDG_APPROVAL_REQUIRED_FOR_COPY_MASK: {{ .Values.approval.requiredForCopyMask | toString | quote }}
+  SDG_APPROVAL_TTL_HOURS: {{ .Values.approval.ttlHours | toString | quote }}
+  SDG_APPROVAL_ALLOW_SELF_APPROVAL_IN_NONE_MODE: {{ .Values.approval.allowSelfApprovalInNoneMode | toString | quote }}
+  {{- end }}

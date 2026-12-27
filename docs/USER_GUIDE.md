@@ -4,7 +4,7 @@
 
 # SDG Studio User Guide & Reference
 
-> **Version:** 0.9.0 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, `sdg-junit5`, `@sdg-studio/test`, `pytest-sdg`, and Spring Boot 4 Starter.
+> **Version:** 0.10.0 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, `sdg-junit5`, `@sdg-studio/test`, `pytest-sdg`, and Spring Boot 4 Starter.
 >
 > **Companion Guides:** For deployment, Kubernetes Helm Chart, OIDC SSO setup, S3/Vault/Redis/AES-GCM configuration, and DBA-governed database migrations, see [Setup & Operations Guide](SETUP_AND_OPERATIONS_GUIDE.md). For measured scale performance, see [Benchmarks](BENCHMARKS.md).
 
@@ -546,7 +546,7 @@ The top strip shows compact two-row summaries for **Source** (`READ-ONLY`) and *
 | **Target Database** | Destination Dev/QA DB and output formats (`JDBC`, `SQL`, `CSV`, `JSON`, `NDJSON`, `Parquet`). `ProductionGuard` blocks protected prod host patterns unless overridden. When a Target URL is configured, **`Provision Schema`** appears in the Target row/drawer. |
 | **Foreign Key Handling Strategy** | • **`FK-Coherent Subset`** *(Recommended)*: Pulls required FK parent rows so copied child rows do not leave orphans.<br>• **`Suspend Target FKs`**: Generates and runs dialect-specific FK suspend/re-enable DDL around bulk copy (previewed in Dry-Run before running).<br>• **`Ignore FKs`**: Copies selected tables independently without traversing parent FKs. |
 | **Table Scope & Row Caps** | Choose **Project Tables**, **All Tables**, or **Custom Selection**, plus the default row cap. Click **`+ Add Table Override`** to add per-table SQL `WHERE` filters (`SqlSafetyGuard`) or custom row limits only on tables that need them. |
-| **Engine, Crypto & Safety Overrides** | Collapsible band for JDBC batch commit size, parallel worker count, bulk load mode (`AUTO` / `NATIVE_ONLY` / `JDBC_BATCH`), optional offline bulk scripts, deterministic seed, masking salt/secret ref, and safety guard overrides. |
+| **Engine, Crypto, Resume & Safety Overrides** | Collapsible band for JDBC batch commit size, parallel worker count, bulk load mode (`AUTO` / `NATIVE_ONLY` / `JDBC_BATCH`), checkpointed `--resume` / `--resume-run-id`, incremental watermark delta (`--incremental-column`, `--since`), query timeout, optional offline bulk scripts, deterministic seed, masking salt/secret ref, and safety guard overrides. |
 
 #### Smart Relational Subsetting
 
@@ -556,6 +556,7 @@ Expand or toggle **Smart Relational Subsetting (Anchor Slice)** under `Connectio
 
 - **Anchor Table**: Starting table for the slice (for example `organizations` or `customers`).
 - **Slice Mode**: Fixed row count (e.g., `500`), hash percentage (e.g., `5%`), or sanitized `WHERE` predicate.
+- **Execution Mode (`AUTO`, `TEMP_TABLE`, `OUT_OF_CORE`)**: Uses dialect-native session temporary tables for semi-join closure on writable connections and automatically falls back to keyset-cursor `OUT_OF_CORE` resolution (`Roaring64Bitmap` + `SpillableKeySet`) on read-only standbys or restricted privileges, using catalog row-count estimates before falling back to `SELECT COUNT(*)`.
 - **Closure Direction**: Follows **downward** to child tables and **upward** to required parent/lookup keys. Click **Preview Graph Plan** (or **Estimate**) to inspect the plan and read-only row counts before running.
 
 ### 11.3 Tab 2: `PII Policy` & Format-Preserving Encryption (FPE)
@@ -634,7 +635,7 @@ Instead of seeding an entire database before every Playwright, JUnit, or pytest 
 
 ### 12.4 Unified OpenAPI 3.1 Contract (`/api/v1/docs` & `/api/v1/openapi.json`)
 
-Every `/api/v1/projects/**`, `/api/v1/runs/**`, `/api/v1/secrets/providers`, workspace, profiler, stats, subset/FPE, and auth/admin endpoint is documented in SDG Studio's OpenAPI 3.1.0 specification (**79 paths**, **90 operations**, **47 named DTO schemas**) with a built-in zero-JS viewer at `/api/v1/docs`:
+Every `/api/v1/projects/**`, `/api/v1/runs/**`, `/api/v1/secrets/providers`, workspace, profiler, stats, subset/FPE, and auth/admin endpoint is documented in SDG Studio's OpenAPI 3.1.0 specification (**98 paths**, **110 operations**, **75 named DTO schemas**) with a built-in zero-JS viewer at `/api/v1/docs`:
 
 ![Zero-JS Interactive OpenAPI 3.1 API Documentation page at /api/v1/docs](images/40-openapi-docs.png)
 
@@ -675,6 +676,7 @@ Open **Platform Admin Portal** from the top-right user menu to manage the entire
 | **Users & App Admins** | Inspect any user's effective project roles, team memberships, and grant/revoke global `APP_ADMIN`. |
 | **Global Audit Log** | Searchable, category-filtered, fixed-height paginated audit trail (`15 / 25 / 50` per page with anchored pagination footer) across every project, user, and API token; click any row to open the full **Audit Event Details** modal. |
 | **CI/CD API Tokens** | Mint scoped **`sdg_pat_...`** personal/service tokens (SHA-256 hashed at rest, revealed once, optional project scope and expiration) and revoke compromised tokens immediately. |
+| **Operations & Security** | Inspect active KMS/keyring posture (`local`, `jdbc`, `vault-transit`, `aws-kms`), verify the SHA-256 hash-chained audit log and download OCSF v1.1 / ArcSight CEF exports, trigger artifact retention GC (`dryRun` or live), inspect per-project/cluster concurrency quotas, and download scrubbed diagnostic support bundles. |
 | **Role Guide** | Opens the interactive RBAC capability drawer summarizing all 5 roles. |
 
 ### 13.4 Complete 5-Role RBAC Matrix & Separation of Duties
@@ -707,8 +709,9 @@ Available as a standard JVM container (`sdg-cli`) or an instant-start **GraalVM 
 | `sdg validate` | `sdg validate -p sdg-project.yaml --fix --json` | Runs full DDL parsing + `RuleConflictAnalyzer`; `--fix` applies deterministic quick-fixes. |
 | `sdg diff` | `sdg diff --baseline v1.sql --current v2.sql -p sdg-project.yaml --fix --write --fail-on-breaking` | Detects schema drift, exits non-zero on breaking changes, and optionally heals project YAML (`--fix`, `--write`, `--patch-out`). |
 | `sdg generate` | `sdg generate -p sdg-project.yaml -f SQL,CSV,PARQUET --parquet-compression SNAPPY --parquet-logical-types --workers 0 -o ./out --seed 2026 --report-md ./out/report.md` | Generates deterministic synthetic data + Quality & Statistical Fidelity reports. Supports multi-core `--workers` (`0` = auto), zero-Avro Parquet (`--parquet-compression UNCOMPRESSED\|SNAPPY\|GZIP\|ZSTD`, `--parquet-logical-types`), high-volume `--no-manifest`, and stateless horizontal sharding (`--shard-count`, `--shard-index`, `--shard-mode COMPONENT\|FACT_RANGE\|ROOT_RANGE`, `--shard-root`, `--shard-phase ALL\|REPLICATED\|SHARDED`), or Direct DB loading via `-f JDBC` using `--password-env` / `--password-stdin` / `env:VAR`. |
-| `sdg copy-mask` | `sdg copy-mask -p sdg-project.yaml --source-url ... --target-url ... --fk-mode FK_COHERENT` | Executes Copy & Mask migration with HMAC-SHA256 / FPE masking and Smart Subsetting. |
+| `sdg copy-mask` | `sdg copy-mask -p sdg-project.yaml --source-url ... --target-url ... --fk-mode FK_COHERENT --resume` | Executes Copy & Mask migration with HMAC-SHA256 / FPE masking, dual-mode Smart Subsetting, checkpointed `--resume`, and watermark delta (`--incremental-column`, `--since`). |
 | `sdg rollback` | `sdg rollback --manifest ./runs/<id>.manifest.jsonl.gz --jdbc-url ... --user sdg --password-env DB_PASS` | Surgically deletes only the exact PKs inserted by a prior JDBC run. |
+| `sdg support-bundle` | `sdg support-bundle -p sdg-project.yaml -o support-bundle.zip` | Packages sanitized project configs, environment diagnostics, and logs into a scrubbed ZIP archive. |
 | `sdg vend` / `checkout` / `release` | `sdg vend -p sdg-project.yaml -s active-customer --json` | Vends deterministic test data slices offline in `<50 ms` via `LocalSliceVendor` when `SDG_URL` is unset, or calls a running server (`SDG_URL` + `SDG_API_KEY`). |
 | `sdg mcp` | `sdg mcp --workspace-root .` | Runs a `stdio`-jailed MCP JSON-RPC 2.0 server exposing `inspect_schema`, `compile_rule`, `validate`, and `vend_slice` with zero JDBC or secret access. |
 | `sdg benchmark` | `sdg benchmark --rows 100000 --formats IN_MEMORY,PARQUET --fpe-ops 100000 --json` | Runs reproducible multi-table throughput, FPE, and Parquet benchmarks on your hardware. |
@@ -727,7 +730,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./ # or cosmicbluedot/sdg-studio@v0.9.0
+      - uses: ./ # or cosmicbluedot/sdg-studio@v0.10.0
         with:
           project: examples/enterprise-invariants/sdg-project.yaml
           command: validate-and-generate

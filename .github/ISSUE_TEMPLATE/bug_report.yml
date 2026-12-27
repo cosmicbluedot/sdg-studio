@@ -58,7 +58,7 @@ body:
     attributes:
       label: SDG Studio Version / Image Tag
       description: Output of `sdg --version`, container tag, Helm chart version, or Git commit SHA.
-      placeholder: e.g. v0.9.0 / ghcr.io/cosmicbluedot/sdg-server:v0.9.0
+      placeholder: e.g. v0.10.0 / ghcr.io/cosmicbluedot/sdg-server:v0.10.0
     validations:
       required: true
 

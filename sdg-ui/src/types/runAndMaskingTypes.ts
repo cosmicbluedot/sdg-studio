@@ -1,4 +1,5 @@
 import type { ChaosManifest } from './chaosAndPackTypes';
+import type { RunApprovalMetadata, SubsetExecutionMode } from './opsTypes';
 import type { PrivacyProfileEnvelope } from './privacyTypes';
 import type { ProjectConfig } from './rulesTypes';
 import type { DialectType, ExportFormat, TableMode, ValidationIssue } from './schemaTypes';
@@ -33,6 +34,7 @@ export interface SubsetConfig {
   fullCopyTables?: string[];
   excludedTables?: string[];
   seed?: number | null;
+  executionMode?: SubsetExecutionMode;
 }
 
 export interface PlannedSubsetTable {
@@ -292,7 +294,7 @@ export interface JdbcTargetSpec {
   provisionMissingTables?: boolean;
 }
 
-export interface RunStatusResponse {
+export interface RunStatusResponse extends RunApprovalMetadata {
   runId: string;
   workspace: string;
   triggeredBy?: string;

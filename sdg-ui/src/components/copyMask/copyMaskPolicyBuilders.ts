@@ -1,6 +1,7 @@
 import type { api } from '../../api';
 import type { PiiPolicyReport } from '../../api/runsApi';
 import {
+  type CopyMaskResumeFields,
   type DataSourceConfig,
   type ExportFormat,
   type FpeColumnConfig,
@@ -13,6 +14,7 @@ import {
   type TableDef,
 } from '../../types';
 import { isFpeStrategy, type SessionCreds } from './copyMaskConstants';
+import { applyCopyMaskResumeOptions } from './copyMaskPayloadHelper';
 
 export function buildDefaultMaskingConfig(chunkCommitSize?: number): MaskingConfig {
   return {
@@ -254,6 +256,7 @@ export interface StartMigrationRequestParams extends DryRunRequestParams {
   bulkLoadMode: 'AUTO' | 'NATIVE_ONLY' | 'JDBC_BATCH';
   allowLocalInfile: boolean;
   generateBulkScripts: boolean;
+  resumeOptions?: CopyMaskResumeFields;
 }
 
 export function buildStartMigrationRequest({
@@ -270,39 +273,43 @@ export function buildStartMigrationRequest({
   bulkLoadMode,
   allowLocalInfile,
   generateBulkScripts,
+  resumeOptions,
 }: StartMigrationRequestParams): Parameters<typeof api.startCopyAndMask>[1] {
   const dsObj = effectiveSources.find((d) => d.id === creds.sourceDsId);
-  return {
-    sourceDataSourceId: multiDataSource ? creds.sourceDsId : undefined,
-    sourceJdbcUrl: creds.sourceUrl.trim(),
-    sourceUsername: creds.sourceUser,
-    sourcePassword: creds.sourcePass,
-    sourceDialect: dsObj?.dialect,
-    targetJdbcUrl: formats.includes('JDBC') ? creds.targetUrl.trim() : undefined,
-    targetUsername: creds.targetUser,
-    targetPassword: creds.targetPass,
-    targetLoadMode: creds.targetLoadMode,
-    allowProdOverride,
-    allowSameDatabase,
-    fkMode: masking.fkMode ?? 'FK_COHERENT',
-    revalidateConstraints: Boolean(masking.revalidateConstraints),
-    preserveSourceIds: masking.preserveSourceIds ?? true,
-    formats,
-    seed: masking.seed ?? config.seed,
-    maskSecret: maskSecret || undefined,
-    maxRowsPerTable: masking.defaultMaxRowsPerTable ?? 5000,
-    batchCommitSize: masking.batchCommitSize ?? config.chunkCommitSize ?? 2000,
-    parallelism: masking.parallelism ?? 4,
-    includedTables: effectiveIncludedTables,
-    tableWhereClauses: masking.tableWhereClauses,
-    tableRowLimits: masking.tableRowLimits,
-    masksByTable: masking.tables,
-    subset: masking.subset ?? undefined,
-    fpeOptions: masking.fpeOptions,
-    bulkLoadMode: formats.includes('JDBC') ? bulkLoadMode : undefined,
-    allowLocalInfile: formats.includes('JDBC') ? allowLocalInfile : undefined,
-    generateBulkScripts: formats.includes('CSV') && generateBulkScripts ? true : undefined,
-  };
+  return applyCopyMaskResumeOptions(
+    {
+      sourceDataSourceId: multiDataSource ? creds.sourceDsId : undefined,
+      sourceJdbcUrl: creds.sourceUrl.trim(),
+      sourceUsername: creds.sourceUser,
+      sourcePassword: creds.sourcePass,
+      sourceDialect: dsObj?.dialect,
+      targetJdbcUrl: formats.includes('JDBC') ? creds.targetUrl.trim() : undefined,
+      targetUsername: creds.targetUser,
+      targetPassword: creds.targetPass,
+      targetLoadMode: creds.targetLoadMode,
+      allowProdOverride,
+      allowSameDatabase,
+      fkMode: masking.fkMode ?? 'FK_COHERENT',
+      revalidateConstraints: Boolean(masking.revalidateConstraints),
+      preserveSourceIds: masking.preserveSourceIds ?? true,
+      formats,
+      seed: masking.seed ?? config.seed,
+      maskSecret: maskSecret || undefined,
+      maxRowsPerTable: masking.defaultMaxRowsPerTable ?? 5000,
+      batchCommitSize: masking.batchCommitSize ?? config.chunkCommitSize ?? 2000,
+      parallelism: masking.parallelism ?? 4,
+      includedTables: effectiveIncludedTables,
+      tableWhereClauses: masking.tableWhereClauses,
+      tableRowLimits: masking.tableRowLimits,
+      masksByTable: masking.tables,
+      subset: masking.subset ?? undefined,
+      fpeOptions: masking.fpeOptions,
+      bulkLoadMode: formats.includes('JDBC') ? bulkLoadMode : undefined,
+      allowLocalInfile: formats.includes('JDBC') ? allowLocalInfile : undefined,
+      generateBulkScripts: formats.includes('CSV') && generateBulkScripts ? true : undefined,
+    },
+    resumeOptions
+  );
 }
 
 export function validateMigrationLaunch(

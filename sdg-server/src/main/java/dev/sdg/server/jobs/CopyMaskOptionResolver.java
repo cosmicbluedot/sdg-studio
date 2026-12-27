@@ -9,6 +9,8 @@ import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.generator.DataMasker;
 import dev.sdg.core.generator.RowSink;
 import dev.sdg.core.schema.SchemaModel;
+import dev.sdg.exporters.copymask.CopyMaskCheckpointStore;
+import dev.sdg.exporters.copymask.WatermarkDeltaPlanner;
 import dev.sdg.exporters.CsvExporter;
 import dev.sdg.exporters.ExportFormat;
 import dev.sdg.exporters.JdbcCopyAndMaskRunner;
@@ -97,6 +99,17 @@ final class CopyMaskOptionResolver {
             ApiDtos.CopyMaskRequest req,
             ServerSecretService secrets
     ) {
+        return resolveExecutionOptions(cfg, schema, req, secrets, null, null);
+    }
+
+    static ResolvedExecutionOptions resolveExecutionOptions(
+            ProjectConfig cfg,
+            SchemaModel schema,
+            ApiDtos.CopyMaskRequest req,
+            ServerSecretService secrets,
+            CopyMaskCheckpointStore checkpointStore,
+            String runId
+    ) {
         MaskingConfig saved = cfg.getMasking();
         DialectType srcDialect = req.sourceDialect() != null
                 ? req.sourceDialect()
@@ -142,9 +155,37 @@ final class CopyMaskOptionResolver {
                 ? req.fpeOptions()
                 : (saved != null ? saved.getFpeOptions() : Map.of());
 
+        MaskingConfig.CopyMaskExecutionConfig execCfg = saved != null ? saved.getExecution() : null;
+        boolean resume = Boolean.TRUE.equals(req.resume());
+        String resumeRunId = req.resumeRunId() != null && !req.resumeRunId().isBlank()
+                ? req.resumeRunId().trim() : null;
+        String incCol = req.incrementalColumn() != null && !req.incrementalColumn().isBlank()
+                ? req.incrementalColumn().trim()
+                : (execCfg != null ? execCfg.getIncrementalColumn() : null);
+        String since = req.since() != null && !req.since().isBlank()
+                ? req.since().trim()
+                : (execCfg != null ? execCfg.getSince() : null);
+        String until = execCfg != null ? execCfg.getUntil() : null;
+        int cpInterval = execCfg != null ? execCfg.effectiveCheckpointIntervalRows() : 50_000;
+        int queryTimeout = req.queryTimeoutSeconds() != null
+                ? Math.max(0, req.queryTimeoutSeconds())
+                : (execCfg != null ? execCfg.effectiveQueryTimeoutSeconds() : 0);
+        boolean recreateNoPk = execCfg != null && execCfg.isResumeRecreateNoPk();
+        Map<String, WatermarkDeltaPlanner.WatermarkSpec> watermarks = new LinkedHashMap<>();
+        if (execCfg != null && execCfg.getTableWatermarks() != null) {
+            execCfg.getTableWatermarks().forEach((tbl, wm) -> {
+                if (wm != null && wm.getColumn() != null) {
+                    watermarks.put(tbl, new WatermarkDeltaPlanner.WatermarkSpec(
+                            wm.getColumn(), wm.getSince(), wm.getUntil()));
+                }
+            });
+        }
+
         JdbcCopyAndMaskRunner.CopyMaskOptions opts = new JdbcCopyAndMaskRunner.CopyMaskOptions(
                 req.sourceDataSourceId(), fkMode, revalidate, defaultLimit, parallelism, included, wheres, limits,
-                withDefaultSeed(subset, seed), fpeOpts);
+                withDefaultSeed(subset, seed, req.executionMode()), fpeOpts)
+                .withResumeAndDelta(checkpointStore, runId, resume ? resumeRunId : null, recreateNoPk,
+                        incCol, since, until, watermarks, cpInterval, queryTimeout);
         return new ResolvedExecutionOptions(
                 srcDialect, masker, fkMode, revalidate, preserveIds, effectiveBatchSize, parallelism, masks, exemptions, opts);
     }
@@ -186,7 +227,14 @@ final class CopyMaskOptionResolver {
     }
 
     private static SubsetConfig withDefaultSeed(SubsetConfig src, long fallbackSeed) {
-        if (src == null || src.getSeed() != null) return src;
+        return withDefaultSeed(src, fallbackSeed, null);
+    }
+
+    private static SubsetConfig withDefaultSeed(
+            SubsetConfig src, long fallbackSeed, SubsetConfig.SubsetExecutionMode modeOverride
+    ) {
+        if (src == null) return null;
+        if (src.getSeed() != null && modeOverride == null) return src;
         SubsetConfig copy = new SubsetConfig();
         copy.setEnabled(src.isEnabled());
         copy.setAnchorTable(src.getAnchorTable());
@@ -203,7 +251,10 @@ final class CopyMaskOptionResolver {
         copy.setMaxRowsPerTable(src.getMaxRowsPerTable());
         copy.setFullCopyTables(src.getFullCopyTables());
         copy.setExcludedTables(src.getExcludedTables());
-        copy.setSeed(fallbackSeed);
+        copy.setSeed(src.getSeed() != null ? src.getSeed() : fallbackSeed);
+        copy.setExecutionMode(modeOverride != null ? modeOverride : src.getExecutionMode());
+        copy.setSpillThresholdKeys(src.getSpillThresholdKeys());
+        copy.setUseCatalogRowEstimates(src.getUseCatalogRowEstimates());
         return copy;
     }
 }
