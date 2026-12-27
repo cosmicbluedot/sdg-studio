@@ -140,12 +140,23 @@ public record SdgProperties(
     public record RateLimitProperties(
             Boolean enabled,
             Integer requestsPerMinute,
-            Integer vendRequestsPerMinute
+            Integer vendRequestsPerMinute,
+            Integer rangeRequestsPerMinute
     ) {
+        @ConstructorBinding
         public RateLimitProperties {
             enabled = enabled == null ? Boolean.TRUE : enabled;
             requestsPerMinute = (requestsPerMinute == null || requestsPerMinute < 1) ? Integer.valueOf(600) : requestsPerMinute;
             vendRequestsPerMinute = (vendRequestsPerMinute == null || vendRequestsPerMinute < 1) ? Integer.valueOf(1200) : vendRequestsPerMinute;
+            rangeRequestsPerMinute = (rangeRequestsPerMinute == null || rangeRequestsPerMinute < 1) ? Integer.valueOf(1800) : rangeRequestsPerMinute;
+        }
+
+        public RateLimitProperties(
+                Boolean enabled,
+                Integer requestsPerMinute,
+                Integer vendRequestsPerMinute
+        ) {
+            this(enabled, requestsPerMinute, vendRequestsPerMinute, 1800);
         }
 
         public boolean isEnabled() {
@@ -249,7 +260,7 @@ public record SdgProperties(
         storageMode = (storageMode == null || storageMode.isBlank()) ? "auto" : storageMode.trim().toLowerCase();
         metaDb = metaDb == null ? new MetaDbProperties("", "", "", "", "", "auto", 10) : metaDb;
         auth = auth == null ? new AuthProperties("none", null) : auth;
-        rateLimit = rateLimit == null ? new RateLimitProperties(true, 600, 1200) : rateLimit;
+        rateLimit = rateLimit == null ? new RateLimitProperties(true, 600, 1200, 1800) : rateLimit;
         artifacts = artifacts == null ? new ArtifactProperties("filesystem", null) : artifacts;
         secrets = secrets == null ? new SecretProperties(true, null, true, "/run/secrets", "", "", "", "us-east-1", "", "", "", "") : secrets;
         redisUrl = redisUrl == null ? "" : redisUrl.trim();

@@ -1,6 +1,8 @@
 export { ApiConflictError, buildApiPath } from './api/http';
 export type { ParquetColumnSchema, ParquetPreviewResponse } from './api/runsApi';
 export type {
+  CompileRuleRequest,
+  CompileRuleResponse,
   MicroPreviewRequest,
   MicroPreviewResult,
   PlanShardsRequest,

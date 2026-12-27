@@ -1,5 +1,6 @@
 import { notifications } from '@mantine/notifications';
 import { lazy, Suspense } from 'react';
+import { useRuleCompileModal } from '../../hooks/useRuleCompileModal';
 import {
   type AuthMeResponse,
   type DialectType,
@@ -52,6 +53,9 @@ const LivePreviewDrawer = lazy(() =>
 );
 const ViewSynthesisModal = lazy(() =>
   import('../modals/ViewSynthesisModal').then((m) => ({ default: m.ViewSynthesisModal }))
+);
+const RuleCompileDiffModal = lazy(() =>
+  import('../modals/RuleCompileDiffModal').then((m) => ({ default: m.RuleCompileDiffModal }))
 );
 
 interface LiveDbController {
@@ -262,6 +266,8 @@ export function WorkspaceDialogs({
   onReloadLatest,
   onForceSaveConflict,
 }: WorkspaceDialogsProps) {
+  const ruleCompile = useRuleCompileModal();
+
   return (
     <>
       <Suspense fallback={null}>
@@ -396,6 +402,30 @@ export function WorkspaceDialogs({
             onSelectTable={(fq) => onNavigate('rules', { table: fq, pushHistory: true })}
             onSelectColumn={(fq, col) => onNavigate('rules', { table: fq, focusColumn: col, pushHistory: true })}
             onSwitchProject={onSwitchProject}
+            onCompileRule={(prompt) => void ruleCompile.compile(prompt, activeWs, selectedTable, config)}
+          />
+        )}
+
+        {ruleCompile.state.opened && (
+          <RuleCompileDiffModal
+            opened={ruleCompile.state.opened}
+            prompt={ruleCompile.state.prompt}
+            beforeYaml={yamlText}
+            loading={ruleCompile.state.loading}
+            error={ruleCompile.state.error}
+            result={ruleCompile.state.result}
+            canEdit={canEditActive}
+            onClose={ruleCompile.close}
+            onApplyToDraft={(compiled) => {
+              onConfigDraftChange(compiled.candidateConfig);
+              onValidationIssuesChange(compiled.issues ?? []);
+              ruleCompile.close();
+              notifications.show({
+                color: 'teal',
+                title: 'Rule applied to draft',
+                message: `${compiled.summary} — click Save to persist.`,
+              });
+            }}
           />
         )}
 

@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
+### Added & Changed
+- **Air-Gapped DuckDB-WASM Browser Profiler & Ad-Hoc SQL Workbench (`sdg-server`, `sdg-ui`):**
+  - Added SPA-scoped `Content-Security-Policy` (`'wasm-unsafe-eval'` and `worker-src 'self'` strictly on SPA/asset routes, omitted from `/api/**`, `/oauth2/**`, `/login/**`, and non-SPA paths) in `SecurityHeadersFilter`, `application/wasm` gzip compression in `application.yml`, `HEAD` and `Range`/`Content-Range`/`Accept-Ranges` CORS exposure in `WebConfig`, and zero `COOP`/`COEP` or `SharedArrayBuffer` headers.
+  - Added RBAC-enforced `HEAD` and RFC 9110 `206 Partial Content` byte-range streaming (with deterministic `relPath`-hashed `ETag`, strong `If-Range` comparison, `416` overflow/bounds handling, and `toRealPath()` containment) on `/api/v1/runs/{runId}/files/**` in `ProjectArtifactDownloadHelper` and `FilesystemArtifactStore`, plus a dedicated `range:` token-bucket rate limiter (`sdg.rate-limit.range-requests-per-minute`, default `1800` rpm) in `RateLimitFilter` and `SdgProperties`.
+  - Bundled `@duckdb/duckdb-wasm` (`duckdb-eh.wasm` + `duckdb-browser-eh.worker.js` via Vite `?url` emits with zero `.wasm` blobs committed to git and zero `blob:` or CDN bundle fetches) in a sandboxed Worker (`autoinstall_known_extensions=false`, `autoload_known_extensions=false`, `enable_external_access=false`, `memory_limit='512MB'`, 15-second query watchdog, 2-minute idle termination, 200-row paged cursors) backed by a 64 MB in-Worker LRU `rangeBlockCache` with 1 MB coalescing block reads.
+  - Ported bit-identical WebCrypto CKS20 Discrete Gaussian sampling, `JointExpQuantiles` PAVA, and `ZcdpBudgetLedger` to `browserCks20` and `browserProfiler` for 0-byte-upload browser CSV/Parquet profiling (`CLIENT_SELF_ATTESTED_ZCDP` / `NON_DP_SUMMARY` import), and added the lazy-loaded CodeMirror SQL `SqlWorkbenchDrawer` with `"Promote Metric to Quality Gate"` mapping directly to `AssertionConfig` and `ROW_PREDICATE` rules.
+- **Serverless `LocalSliceVendor` & Offline CLI Vending (`sdg-core`, `sdg-exporters`, `sdg-server`, `sdg-cli`):**
+  - Added stateless, zero-JDBC `LocalSliceVendor` with warm `ProjectSnapshot` caching keyed by `(workspaceDir, configSha256, schemaHash)`, `LocalSliceFormatter` for in-memory SQL/CSV rendering, and `VendingExecutionHelper` delegation on the server.
+  - Updated `sdg vend` (`VendCommand`) with optional `-p/--project` in local offline mode (defaulting to `./sdg-project.yaml` via `LocalSliceVendor` when `SDG_URL` and `--server-url` are unset) and extended GraalVM `reflect-config.json` and `NativeReflectConfigCoverageTest` for all new DTOs.
+- **`stdio`-Jailed `sdg mcp`, Studio `⌘K /rule` Compiler & `sdg diff --fix` (`sdg-core`, `sdg-server`, `sdg-cli`, `sdg-ui`, `action.yml`):**
+  - Added deterministic `RuleNlCompiler` in `sdg-core` grounding natural-language rule prompts against `SchemaModel` and `ProjectConfigRuleValidator` (with zero LLM calls during runtime row generation, and optional SSRF-guarded `SDG_RULE_COMPILER_ENDPOINT` assist in `StudioFeaturesService`).
+  - Added `sdg mcp` (`McpCommand`) running a `stdio`-jailed JSON-RPC 2.0 server (`System.out` redirected to `System.err`, 4 MB line cap, notification ignore, `McpWorkspaceJail` validating both CLI paths and config-embedded `ddlFiles`, zero JDBC, zero `.env`/`SecretResolver` access) exposing four allowlisted tools: `inspect_schema`, `compile_rule`, `validate`, and `vend_slice`.
+  - Added `POST /api/v1/projects/{project}/rules/compile` (`StudioFeaturesV1Controller`, `RuleCompileHelper`) and `⌘K /rule` NL-to-YAML compilation in `CommandPaletteModal` opening `RuleCompileDiffModal` for side-by-side Visual summary and line-by-line YAML diff review before applying to draft config.
+  - Added `sdg diff --fix`, `--write`, and `--patch-out` backed by `SchemaDriftHealer`, and added `auto-pr`, `auto-pr-branch`, `auto-pr-base`, `fix-applied`, and `fix-pr-url` to `action.yml` running before `exit "$GATE_EXIT"` with branch validation and fork `403` fallback.
+- **Unified Test Packages & OIDC Trusted Publishing Readiness (`sdg-junit5`, `sdg-spring-boot-starter`, `sdg-test-ts`, `pytest-sdg`, `.github/workflows`):**
+  - Added zero-Spring `sdg-junit5` (`@SdgSlice`, `SdgSliceExtension`, `VendingLease`, `SdgSliceData`, `SdgAssertions`), dual-mode `@sdg-studio/test` (`vendSlice`, `createPlaywrightSdgFixture`, `useSdgSlice`, `expectSdgSliceValid`), and `pytest-sdg` (`sdg` / `sdg_slice` fixture, `@pytest.mark.sdg`, `assert_sdg_slice`) defaulting to offline local vending and switching to server checkout/release when `SDG_URL` is set, plus optional `projectFile` local fallback in `SdgVendExtension`.
+  - Isolated Maven Central publishing plugins into the opt-in `-Ppublish` profile in `pom.xml` and added `.github/workflows/publish-packages.yml` for npm OIDC provenance, PyPI Trusted Publishing, and Maven Central dry-run and tag-gated verification.
+- **Code Hygiene Ratchet (`8 → 4`) & `0.9.0` Version Sync (`sdg-core`, `sdg-server`, `sdg-sdk-ts`, `scripts`):**
+  - Extracted `SchemaDriftHealer.java` from `SchemaDriftAnalyzer.java`, `WebhookDeliveryDispatcher.java` from `WebhookService.java`, `WorkspaceArchiveHelper.java` and `WorkspaceMirrorSync.java` from `JdbcWorkspaceStore.java`, and split `sdg-sdk-ts/src/index.ts` into `errors.ts`, `types.ts`, `webhook.ts`, `client.ts`, and `index.ts` using ESM `.js` specifiers.
+  - Added `sdg-junit5/src/main/java`, `sdg-test-ts/src`, and `pytest-sdg/pytest_sdg` to `scripts/code-hygiene-baseline.json`, ratcheting `ratchetBaseline` from `8` down to `4` entries (`0` UI files remaining), and updated `scripts/check-version-sync.mjs` to enforce `0.9.0` across all 19 release manifests (23 targets).
+
 ## [0.8.0] - 2026-12-26
 
 ### Added & Changed
@@ -235,7 +258,8 @@ Initial open-source SemVer baseline of **SDG Studio** (Apache License 2.0) — a
 - **Sandboxed SpEL, SQL & Vault Guards:** Bounded 1,024-entry SpEL compilation cache inside `SimpleEvaluationContext.forReadOnlyDataBinding()`; `SqlSafetyGuard` blocks `\'`, `$$`, `#`, and `SELECT` subqueries; `SecretReferenceResolver` confines `file:` via `toRealPath()`, allowlists `env:` prefixes, and rejects encoded traversal/query tokens in Vault paths.
 - **Static Analysis, Coverage & Supply-Chain Gates:** `maven-enforcer-plugin`, `spotbugs-maven-plugin`, script-only Maven Wrapper (`./mvnw`), ArchUnit bytecode boundary rules, per-module & per-package JaCoCo Line+Branch gates, optional PITest mutation profile (`-Pmutation`), strict Biome & TypeScript checks, full-UI Vitest coverage, least-privilege SHA-pinned GitHub Actions, Trivy `CRITICAL` image gates, CodeQL SAST, CycloneDX SBOMs, and keyless Sigstore provenance & SBOM attestations.
 
-[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/cosmicbluedot/sdg-studio/compare/v0.5.0...v0.6.0

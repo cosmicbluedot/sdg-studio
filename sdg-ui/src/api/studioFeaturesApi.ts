@@ -1,4 +1,6 @@
 import type {
+  CompileRuleRequest,
+  CompileRuleResponse,
   LivePreviewRequest,
   LivePreviewResult,
   LiveViewsIntrospectRequest,
@@ -21,6 +23,8 @@ import type {
 import { buildApiPath, request } from './http';
 
 export type {
+  CompileRuleRequest,
+  CompileRuleResponse,
   MicroPreviewRequest,
   MicroPreviewResult,
   PlanShardsRequest,
@@ -91,6 +95,14 @@ export const studioFeaturesApi = {
 
   applyTargetSchema: (project: string, req: TargetSchemaApplyRequest, signal?: AbortSignal): Promise<ProvisionResult> =>
     request<ProvisionResult>(buildApiPath('/api/v1/projects/{project}/target-schema/apply', { project }), {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(req),
+      signal,
+    }),
+
+  compileRule: (project: string, req: CompileRuleRequest, signal?: AbortSignal): Promise<CompileRuleResponse> =>
+    request<CompileRuleResponse>(buildApiPath('/api/v1/projects/{project}/rules/compile', { project }), {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(req),

@@ -1,0 +1,57 @@
+name: junit5-local-test
+dialect: GENERIC
+seed: 2026
+defaultRows: 4
+edgeCaseRate: 0.0
+
+ddlFiles:
+  - schema.sql
+
+tables:
+  customers:
+    mode: GENERATE
+    rows: 3
+    columns:
+      customer_code:
+        type: PATTERN
+        mask: "CUST-#####"
+      tier:
+        type: CODE_SET
+        values:
+          - value: BRONZE
+            weight: 1
+          - value: SILVER
+            weight: 1
+          - value: GOLD
+            weight: 1
+      email:
+        type: PATTERN
+        mask: "user-######@example.test"
+
+  orders:
+    mode: GENERATE
+    parentTable: customers
+    minPerParent: 1
+    maxPerParent: 2
+    columns:
+      total_amount:
+        type: RANGE
+        min: 10.00
+        max: 250.00
+        scale: 2
+
+  order_items:
+    mode: GENERATE
+    parentTable: orders
+    minPerParent: 1
+    maxPerParent: 2
+    columns:
+      quantity:
+        type: RANGE
+        min: 1
+        max: 5
+      unit_price:
+        type: RANGE
+        min: 5.00
+        max: 50.00
+        scale: 2

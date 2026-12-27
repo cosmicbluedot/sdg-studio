@@ -1,4 +1,5 @@
 import type { ChaosManifest } from './chaosAndPackTypes';
+import type { PrivacyProfileEnvelope } from './privacyTypes';
 import type { ProjectConfig } from './rulesTypes';
 import type { DialectType, ExportFormat, TableMode, ValidationIssue } from './schemaTypes';
 
@@ -503,6 +504,7 @@ export interface StatisticalProfile {
   tables: TableStatProfile[];
   piiFindings: PiiFinding[];
   notes: string[];
+  privacyEnvelope?: PrivacyProfileEnvelope | null;
 }
 
 export interface ProfileApplyOptions {

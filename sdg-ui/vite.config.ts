@@ -63,6 +63,11 @@ export default defineConfig({
               priority: 10,
               test: /\/node_modules\/(@xyflow\/(react|system)|d3-)/,
             },
+            {
+              name: 'vendor-duckdb',
+              priority: 10,
+              test: /\/node_modules\/(@duckdb\/|apache-arrow\/)/,
+            },
           ],
         },
       },

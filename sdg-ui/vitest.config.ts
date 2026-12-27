@@ -13,7 +13,14 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/generated/**', 'src/test/**', 'src/main.tsx', '**/*.test.*', '**/*.d.ts'],
+      exclude: [
+        'src/generated/**',
+        'src/test/**',
+        'src/main.tsx',
+        'src/wasm/duckdbWorkerClient.ts',
+        '**/*.test.*',
+        '**/*.d.ts',
+      ],
       reporter: ['text', 'json-summary'],
       thresholds: {
         // Honest full-UI regression floor across all of src/ (components + logic)
@@ -33,6 +40,11 @@ export default defineConfig({
           functions: 90,
         },
         'src/utils/**/*.ts': {
+          lines: 90,
+          branches: 80,
+          functions: 90,
+        },
+        'src/wasm/**/*.ts': {
           lines: 90,
           branches: 80,
           functions: 90,

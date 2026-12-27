@@ -380,6 +380,28 @@ class FilesystemAndJdbcStoresParityTest {
             assertThat(wsStore.exists("migrated-local")).isTrue();
             assertThat(wsStore.fileExists("migrated-local", "schema.sql")).isTrue();
 
+            // Mirror sync fingerprints both sdg_projects.version and sdg_project_files[file_path, content_hash],
+            // updating on writeFile without a config version bump and pruning deleted files on re-sync.
+            Path mirrorDir = wsStore.resolveLocalWorkspaceDir("migrated-local");
+            assertThat(Files.readString(mirrorDir.resolve("schema.sql"))).contains("CREATE TABLE m");
+
+            wsStore.writeFile("migrated-local", "schema.sql", "CREATE TABLE m (id INT, note VARCHAR(32));");
+            mirrorDir = wsStore.resolveLocalWorkspaceDir("migrated-local");
+            assertThat(Files.readString(mirrorDir.resolve("schema.sql"))).contains("note VARCHAR(32)");
+
+            Path staleMarker = mirrorDir.resolve("stale-removed.sql");
+            Files.writeString(staleMarker, "stale", StandardCharsets.UTF_8);
+            wsStore.writeFile("migrated-local", "extra.csv", "id\n1\n");
+            wsStore.resolveLocalWorkspaceDir("migrated-local");
+            assertThat(mirrorDir.resolve("extra.csv")).isRegularFile();
+
+            JdbcClient.create(backend.managedDataSource())
+                    .sql("DELETE FROM sdg_project_files WHERE project_name = 'migrated-local' AND file_path = 'extra.csv'")
+                    .update();
+            wsStore.resolveLocalWorkspaceDir("migrated-local");
+            assertThat(mirrorDir.resolve("extra.csv")).doesNotExist();
+            assertThat(staleMarker).doesNotExist();
+
             wsStore.deleteWorkspace("db-renamed");
             assertThat(wsStore.exists("db-renamed")).isFalse();
         }

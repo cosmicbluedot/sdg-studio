@@ -46,15 +46,21 @@ jobs:
           npm run build
           npm run check:budget
 
-      - name: Build & test TypeScript SDK
+      - name: Build, test & pack-check TypeScript SDK and @sdg-studio/test
         run: |
           ./sdg-ui/node_modules/.bin/tsc -p sdg-sdk-ts/tsconfig.json
           node --test sdg-sdk-ts/test/*.test.mjs
+          ./sdg-ui/node_modules/.bin/tsc -p sdg-test-ts/tsconfig.json
+          node --test sdg-test-ts/test/*.test.mjs
+          (cd sdg-sdk-ts && npm pack --dry-run)
+          (cd sdg-test-ts && npm pack --dry-run)
 
-      - name: Test Python SDK & validate JSON Schema
+      - name: Test Python SDK, pytest-sdg & validate JSON Schema
         run: |
-          python3 -m py_compile sdg-sdk-python/sdg_client/__init__.py sdg-sdk-python/sdg_client/client.py
+          python3 -m py_compile sdg-sdk-python/sdg_client/*.py pytest-sdg/pytest_sdg/*.py
           PYTHONPATH=sdg-sdk-python python3 -m unittest discover -s sdg-sdk-python/tests -v
+          python3 -m pip install --quiet pytest
+          PYTHONPATH=sdg-sdk-python:pytest-sdg pytest pytest-sdg/tests -v
           python3 -m json.tool sdg-project.schema.json > /dev/null
 
       - name: Set up JDK 25

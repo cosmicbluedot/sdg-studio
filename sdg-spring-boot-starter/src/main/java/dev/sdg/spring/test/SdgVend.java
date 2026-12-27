@@ -16,11 +16,33 @@ import java.lang.annotation.*;
 @ExtendWith(SdgVendExtension.class)
 public @interface SdgVend {
 
-    /** Project name on the SDG Studio server. */
-    String project();
+    /** Project name on the SDG Studio server (required when using HTTP mode). */
+    String project() default "";
 
-    /** Saved vending scenario slug within the project. */
-    String scenario();
+    /** Saved vending scenario slug within the project (required when using HTTP mode). */
+    String scenario() default "";
+
+    /**
+     * Optional local project YAML path or {@code classpath:...} resource used as an offline
+     * {@code LocalSliceVendor} fallback when {@code serverUrl}, {@code -Dsdg.server.url}, and
+     * {@code SDG_URL} are all unset.
+     */
+    String projectFile() default "";
+
+    /** Number of rows per root table when vending locally via {@link #projectFile()}. */
+    int rows() default 1;
+
+    /** Optional seed override when vending locally ({@link Long#MIN_VALUE} = project default). */
+    long seed() default Long.MIN_VALUE;
+
+    /** Optional subset of tables when vending locally via {@link #projectFile()}. */
+    String[] tables() default {};
+
+    /** Whether to include child tables when {@link #tables()} is non-empty. */
+    boolean includeChildren() default true;
+
+    /** Output format ({@code JSON}, {@code SQL}, or {@code CSV}) when vending locally. */
+    String format() default "JSON";
 
     /**
      * Base URL of the SDG Studio server (falls back to system property {@code sdg.server.url}

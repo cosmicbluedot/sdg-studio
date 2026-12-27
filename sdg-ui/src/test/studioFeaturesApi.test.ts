@@ -215,6 +215,34 @@ describe('studioFeaturesApi', () => {
     const pq = await api.previewParquetArtifact('run-1', 'orders.parquet', 100);
     expect(pq.codec).toBe('SNAPPY');
     expect(fetchMock.mock.calls[2][0]).toBe('/api/v1/runs/run-1/parquet-preview?file=orders.parquet&limit=100');
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        matched: true,
+        summary: 'Set ORDERS.AMOUNT min=10 max=500',
+        ruleKind: 'COLUMN_RULE',
+        targetTable: 'CORE.ORDERS',
+        targetColumns: ['AMOUNT'],
+        candidateConfig: {
+          name: 'shop',
+          dialect: 'POSTGRESQL',
+          seed: 42,
+          defaultRows: 100,
+          edgeCaseRate: 0,
+          chunkCommitSize: 1000,
+          ddlFiles: [],
+          tables: {},
+        },
+        candidateYaml: 'name: shop\n',
+        patchYaml: 'tables: {}\n',
+        issues: [],
+        confidence: 0.9,
+        warnings: [],
+      })
+    );
+    const compiled = await api.compileRule('shop', { prompt: 'orders.amount between 10 and 500' });
+    expect(compiled.matched).toBe(true);
+    expect(fetchMock.mock.calls[3][0]).toBe('/api/v1/projects/shop/rules/compile');
   });
 });
 

@@ -6,7 +6,7 @@ Synthetic Data Generator (**SDG Studio**) is engineered for enterprise Dev/QA en
 
 | Version | Supported |
 |---|---|
-| `0.8.x` (current release) | Yes — actively receives security fixes |
+| `0.9.x` (current release) | Yes — actively receives security fixes |
 
 ---
 

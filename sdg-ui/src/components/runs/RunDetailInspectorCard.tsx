@@ -21,6 +21,7 @@ export interface RunDetailInspectorCardProps {
   throughputSamples?: readonly number[];
   onCancelRun: (runId: string) => void;
   onInspectArtifact: (runId: string, path: string) => void;
+  onOpenSqlWorkbench?: (runId: string, path: string) => void;
   onRollback: (run: RunStatusResponse) => void;
   onOpenColumnInspector?: (table: string, column: string) => void;
 }
@@ -36,6 +37,7 @@ export function RunDetailInspectorCard({
   throughputSamples,
   onCancelRun,
   onInspectArtifact,
+  onOpenSqlWorkbench,
   onRollback,
   onOpenColumnInspector,
 }: RunDetailInspectorCardProps) {
@@ -260,6 +262,7 @@ export function RunDetailInspectorCard({
                 run={selectedRun}
                 previewLoadingPath={previewLoadingPath}
                 onInspectArtifact={onInspectArtifact}
+                onOpenSqlWorkbench={onOpenSqlWorkbench}
               />
             </Tabs.Panel>
 

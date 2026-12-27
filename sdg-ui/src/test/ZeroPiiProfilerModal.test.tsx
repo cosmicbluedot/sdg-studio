@@ -240,12 +240,33 @@ describe('ZeroPiiProfilerModal', () => {
 
     // Reset back to source tabs
     await user.click(screen.getByRole('button', { name: /Profile another source/i }));
-    expect(await screen.findByRole('tab', { name: /Upload CSV/i })).toBeVisible();
+    expect(await screen.findByRole('tab', { name: /Local CSV \/ Parquet/i })).toBeVisible();
   });
 
-  it('profiles an uploaded CSV file with privacy guardrails', async () => {
+  it('profiles local CSV/Parquet 100% in-browser with 0 bytes uploaded when WebAssembly is available', async () => {
     const user = userEvent.setup();
-    const csvSpy = vi.spyOn(api, 'profileCsvZeroPii').mockResolvedValue(SAMPLE_PROFILE_RESPONSE);
+    const wasmProfile = {
+      ...SAMPLE_PROFILE_RESPONSE.profile,
+      sourceKind: 'BROWSER_WASM',
+      privacyEnvelope: {
+        trustTier: 'CLIENT_SELF_ATTESTED_ZCDP' as const,
+        algorithmVersion: 'zcdp-cks20-v1',
+        zcdpReceipt: {
+          rhoTotal: 0.0675,
+          rhoSpent: 0.05,
+          delta: 1e-6,
+          effectiveEpsilon: 1.71,
+          queryCount: 8,
+          mechanism: 'CKS20_DISCRETE_GAUSSIAN+JOINT_EXP_QUANTILES',
+        },
+      },
+    };
+    const browserMod = await import('../wasm/browserProfiler');
+    const browserSpy = vi.spyOn(browserMod, 'profileFilesInBrowser').mockResolvedValue(wasmProfile);
+    const importSpy = vi
+      .spyOn(api, 'importStatisticalProfile')
+      .mockResolvedValue({ ...SAMPLE_PROFILE_RESPONSE, profile: wasmProfile });
+    const serverCsvSpy = vi.spyOn(api, 'profileCsvZeroPii');
 
     render(
       <MantineProvider env="test">
@@ -262,32 +283,77 @@ describe('ZeroPiiProfilerModal', () => {
       </MantineProvider>
     );
 
+    expect(screen.getAllByText('100% In-Browser · 0 Bytes Uploaded').length).toBeGreaterThanOrEqual(1);
+
     // Toggle Differential Privacy switch off and back on inside ProfilerPrivacyControls
-    const csvPanel = screen.getByRole('tabpanel', { name: /Upload CSV/i });
+    const csvPanel = screen.getByRole('tabpanel', { name: /Local CSV \/ Parquet/i });
     const dpSwitch = within(csvPanel).getByLabelText(/Enable Differential Privacy/i);
     await user.click(dpSwitch);
     expect(dpSwitch).not.toBeChecked();
     await user.click(dpSwitch);
     expect(dpSwitch).toBeChecked();
 
-    // Upload CSV file via hidden input inside Mantine FileInput
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
-    const csvFile = new File(['ORDER_ID,TOTAL_AMOUNT\n1,42.50\n'], 'orders.csv', { type: 'text/csv' });
-    await user.upload(fileInput, csvFile);
+    const pqFile = new File([new Uint8Array([0x50, 0x41, 0x52, 0x31])], 'orders.parquet', {
+      type: 'application/octet-stream',
+    });
+    await user.upload(fileInput, pqFile);
 
-    await user.click(screen.getByRole('button', { name: /Profile CSV \(Zero Raw Storage\)/i }));
+    await user.click(screen.getByRole('button', { name: /Profile Locally \(0 Bytes Uploaded\)/i }));
 
-    await waitFor(() =>
-      expect(csvSpy).toHaveBeenCalledWith(
-        'shop',
-        [csvFile],
-        expect.objectContaining({ differentialPrivacyEnabled: true, kAnonymityThreshold: 5 }),
-        expect.objectContaining({ applyCurves: true }),
-        null,
-        BASE_CONFIG,
-        expect.any(AbortSignal)
-      )
+    await waitFor(() => expect(browserSpy).toHaveBeenCalledTimes(1));
+    expect(serverCsvSpy).not.toHaveBeenCalled();
+    expect(importSpy).toHaveBeenCalledWith(
+      'shop',
+      expect.objectContaining({
+        profile: expect.objectContaining({ sourceKind: 'BROWSER_WASM' }),
+      }),
+      expect.any(AbortSignal)
     );
-    expect(await screen.findByText('Zero raw rows stored')).toBeVisible();
+    expect(await screen.findByText('CLIENT_SELF_ATTESTED_ZCDP')).toBeVisible();
+  });
+
+  it('falls back to server-side CSV profiling when WebAssembly is unavailable', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal('WebAssembly', undefined);
+    const csvSpy = vi.spyOn(api, 'profileCsvZeroPii').mockResolvedValue(SAMPLE_PROFILE_RESPONSE);
+
+    try {
+      render(
+        <MantineProvider env="test">
+          <ZeroPiiProfilerModal
+            opened
+            workspace="shop"
+            dataSources={DATA_SOURCES}
+            tables={TABLES}
+            config={BASE_CONFIG}
+            canEdit
+            onApplyDraft={vi.fn()}
+            onClose={vi.fn()}
+          />
+        </MantineProvider>
+      );
+
+      const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+      const csvFile = new File(['ORDER_ID,TOTAL_AMOUNT\n1,42.50\n'], 'orders.csv', { type: 'text/csv' });
+      await user.upload(fileInput, csvFile);
+
+      await user.click(screen.getByRole('button', { name: /Profile CSV on Server \(No Raw Storage\)/i }));
+
+      await waitFor(() =>
+        expect(csvSpy).toHaveBeenCalledWith(
+          'shop',
+          [csvFile],
+          expect.objectContaining({ differentialPrivacyEnabled: true, kAnonymityThreshold: 5 }),
+          expect.objectContaining({ applyCurves: true }),
+          null,
+          BASE_CONFIG,
+          expect.any(AbortSignal)
+        )
+      );
+      expect(await screen.findByText('Zero raw rows stored')).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

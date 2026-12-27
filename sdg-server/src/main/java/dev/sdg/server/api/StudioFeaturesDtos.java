@@ -215,4 +215,29 @@ public final class StudioFeaturesDtos {
             String helmValuesYaml,
             List<String> warnings
     ) {}
+
+    /** Request body for {@code POST /api/v1/projects/{project}/rules/compile}. */
+    public record CompileRuleRequest(
+            @NotBlank(message = "must not be blank")
+            @Size(max = 2000, message = "must be at most 2000 characters")
+            String prompt,
+            @Size(max = 256, message = "must be at most 256 characters")
+            String tableHint,
+            ProjectConfig draftConfig
+    ) {}
+
+    /** Response payload for {@code POST /api/v1/projects/{project}/rules/compile}. */
+    public record CompileRuleResponse(
+            boolean matched,
+            String summary,
+            String ruleKind,
+            String targetTable,
+            List<String> targetColumns,
+            ProjectConfig candidateConfig,
+            String candidateYaml,
+            String patchYaml,
+            List<dev.sdg.core.config.ValidationIssue> issues,
+            double confidence,
+            List<String> warnings
+    ) {}
 }

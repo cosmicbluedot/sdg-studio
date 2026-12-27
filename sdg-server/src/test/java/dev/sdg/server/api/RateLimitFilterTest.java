@@ -68,4 +68,64 @@ class RateLimitFilterTest {
             }
         }
     }
+
+    @Test
+    void routesRangeAndHeadRequestsOnRunFilesIntoIsolatedRangeBucket() throws Exception {
+        SdgProperties defaultProps = new SdgProperties(
+                null, null, null, null, null, null,
+                true, true, false, true, List.of(), 4, 120, "filesystem",
+                null, new SdgProperties.AuthProperties("none", null),
+                new SdgProperties.RateLimitProperties(true, 1, 2)
+        );
+        assertThat(defaultProps.rateLimit().rangeRequestsPerMinute()).isEqualTo(1800);
+
+        SdgProperties props = new SdgProperties(
+                null, null, null, null, null, null,
+                true, true, false, true, List.of(), 4, 120, "filesystem",
+                null, new SdgProperties.AuthProperties("none", null),
+                new SdgProperties.RateLimitProperties(true, 1, 2, 4)
+        );
+        RateLimitFilter filter = new RateLimitFilter(props);
+
+        // Exhaust general "api:" bucket (1 rpm) on a plain GET without Range header
+        MockHttpServletRequest apiReq = new MockHttpServletRequest("GET", "/api/v1/runs/run-1/files/data.parquet");
+        apiReq.addHeader("X-SDG-API-Key", "sdg_pat_duckdb");
+        MockHttpServletResponse apiRes = new MockHttpServletResponse();
+        filter.doFilter(apiReq, apiRes, new MockFilterChain());
+        assertThat(apiRes.getStatus()).isEqualTo(200);
+        assertThat(apiRes.getHeader("X-RateLimit-Limit")).isEqualTo("1");
+
+        // Second plain GET without Range fails with 429 on "api:" bucket
+        MockHttpServletRequest apiBlocked = new MockHttpServletRequest("GET", "/api/v1/runs/run-1/files/data.parquet");
+        apiBlocked.addHeader("X-SDG-API-Key", "sdg_pat_duckdb");
+        MockHttpServletResponse apiBlockedRes = new MockHttpServletResponse();
+        filter.doFilter(apiBlocked, apiBlockedRes, new MockFilterChain());
+        assertThat(apiBlockedRes.getStatus()).isEqualTo(429);
+
+        // Dedicated "range:" bucket (limit=4) still serves HEAD and GET+Range on /api/v1/runs/*/files/**
+        MockHttpServletRequest headReq = new MockHttpServletRequest("HEAD", "/api/v1/runs/run-1/files/data.parquet");
+        headReq.addHeader("X-SDG-API-Key", "sdg_pat_duckdb");
+        MockHttpServletResponse headRes = new MockHttpServletResponse();
+        filter.doFilter(headReq, headRes, new MockFilterChain());
+        assertThat(headRes.getStatus()).isEqualTo(200);
+        assertThat(headRes.getHeader("X-RateLimit-Limit")).isEqualTo("4");
+
+        for (int i = 0; i < 3; i++) {
+            MockHttpServletRequest rangeReq = new MockHttpServletRequest("GET", "/api/v1/runs/run-1/files/sub/data.parquet");
+            rangeReq.addHeader("X-SDG-API-Key", "sdg_pat_duckdb");
+            rangeReq.addHeader("Range", "bytes=0-15");
+            MockHttpServletResponse rangeRes = new MockHttpServletResponse();
+            filter.doFilter(rangeReq, rangeRes, new MockFilterChain());
+            assertThat(rangeRes.getStatus()).isEqualTo(200);
+            assertThat(rangeRes.getHeader("X-RateLimit-Limit")).isEqualTo("4");
+        }
+
+        // 5th range request exceeds range bucket limit=4
+        MockHttpServletRequest overRange = new MockHttpServletRequest("GET", "/api/v1/runs/run-1/files/data.parquet");
+        overRange.addHeader("X-SDG-API-Key", "sdg_pat_duckdb");
+        overRange.addHeader("Range", "bytes=16-31");
+        MockHttpServletResponse overRangeRes = new MockHttpServletResponse();
+        filter.doFilter(overRange, overRangeRes, new MockFilterChain());
+        assertThat(overRangeRes.getStatus()).isEqualTo(429);
+    }
 }

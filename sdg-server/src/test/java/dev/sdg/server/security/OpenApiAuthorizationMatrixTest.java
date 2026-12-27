@@ -52,11 +52,13 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -502,6 +504,14 @@ class OpenApiAuthorizationMatrixTest {
                             () -> post("/api/v1/projects/" + SEEDED_PROJECT + "/runs/plan-shards")
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content("{\"mode\":\"COMPONENT\",\"shardCount\":2}")
+                    ),
+                    new RoleMatrixRow(
+                            "POST /api/v1/projects/{project}/rules/compile (all 5 roles)",
+                            matrix(AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200,
+                                    AccessExpectation.ALLOW_200, AccessExpectation.ALLOW_200),
+                            () -> post("/api/v1/projects/" + SEEDED_PROJECT + "/rules/compile")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"prompt\":\"rate must be between 0.05 and 0.15\"}")
                     )
             );
 
@@ -636,6 +646,48 @@ class OpenApiAuthorizationMatrixTest {
                         .andExpect(jsonPath("$.runId").value(pqRunId))
                         .andExpect(jsonPath("$.schema").isArray());
             }
+
+            // 8. Verify HEAD and Range GET on /api/v1/runs/{runId}/files/** enforce auth (401) and cross-project tenant isolation (403)
+            String fileUrl = "/api/v1/runs/" + pqRunId + "/files/" + pqFile;
+            mvc.perform(head(fileUrl)).andExpect(status().isUnauthorized());
+            mvc.perform(get(fileUrl).header(HttpHeaders.RANGE, "bytes=0-15")).andExpect(status().isUnauthorized());
+
+            for (Persona persona : Persona.values()) {
+                mvc.perform(head(fileUrl)
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(persona)))
+                        .andExpect(status().isOk())
+                        .andExpect(header().string(HttpHeaders.ACCEPT_RANGES, "bytes"))
+                        .andExpect(header().exists(HttpHeaders.ETAG));
+                mvc.perform(get(fileUrl)
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(persona))
+                                .header(HttpHeaders.RANGE, "bytes=0-7"))
+                        .andExpect(status().isPartialContent())
+                        .andExpect(header().string(HttpHeaders.CONTENT_RANGE, containsString("bytes 0-7/")));
+            }
+
+            MvcResult otherStart = mvc.perform(post("/api/v1/projects/ecommerce-postgres/runs")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(Persona.APP_ADMIN))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"formats\":[\"SQL\"]}"))
+                    .andExpect(status().isAccepted())
+                    .andReturn();
+            String otherRunId = MAPPER.readTree(otherStart.getResponse().getContentAsString()).get("runId").asString();
+            createdRunIds.add(otherRunId);
+            awaitRunTerminal(otherRunId, "Bearer " + bearerTokens.get(Persona.APP_ADMIN));
+            String otherRunJson = mvc.perform(get("/api/v1/runs/" + otherRunId)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(Persona.APP_ADMIN)))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            String otherFile = MAPPER.readTree(otherRunJson).path("exportedFiles").get(0).asString();
+            String otherFileUrl = "/api/v1/runs/" + otherRunId + "/files/" + otherFile;
+
+            mvc.perform(head(otherFileUrl)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(Persona.VIEWER)))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get(otherFileUrl)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerTokens.get(Persona.VIEWER))
+                            .header(HttpHeaders.RANGE, "bytes=0-7"))
+                    .andExpect(status().isForbidden());
         } finally {
             // Clean up created webhooks and wait for async generation runs to settle before @TempDir cleanup
             String adminBearer = "Bearer " + bearerTokens.get(Persona.APP_ADMIN);

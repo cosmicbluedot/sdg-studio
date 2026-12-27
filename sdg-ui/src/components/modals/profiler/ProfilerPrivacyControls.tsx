@@ -50,6 +50,8 @@ export function ProfilerPrivacyControls({ privacy, onChange }: ProfilerPrivacyCo
                 max={10}
                 step={0.5}
                 aria-label="Differential privacy epsilon"
+                thumbLabel="Privacy budget epsilon"
+                thumbProps={{ 'aria-label': 'Privacy budget epsilon' }}
                 value={privacy.epsilon ?? 2.0}
                 onChange={(v) => onChange((p) => ({ ...p, epsilon: v }))}
                 marks={[

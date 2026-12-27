@@ -43,6 +43,14 @@ final class PlatformOpenApiStudioPaths {
                         "400", mergeProblem(problemRef, "Invalid shard planning configuration"),
                         "422", mergeProblem(problemRef, "Validation error"))
         )));
+        paths.put(base + "/rules/compile", Map.of("post", operation(
+                "Compile a natural-language rule prompt into a schema-grounded YAML patch and validated draft config",
+                proj, jsonBody("CompileRuleRequest", true),
+                Map.of("200", jsonResp("Compiled rule patch and validation diagnostics", ref("CompileRuleResponse")),
+                        "400", mergeProblem(problemRef, "Invalid rule compilation request"),
+                        "403", mergeProblem(problemRef, "Requires PROJECT_READ or blocked by external assist SSRF guard"),
+                        "422", mergeProblem(problemRef, "Validation error"))
+        )));
         paths.put(base + "/views/analyze", Map.of("post", operation(
                 "Analyze a read-only SQL view or SELECT query, compile synthesis rules, and simulate projected view rows",
                 proj, jsonBody("ViewAnalyzeRequest", true),
@@ -159,6 +167,28 @@ final class PlatformOpenApiStudioPaths {
                         prop("skewRatio", obj(Map.of("type", "number"))),
                         prop("shards", arrayOf(ref("ShardAllocation"))),
                         prop("helmValuesYaml", str()), prop("warnings", arrayOf(str()))
+                )
+        ));
+        s.put("CompileRuleRequest", obj(List.of("prompt"), Map.of(
+                "prompt", str(),
+                "tableHint", nullableStr(),
+                "draftConfig", ref("ProjectConfigDocument")
+        )));
+        s.put("CompileRuleResponse", obj(
+                List.of("matched", "summary", "ruleKind", "targetColumns", "candidateConfig",
+                        "candidateYaml", "patchYaml", "issues", "confidence", "warnings"),
+                Map.ofEntries(
+                        prop("matched", bool()),
+                        prop("summary", str()),
+                        prop("ruleKind", str()),
+                        prop("targetTable", nullableStr()),
+                        prop("targetColumns", arrayOf(str())),
+                        prop("candidateConfig", ref("ProjectConfigDocument")),
+                        prop("candidateYaml", str()),
+                        prop("patchYaml", str()),
+                        prop("issues", arrayOf(ref("ValidationIssue"))),
+                        prop("confidence", obj(Map.of("type", "number"))),
+                        prop("warnings", arrayOf(str()))
                 )
         ));
         s.put("ViewAnalyzeRequest", obj(List.of("viewSql"), Map.of(

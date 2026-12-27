@@ -61,11 +61,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
         String uri = request.getRequestURI();
-        boolean vendingLane = isVendingUri(uri);
-        int limit = vendingLane
-                ? props.rateLimit().vendRequestsPerMinute()
-                : props.rateLimit().requestsPerMinute();
-        String key = (vendingLane ? "vend:" : "api:") + resolveCallerKey(request);
+        boolean rangeLane = isRangeBucketRequest(request, uri);
+        boolean vendingLane = !rangeLane && isVendingUri(uri);
+        int limit = rangeLane
+                ? props.rateLimit().rangeRequestsPerMinute()
+                : (vendingLane
+                        ? props.rateLimit().vendRequestsPerMinute()
+                        : props.rateLimit().requestsPerMinute());
+        String prefix = rangeLane ? "range:" : (vendingLane ? "vend:" : "api:");
+        String key = prefix + resolveCallerKey(request);
 
         long now = System.nanoTime();
         if (buckets.size() > MAX_BUCKETS) {
@@ -94,6 +98,25 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
         filterChain.doFilter(request, response);
+    }
+
+    private static boolean isRangeBucketRequest(HttpServletRequest request, String uri) {
+        if (!isRunFilesUri(uri)) return false;
+        String method = request.getMethod();
+        if ("HEAD".equalsIgnoreCase(method)) return true;
+        if ("GET".equalsIgnoreCase(method)) {
+            String rangeHdr = request.getHeader(HttpHeaders.RANGE);
+            return rangeHdr != null && !rangeHdr.isBlank();
+        }
+        return false;
+    }
+
+    private static boolean isRunFilesUri(String uri) {
+        if (uri == null || !uri.startsWith("/api/v1/runs/")) return false;
+        int filesIdx = uri.indexOf("/files/", "/api/v1/runs/".length());
+        if (filesIdx <= "/api/v1/runs/".length()) return false;
+        String runIdSegment = uri.substring("/api/v1/runs/".length(), filesIdx);
+        return !runIdSegment.isEmpty() && runIdSegment.indexOf('/') < 0;
     }
 
     private static boolean isVendingUri(String uri) {

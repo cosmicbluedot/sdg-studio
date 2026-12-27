@@ -13,11 +13,12 @@
 
     <groupId>dev.sdg</groupId>
     <artifactId>sdg-parent</artifactId>
-    <version>0.8.0</version>
+    <version>0.9.0</version>
     <packaging>pom</packaging>
 
     <name>Synthetic Data Generator (SDG)</name>
     <description>Open-source, constraint-aware synthetic data generator for enterprise relational databases</description>
+    <url>https://github.com/cosmicbluedot/sdg-studio</url>
 
     <licenses>
         <license>
@@ -26,6 +27,19 @@
         </license>
     </licenses>
 
+    <developers>
+        <developer>
+            <name>Vamsi Krishna Kolluri</name>
+            <email>367366240+cosmicbluedot@users.noreply.github.com</email>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/cosmicbluedot/sdg-studio.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com:cosmicbluedot/sdg-studio.git</developerConnection>
+        <url>https://github.com/cosmicbluedot/sdg-studio</url>
+    </scm>
+
     <modules>
         <module>sdg-core</module>
         <module>sdg-exporters</module>
@@ -33,6 +47,7 @@
         <module>sdg-cli</module>
         <module>sdg-server</module>
         <module>sdg-spring-boot-starter</module>
+        <module>sdg-junit5</module>
     </modules>
 
     <properties>
@@ -84,6 +99,11 @@
             <dependency>
                 <groupId>dev.sdg</groupId>
                 <artifactId>sdg-spring-boot-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.sdg</groupId>
+                <artifactId>sdg-junit5</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -287,6 +307,74 @@
             <modules>
                 <module>sdg-it</module>
             </modules>
+        </profile>
+
+        <!-- Opt-in Maven Central publishing profile (sources, javadoc, GPG signing, Central Portal OIDC/token upload) -->
+        <profile>
+            <id>publish</id>
+            <properties>
+                <gpg.skip>false</gpg.skip>
+                <central.skip>false</central.skip>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>attach-sources</id>
+                                <goals>
+                                    <goal>jar-no-fork</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <configuration>
+                            <doclint>none</doclint>
+                            <failOnError>false</failOnError>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <configuration>
+                            <skip>${gpg.skip}</skip>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.7.0</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central</publishingServerId>
+                            <autoPublish>false</autoPublish>
+                            <skipPublishing>${central.skip}</skipPublishing>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
     </profiles>
 </project>

@@ -22,6 +22,7 @@ COPY sdg-exporter-parquet/pom.xml ./sdg-exporter-parquet/pom.xml
 COPY sdg-cli/pom.xml ./sdg-cli/pom.xml
 COPY sdg-server/pom.xml ./sdg-server/pom.xml
 COPY sdg-spring-boot-starter/pom.xml ./sdg-spring-boot-starter/pom.xml
+COPY sdg-junit5/pom.xml ./sdg-junit5/pom.xml
 RUN for attempt in 1 2 3; do \
       mvn -B -Daether.connector.basic.threads=2 dependency:go-offline && break; \
       [ "$attempt" -eq 3 ] && exit 1; \
@@ -36,6 +37,7 @@ COPY sdg-exporter-parquet ./sdg-exporter-parquet
 COPY sdg-cli ./sdg-cli
 COPY sdg-server ./sdg-server
 COPY sdg-spring-boot-starter ./sdg-spring-boot-starter
+COPY sdg-junit5 ./sdg-junit5
 COPY examples ./examples
 COPY sdg-ui/openapi ./sdg-ui/openapi
 COPY spotbugs-exclude.xml ./

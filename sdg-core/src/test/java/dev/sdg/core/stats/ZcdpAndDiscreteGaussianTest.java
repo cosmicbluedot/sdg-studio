@@ -115,13 +115,14 @@ class ZcdpAndDiscreteGaussianTest {
             drawsB[i] = DiscreteGaussianSampler.sample(3.25, rngB);
         }
         assertThat(drawsA).containsExactly(drawsB);
+        assertThat(Arrays.copyOf(drawsA, 8)).containsExactly(-3L, -1L, -3L, -1L, -3L, -1L, -3L, -1L);
 
         // Exact rational API bit-exact check with gamma > 1 and subnormal dyadic rational conversion
         TestByteStreamRng ratA = new TestByteStreamRng(vectorBytes);
         TestByteStreamRng ratB = new TestByteStreamRng(vectorBytes);
         BigInteger x1 = DiscreteGaussianSampler.sampleBigInteger(BigInteger.valueOf(25), BigInteger.valueOf(4), ratA);
         BigInteger x2 = DiscreteGaussianSampler.sampleBigInteger(BigInteger.valueOf(25), BigInteger.valueOf(4), ratB);
-        assertThat(x1).isEqualTo(x2);
+        assertThat(x1).isEqualTo(x2).isEqualTo(BigInteger.valueOf(-3));
 
         assertThat(DiscreteGaussianSampler.sampleBernoulliExp(BigInteger.ZERO, BigInteger.ONE, ratA)).isTrue();
         assertThat(DiscreteGaussianSampler.sampleBernoulliExp(BigInteger.valueOf(7), BigInteger.valueOf(3),
@@ -170,6 +171,11 @@ class ZcdpAndDiscreteGaussianTest {
             double backEps = ZcdpBudgetLedger.epsilonFromRhoDelta(rho, ZcdpBudgetLedger.DEFAULT_DELTA);
             assertThat(backEps).isCloseTo(targetEps, within(1e-9));
         }
+        // Golden zCDP conversion vectors for cross-runtime M3 parity
+        assertThat(ZcdpBudgetLedger.rhoFromEpsilonDelta(2.0, 1e-6))
+                .isCloseTo(0.06757388167314415, within(1e-15));
+        assertThat(ZcdpBudgetLedger.epsilonFromRhoDelta(0.05, 1e-6))
+                .isCloseTo(1.71225813626911, within(1e-14));
 
         ZcdpBudgetLedger ledger = ZcdpBudgetLedger.fromEpsilon(2.0);
         double rhoTotal = ledger.rhoTotal();

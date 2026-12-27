@@ -4,29 +4,25 @@ import dev.sdg.core.config.ProjectConfig;
 import dev.sdg.core.config.ProjectConfigLoader;
 import dev.sdg.core.dialect.DialectType;
 import dev.sdg.core.schema.SchemaModel;
-import dev.sdg.core.schema.TableDef;
 import dev.sdg.server.SdgProperties;
 import dev.sdg.server.WorkspaceService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.json.JsonMapper;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.*;
-import java.util.stream.Stream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
-import java.util.zip.ZipOutputStream;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Enterprise JDBC implementation of {@link WorkspaceStore} using Spring Boot 4's {@link JdbcClient}
@@ -34,34 +30,20 @@ import java.util.zip.ZipOutputStream;
  *
  * <p>Persists project configurations, DDLs, lookup CSVs, schema snapshots, optimistic-locking versions,
  * and immutable revision history in {@code sdg_projects}, {@code sdg_project_files}, and
- * {@code sdg_project_revisions}. Maintains a local working mirror directory for core DDL/CSV readers.</p>
+ * {@code sdg_project_revisions}. Delegates local mirror sync to {@link WorkspaceMirrorSync} and
+ * archive/seeding operations to {@link WorkspaceArchiveHelper}.</p>
  */
 public class JdbcWorkspaceStore implements WorkspaceStore {
 
     private static final Logger log = LoggerFactory.getLogger(JdbcWorkspaceStore.class);
     private static final String PROJECT_YAML = "sdg-project.yaml";
-    private static final String SNAPSHOT_PREFIX = ".sdg-schemas/";
-    private static final int MAX_ZIP_ENTRIES = 500;
-    private static final long MAX_ZIP_UNCOMPRESSED_BYTES = 50L * 1024 * 1024;
-    private static final Set<String> ALLOWED_ZIP_EXTENSIONS = Set.of(
-            ".yaml", ".yml", ".sql", ".ddl", ".csv", ".json", ".txt", ".md"
-    );
-    private static final Set<String> BUILTIN_SAMPLES = Set.of(
-            "banking-db2-zos", "ecommerce-postgres", "orders-sqlserver",
-            "enterprise-multi-db", "live-pg-mysql-multi-db", "enterprise-invariants"
-    );
 
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
-    private final Path mirrorRoot;
     private final Path legacyWorkspacesRoot;
     private final String engineLabel;
+    private final WorkspaceMirrorSync mirrorSync;
     private final ProjectConfigLoader configLoader = new ProjectConfigLoader();
-    private final JsonMapper jsonMapper = JsonMapper.builder()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-            .build();
-
-    private record SchemaSnapshot(DialectType dialect, List<TableDef> tables) {}
 
     public JdbcWorkspaceStore(
             JdbcClient jdbc,
@@ -72,9 +54,10 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
         this.jdbc = jdbc;
         this.tx = tx;
         this.legacyWorkspacesRoot = Path.of(props.workspacesDir()).toAbsolutePath().normalize();
-        this.mirrorRoot = this.legacyWorkspacesRoot.resolve(".db-mirror").normalize();
+        Path mirrorRoot = this.legacyWorkspacesRoot.resolve(".db-mirror").normalize();
         this.engineLabel = engineLabel != null && !engineLabel.isBlank() ? engineLabel : "Relational Database";
-        Files.createDirectories(this.mirrorRoot);
+        Files.createDirectories(mirrorRoot);
+        this.mirrorSync = new WorkspaceMirrorSync(jdbc, mirrorRoot);
     }
 
     @Override
@@ -110,10 +93,11 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
 
     @Override
     public void createWorkspace(String safeName, String initialYaml) throws IOException {
-        createWorkspaceInternal(safeName, initialYaml, BUILTIN_SAMPLES.contains(safeName), "Initial project created", "local-user");
+        createWorkspaceInternal(safeName, initialYaml, WorkspaceArchiveHelper.BUILTIN_SAMPLES.contains(safeName),
+                "Initial project created", "local-user");
     }
 
-    private void createWorkspaceInternal(
+    void createWorkspaceInternal(
             String safeName,
             String initialYaml,
             boolean sample,
@@ -144,10 +128,10 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
                     .param("actor", actor)
                     .update();
 
-            insertRevisionRow(safeName, 1, initialYaml, hash, summary, actor, now);
+            WorkspaceArchiveHelper.insertRevisionRow(jdbc, safeName, 1, initialYaml, hash, summary, actor, now);
         });
 
-        writeMirrorFile(safeName, PROJECT_YAML, initialYaml);
+        mirrorSync.writeMirrorFile(safeName, PROJECT_YAML, initialYaml);
     }
 
     @Override
@@ -158,7 +142,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
             jdbc.sql("DELETE FROM sdg_project_memberships WHERE project_name = :name").param("name", safeName).update();
             jdbc.sql("DELETE FROM sdg_projects WHERE project_name = :name").param("name", safeName).update();
         });
-        deleteMirrorDir(safeName);
+        mirrorSync.deleteMirrorDir(safeName);
     }
 
     @Override
@@ -166,7 +150,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
         if (oldSafeName.equals(newSafeName)) return;
         long now = Instant.now().toEpochMilli();
         String hash = ContentHashing.sha256Hex(updatedYaml);
-        String safeActor = truncate(actor != null ? actor : "system", 128);
+        String safeActor = WorkspaceArchiveHelper.truncate(actor != null ? actor : "system", 128);
         DialectType dialect = extractDialect(updatedYaml);
 
         tx.executeWithoutResult(_ -> {
@@ -179,7 +163,6 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
             int oldVersion = getVersion(oldSafeName);
             int nextVersion = Math.max(1, oldVersion) + 1;
 
-            // Create target parent row first (ANSI-portable across DB2/Oracle/MSSQL/MySQL/Postgres without ON UPDATE CASCADE)
             jdbc.sql("""
                     INSERT INTO sdg_projects
                       (project_name, dialect, config_yaml, content_hash, version, is_sample, created_at, updated_at, updated_by)
@@ -207,14 +190,14 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
             jdbc.sql("UPDATE sdg_api_tokens SET project_scope = :newName WHERE project_scope = :oldName")
                     .param("newName", newSafeName).param("oldName", oldSafeName).update();
 
-            insertRevisionRow(newSafeName, nextVersion, updatedYaml, hash, "Renamed from " + oldSafeName, safeActor, now);
+            WorkspaceArchiveHelper.insertRevisionRow(jdbc, newSafeName, nextVersion, updatedYaml, hash, "Renamed from " + oldSafeName, safeActor, now);
 
             jdbc.sql("DELETE FROM sdg_projects WHERE project_name = :oldName")
                     .param("oldName", oldSafeName).update();
         });
 
-        deleteMirrorDir(oldSafeName);
-        writeMirrorFile(newSafeName, PROJECT_YAML, updatedYaml);
+        mirrorSync.deleteMirrorDir(oldSafeName);
+        mirrorSync.writeMirrorFile(newSafeName, PROJECT_YAML, updatedYaml);
     }
 
     @Override
@@ -239,7 +222,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
             if (path.isBlank()) continue;
             upsertFileRow(targetSafeName, path, kind, content);
             if (!"SCHEMA_SNAPSHOT".equals(kind)) {
-                writeMirrorFile(targetSafeName, path, content);
+                mirrorSync.writeMirrorFile(targetSafeName, path, content);
             }
         }
     }
@@ -265,9 +248,9 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
         long now = Instant.now().toEpochMilli();
         String hash = ContentHashing.sha256Hex(yamlContent);
         String effectiveSummary = (changeSummary != null && !changeSummary.isBlank())
-                ? truncate(changeSummary, 255) : "Updated configuration";
+                ? WorkspaceArchiveHelper.truncate(changeSummary, 255) : "Updated configuration";
         String effectiveActor = (actor != null && !actor.isBlank())
-                ? truncate(actor, 128) : "local-user";
+                ? WorkspaceArchiveHelper.truncate(actor, 128) : "local-user";
 
         Integer newVersion = tx.execute(_ -> {
             Optional<Integer> currentOpt = jdbc.sql("SELECT version FROM sdg_projects WHERE project_name = :name")
@@ -286,12 +269,12 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
                         .param("dialect", dialect.name())
                         .param("yaml", yamlContent)
                         .param("hash", hash)
-                        .param("sample", BUILTIN_SAMPLES.contains(safeName))
+                        .param("sample", WorkspaceArchiveHelper.BUILTIN_SAMPLES.contains(safeName))
                         .param("createdAt", now)
                         .param("updatedAt", now)
                         .param("actor", effectiveActor)
                         .update();
-                insertRevisionRow(safeName, 1, yamlContent, hash, effectiveSummary, effectiveActor, now);
+                WorkspaceArchiveHelper.insertRevisionRow(jdbc, safeName, 1, yamlContent, hash, effectiveSummary, effectiveActor, now);
                 return 1;
             }
 
@@ -326,11 +309,11 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
                 throw new OptimisticLockException(safeName, expectedVersion != null ? expectedVersion : current, actual);
             }
 
-            insertRevisionRow(safeName, next, yamlContent, hash, effectiveSummary, effectiveActor, now);
+            WorkspaceArchiveHelper.insertRevisionRow(jdbc, safeName, next, yamlContent, hash, effectiveSummary, effectiveActor, now);
             return next;
         });
 
-        writeMirrorFile(safeName, PROJECT_YAML, yamlContent);
+        mirrorSync.writeMirrorFile(safeName, PROJECT_YAML, yamlContent);
         return newVersion != null ? newVersion : 1;
     }
 
@@ -390,7 +373,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
     public void writeFile(String safeName, String relativeFile, String content) throws IOException {
         String normPath = normalizeRelPath(relativeFile);
         upsertFileRow(safeName, normPath, classifyFileKind(normPath), content);
-        writeMirrorFile(safeName, normPath, content);
+        mirrorSync.writeMirrorFile(safeName, normPath, content);
     }
 
     @Override
@@ -422,151 +405,44 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
 
     @Override
     public void writeSchemaSnapshot(String safeName, String dataSourceId, SchemaModel model) {
-        try {
-            String path = snapshotRelPath(dataSourceId);
-            SchemaSnapshot snap = new SchemaSnapshot(model.dialect(), model.allTables());
-            String json = jsonMapper.writerWithDefaultPrettyPrinter().writeValueAsString(snap);
-            upsertFileRow(safeName, path, "SCHEMA_SNAPSHOT", json);
-        } catch (Exception e) {
-            log.warn("Could not persist schema snapshot for {} ({}): {}", safeName, dataSourceId, e.getMessage());
-        }
+        WorkspaceArchiveHelper.writeSchemaSnapshot(this, safeName, dataSourceId, model);
     }
 
     @Override
     public Optional<SchemaModel> readSchemaSnapshot(String safeName, String dataSourceId) {
-        String path = snapshotRelPath(dataSourceId);
-        Optional<String> raw = readFile(safeName, path);
-        if (raw.isEmpty()) return Optional.empty();
-        try {
-            SchemaSnapshot snap = jsonMapper.readValue(raw.get(), SchemaSnapshot.class);
-            if (snap == null || snap.tables() == null) return Optional.empty();
-            return Optional.of(new SchemaModel(
-                    snap.dialect() != null ? snap.dialect() : DialectType.GENERIC, snap.tables()));
-        } catch (Exception e) {
-            log.warn("Ignoring unreadable schema snapshot {}/{}: {}", safeName, path, e.getMessage());
-            return Optional.empty();
-        }
+        return WorkspaceArchiveHelper.readSchemaSnapshot(this, safeName, dataSourceId);
     }
 
     @Override
     public void deleteSchemaSnapshot(String safeName, String dataSourceId) {
-        String path = snapshotRelPath(dataSourceId);
-        jdbc.sql("DELETE FROM sdg_project_files WHERE project_name = :name AND file_path = :path")
-                .param("name", safeName)
-                .param("path", path)
-                .update();
+        WorkspaceArchiveHelper.deleteSchemaSnapshot(jdbc, safeName, dataSourceId);
     }
 
     @Override
     public void deleteAllSchemaSnapshots(String safeName) {
-        jdbc.sql("DELETE FROM sdg_project_files WHERE project_name = :name AND file_kind = 'SCHEMA_SNAPSHOT'")
-                .param("name", safeName)
-                .update();
+        WorkspaceArchiveHelper.deleteAllSchemaSnapshots(jdbc, safeName);
     }
 
     @Override
     public void migrateDefaultSnapshotToPrimary(String safeName) {
-        String defPath = snapshotRelPath(null);
-        String primaryPath = snapshotRelPath("primary");
-        Optional<String> defContent = readFile(safeName, defPath);
-        if (defContent.isPresent() && !fileExists(safeName, primaryPath)) {
-            upsertFileRow(safeName, primaryPath, "SCHEMA_SNAPSHOT", defContent.get());
-            deleteSchemaSnapshot(safeName, null);
-        }
+        WorkspaceArchiveHelper.migrateDefaultSnapshotToPrimary(this, jdbc, safeName);
     }
 
     @Override
     public void exportWorkspaceZip(String safeName, OutputStream out) throws IOException {
-        String yaml = readConfigYaml(safeName);
-        List<Map<String, Object>> files = jdbc.sql("""
-                SELECT file_path, content FROM sdg_project_files
-                WHERE project_name = :name
-                ORDER BY file_path ASC
-                """)
-                .param("name", safeName)
-                .query()
-                .listOfRows();
-
-        try (ZipOutputStream zos = new ZipOutputStream(out)) {
-            zos.putNextEntry(new ZipEntry(PROJECT_YAML));
-            zos.write(yaml.getBytes(StandardCharsets.UTF_8));
-            zos.closeEntry();
-
-            for (Map<String, Object> row : files) {
-                String path = Objects.toString(row.get("file_path"), Objects.toString(row.get("FILE_PATH"), ""));
-                String content = Objects.toString(row.get("content"), Objects.toString(row.get("CONTENT"), ""));
-                if (path.isBlank()) continue;
-                zos.putNextEntry(new ZipEntry(path));
-                zos.write(content.getBytes(StandardCharsets.UTF_8));
-                zos.closeEntry();
-            }
-        }
+        WorkspaceArchiveHelper.exportWorkspaceZip(jdbc, readConfigYaml(safeName), safeName, out);
     }
 
     @Override
     public boolean importWorkspaceZip(String safeName, InputStream zipStream) throws IOException {
-        Map<String, String> extractedFiles = new LinkedHashMap<>();
-        String extractedYaml = null;
-        int entryCount = 0;
-        long totalBytes = 0;
-        byte[] buf = new byte[8192];
-
-        try (ZipInputStream zis = new ZipInputStream(zipStream)) {
-            ZipEntry entry;
-            while ((entry = zis.getNextEntry()) != null) {
-                if (entry.isDirectory()) continue;
-                if (++entryCount > MAX_ZIP_ENTRIES) {
-                    throw new SecurityException("Workspace archive exceeds maximum allowed entry count (" + MAX_ZIP_ENTRIES + ")");
-                }
-                String entryName = entry.getName().replace('\\', '/');
-                while (entryName.startsWith("/")) entryName = entryName.substring(1);
-                if (entryName.contains("..") || entryName.isBlank()) {
-                    throw new SecurityException("Invalid zip entry path (Zip Slip blocked): " + entry.getName());
-                }
-                String lowerFile = entryName.toLowerCase(Locale.ROOT);
-                boolean extAllowed = ALLOWED_ZIP_EXTENSIONS.stream().anyMatch(lowerFile::endsWith);
-                if (!extAllowed) {
-                    throw new SecurityException("Disallowed file type in workspace archive: " + entryName);
-                }
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                int n;
-                while ((n = zis.read(buf)) > 0) {
-                    totalBytes += n;
-                    if (totalBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
-                        throw new SecurityException("Workspace archive exceeds maximum uncompressed size (50 MB)");
-                    }
-                    baos.write(buf, 0, n);
-                }
-                String text = baos.toString(StandardCharsets.UTF_8);
-                if (PROJECT_YAML.equals(entryName) || entryName.endsWith("/" + PROJECT_YAML)) {
-                    extractedYaml = text;
-                } else {
-                    extractedFiles.put(normalizeRelPath(entryName), text);
-                }
-                zis.closeEntry();
-            }
-        }
-
-        if (extractedYaml == null) {
-            return false;
-        }
-
-        String finalYaml = extractedYaml;
-        createWorkspaceInternal(safeName, finalYaml, false, "Imported from workspace archive", "local-user");
-        for (Map.Entry<String, String> e : extractedFiles.entrySet()) {
-            writeFile(safeName, e.getKey(), e.getValue());
-        }
-        return true;
+        return WorkspaceArchiveHelper.importWorkspaceZip(this, safeName, zipStream);
     }
 
     @Override
     public Path resolveLocalWorkspaceDir(String safeName) {
-        Path dir = mirrorRoot.resolve(safeName).normalize();
-        if (!dir.startsWith(mirrorRoot)) {
-            throw new IllegalArgumentException("Invalid workspace path");
-        }
+        Path dir = mirrorSync.resolveMirrorDir(safeName);
         try {
-            syncWorkspaceToMirror(safeName, dir);
+            mirrorSync.syncWorkspaceToMirror(safeName, dir);
         } catch (Exception e) {
             log.warn("Could not sync workspace '{}' to local mirror: {}", safeName, e.getMessage());
         }
@@ -575,102 +451,11 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
 
     @Override
     public void seedExamplesIfEmpty(Path examplesRoot, ProjectConfigLoader loader) {
-        // 1. Seed bundled sample workspaces from examplesRoot if missing from DB
-        if (Files.isDirectory(examplesRoot)) {
-            try (Stream<Path> examples = Files.list(examplesRoot)) {
-                for (Path exampleDir : examples.filter(Files::isDirectory).sorted().toList()) {
-                    String name = Objects.requireNonNull(exampleDir.getFileName()).toString();
-                    if (exists(name)) continue;
-                    importDirectoryIntoDb(name, exampleDir, true, "Bundled sample seeded", loader);
-                    log.info("Seeded example workspace '{}' into metadata database ({})", name, engineLabel);
-                }
-            } catch (IOException e) {
-                log.warn("Could not seed example workspaces into DB: {}", e.getMessage());
-            }
-        }
-
-        // 2. Seamlessly import any pre-existing user workspaces from ./workspaces if not yet in DB
-        if (Files.isDirectory(legacyWorkspacesRoot)) {
-            try (Stream<Path> localDirs = Files.list(legacyWorkspacesRoot)) {
-                for (Path localDir : localDirs.filter(Files::isDirectory).sorted().toList()) {
-                    String name = Objects.requireNonNull(localDir.getFileName()).toString();
-                    if (name.startsWith(".") || exists(name)) continue;
-                    if (!Files.isRegularFile(localDir.resolve(PROJECT_YAML))) continue;
-                    importDirectoryIntoDb(name, localDir, BUILTIN_SAMPLES.contains(name), "Migrated from local filesystem", loader);
-                    log.info("Migrated existing filesystem workspace '{}' into metadata database", name);
-                }
-            } catch (IOException e) {
-                log.warn("Could not scan legacy workspaces directory: {}", e.getMessage());
-            }
-        }
+        WorkspaceArchiveHelper.seedExamplesIfEmpty(
+                this, examplesRoot, legacyWorkspacesRoot, engineLabel, loader);
     }
 
-    private void importDirectoryIntoDb(
-            String name,
-            Path sourceDir,
-            boolean sample,
-            String summary,
-            ProjectConfigLoader loader
-    ) throws IOException {
-        Path yamlPath = sourceDir.resolve(PROJECT_YAML);
-        String yaml;
-        if (Files.isRegularFile(yamlPath)) {
-            yaml = Files.readString(yamlPath, StandardCharsets.UTF_8);
-        } else {
-            ProjectConfig cfg = new ProjectConfig();
-            cfg.setName(name);
-            cfg.setDialect(name.contains("sqlserver") ? DialectType.SQL_SERVER : DialectType.GENERIC);
-            if (Files.isRegularFile(sourceDir.resolve("schema.sql"))) {
-                cfg.setDdlFiles(List.of("schema.sql"));
-            }
-            yaml = loader.toYaml(cfg);
-        }
-
-        createWorkspaceInternal(name, yaml, sample, summary, "system");
-
-        try (Stream<Path> walk = Files.walk(sourceDir)) {
-            for (Path p : walk.filter(Files::isRegularFile).sorted().toList()) {
-                String rel = sourceDir.relativize(p).toString().replace('\\', '/');
-                if (PROJECT_YAML.equals(rel) || rel.startsWith(".sdg-revisions/")) continue;
-                String lower = rel.toLowerCase(Locale.ROOT);
-                boolean allowed = ALLOWED_ZIP_EXTENSIONS.stream().anyMatch(lower::endsWith);
-                if (!allowed) continue;
-                String content = Files.readString(p, StandardCharsets.UTF_8);
-                writeFile(name, rel, content);
-            }
-        }
-    }
-
-    private void syncWorkspaceToMirror(String safeName, Path dir) throws IOException {
-        Files.createDirectories(dir);
-        Optional<String> yaml = jdbc.sql("SELECT config_yaml FROM sdg_projects WHERE project_name = :name")
-                .param("name", safeName)
-                .query(String.class)
-                .optional();
-        if (yaml.isEmpty()) return;
-
-        Files.writeString(dir.resolve(PROJECT_YAML), yaml.get(), StandardCharsets.UTF_8);
-
-        List<Map<String, Object>> files = jdbc.sql("""
-                SELECT file_path, content FROM sdg_project_files
-                WHERE project_name = :name AND file_kind <> 'SCHEMA_SNAPSHOT'
-                """)
-                .param("name", safeName)
-                .query()
-                .listOfRows();
-
-        for (Map<String, Object> row : files) {
-            String rel = Objects.toString(row.get("file_path"), Objects.toString(row.get("FILE_PATH"), ""));
-            String content = Objects.toString(row.get("content"), Objects.toString(row.get("CONTENT"), ""));
-            if (rel.isBlank()) continue;
-            Path target = dir.resolve(rel).normalize();
-            if (!target.startsWith(dir)) continue;
-            Files.createDirectories(Objects.requireNonNull(target.getParent()));
-            Files.writeString(target, content, StandardCharsets.UTF_8);
-        }
-    }
-
-    private void upsertFileRow(String safeName, String normPath, String fileKind, String content) {
+    void upsertFileRow(String safeName, String normPath, String fileKind, String content) {
         long now = Instant.now().toEpochMilli();
         String hash = ContentHashing.sha256Hex(content);
         tx.executeWithoutResult(_ -> {
@@ -702,51 +487,9 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
                         .update();
             }
         });
-    }
-
-    private void insertRevisionRow(
-            String safeName,
-            int revNo,
-            String yaml,
-            String hash,
-            String summary,
-            String actor,
-            long createdAt
-    ) {
-        jdbc.sql("""
-                INSERT INTO sdg_project_revisions
-                  (revision_id, project_name, rev_no, config_yaml, content_hash, change_summary, created_by, created_at)
-                VALUES
-                  (:id, :name, :revNo, :yaml, :hash, :summary, :actor, :createdAt)
-                """)
-                .param("id", UUID.randomUUID().toString())
-                .param("name", safeName)
-                .param("revNo", revNo)
-                .param("yaml", yaml)
-                .param("hash", hash)
-                .param("summary", truncate(summary, 255))
-                .param("actor", truncate(actor, 128))
-                .param("createdAt", createdAt)
-                .update();
-    }
-
-    private void writeMirrorFile(String safeName, String relPath, String content) throws IOException {
-        Path dir = mirrorRoot.resolve(safeName).normalize();
-        if (!dir.startsWith(mirrorRoot)) return;
-        Path target = dir.resolve(relPath).normalize();
-        if (!target.startsWith(dir)) return;
-        Files.createDirectories(Objects.requireNonNull(target.getParent()));
-        Files.writeString(target, content, StandardCharsets.UTF_8);
-    }
-
-    private void deleteMirrorDir(String safeName) {
-        Path dir = mirrorRoot.resolve(safeName).normalize();
-        if (!dir.startsWith(mirrorRoot) || !Files.exists(dir)) return;
-        try (Stream<Path> walk = Files.walk(dir)) {
-            for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(p);
-            }
-        } catch (IOException ignored) {}
+        if (!"SCHEMA_SNAPSHOT".equals(fileKind)) {
+            mirrorSync.invalidate(safeName);
+        }
     }
 
     private DialectType extractDialect(String yaml) {
@@ -758,7 +501,7 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
         }
     }
 
-    private static String normalizeRelPath(String rel) {
+    static String normalizeRelPath(String rel) {
         if (rel == null || rel.isBlank()) throw new IllegalArgumentException("Empty file path");
         String cleaned = rel.replace('\\', '/').trim();
         while (cleaned.startsWith("/")) cleaned = cleaned.substring(1);
@@ -766,23 +509,11 @@ public class JdbcWorkspaceStore implements WorkspaceStore {
         return cleaned;
     }
 
-    private static String snapshotRelPath(String dsId) {
-        String file = (dsId == null || dsId.isBlank())
-                ? "default.json"
-                : WorkspaceService.sanitizeWorkspaceName(dsId) + ".json";
-        return SNAPSHOT_PREFIX + file;
-    }
-
     private static String classifyFileKind(String path) {
-        if (path.startsWith(SNAPSHOT_PREFIX)) return "SCHEMA_SNAPSHOT";
+        if (path.startsWith(WorkspaceArchiveHelper.SNAPSHOT_PREFIX)) return "SCHEMA_SNAPSHOT";
         String lower = path.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".sql") || lower.endsWith(".ddl")) return "DDL";
         if (lower.endsWith(".csv")) return "CSV";
         return "OTHER";
-    }
-
-    private static String truncate(String s, int max) {
-        if (s == null) return null;
-        return s.length() <= max ? s : s.substring(0, max);
     }
 }

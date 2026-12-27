@@ -2,7 +2,7 @@ import { Grid, Stack } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useProjectRunsQuery } from '../hooks/useProjectQueries';
 import { useRunStream } from '../hooks/useRunStream';
@@ -12,6 +12,7 @@ import {
   type DataSourceConfig,
   type ExportFormat,
   type JdbcTargetSpec,
+  type ProjectConfig,
   type RunStatusResponse,
   resolveProjectScope,
   type TableDef,
@@ -25,11 +26,17 @@ import { type ArtifactPreviewFile, ArtifactPreviewModal } from './runs/RunArtifa
 import { RunDetailInspectorCard } from './runs/RunDetailInspectorCard';
 import { RunHistoryList } from './runs/RunHistoryList';
 import { DEFAULT_RUN_EXECUTION_OPTIONS, type RunExecutionOptions, RunLauncherCard } from './runs/RunLauncherCard';
+import { RunPanelConfirmModals } from './runs/RunPanelConfirmModals';
 import {
+  applyCredentialsAcrossTargets,
   loadInitialRunTargets as buildInitialTargets,
   persistRunTargetsWithoutPasswords as persistTargetsWithoutPasswords,
 } from './runs/runTargetStorage';
-import { StudioConfirmModal, StudioPageHeader } from './ui';
+import { StudioPageHeader } from './ui';
+
+const SqlWorkbenchDrawer = lazy(() =>
+  import('./runs/SqlWorkbenchDrawer').then((m) => ({ default: m.SqlWorkbenchDrawer }))
+);
 
 interface RunPanelProps {
   workspace: string;
@@ -37,6 +44,8 @@ interface RunPanelProps {
   dataSources: DataSourceConfig[];
   tables: TableDef[];
   projectTables?: string[];
+  draftConfig?: ProjectConfig | null;
+  onUpdateDraftConfig?: (next: ProjectConfig) => void;
   canRun?: boolean;
   canEdit?: boolean;
   hasUnsavedChanges?: boolean;
@@ -54,6 +63,8 @@ export function RunPanel({
   dataSources,
   tables,
   projectTables,
+  draftConfig = null,
+  onUpdateDraftConfig,
   canRun = true,
   canEdit = false,
   hasUnsavedChanges = false,
@@ -110,9 +121,10 @@ export function RunPanel({
   const [pendingRollbackRun, setPendingRollbackRun] = useState<RunStatusResponse | null>(null);
   const { subscribe, throughputHistoryRef, getThroughputSamples } = useRunStream(workspace);
 
-  // In-browser artifact file preview modal
+  // In-browser artifact file preview modal & SQL Workbench
   const [previewFile, setPreviewFile] = useState<ArtifactPreviewFile | null>(null);
   const [previewLoadingPath, setPreviewLoadingPath] = useState<string | null>(null);
+  const [workbenchTarget, setWorkbenchTarget] = useState<{ runId: string; filePath: string } | null>(null);
 
   const effectiveSources: DataSourceConfig[] =
     dataSources.length > 0
@@ -208,20 +220,8 @@ export function RunPanel({
 
   function applyFirstCredentialsToAll() {
     if (effectiveSources.length < 2) return;
-    const first = targets[effectiveSources[0].id];
-    if (!first) return;
     setTargets((prev) => {
-      const next: Record<string, JdbcTargetSpec> = {};
-      for (const ds of effectiveSources) {
-        const cur = prev[ds.id] ?? {
-          jdbcUrl: ds.jdbcUrl ?? '',
-          username: '',
-          password: '',
-          loadMode: 'APPEND' as const,
-          allowProdOverride: false,
-        };
-        next[ds.id] = { ...cur, username: first.username, password: first.password };
-      }
+      const next = applyCredentialsAcrossTargets(prev, effectiveSources);
       persistTargetsWithoutPasswords(workspace, next);
       return next;
     });
@@ -498,6 +498,7 @@ export function RunPanel({
             getThroughputSamples={selectedRun?.runId === streamingRunId ? getThroughputSamples : undefined}
             onCancelRun={(runId) => void handleCancelRun(runId)}
             onInspectArtifact={(runId, path) => void handleInspectArtifact(runId, path)}
+            onOpenSqlWorkbench={(runId, filePath) => setWorkbenchTarget({ runId, filePath })}
             onRollback={(r) => setPendingRollbackRun(r)}
             onOpenColumnInspector={onOpenColumnInspector}
           />
@@ -507,35 +508,34 @@ export function RunPanel({
       {/* In-Browser SQL/CSV/JSON Artifact Preview Modal */}
       <ArtifactPreviewModal previewFile={previewFile} onClose={() => setPreviewFile(null)} />
 
-      {/* Destructive CLEAN_AND_LOAD confirmation */}
-      <StudioConfirmModal
-        opened={confirmCleanOpen}
-        onClose={() => setConfirmCleanOpen(false)}
-        title="Confirm Clean & Load Run"
-        description={`Clean & Load mode will delete existing rows before inserting generated data on: ${cleanLoadTargetNames.join(', ')}.`}
-        confirmLabel="Confirm & Run"
-        confirmColor="red"
-        loading={launching}
-        onConfirm={async () => {
+      {workbenchTarget && (
+        <Suspense fallback={null}>
+          <SqlWorkbenchDrawer
+            opened={workbenchTarget != null}
+            run={runs.find((r) => r.runId === workbenchTarget.runId) ?? selectedRun}
+            initialFilePath={workbenchTarget.filePath}
+            tables={tables}
+            draftConfig={draftConfig}
+            onUpdateDraftConfig={onUpdateDraftConfig}
+            canEdit={canEdit}
+            onClose={() => setWorkbenchTarget(null)}
+          />
+        </Suspense>
+      )}
+
+      <RunPanelConfirmModals
+        confirmCleanOpen={confirmCleanOpen}
+        cleanLoadTargetNames={cleanLoadTargetNames}
+        launching={launching}
+        onCloseClean={() => setConfirmCleanOpen(false)}
+        onConfirmClean={async () => {
           setConfirmCleanOpen(false);
           await handleStartRun();
         }}
-      />
-
-      {/* Destructive Rollback confirmation */}
-      <StudioConfirmModal
-        opened={pendingRollbackRun != null}
-        onClose={() => setPendingRollbackRun(null)}
-        title="Confirm Run Rollback"
-        description={`Surgically delete all synthetic rows recorded by run ${pendingRollbackRun?.runId ?? ''} across ${(pendingRollbackRun?.manifestDataSources ?? ['default']).join(', ')}?`}
-        confirmLabel="Rollback Run"
-        confirmColor="red"
-        loading={rollingBack}
-        onConfirm={async () => {
-          const target = pendingRollbackRun;
-          setPendingRollbackRun(null);
-          if (target) await handleRollback(target);
-        }}
+        pendingRollbackRun={pendingRollbackRun}
+        rollingBack={rollingBack}
+        onCloseRollback={() => setPendingRollbackRun(null)}
+        onConfirmRollback={handleRollback}
       />
     </Stack>
   );

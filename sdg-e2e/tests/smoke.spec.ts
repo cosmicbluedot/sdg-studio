@@ -158,7 +158,7 @@ test.describe('SDG Studio End-to-End Smoke Suite', () => {
     expect(authRes.status).toBe(200);
     expect(authRes.headers['x-content-type-options']).toBe('nosniff');
     expect(authRes.headers['x-frame-options']).toBe('DENY');
-    expect(authRes.headers['content-security-policy']).toContain("default-src 'self'");
+    expect(authRes.headers['content-security-policy']).toContain("default-src 'none'");
     expect(authRes.headers['x-request-id']).toBeTruthy();
 
     const notFound = await apiFetch<{ status?: number; requestId?: string; message?: string }>(
