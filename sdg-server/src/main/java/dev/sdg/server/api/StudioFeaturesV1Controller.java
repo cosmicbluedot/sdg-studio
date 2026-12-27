@@ -52,6 +52,14 @@ public class StudioFeaturesV1Controller {
         return service.planShards(project, request);
     }
 
+    @PostMapping("/rules/compile")
+    public CompileRuleResponse compileRule(
+            @PathVariable String project,
+            @Valid @RequestBody CompileRuleRequest request
+    ) throws IOException {
+        return service.compileRule(project, request);
+    }
+
     @PostMapping("/views/analyze")
     public ViewAnalyzeResponse analyzeView(
             @PathVariable String project,

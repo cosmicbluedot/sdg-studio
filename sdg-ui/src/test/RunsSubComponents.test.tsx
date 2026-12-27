@@ -417,6 +417,7 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
 
   it('exercises RunArtifactsAndModals, ValidationIssuesBanner reload, and ErrorBoundary recovery', () => {
     const onInspect = vi.fn();
+    const onWorkbench = vi.fn();
     const onRollback = vi.fn();
     const onReloadDdls = vi.fn();
 
@@ -443,7 +444,12 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
     render(
       <MantineProvider env="test">
         <RunHeaderActionButtons run={run} />
-        <RunDownloadsPanel run={run} previewLoadingPath={null} onInspectArtifact={onInspect} />
+        <RunDownloadsPanel
+          run={run}
+          previewLoadingPath={null}
+          onInspectArtifact={onInspect}
+          onOpenSqlWorkbench={onWorkbench}
+        />
         <RunRollbackPanel run={run} rollingBack={false} onRollback={onRollback} />
         <ArtifactPreviewModal
           previewFile={{ path: 'orders.sql', content: 'INSERT INTO t VALUES (1);', truncated: true }}
@@ -473,6 +479,10 @@ describe('RunLauncherCard, RunQualityReport, RunArtifactsAndModals, ValidationIs
     expect(onInspect).toHaveBeenCalledWith('run-art-1', 'orders.sql');
     fireEvent.click(inspectButtons[1]);
     expect(onInspect).toHaveBeenCalledWith('run-art-1', 'orders.parquet');
+    const wbButtons = screen.getAllByRole('button', { name: 'Query in SQL Workbench' });
+    expect(wbButtons).toHaveLength(1);
+    fireEvent.click(wbButtons[0]);
+    expect(onWorkbench).toHaveBeenCalledWith('run-art-1', 'orders.parquet');
     fireEvent.click(screen.getByRole('button', { name: 'Rollback All Databases' }));
     expect(onRollback).toHaveBeenCalledWith(run);
     fireEvent.click(screen.getByRole('button', { name: 'Reload from DDLs' }));

@@ -84,17 +84,30 @@ export function ProfilerResultsPreview({
       <Group justify="space-between" wrap="wrap" gap="xs">
         <Group gap={6} wrap="wrap">
           <Badge size="sm" color="teal" variant="light" leftSection={<ShieldCheck size={12} />}>
-            Zero raw rows stored
+            {result.profile.sourceKind === 'BROWSER_WASM'
+              ? '100% In-Browser · 0 Bytes Uploaded'
+              : 'Zero raw rows stored'}
           </Badge>
           <Badge size="sm" color="indigo" variant="light">
             Source: {result.profile.sourceKind}
           </Badge>
+          {result.profile.privacyEnvelope?.trustTier && (
+            <Badge size="sm" color="gray" variant="outline">
+              {result.profile.privacyEnvelope.trustTier}
+            </Badge>
+          )}
           <Badge size="sm" color="gray" variant="light">
             k ≥ {result.profile.privacy.kAnonymityThreshold}
           </Badge>
           {result.profile.privacy.differentialPrivacyEnabled && (
             <Badge size="sm" color="teal" variant="outline">
               DP ε = {(result.profile.privacy.epsilon ?? 2.0).toFixed(1)}
+            </Badge>
+          )}
+          {result.profile.privacyEnvelope?.zcdpReceipt && (
+            <Badge size="sm" color="teal" variant="light">
+              zCDP ε_eff = {result.profile.privacyEnvelope.zcdpReceipt.effectiveEpsilon.toFixed(2)} (
+              {result.profile.privacyEnvelope.zcdpReceipt.queryCount} queries)
             </Badge>
           )}
           {profileStats.piiSuppressed > 0 && (

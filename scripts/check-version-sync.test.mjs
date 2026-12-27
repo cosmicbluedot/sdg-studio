@@ -16,11 +16,14 @@ const MANIFEST_FILES = [
   'sdg-cli/pom.xml',
   'sdg-server/pom.xml',
   'sdg-spring-boot-starter/pom.xml',
+  'sdg-junit5/pom.xml',
   'sdg-it/pom.xml',
   'sdg-ui/package.json',
   'sdg-ui/package-lock.json',
   'sdg-sdk-ts/package.json',
+  'sdg-test-ts/package.json',
   'sdg-sdk-python/pyproject.toml',
+  'pytest-sdg/pyproject.toml',
   'charts/sdg-studio/Chart.yaml',
   'sdg-cli/src/main/java/dev/sdg/cli/SdgCli.java',
   'sdg-server/src/main/java/dev/sdg/server/api/PlatformOpenApiBuilder.java',
@@ -39,10 +42,10 @@ function copyManifestsToTempDir() {
   return tmpDir;
 }
 
-test('repository currently passes full version sync across all 16 manifests', () => {
+test('repository currently passes full version sync across all 19 manifests', () => {
   const res = checkVersionSync(REPO_ROOT);
   assert.deepEqual(res.errors, []);
-  assert.equal(res.checkedEntries, 20);
+  assert.equal(res.checkedEntries, 23);
   assert.match(res.version ?? '', /^\d+\.\d+\.\d+/);
 });
 
@@ -71,7 +74,7 @@ test('checkVersionSync rejects --expected mismatch against repo state', () => {
   const current = checkVersionSync(REPO_ROOT).version;
   const wrong = current === '0.0.1' ? '0.0.2' : '0.0.1';
   const res = checkVersionSync(REPO_ROOT, { expected: wrong });
-  assert.equal(res.errors.length, 20);
+  assert.equal(res.errors.length, 23);
   assert.match(res.errors[0], new RegExp(`Version mismatch in pom\\.xml: found "${current}", expected "${wrong}"`));
 });
 
@@ -87,6 +90,21 @@ test('checkVersionSync catches single-manifest drift in isolated temp repository
       file: 'sdg-sdk-python/pyproject.toml',
       mutate: (text) => text.replace(`version = "${current}"`, 'version = "0.0.1"'),
       expectedErr: /Version mismatch in sdg-sdk-python\/pyproject\.toml/,
+    },
+    {
+      file: 'sdg-junit5/pom.xml',
+      mutate: (text) => text.replace(`<version>${current}</version>`, '<version>0.0.1</version>'),
+      expectedErr: /Version mismatch in sdg-junit5\/pom\.xml/,
+    },
+    {
+      file: 'sdg-test-ts/package.json',
+      mutate: (text) => text.replace(`"version": "${current}"`, '"version": "0.0.1"'),
+      expectedErr: /Version mismatch in sdg-test-ts\/package\.json/,
+    },
+    {
+      file: 'pytest-sdg/pyproject.toml',
+      mutate: (text) => text.replace(`version = "${current}"`, 'version = "0.0.1"'),
+      expectedErr: /Version mismatch in pytest-sdg\/pyproject\.toml/,
     },
     {
       file: 'charts/sdg-studio/Chart.yaml',

@@ -87,3 +87,23 @@ export function loadInitialRunTargets(
   }
   return result;
 }
+
+export function applyCredentialsAcrossTargets(
+  prev: Record<string, JdbcTargetSpec>,
+  sources: DataSourceConfig[]
+): Record<string, JdbcTargetSpec> {
+  const first = prev[sources[0]?.id];
+  if (!first) return prev;
+  const next: Record<string, JdbcTargetSpec> = {};
+  for (const ds of sources) {
+    const cur = prev[ds.id] ?? {
+      jdbcUrl: ds.jdbcUrl ?? '',
+      username: '',
+      password: '',
+      loadMode: 'APPEND' as const,
+      allowProdOverride: false,
+    };
+    next[ds.id] = { ...cur, username: first.username, password: first.password };
+  }
+  return next;
+}

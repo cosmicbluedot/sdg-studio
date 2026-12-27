@@ -3,8 +3,8 @@
 // Do not edit by hand — run `npm run gen:api-types` after changing PlatformOpenApiBuilder.java.
 
 export const OPENAPI_SPEC_VERSION = '3.1.0' as const;
-export const OPENAPI_API_VERSION = '0.8.0' as const;
-export const OPENAPI_SCHEMA_COUNT = 65 as const;
+export const OPENAPI_API_VERSION = '0.9.0' as const;
+export const OPENAPI_SCHEMA_COUNT = 67 as const;
 
 export interface CursorPage<T = Record<string, unknown>> {
   data: T[];
@@ -181,6 +181,26 @@ export interface ApiSchemas {
     rawSqlType: string;
     scale?: number | null;
     temporal: boolean;
+  };
+  CompileRuleRequest: {
+    draftConfig?: ApiSchemas['ProjectConfigDocument'];
+    prompt: string;
+    tableHint?: string | null;
+  };
+  CompileRuleResponse: {
+    candidateConfig: ApiSchemas['ProjectConfigDocument'];
+    candidateYaml: string;
+    confidence: {
+      type?: unknown;
+    };
+    issues: ApiSchemas['ValidationIssue'][];
+    matched: boolean;
+    patchYaml: string;
+    ruleKind: string;
+    summary: string;
+    targetColumns: string[];
+    targetTable?: string | null;
+    warnings: string[];
   };
   ComplianceAttestation: {
     attestationId: string;
@@ -1520,6 +1540,18 @@ export interface ApiPaths {
       };
     };
   };
+  '/api/v1/projects/{project}/rules/compile': {
+    post: {
+      pathParams: { project: string };
+      requestBody: ApiSchemas['CompileRuleRequest'];
+      responses: {
+        200: ApiSchemas['CompileRuleResponse'];
+        400: ApiSchemas['ProblemDetail'];
+        403: ApiSchemas['ProblemDetail'];
+        422: ApiSchemas['ProblemDetail'];
+      };
+    };
+  };
   '/api/v1/projects/{project}/runs': {
     get: {
       pathParams: { project: string };
@@ -1757,6 +1789,23 @@ export interface ApiPaths {
   '/api/v1/runs/{runId}/events': {
     get: {
       pathParams: { runId: string };
+      responses: {
+        200: unknown;
+      };
+    };
+  };
+  '/api/v1/runs/{runId}/files/{path}': {
+    get: {
+      pathParams: { runId: string; path: string };
+      queryParams?: { maxBytes?: number };
+      responses: {
+        200: unknown;
+        206: unknown;
+        416: unknown;
+      };
+    };
+    head: {
+      pathParams: { runId: string; path: string };
       responses: {
         200: unknown;
       };

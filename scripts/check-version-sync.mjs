@@ -2,9 +2,9 @@
 /**
  * Version Sync Guard for SDG Studio.
  *
- * Verifies that all 16 release manifests (8 Maven POMs, UI package.json + lockfile,
- * TypeScript SDK, Python SDK, Helm Chart version + appVersion, CLI annotation,
- * OpenAPI builder/docs controller, committed OpenAPI JSON, and generated TS types)
+ * Verifies that all 19 release manifests (9 Maven POMs, UI package.json + lockfile,
+ * TypeScript SDK + Test helper, Python SDK + pytest plugin, Helm Chart version + appVersion,
+ * CLI annotation, OpenAPI builder/docs controller, committed OpenAPI JSON, and generated TS types)
  * share a single SemVer release version.
  *
  * Usage:
@@ -103,7 +103,7 @@ export function collectManifestVersions(repoRoot) {
   // 1. Root pom.xml
   add('pom.xml', extractRootPomVersion(readUtf8(repoRoot, 'pom.xml')));
 
-  // 2-8. Child Maven modules
+  // 2-9. Child Maven modules
   const childPoms = [
     'sdg-core/pom.xml',
     'sdg-exporters/pom.xml',
@@ -111,6 +111,7 @@ export function collectManifestVersions(repoRoot) {
     'sdg-cli/pom.xml',
     'sdg-server/pom.xml',
     'sdg-spring-boot-starter/pom.xml',
+    'sdg-junit5/pom.xml',
     'sdg-it/pom.xml',
   ];
   for (const relPath of childPoms) {
@@ -129,12 +130,16 @@ export function collectManifestVersions(repoRoot) {
     typeof lockRootPkg?.version === 'string' ? lockRootPkg.version.trim() : null,
   );
 
-  // 10. sdg-sdk-ts/package.json
+  // 10. sdg-sdk-ts/package.json & sdg-test-ts/package.json
   const tsPkg = JSON.parse(readUtf8(repoRoot, 'sdg-sdk-ts/package.json'));
   add('sdg-sdk-ts/package.json', typeof tsPkg.version === 'string' ? tsPkg.version.trim() : null);
 
-  // 11. sdg-sdk-python/pyproject.toml
+  const testTsPkg = JSON.parse(readUtf8(repoRoot, 'sdg-test-ts/package.json'));
+  add('sdg-test-ts/package.json', typeof testTsPkg.version === 'string' ? testTsPkg.version.trim() : null);
+
+  // 11. sdg-sdk-python/pyproject.toml & pytest-sdg/pyproject.toml
   add('sdg-sdk-python/pyproject.toml', extractPyprojectVersion(readUtf8(repoRoot, 'sdg-sdk-python/pyproject.toml')));
+  add('pytest-sdg/pyproject.toml', extractPyprojectVersion(readUtf8(repoRoot, 'pytest-sdg/pyproject.toml')));
 
   // 12. charts/sdg-studio/Chart.yaml (version & appVersion)
   const chart = extractChartVersions(readUtf8(repoRoot, 'charts/sdg-studio/Chart.yaml'));

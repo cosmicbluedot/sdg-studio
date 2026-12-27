@@ -4,7 +4,7 @@
 
 # SDG Studio User Guide & Reference
 
-> **Version:** 0.8.0 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, and Spring Boot 4 Starter.
+> **Version:** 0.9.0 · **Applies to:** SDG Studio Web UI, Platform API v1 (`/api/v1/projects/**` & `/api/v1/runs/**`), `sdg` CLI (JVM & GraalVM 25 Native Image), TypeScript & Python SDKs, `sdg-junit5`, `@sdg-studio/test`, `pytest-sdg`, and Spring Boot 4 Starter.
 >
 > **Companion Guides:** For deployment, Kubernetes Helm Chart, OIDC SSO setup, S3/Vault/Redis/AES-GCM configuration, and DBA-governed database migrations, see [Setup & Operations Guide](SETUP_AND_OPERATIONS_GUIDE.md). For measured scale performance, see [Benchmarks](BENCHMARKS.md).
 
@@ -194,7 +194,7 @@ To match real production shapes (skewed order totals, null rates, seasonal spike
 | Tab | How It Works | Best For |
 |---|---|---|
 | **Live DB (Read-Only)** | Streams bounded sample aggregates in read-only mode (`JdbcSecurityValidator` enforced) and immediately discards raw values in memory, keeping only statistical summaries (`min`, `max`, quantiles, histogram, Spearman ρ, null/zero rates, top-K categories). | Non-prod / replica DBs reachable from SDG Studio |
-| **Upload CSV** | Streams uploaded `.csv` exports through `CsvProfileExtractor` strictly in memory (files are never saved to disk) to fit curves and distributions. | Quick local exports or analyst extracts |
+| **Upload CSV / Parquet (In-Browser DuckDB-WASM)** | When WebAssembly is available, local `.csv` and `.parquet` files are profiled inside an air-gapped `duckdb-eh.wasm` Worker with WebCrypto CKS20 Discrete Gaussian DP (`0` raw bytes uploaded; files above 250 MB use `USING SAMPLE`). When WebAssembly is unavailable, falls back to streaming in-memory CSV profiling on the server (`No Raw Storage`). | Quick local exports or analyst extracts with zero raw-data upload |
 | **Import `profile.json` (Air-Gapped)** | Imports a pure statistical JSON file exported inside a locked-down production enclave (zero PII leaves production). You can also download a signed **Profile Compliance Attestation** proving zero raw rows were transferred. | Strictly air-gapped regulated banking/healthcare environments |
 
 #### Privacy & Apply Options Reference
@@ -226,7 +226,7 @@ Run **Auto-PII Scan** from **Schema → Accelerate** (or **Auto-Detect PII Colum
 
 When upstream DDLs evolve (columns renamed, narrowed, made `NOT NULL`, or dropped), SDG compares your baseline DDL against the updated DDL or live DB:
 - **In the UI**: Re-uploading a DDL or introspecting a changed DB displays an **Impacted Rules** breakdown (`BREAKING`, `WARNING`, `INFO`) and offers **Auto-Heal Draft**, which removes references to dropped columns, narrows out-of-bounds ranges, and updates renamed references in your unsaved draft so you can inspect the diff before saving.
-- **In CI/CD**: Run `sdg diff --baseline v1.sql --current v2.sql --dialect POSTGRESQL --fail-on-breaking` (or use SDG's reusable GitHub Action — Chapter 14) to fail pull requests before breaking schema changes hit QA.
+- **In CI/CD**: Run `sdg diff --baseline v1.sql --current v2.sql --dialect POSTGRESQL --fail-on-breaking` (add `--fix --write` to auto-heal project YAML locally, or set `auto-pr: "true"` in `action.yml` to open or update a remediation PR).
 
 ---
 
@@ -510,7 +510,7 @@ When you click **Run Generator**, SDG launches the job asynchronously (`202 Acce
 | **Quality-Gate Assertions** | Every declarative invariant evaluated with exact violation counts (`0 violations across 43 matching parents (100% legal)`) and an overall **`ALL PASS` / `FAILED`** badge. |
 | **Statistical Fidelity Summary** | Realized vs. configured mean/median/KS/Spearman ρ/TVD metrics across modeled columns and rules. |
 | **Per-Table Row Distribution** | Table-by-table row counts, relative share bars, and bulk-loader telemetry (`PostgreSQL COPY`, rows/sec, chunk count). |
-| **Downloads (`N`) & Download All (`.zip`)** | Stream individual `.sql`/`.csv`/`.json`/`.ndjson`/`.parquet` artifacts (with inline file preview modal) or download a single streaming `.zip` bundle (works identically on local filesystem and stateless S3/MinIO storage). |
+| **Downloads (`N`) & Download All (`.zip`)** | Stream individual `.sql`/`.csv`/`.json`/`.ndjson`/`.parquet` artifacts (with inline file preview modal), open `.csv`/`.parquet` artifacts in the **Ad-Hoc SQL Workbench** (`Query in SQL Workbench` backed by air-gapped DuckDB-WASM over HTTP `Range` requests with *"Promote Metric to Quality Gate"*), or download a single streaming `.zip` bundle (works identically on local filesystem and stateless S3/MinIO storage). |
 | **Attestation** | Downloads a cryptographically signed **Compliance Attestation Certificate** (HTML print-ready, JSON, or Markdown — upgraded to HMAC-SHA256 when `SDG_MASK_SECRET` is configured). |
 | **Surgical Rollback** *(JDBC runs)* | Deletes only the primary keys inserted by this run in reverse topological order using its gzipped manifest (`*.manifest.jsonl.gz`), leaving pre-existing QA rows untouched. |
 
@@ -705,11 +705,12 @@ Available as a standard JVM container (`sdg-cli`) or an instant-start **GraalVM 
 | `sdg init` | `sdg init ./my-proj --dialect POSTGRESQL` | Scaffolds a ready-to-run `sdg-project.yaml` and starter DDL. |
 | `sdg doctor` | `sdg doctor --json` | Audits local JVM/native runtime, bundled/external JDBC drivers, and `SDG_URL` server readiness. |
 | `sdg validate` | `sdg validate -p sdg-project.yaml --fix --json` | Runs full DDL parsing + `RuleConflictAnalyzer`; `--fix` applies deterministic quick-fixes. |
-| `sdg diff` | `sdg diff --baseline v1.sql --current v2.sql --dialect DB2_ZOS --fail-on-breaking` | Detects schema drift and exits non-zero on breaking changes in PR CI. |
+| `sdg diff` | `sdg diff --baseline v1.sql --current v2.sql -p sdg-project.yaml --fix --write --fail-on-breaking` | Detects schema drift, exits non-zero on breaking changes, and optionally heals project YAML (`--fix`, `--write`, `--patch-out`). |
 | `sdg generate` | `sdg generate -p sdg-project.yaml -f SQL,CSV,PARQUET --parquet-compression SNAPPY --parquet-logical-types --workers 0 -o ./out --seed 2026 --report-md ./out/report.md` | Generates deterministic synthetic data + Quality & Statistical Fidelity reports. Supports multi-core `--workers` (`0` = auto), zero-Avro Parquet (`--parquet-compression UNCOMPRESSED\|SNAPPY\|GZIP\|ZSTD`, `--parquet-logical-types`), high-volume `--no-manifest`, and stateless horizontal sharding (`--shard-count`, `--shard-index`, `--shard-mode COMPONENT\|FACT_RANGE\|ROOT_RANGE`, `--shard-root`, `--shard-phase ALL\|REPLICATED\|SHARDED`), or Direct DB loading via `-f JDBC` using `--password-env` / `--password-stdin` / `env:VAR`. |
 | `sdg copy-mask` | `sdg copy-mask -p sdg-project.yaml --source-url ... --target-url ... --fk-mode FK_COHERENT` | Executes Copy & Mask migration with HMAC-SHA256 / FPE masking and Smart Subsetting. |
 | `sdg rollback` | `sdg rollback --manifest ./runs/<id>.manifest.jsonl.gz --jdbc-url ... --user sdg --password-env DB_PASS` | Surgically deletes only the exact PKs inserted by a prior JDBC run. |
-| `sdg vend` / `checkout` / `release` | `sdg checkout -p ecommerce-postgres -s active-customer --holder ci-1` | Calls a running SDG Studio server (`SDG_URL` + `SDG_API_KEY`) to vend or lease test data slices. |
+| `sdg vend` / `checkout` / `release` | `sdg vend -p sdg-project.yaml -s active-customer --json` | Vends deterministic test data slices offline in `<50 ms` via `LocalSliceVendor` when `SDG_URL` is unset, or calls a running server (`SDG_URL` + `SDG_API_KEY`). |
+| `sdg mcp` | `sdg mcp --workspace-root .` | Runs a `stdio`-jailed MCP JSON-RPC 2.0 server exposing `inspect_schema`, `compile_rule`, `validate`, and `vend_slice` with zero JDBC or secret access. |
 | `sdg benchmark` | `sdg benchmark --rows 100000 --formats IN_MEMORY,PARQUET --fpe-ops 100000 --json` | Runs reproducible multi-table throughput, FPE, and Parquet benchmarks on your hardware. |
 | `sdg generate-completion` | `source <(sdg generate-completion)` | Installs interactive Bash/Zsh tab completion. |
 
@@ -726,7 +727,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./ # or cosmicbluedot/sdg-studio@v0.8.0
+      - uses: ./ # or cosmicbluedot/sdg-studio@v0.9.0
         with:
           project: examples/enterprise-invariants/sdg-project.yaml
           command: validate-and-generate
@@ -738,11 +739,11 @@ jobs:
           seed: "2026"
 ```
 
-### 14.3 Official SDKs & Spring Boot 4 Test Starter
+### 14.3 Official SDKs & Unified Test Packages (`sdg-junit5`, `@sdg-studio/test`, `pytest-sdg`, Spring Boot 4 Starter)
 
-- **TypeScript SDK (`sdg-sdk-ts`, `@sdg-studio/sdk`)**: Zero-dependency typed client (`SdgClient` with `projects`, `runs`, `vending`, `webhooks`, `verifyWebhookSignature`), configurable timeouts, automatic `Retry-After` exponential-backoff retries on `429/502/503/504`, typed error hierarchy (`SdgAuthenticationError`, `SdgNotFoundError`, `SdgValidationError`, `SdgRateLimitError`, `SdgServerError`, `SdgTimeoutError`), and 21-endpoint OpenAPI parity verification.
-- **Python SDK (`sdg-sdk-python`, `sdg-studio-client`)**: Zero-dependency Python 3.10+ client (`SdgClient`, `with client.lease(...):` context manager, `wait_for_run`, `verify_webhook_signature`) with matching timeouts, `Retry-After` backoff retries, typed error hierarchy, and OpenAPI parity tests.
-- **Spring Boot 4 Starter (`sdg-spring-boot-starter`)**: JUnit 5 `@SdgSeed(project = "enterprise-invariants", bulkLoadMode = BulkLoadMode.AUTO, rollbackAfter = true)` for embedded transactional test seeding and `@SdgVend(project = "ecommerce-postgres", scenario = "active-customer")` injecting a live `VendingLease` parameter that auto-releases after the test.
+- **TypeScript SDK (`sdg-sdk-ts`, `@sdg-studio/sdk`) & `@sdg-studio/test` (`sdg-test-ts`)**: Zero-dependency typed client (`SdgClient`) with `Retry-After` backoff retries, typed errors, and dual-mode `@sdg-studio/test` Playwright/Node helpers (`vendSlice`, `createPlaywrightSdgFixture`, `useSdgSlice`, `expectSdgSliceValid`) that run offline via `sdg vend` by default or delegate to `SDG_URL` when configured.
+- **Python SDK (`sdg-sdk-python`, `sdg-studio-client`) & `pytest-sdg` (`pytest-sdg`)**: Zero-dependency Python 3.10+ client (`SdgClient`, `with client.lease(...):`, `verify_webhook_signature`) plus the `pytest-sdg` plugin (`sdg` / `sdg_slice` fixtures, `@pytest.mark.sdg(...)`, `assert_sdg_slice`) defaulting to offline local vending and switching transparently when `SDG_URL` is set.
+- **Zero-Spring JUnit 5 Extension (`sdg-junit5`) & Spring Boot 4 Starter (`sdg-spring-boot-starter`)**: `@SdgSlice` / `SdgSliceExtension` / `SdgAssertions` provide `<50 ms` in-process `LocalSliceVendor` vending (or HTTP checkout/release when `SDG_URL` / `-Dsdg.server.url` is set) without Spring dependencies; `sdg-spring-boot-starter` provides `@SdgSeed` and `@SdgVend` (with optional `projectFile` local fallback).
 
 ---
 
@@ -802,7 +803,7 @@ All SpEL expressions run strictly inside Spring's sandboxed `SimpleEvaluationCon
 
 | Shortcut | Action |
 |---|---|
-| **`⌘K`** / **`Ctrl+K`** | Open global Command Palette (jump to any table, project, view, or action) |
+| **`⌘K`** / **`Ctrl+K`** | Open global Command Palette (jump to any table, project, view, action, or run `/rule <prompt>` for Visual + YAML diff rule compilation) |
 | **`⌘S`** / **`Ctrl+S`** | Save unsaved draft changes (sends optimistic `If-Match` version header) |
 | **`⌘Z`** / **`Ctrl+Z`** | Undo last draft edit (up to 25 steps) |
 | **`↑`** / **`↓`** + **`Enter`** | Navigate columns in Table Studio and open the docked Column Inspector |

@@ -46,7 +46,7 @@ inputs:
     required: false
     default: ""
   sdg-version:
-    description: "SDG Studio CLI container tag (e.g. latest, v0.8.0) used when cli-image is omitted."
+    description: "SDG Studio CLI container tag (e.g. latest, v0.9.0) used when cli-image is omitted."
     required: false
     default: "latest"
   cli-image:
@@ -57,6 +57,18 @@ inputs:
     description: "Append a Markdown summary of drift findings, rule validation, and quality assertions to $GITHUB_STEP_SUMMARY."
     required: false
     default: "true"
+  auto-pr:
+    description: "Run sdg diff --fix --write and open or update a remediation pull request when drift changes project YAML."
+    required: false
+    default: "false"
+  auto-pr-branch:
+    description: "Head branch name for the remediation pull request opened by auto-pr."
+    required: false
+    default: "sdg/schema-drift-fix"
+  auto-pr-base:
+    description: "Optional base branch for the auto-pr pull request (defaults to repository or PR base branch)."
+    required: false
+    default: ""
 
 outputs:
   validation-status:
@@ -71,6 +83,12 @@ outputs:
   report-json:
     description: "Path to the generated JSON Quality Report (when generate runs)."
     value: ${{ steps.gate.outputs.report-json }}
+  fix-applied:
+    description: "Whether sdg diff --fix modified the project YAML (true | false)."
+    value: ${{ steps.gate.outputs.fix-applied }}
+  fix-pr-url:
+    description: "URL of the created or updated remediation pull request, if any."
+    value: ${{ steps.gate.outputs.fix-pr-url }}
 
 runs:
   using: "composite"
@@ -91,6 +109,11 @@ runs:
         INPUT_SDG_VERSION: ${{ inputs.sdg-version }}
         INPUT_CLI_IMAGE: ${{ inputs.cli-image }}
         INPUT_POST_SUMMARY: ${{ inputs.post-summary }}
+        INPUT_AUTO_PR: ${{ inputs.auto-pr }}
+        INPUT_AUTO_PR_BRANCH: ${{ inputs.auto-pr-branch }}
+        INPUT_AUTO_PR_BASE: ${{ inputs.auto-pr-base }}
+        DEFAULT_BASE_BRANCH: ${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}
+        GH_TOKEN: ${{ github.token }}
         ACTION_REPOSITORY: ${{ github.action_repository }}
         REPOSITORY_OWNER: ${{ github.repository_owner }}
       run: |
@@ -112,6 +135,23 @@ runs:
         COMMAND="${INPUT_COMMAND,,}"
         FAIL_ON_BREAKING="${INPUT_FAIL_ON_BREAKING,,}"
         POST_SUMMARY="${INPUT_POST_SUMMARY,,}"
+        AUTO_PR="${INPUT_AUTO_PR,,}"
+
+        validate_branch_name() {
+          local label="$1"
+          local b="$2"
+          if [[ -z "$b" || ! "$b" =~ ^[^-][A-Za-z0-9._/-]+$ || "$b" == *".."* || "$b" == */ || "$b" == *"//"* ]]; then
+            echo "::error::Invalid ${label} branch name '${b}'."
+            exit 1
+          fi
+        }
+
+        if [[ "$AUTO_PR" == "true" ]]; then
+          validate_branch_name "auto-pr-branch" "$INPUT_AUTO_PR_BRANCH"
+          if [[ -n "$INPUT_AUTO_PR_BASE" ]]; then
+            validate_branch_name "auto-pr-base" "$INPUT_AUTO_PR_BASE"
+          fi
+        fi
 
         case "$COMMAND" in
           validate|diff|generate|validate-and-generate) ;;
@@ -148,6 +188,11 @@ runs:
         GEN_STATUS="skipped"
         REPORT_MD_OUT=""
         REPORT_JSON_OUT=""
+        FIX_APPLIED="false"
+        FIX_PR_URL=""
+        AUTO_PR_NOTE=""
+        FIX_PATCH_FILE="$WORK_TMP/drift-fix.patch"
+        PR_BODY_FILE="$WORK_TMP/auto-pr-body.md"
         GATE_EXIT=0
 
         run_sdg() {
@@ -185,11 +230,29 @@ runs:
           if [[ "$FAIL_ON_BREAKING" == "true" ]]; then
             DIFF_ARGS+=(--fail-on-breaking)
           fi
+          if [[ "$AUTO_PR" == "true" && -n "$PROJECT_PATH" && -f "$PROJECT_PATH" ]]; then
+            DIFF_ARGS+=(--fix --write)
+          fi
 
           set +e
           run_sdg "${DIFF_ARGS[@]}" > "$DIFF_JSON" 2> "$DIFF_ERR"
           DIFF_RC=$?
           set -e
+
+          if [[ "$AUTO_PR" == "true" && -s "$DIFF_JSON" ]] && command -v python3 >/dev/null 2>&1; then
+            python3 - "$DIFF_JSON" "$FIX_PATCH_FILE" <<'PY'
+        import json, sys
+        try:
+            with open(sys.argv[1], encoding="utf-8") as src:
+                data = json.load(src)
+            patch = data.get("diffPatch") or ""
+            if patch:
+                with open(sys.argv[2], "w", encoding="utf-8") as dst:
+                    dst.write(patch)
+        except Exception:
+            pass
+        PY
+          fi
 
           if [[ -s "$DIFF_ERR" ]]; then
             cat "$DIFF_ERR" >&2
@@ -304,6 +367,111 @@ runs:
         echo "::endgroup::"
 
         # ----------------------------------------------------------------------
+        # 3b. Auto-PR Drift Remediation (runs BEFORE exit "$GATE_EXIT")
+        # ----------------------------------------------------------------------
+        if [[ "$AUTO_PR" == "true" && -n "$BASELINE_DDL" && -n "$CURRENT_DDL" && -n "$PROJECT_PATH" && -f "$PROJECT_PATH" ]]; then
+          echo "::group::SDG Schema Drift Auto-PR"
+          DIRTY_STATUS="$(git status --porcelain -- "$PROJECT_PATH" 2>/dev/null || true)"
+          if [[ -z "$DIRTY_STATUS" ]]; then
+            echo "No changes to ${PROJECT_PATH}; skipping auto-pr commit and PR."
+            AUTO_PR_NOTE="No project configuration changes needed."
+          else
+            FIX_APPLIED="true"
+            RESOLVED_BASE="$INPUT_AUTO_PR_BASE"
+            if [[ -z "$RESOLVED_BASE" ]]; then
+              RESOLVED_BASE="${DEFAULT_BASE_BRANCH:-}"
+            fi
+            if [[ -z "$RESOLVED_BASE" ]] && command -v gh >/dev/null 2>&1; then
+              RESOLVED_BASE="$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name // empty' 2>/dev/null || true)"
+            fi
+            if [[ -z "$RESOLVED_BASE" ]]; then
+              RESOLVED_BASE="main"
+            fi
+            validate_branch_name "auto-pr-base" "$RESOLVED_BASE"
+
+            export SDG_AUTO_PR_HEAD="$INPUT_AUTO_PR_BRANCH"
+            export SDG_AUTO_PR_BASE="$RESOLVED_BASE"
+
+            {
+              echo "## Automated SDG Schema Drift Remediation"
+              echo ""
+              echo "Applied \`sdg diff --fix --write\` to \`${PROJECT_PATH}\` after comparing \`${BASELINE_DDL}\` -> \`${CURRENT_DDL}\`."
+              if [[ -s "$FIX_PATCH_FILE" ]]; then
+                echo ""
+                echo "### Unified Diff"
+                echo ""
+                echo '```diff'
+                cat "$FIX_PATCH_FILE"
+                echo '```'
+              fi
+            } > "$PR_BODY_FILE"
+
+            set +e
+            git checkout -B "$SDG_AUTO_PR_HEAD"
+            CHECKOUT_RC=$?
+            if [[ "$CHECKOUT_RC" -eq 0 ]]; then
+              git add -- "$PROJECT_PATH"
+              git -c user.name="Sdg Action Bot" -c user.email="sdg-action-bot@users.noreply.github.com" \
+                commit -m "fix: heal sdg-project.yaml after schema drift"
+              COMMIT_RC=$?
+            else
+              COMMIT_RC="$CHECKOUT_RC"
+            fi
+            set -e
+
+            if [[ "$COMMIT_RC" -ne 0 ]]; then
+              echo "::warning::Unable to commit auto-pr remediation branch '${SDG_AUTO_PR_HEAD}' (exit ${COMMIT_RC})."
+              AUTO_PR_NOTE="Auto-PR skipped because git commit failed (exit ${COMMIT_RC})."
+            else
+              set +e
+              PUSH_OUT="$(git push --force-with-lease origin "HEAD:refs/heads/${SDG_AUTO_PR_HEAD}" 2>&1)"
+              PUSH_RC=$?
+              set -e
+
+              if [[ "$PUSH_RC" -ne 0 ]]; then
+                echo "::warning::Unable to push auto-pr branch '${SDG_AUTO_PR_HEAD}' (exit ${PUSH_RC}, e.g. fork 403 permission error): ${PUSH_OUT//$'\n'/ }"
+                AUTO_PR_NOTE="Auto-PR push skipped due to repository permission error (exit ${PUSH_RC}; common on fork PRs). Healed YAML was generated locally."
+              elif ! command -v gh >/dev/null 2>&1; then
+                echo "::warning::gh CLI not found; pushed '${SDG_AUTO_PR_HEAD}' without opening a PR."
+                AUTO_PR_NOTE="Branch '${SDG_AUTO_PR_HEAD}' was pushed, but gh CLI is unavailable to open a PR."
+              else
+                set +e
+                EXISTING_PR="$(gh pr list --head "$SDG_AUTO_PR_HEAD" --state open --json url --jq '.[0].url // empty' 2>&1)"
+                LIST_RC=$?
+                set -e
+
+                if [[ "$LIST_RC" -eq 0 && -n "$EXISTING_PR" && "$EXISTING_PR" == https://* ]]; then
+                  set +e
+                  EDIT_OUT="$(gh pr edit "$EXISTING_PR" --title "fix: heal sdg-project.yaml after schema drift" --body-file "$PR_BODY_FILE" 2>&1)"
+                  EDIT_RC=$?
+                  set -e
+                  FIX_PR_URL="$EXISTING_PR"
+                  if [[ "$EDIT_RC" -ne 0 ]]; then
+                    echo "::warning::Pushed update to ${EXISTING_PR}, but gh pr edit failed (exit ${EDIT_RC}): ${EDIT_OUT//$'\n'/ }"
+                    AUTO_PR_NOTE="Updated branch for existing PR ${EXISTING_PR} (metadata edit returned exit ${EDIT_RC})."
+                  else
+                    AUTO_PR_NOTE="Updated existing remediation PR: ${FIX_PR_URL}"
+                  fi
+                else
+                  set +e
+                  CREATE_OUT="$(gh pr create --head "$SDG_AUTO_PR_HEAD" --base "$SDG_AUTO_PR_BASE" --title "fix: heal sdg-project.yaml after schema drift" --body-file "$PR_BODY_FILE" 2>&1)"
+                  CREATE_RC=$?
+                  set -e
+                  if [[ "$CREATE_RC" -eq 0 ]]; then
+                    FIX_PR_URL="$(printf '%s\n' "$CREATE_OUT" | tail -n 1)"
+                    AUTO_PR_NOTE="Opened remediation PR: ${FIX_PR_URL}"
+                  else
+                    echo "::warning::Auto-PR creation failed (exit ${CREATE_RC}, e.g. fork 403 or missing pull-requests:write): ${CREATE_OUT//$'\n'/ }"
+                    AUTO_PR_NOTE="Auto-PR creation failed (exit ${CREATE_RC}; check pull-requests:write permissions or fork restrictions). Branch '${SDG_AUTO_PR_HEAD}' was pushed."
+                  fi
+                fi
+              fi
+            fi
+          fi
+          echo "::endgroup::"
+        fi
+
+        # ----------------------------------------------------------------------
         # 4. Emit Action Outputs (before exiting so downstream steps can read them)
         # ----------------------------------------------------------------------
         {
@@ -311,6 +479,8 @@ runs:
           echo "drift-status=${DRIFT_STATUS}"
           echo "report-md=${REPORT_MD_OUT}"
           echo "report-json=${REPORT_JSON_OUT}"
+          echo "fix-applied=${FIX_APPLIED}"
+          echo "fix-pr-url=${FIX_PR_URL}"
         } >> "$GITHUB_OUTPUT"
 
         # ----------------------------------------------------------------------
@@ -328,14 +498,19 @@ runs:
               "$DIFF_JSON" \
               "$VAL_JSON" \
               "$GEN_JSON" \
-              "$REPORT_MD_OUT" <<'PY'
+              "$REPORT_MD_OUT" \
+              "$AUTO_PR" \
+              "$FIX_APPLIED" \
+              "$FIX_PR_URL" \
+              "$AUTO_PR_NOTE" <<'PY'
         import json, os, sys
 
         (
             summary_path, project_path, image,
             val_status, drift_status, gen_status,
-            diff_json, val_json, gen_json, report_md
-        ) = sys.argv[1:11]
+            diff_json, val_json, gen_json, report_md,
+            auto_pr, fix_applied, fix_pr_url, auto_pr_note
+        ) = sys.argv[1:15]
 
         def load_json(path):
             if path and os.path.isfile(path) and os.path.getsize(path) > 0:
@@ -423,6 +598,11 @@ runs:
                 g_detail = "-"
             lines.append(f"| **Data Generation & Quality Gates** | **{badge(gen_status)}** | {g_detail} |")
 
+        if auto_pr == "true":
+            pr_detail = esc(fix_pr_url) if fix_pr_url else (esc(auto_pr_note) if auto_pr_note else "Checked")
+            pr_badge = "APPLIED" if fix_applied == "true" else "NO-OP"
+            lines.append(f"| **Drift Auto-PR** | **{pr_badge}** | {pr_detail} |")
+
         # Drift findings details
         if diff_data and "diff" in diff_data and diff_data.get("hasChanges"):
             d = diff_data["diff"]
@@ -501,6 +681,9 @@ runs:
               echo "- **Validation:** ${VALIDATION_STATUS}"
               echo "- **Schema Drift:** ${DRIFT_STATUS}"
               echo "- **Generation:** ${GEN_STATUS}"
+              if [[ "$AUTO_PR" == "true" ]]; then
+                echo "- **Drift Auto-PR:** fix-applied=${FIX_APPLIED} ${FIX_PR_URL} ${AUTO_PR_NOTE}"
+              fi
               if [[ -n "$REPORT_MD_OUT" && -f "$REPORT_MD_OUT" ]]; then
                 echo ""
                 cat "$REPORT_MD_OUT"

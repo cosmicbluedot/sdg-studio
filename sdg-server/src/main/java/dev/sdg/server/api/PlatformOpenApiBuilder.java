@@ -21,7 +21,7 @@ public final class PlatformOpenApiBuilder {
         spec.put("openapi", "3.1.0");
         spec.put("info", Map.of(
                 "title", "SDG Studio Platform API",
-                "version", "0.8.0",
+                "version", "0.9.0",
                 "summary", "Constraint-aware synthetic data generation, copy-and-mask migration, zero-PII profiling, TTL-leased data vending, signed webhooks, and server-side secrets.",
                 "license", Map.of("name", "Apache-2.0")
         ));
@@ -146,6 +146,21 @@ public final class PlatformOpenApiBuilder {
                 run, Map.of("description", "text/event-stream"));
         get(paths, "/api/v1/runs/{runId}/download-zip", "Runs", "Stream all generated artifacts for a run as a ZIP archive",
                 run, Map.of("description", "application/zip"));
+        List<Map<String, Object>> runFileParams = List.of(
+                pathParam("runId"),
+                pathParam("path"),
+                queryParam("maxBytes", integer())
+        );
+        paths.put("/api/v1/runs/{runId}/files/{path}", Map.of(
+                "get", op("Runs", "Stream a generated run artifact (supports RFC 9110 Range 206/416 and maxBytes preview)",
+                        runFileParams, null, Map.of(
+                                "200", Map.of("description", "Full artifact stream or bounded maxBytes preview"),
+                                "206", Map.of("description", "Partial byte range slice"),
+                                "416", Map.of("description", "Unsatisfiable byte range"))),
+                "head", op("Runs", "Fetch artifact metadata headers (Accept-Ranges, ETag, Content-Length, Content-Type)",
+                        List.of(pathParam("runId"), pathParam("path")), null,
+                        Map.of("200", Map.of("description", "Artifact metadata headers")))
+        ));
         get(paths, "/api/v1/runs/{runId}/parquet-preview", "Runs",
                 "Read schema, row-group metadata, and bounded sample rows from a Parquet run artifact via byte-range streaming",
                 List.of(pathParam("runId"), queryParam("file", str()), queryParam("limit", integer())),

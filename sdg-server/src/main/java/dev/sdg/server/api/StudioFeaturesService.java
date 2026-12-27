@@ -100,6 +100,7 @@ public class StudioFeaturesService {
     private final InMemoryPreviewRunner previewRunner = new InMemoryPreviewRunner();
     private final ViewConstraintCompiler viewCompiler = new ViewConstraintCompiler();
     private final DependencyPlanner dependencyPlanner = new DependencyPlanner();
+    private final RuleCompileHelper ruleCompileHelper = new RuleCompileHelper();
 
     public StudioFeaturesService(
             WorkspaceService workspaceService, AuthorizationService authz,
@@ -151,6 +152,20 @@ public class StudioFeaturesService {
         WorkspaceService.WorkspaceContext ctx = workspaceService.loadWorkspaceContext(
                 project, draft, Permission.PROJECT_READ);
         return ShardPlanHelper.plan(ctx.schema(), ctx.effectiveConfig(), req, dependencyPlanner);
+    }
+
+    /** Compiles a natural-language rule prompt into a schema-grounded YAML patch and validated draft config. */
+    public CompileRuleResponse compileRule(String project, CompileRuleRequest req) throws IOException {
+        return compileRule(project, req, null);
+    }
+
+    CompileRuleResponse compileRule(String project, CompileRuleRequest req, String endpointOverride) throws IOException {
+        if (req == null || req.prompt() == null || req.prompt().isBlank()) {
+            throw new IllegalArgumentException("prompt must not be blank");
+        }
+        WorkspaceService.WorkspaceContext ctx = workspaceService.loadWorkspaceContext(
+                project, req.draftConfig(), Permission.PROJECT_READ);
+        return ruleCompileHelper.compile(ctx.schema(), ctx.effectiveConfig(), req, props, endpointOverride);
     }
 
     /** Analyzes a SQL view/SELECT definition and compiles non-destructive synthesis rules + preview rows. */

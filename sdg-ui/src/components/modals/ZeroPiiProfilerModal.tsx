@@ -68,12 +68,18 @@ export function ZeroPiiProfilerModal({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ProfileResponse | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const usedWasmRef = useRef(false);
+  const wasmSupported = typeof WebAssembly !== 'undefined';
 
   useEffect(() => {
     if (!opened) {
       abortRef.current?.abort();
       setError(null);
       setPassword('');
+      if (usedWasmRef.current) {
+        usedWasmRef.current = false;
+        void import('../../wasm/duckdbWorkerClient').then((m) => m.terminateDuckDbWorker()).catch(() => {});
+      }
     }
   }, [opened]);
 
@@ -154,22 +160,39 @@ export function ZeroPiiProfilerModal({
 
   async function handleRunCsv() {
     if (csvFiles.length === 0) {
-      setError('Select one or more CSV files to profile.');
+      setError(
+        wasmSupported
+          ? 'Select one or more CSV or Parquet files to profile.'
+          : 'Select one or more CSV files to profile.'
+      );
       return;
     }
     setBusy(true);
     setError(null);
     try {
       const signal = startController();
-      const res = await api.profileCsvZeroPii(
-        workspace,
-        csvFiles,
-        privacy,
-        options,
-        csvFiles.length === 1 ? csvTargetTable : null,
-        config,
-        signal
-      );
+      let res: ProfileResponse;
+      if (wasmSupported) {
+        usedWasmRef.current = true;
+        const { profileFilesInBrowser } = await import('../../wasm/browserProfiler');
+        const profile = await profileFilesInBrowser({
+          files: csvFiles,
+          privacy,
+          tables,
+          targetTable: csvFiles.length === 1 ? csvTargetTable : null,
+        });
+        res = await api.importStatisticalProfile(workspace, { profile, options, configOverride: config }, signal);
+      } else {
+        res = await api.profileCsvZeroPii(
+          workspace,
+          csvFiles,
+          privacy,
+          options,
+          csvFiles.length === 1 ? csvTargetTable : null,
+          config,
+          signal
+        );
+      }
       setResult(res);
       setOptionsDirty(false);
     } catch (e) {
@@ -284,7 +307,7 @@ export function ZeroPiiProfilerModal({
           leftSection={<ShieldCheck size={14} aria-hidden="true" />}
           onClick={() => void handleRunCsv()}
         >
-          Profile CSV (Zero Raw Storage)
+          {wasmSupported ? 'Profile Locally (0 Bytes Uploaded)' : 'Profile CSV on Server (No Raw Storage)'}
         </Button>
       ) : tab === 'jdbc' ? (
         <Button
@@ -354,7 +377,9 @@ export function ZeroPiiProfilerModal({
       icon={<Activity size={17} color="var(--mantine-color-teal-6)" aria-hidden="true" />}
       badge={
         <Badge size="xs" variant="light" color="teal">
-          No Raw Rows Stored
+          {(wasmSupported && tab === 'csv') || result?.profile.sourceKind === 'BROWSER_WASM'
+            ? '100% In-Browser · 0 Bytes Uploaded'
+            : 'No Raw Rows Stored'}
         </Badge>
       }
       footer={drawerFooter}
@@ -373,6 +398,7 @@ export function ZeroPiiProfilerModal({
               setTab(v);
               setError(null);
             }}
+            wasmSupported={wasmSupported}
             privacy={privacy}
             onPrivacyChange={setPrivacy}
             dataSources={dataSources}

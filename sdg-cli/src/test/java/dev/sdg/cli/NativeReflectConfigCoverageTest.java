@@ -1,7 +1,15 @@
 package dev.sdg.cli;
 
+import dev.sdg.cli.cmd.McpModels;
+import dev.sdg.core.compiler.RuleNlCompiler;
 import dev.sdg.core.config.*;
 import dev.sdg.core.packs.*;
+import dev.sdg.core.schema.SchemaDiff;
+import dev.sdg.core.schema.SchemaDriftAnalyzer;
+import dev.sdg.core.schema.SchemaDriftHealer;
+import dev.sdg.core.schema.TableId;
+import dev.sdg.core.vending.LocalSliceVendor;
+import dev.sdg.exporters.LocalSliceFormatter;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -67,7 +75,15 @@ class NativeReflectConfigCoverageTest {
                 LedgerAccumulatorConfig.class,
                 DagEdgeConfig.class,
                 DomainPack.class,
-                DomainPackId.class
+                DomainPackId.class,
+                RuleNlCompiler.class,
+                LocalSliceVendor.class,
+                LocalSliceFormatter.class,
+                SchemaDriftHealer.class,
+                SchemaDriftAnalyzer.class,
+                SchemaDiff.class,
+                TableId.class,
+                McpModels.class
         );
 
         List<String> missing = new ArrayList<>();

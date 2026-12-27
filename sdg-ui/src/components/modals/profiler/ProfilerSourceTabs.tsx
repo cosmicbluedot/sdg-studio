@@ -1,4 +1,5 @@
 import {
+  Badge,
   Button,
   Code,
   CopyButton,
@@ -14,7 +15,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
-import { Check, Copy, Database, FileJson, FileSpreadsheet } from 'lucide-react';
+import { Check, Copy, Database, FileJson, FileSpreadsheet, ShieldCheck } from 'lucide-react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { DataSourceConfig, PrivacySettings } from '../../../types';
 import { ProfilerPrivacyControls } from './ProfilerPrivacyControls';
@@ -22,6 +23,7 @@ import { ProfilerPrivacyControls } from './ProfilerPrivacyControls';
 interface ProfilerSourceTabsProps {
   tab: string;
   onTabChange: (tab: string) => void;
+  wasmSupported?: boolean;
   privacy: PrivacySettings;
   onPrivacyChange: Dispatch<SetStateAction<PrivacySettings>>;
   dataSources: DataSourceConfig[];
@@ -56,6 +58,7 @@ interface ProfilerSourceTabsProps {
 export function ProfilerSourceTabs({
   tab,
   onTabChange,
+  wasmSupported = typeof WebAssembly !== 'undefined',
   privacy,
   onPrivacyChange,
   dataSources,
@@ -92,7 +95,7 @@ export function ProfilerSourceTabs({
       <Tabs value={tab} onChange={(v) => onTabChange(v ?? 'csv')}>
         <Tabs.List className="sdg-tabs-strip" mb="sm">
           <Tabs.Tab value="csv" leftSection={<FileSpreadsheet size={14} />}>
-            Upload CSV(s)
+            {wasmSupported ? 'Local CSV / Parquet' : 'Upload CSV(s)'}
           </Tabs.Tab>
           <Tabs.Tab value="jdbc" leftSection={<Database size={14} />}>
             Live Database
@@ -104,12 +107,34 @@ export function ProfilerSourceTabs({
 
         <Tabs.Panel value="csv">
           <Stack gap="sm">
+            {wasmSupported && (
+              <Group gap="xs" wrap="wrap">
+                <Badge
+                  size="sm"
+                  variant="light"
+                  color="teal"
+                  leftSection={<ShieldCheck size={12} aria-hidden="true" />}
+                >
+                  100% In-Browser · 0 Bytes Uploaded
+                </Badge>
+                <Text size="11px" c="dimmed">
+                  Runs DuckDB-WASM + WebCrypto CKS20 locally in browser memory. Files &gt; 250 MB use reservoir
+                  sampling.
+                </Text>
+              </Group>
+            )}
             <FileInput
               size="xs"
-              label="CSV file(s)"
-              description="Streamed in memory only — raw CSV files and rows are never written to disk. Filename stems match table names automatically."
-              placeholder="Select one or more .csv files"
-              accept=".csv,text/csv"
+              label={wasmSupported ? 'CSV or Parquet file(s)' : 'CSV file(s)'}
+              description={
+                wasmSupported
+                  ? 'Registered directly via browser FileHandle — 0 raw bytes leave your machine. Filename stems match table names automatically.'
+                  : 'Streamed in memory only — raw CSV files and rows are never written to disk. Filename stems match table names automatically.'
+              }
+              placeholder={
+                wasmSupported ? 'Select one or more .csv or .parquet files' : 'Select one or more .csv files'
+              }
+              accept={wasmSupported ? '.csv,.parquet,.pq,text/csv' : '.csv,text/csv'}
               multiple
               clearable
               value={csvFiles}

@@ -68,12 +68,35 @@ public class FilesystemArtifactStore implements ArtifactStore {
         if (runOutputDir == null || relativeFile == null || relativeFile.isBlank()) {
             throw new NoSuchElementException("Artifact not found: " + relativeFile);
         }
-        Path normRoot = runOutputDir.toAbsolutePath().normalize();
-        Path target = normRoot.resolve(relativeFile).normalize();
-        if (!target.startsWith(normRoot) || !Files.isRegularFile(target)) {
+        if (relativeFile.indexOf('\0') >= 0 || relativeFile.indexOf('\\') >= 0) {
             throw new NoSuchElementException("Artifact not found: " + relativeFile);
         }
-        return target;
+        String cleaned = relativeFile.trim();
+        while (cleaned.startsWith("/")) {
+            cleaned = cleaned.substring(1);
+        }
+        if (cleaned.isEmpty()) {
+            throw new NoSuchElementException("Artifact not found: " + relativeFile);
+        }
+        for (String seg : cleaned.split("/", -1)) {
+            if (seg.isEmpty() || ".".equals(seg) || "..".equals(seg)) {
+                throw new NoSuchElementException("Artifact not found: " + relativeFile);
+            }
+        }
+        try {
+            Path realRoot = runOutputDir.toRealPath();
+            Path candidate = realRoot.resolve(cleaned).normalize();
+            if (!candidate.startsWith(realRoot) || !Files.exists(candidate)) {
+                throw new NoSuchElementException("Artifact not found: " + relativeFile);
+            }
+            Path realTarget = candidate.toRealPath();
+            if (!realTarget.startsWith(realRoot) || !Files.isRegularFile(realTarget)) {
+                throw new NoSuchElementException("Artifact not found: " + relativeFile);
+            }
+            return realTarget;
+        } catch (IOException ex) {
+            throw new NoSuchElementException("Artifact not found: " + relativeFile);
+        }
     }
 
     @Override

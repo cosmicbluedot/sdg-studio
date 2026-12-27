@@ -307,6 +307,8 @@ export function WorkspaceMainContent({
               dataSources={schema.dataSources}
               tables={schema.tables}
               projectTables={config.projectTables}
+              draftConfig={config}
+              onUpdateDraftConfig={onConfigDraftChange}
               canRun={canRunActive}
               canEdit={canEditActive}
               hasUnsavedChanges={isConfigDirty}

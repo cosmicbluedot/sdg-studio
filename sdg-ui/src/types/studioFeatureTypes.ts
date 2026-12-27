@@ -1,5 +1,5 @@
 import type { ProjectConfig, TableConfig } from './rulesTypes';
-import type { DialectType } from './schemaTypes';
+import type { DialectType, ValidationIssue } from './schemaTypes';
 
 // --- Live 25-Row In-Memory Preview ---
 
@@ -282,4 +282,26 @@ export interface ProvisionResult {
   executedStatements: string[];
   warnings: string[];
   durationMs: number;
+}
+
+// --- NL-to-YAML Rule Compiler ---
+
+export interface CompileRuleRequest {
+  prompt: string;
+  tableHint?: string | null;
+  draftConfig?: ProjectConfig | null;
+}
+
+export interface CompileRuleResponse {
+  matched: boolean;
+  summary: string;
+  ruleKind: string;
+  targetTable?: string | null;
+  targetColumns: string[];
+  candidateConfig: ProjectConfig;
+  candidateYaml: string;
+  patchYaml: string;
+  issues: ValidationIssue[];
+  confidence: number;
+  warnings: string[];
 }

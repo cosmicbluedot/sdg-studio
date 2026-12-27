@@ -2,6 +2,10 @@ server:
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: 8080
   forward-headers-strategy: framework
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: text/html,text/xml,text/plain,text/css,text/javascript,application/javascript,application/json,application/xml,application/wasm
   servlet:
     session:
       timeout: ${SDG_SESSION_TIMEOUT:8h}
@@ -45,6 +49,7 @@ sdg:
     enabled: ${SDG_RATE_LIMIT_ENABLED:true}
     requests-per-minute: ${SDG_RATE_LIMIT_RPM:600}
     vend-requests-per-minute: ${SDG_RATE_LIMIT_VEND_RPM:1200}
+    range-requests-per-minute: ${SDG_RATE_LIMIT_RANGE_RPM:1800}
   storage-mode: ${SDG_STORAGE_MODE:auto}
   artifacts:
     # Artifact storage backend: filesystem (local disk / shared PVC) | s3 (AWS S3, MinIO, R2, GCS S3-compat)

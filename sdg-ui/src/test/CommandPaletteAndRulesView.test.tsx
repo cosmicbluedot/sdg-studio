@@ -106,12 +106,14 @@ function PaletteHarness({
   onSelectColumn = vi.fn(),
   onSwitchProject = vi.fn(),
   onRunToggleTheme = vi.fn(),
+  onCompileRule = vi.fn(),
   onClose = vi.fn(),
 }: {
   onSelectTable?: (fq: string) => void;
   onSelectColumn?: (fq: string, col: string) => void;
   onSwitchProject?: (name: string) => void;
   onRunToggleTheme?: () => void;
+  onCompileRule?: (prompt: string) => void;
   onClose?: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -132,6 +134,7 @@ function PaletteHarness({
         onSelectTable={onSelectTable}
         onSelectColumn={onSelectColumn}
         onSwitchProject={onSwitchProject}
+        onCompileRule={onCompileRule}
       />
     </MantineProvider>
   );
@@ -198,6 +201,23 @@ describe('CommandPaletteModal keyboard navigation & fuzzy indexing', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(onRunToggleTheme).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes /rule <prompt> input to NL-to-YAML rule compilation', () => {
+    const onCompileRule = vi.fn();
+    const onClose = vi.fn();
+    render(<PaletteHarness onCompileRule={onCompileRule} onClose={onClose} />);
+
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: '/rule ' } });
+    expect(screen.getByText(/Type a rule description after \/rule/i)).toBeVisible();
+
+    fireEvent.change(input, { target: { value: '/rule orders.total_amount >= 10' } });
+    expect(screen.getByText(/Compile rule: "orders\.total_amount >= 10"/i)).toBeVisible();
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onCompileRule).toHaveBeenCalledWith('orders.total_amount >= 10');
   });
 });
 

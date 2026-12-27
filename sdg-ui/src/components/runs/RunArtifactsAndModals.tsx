@@ -12,7 +12,7 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core';
-import { Check, Copy, Download, Eye, FileArchive, RotateCcw, ShieldCheck } from 'lucide-react';
+import { Check, Copy, Download, Eye, FileArchive, RotateCcw, ShieldCheck, Terminal } from 'lucide-react';
 import { useRef } from 'react';
 import { formatBytes, type ParquetPreviewResponse, type RunStatusResponse } from '../../types';
 import { PreviewDataTable } from '../preview/PreviewDataTable';
@@ -85,9 +85,15 @@ export interface RunDownloadsPanelProps {
   run: RunStatusResponse;
   previewLoadingPath: string | null;
   onInspectArtifact: (runId: string, path: string) => void;
+  onOpenSqlWorkbench?: (runId: string, path: string) => void;
 }
 
-export function RunDownloadsPanel({ run, previewLoadingPath, onInspectArtifact }: RunDownloadsPanelProps) {
+export function RunDownloadsPanel({
+  run,
+  previewLoadingPath,
+  onInspectArtifact,
+  onOpenSqlWorkbench,
+}: RunDownloadsPanelProps) {
   if ((run.fileDetails ?? []).length === 0 && run.exportedFiles.length === 0) {
     return (
       <Text size="sm" c="dimmed">
@@ -117,12 +123,16 @@ export function RunDownloadsPanel({ run, previewLoadingPath, onInspectArtifact }
               <Table.Th>Type</Table.Th>
               <Table.Th>File</Table.Th>
               <Table.Th ta="right">Size</Table.Th>
-              <Table.Th w={175} />
+              <Table.Th w={280} />
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {sortedFiles.map((file) => {
               const canInspect = true;
+              const isQueryable =
+                typeof WebAssembly !== 'undefined' &&
+                Boolean(onOpenSqlWorkbench) &&
+                (file.category === 'PARQUET' || file.category === 'CSV' || /\.(parquet|pq|csv)$/i.test(file.path));
               return (
                 <Table.Tr key={file.path}>
                   <Table.Td>
@@ -136,6 +146,17 @@ export function RunDownloadsPanel({ run, previewLoadingPath, onInspectArtifact }
                   </Table.Td>
                   <Table.Td>
                     <Group gap={4} justify="flex-end" wrap="nowrap">
+                      {isQueryable && onOpenSqlWorkbench && (
+                        <Button
+                          size="compact-xs"
+                          variant="light"
+                          color="indigo"
+                          leftSection={<Terminal size={12} aria-hidden="true" />}
+                          onClick={() => onOpenSqlWorkbench(run.runId, file.path)}
+                        >
+                          Query in SQL Workbench
+                        </Button>
+                      )}
                       {canInspect && (
                         <Button
                           size="compact-xs"

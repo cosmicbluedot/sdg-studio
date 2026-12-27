@@ -1,5 +1,5 @@
 import { Badge, Group, Kbd, Modal, ScrollArea, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
-import { Columns3, FolderKanban, Search, Table2 } from 'lucide-react';
+import { Columns3, FolderKanban, Search, Sparkles, Table2 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { formatTableId, type TableDef, type WorkspaceSummary } from '../../types';
 
@@ -22,11 +22,12 @@ interface CommandPaletteModalProps {
   onSelectTable: (fq: string) => void;
   onSelectColumn?: (fq: string, columnName: string) => void;
   onSwitchProject: (name: string) => void;
+  onCompileRule?: (prompt: string) => void;
 }
 
 interface PaletteItem {
   id: string;
-  section: 'tables' | 'columns' | 'actions' | 'projects';
+  section: 'rule' | 'tables' | 'columns' | 'actions' | 'projects';
   label: string;
   description?: string;
   badge?: string;
@@ -83,6 +84,7 @@ export function CommandPaletteModal({
   onSelectTable,
   onSelectColumn,
   onSwitchProject,
+  onCompileRule,
 }: CommandPaletteModalProps) {
   const listboxId = useId();
   const selectionKey = `${opened ? '1' : '0'}:${query}`;
@@ -99,6 +101,37 @@ export function CommandPaletteModal({
 
   const grouped = useMemo(() => {
     const q = query.trim();
+    const isRuleCmd = /^\/rule(?:\s|$)/i.test(q);
+    if (isRuleCmd) {
+      const rulePrompt = q.replace(/^\/rule\s*/i, '').trim();
+      const ruleItems: PaletteItem[] = rulePrompt
+        ? [
+            {
+              id: 'rule-compile-exec',
+              section: 'rule',
+              label: `Compile rule: "${rulePrompt}"`,
+              description: 'Preview Visual rule summary + YAML diff before applying to draft',
+              badge: '/rule',
+              score: 100,
+              run: () => onCompileRule?.(rulePrompt),
+            },
+          ]
+        : [
+            {
+              id: 'rule-compile-hint',
+              section: 'rule',
+              label: 'Type a rule description after /rule',
+              description: 'Example: /rule orders.amount between 10 and 5000',
+              badge: '/rule',
+              score: 100,
+              run: () => {},
+            },
+          ];
+      return {
+        sections: [{ key: 'rule' as const, heading: 'NL-to-YAML Rule Compiler', items: ruleItems }],
+        flat: ruleItems,
+      };
+    }
 
     const tableItems: PaletteItem[] = tables
       .map((t) => {
@@ -181,7 +214,7 @@ export function CommandPaletteModal({
 
     const flat = sections.flatMap((s) => s.items);
     return { sections, flat };
-  }, [actions, activeWs, onSelectColumn, onSelectTable, onSwitchProject, query, tables, workspaces]);
+  }, [actions, activeWs, onCompileRule, onSelectColumn, onSelectTable, onSwitchProject, query, tables, workspaces]);
 
   const safeActiveIndex = grouped.flat.length === 0 ? -1 : Math.min(activeIndex, grouped.flat.length - 1);
   const activeOptionId = safeActiveIndex >= 0 ? `${listboxId}-opt-${safeActiveIndex}` : undefined;
@@ -238,7 +271,7 @@ export function CommandPaletteModal({
           aria-autocomplete="list"
           aria-activedescendant={activeOptionId}
           aria-label="Search tables, columns, views, or actions"
-          placeholder="Search tables, table.column, views, or actions…"
+          placeholder="Search tables, table.column, views, or actions (or /rule …)…"
           leftSection={<Search size={15} aria-hidden="true" />}
           value={query}
           onChange={(e) => onQueryChange(e.currentTarget.value)}
@@ -285,6 +318,7 @@ export function CommandPaletteModal({
                         >
                           <Group justify="space-between" wrap="nowrap" gap="xs" w="100%">
                             <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+                              {item.section === 'rule' && <Sparkles size={14} opacity={0.85} aria-hidden="true" />}
                               {item.section === 'tables' && <Table2 size={14} opacity={0.7} aria-hidden="true" />}
                               {item.section === 'columns' && <Columns3 size={14} opacity={0.7} aria-hidden="true" />}
                               {item.section === 'projects' && (

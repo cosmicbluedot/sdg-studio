@@ -810,6 +810,18 @@ class StudioFeaturesV1ControllerTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void compilesNaturalLanguageRulePromptGroundedInProjectSchema() throws Exception {
+        mvc.perform(post("/api/v1/projects/" + PROJECT + "/rules/compile")
+                        .header(DevPersonaFilter.HEADER_NAME, VIEWER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"prompt\":\"amount must be between 10 and 500\",\"tableHint\":\"studio_app.orders\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matched").value(true))
+                .andExpect(jsonPath("$.patchYaml").isString())
+                .andExpect(jsonPath("$.candidateYaml").isString());
+    }
+
     private static String freshDbName(String tag) {
         return "h2studio_" + tag + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     }

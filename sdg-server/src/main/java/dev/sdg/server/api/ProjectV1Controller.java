@@ -275,7 +275,7 @@ public class ProjectV1Controller {
         jobService.streamRunZip(runId, response.getOutputStream());
     }
 
-    @GetMapping("/runs/{runId}/files/**")
+    @RequestMapping(value = "/runs/{runId}/files/**", method = {RequestMethod.GET, RequestMethod.HEAD})
     public ResponseEntity<Resource> downloadArtifact(
             @PathVariable String runId,
             @RequestParam(required = false) Integer maxBytes,

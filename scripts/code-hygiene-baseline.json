@@ -7,9 +7,12 @@
     "sdg-cli/src/main/java",
     "sdg-server/src/main/java",
     "sdg-spring-boot-starter/src/main/java",
+    "sdg-junit5/src/main/java",
     "sdg-ui/src",
     "sdg-sdk-ts/src",
-    "sdg-sdk-python/sdg_client"
+    "sdg-test-ts/src",
+    "sdg-sdk-python/sdg_client",
+    "pytest-sdg/pytest_sdg"
   ],
   "exemptPatterns": [
     "^sdg-ui/src/generated/"
@@ -26,13 +29,9 @@
   },
   "ratchetBaseline": {
     "sdg-core/src/main/java/dev/sdg/core/parser/JdbcSchemaIntrospector.java": 703,
-    "sdg-core/src/main/java/dev/sdg/core/schema/SchemaDriftAnalyzer.java": 602,
     "sdg-exporters/src/main/java/dev/sdg/exporters/JdbcBatchExporter.java": 632,
     "sdg-exporters/src/main/java/dev/sdg/exporters/JdbcCopyAndMaskRunner.java": 686,
-    "sdg-exporters/src/main/java/dev/sdg/exporters/RelationalSubsetResolver.java": 763,
-    "sdg-sdk-ts/src/index.ts": 565,
-    "sdg-server/src/main/java/dev/sdg/server/storage/JdbcWorkspaceStore.java": 788,
-    "sdg-server/src/main/java/dev/sdg/server/webhooks/WebhookService.java": 667
+    "sdg-exporters/src/main/java/dev/sdg/exporters/RelationalSubsetResolver.java": 763
   },
   "allowedGlobalSpotBugsPatterns": [
     "EI_EXPOSE_REP",
