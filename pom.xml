@@ -71,7 +71,7 @@
         <skipTests>false</skipTests>
         <spotbugs.skip>false</spotbugs.skip>
         <cyclonedx.version>2.9.3</cyclonedx.version>
-        <enforcer.version>3.7.0</enforcer.version>
+        <enforcer.version>3.8.0</enforcer.version>
         <spotbugs.plugin.version>4.10.5.0</spotbugs.plugin.version>
         <spotbugs.version>4.10.5</spotbugs.version>
         <findsecbugs.version>1.14.0</findsecbugs.version>
@@ -382,7 +382,7 @@
                     <plugin>
                         <groupId>org.sonatype.central</groupId>
                         <artifactId>central-publishing-maven-plugin</artifactId>
-                        <version>0.7.0</version>
+                        <version>0.12.0</version>
                         <extensions>true</extensions>
                         <configuration>
                             <publishingServerId>central</publishingServerId>
